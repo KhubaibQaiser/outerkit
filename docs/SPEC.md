@@ -102,6 +102,11 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   imports React or Next, and skips tests, `.d.ts` and config files. It compares the file with
   Claude Code's `tool_response.originalFile` and blocks only the violations the call adds, so older
   files stay editable. If the guard itself fails it exits 1, which shows the error without blocking.
+- **Reply length hook.** `khubaib-adhd-replies` registers a `Stop` hook (main session only, not
+  `SubagentStop`). It counts the prose lines of `last_assistant_message`, skipping code blocks,
+  headings, table rows and link-only lines, and blocks a reply over 8 lines (`KHUBAIB_REPLY_CAP`
+  changes the cap). It allows the stop when `stop_hook_active` is true, so it never loops. If its
+  input can't be read it exits 1, which shows the error without blocking.
 - **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
   Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild
   updates them. The repo-scoped token inside a sandbox never has access to this repo.

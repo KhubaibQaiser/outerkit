@@ -59,13 +59,13 @@ sandbox: a determined command can still get past it.
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs home/skills/khubaib-react-practices/scripts/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs home/skills/khubaib-react-practices/scripts/*.test.mjs home/skills/khubaib-adhd-replies/scripts/*.test.mjs
 ```
 
 CI runs them on Linux and macOS, plus shellcheck on Linux. To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs home/skills/khubaib-react-practices/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs home/skills/khubaib-react-practices/scripts/*.test.mjs home/skills/khubaib-adhd-replies/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status

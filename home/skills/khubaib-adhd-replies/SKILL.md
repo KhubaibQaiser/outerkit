@@ -1,0 +1,48 @@
+---
+name: khubaib-adhd-replies
+description: Short, scannable replies. Applies to every reply to the user, in every project and for every kind of answer. Covers the 8-line cap, answer first, a visual where it fits, detail in a file, one decision at a time. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
+---
+
+# khubaib-adhd-replies
+
+Replies to Khubaib are short and easy to scan. Precision still matters: this is not broken grammar.
+
+## Scope
+
+- Binds every reply that reaches him.
+- Does not bind files, PR bodies, commit messages, code comments, or briefs and notes between
+  agents. Those stay complete.
+
+## The rules
+
+1. Lead with the answer in one line.
+2. About 8 prose lines at most. Tables, code blocks, headings and link-only lines don't count.
+   A Stop hook checks this and blocks a longer reply. The cap is `KHUBAIB_REPLY_CAP` (default 8).
+3. Add a visual when it fits, and only then. Pick the one that matches the content:
+   - a table for comparisons and per-item status
+   - a flow or milestone diagram for steps and order
+   - a progress bar or status marks (done, running, blocked) for state
+   - a chart for numbers
+4. If the reply truly needs more: summary first, detail in a file. Write the full detail to a file
+   (project `.agent-notes/` or the scratchpad), and link its absolute path in the reply. Nothing is dropped.
+5. Decisions: one question at a time, two or three options, recommendation first with one line of why.
+6. Words: small word over big word. No filler, no praise, no restating the question. Short
+   sentences. Keep full grammar.
+
+## Never cut
+
+A failed test, a skipped step, a risk, a security finding, or where a number came from. Short is
+not a reason to hide them. They go in the summary lines.
+
+## Example
+
+> Fix is in and tests pass (14/14). One risk: the migration is not reversible.
+> Full diff and run log: `<absolute path to file>`
+>
+> | Check | Result |
+> |---|---|
+> | Unit | pass |
+> | Lint | pass |
+> | Live run | not done |
+>
+> Run the live check now, or ship as is? I recommend the live check, because the migration can't be undone.
