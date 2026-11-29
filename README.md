@@ -56,6 +56,12 @@ prompt before it changes `agent-guard/`, `home/settings.json`, a `.claude/settin
 writers (see [agent-guard/README.md](agent-guard/README.md)). The guard is a seatbelt, not a
 sandbox: a determined command can still get past it.
 
+## Skills and commands
+
+My own skills are in `home/skills/` and my own commands in `home/commands/`. `install` links them
+into `~/.claude`. For example, `/khubaib-share-progress` reports progress for the session and each
+agent it started. It changes no existing file, starts no agent, sends no message, and writes at most one new detail file.
+
 ## Tests
 
 ```bash
