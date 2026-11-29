@@ -3,7 +3,7 @@
 // Input fields (Claude Code hooks reference, Stop): stop_hook_active, last_assistant_message.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_CAP = 8;
 
@@ -150,4 +150,6 @@ function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+// Compare real paths: setup links the skill folder into ~/.claude, and Node resolves the symlink in
+// import.meta.url but not in argv[1].
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main();
