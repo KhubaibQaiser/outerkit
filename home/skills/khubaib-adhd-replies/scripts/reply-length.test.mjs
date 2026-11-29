@@ -324,3 +324,16 @@ test('a file in cwd whose name starts with two dots exempts', () => {
     assert.equal(run({ ...longWith('[x](..notes.md)'), cwd: dir }).stdout, '');
   });
 });
+
+test('runs when invoked through a symlink to the script', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rl-link-'));
+  try {
+    const link = join(dir, 'reply-length.mjs');
+    symlinkSync(script, link);
+    const r = spawnSync(process.execPath, [link], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, KHUBAIB_REPLY_CAP: '' } });
+    assert.equal(r.status, 0);
+    assert.equal(JSON.parse(r.stdout).decision, 'block');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
