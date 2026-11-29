@@ -2,12 +2,13 @@
 description: Report progress for this session and every agent it started (read-only, short)
 argument-hint: "[optional focus, for example one agent or one PR]"
 allowed-tools: Read Bash(git status --short) Bash(git log --oneline -20) Bash(gh pr view *) Bash(gh pr checks *)
+disallowed-tools: Edit Write NotebookEdit Agent SendMessage Workflow
 ---
-Report where this session stands, in a short style: the cap is about 8 prose lines, and a table, code block or heading doesn't count toward it. Read-only: do not start agents, do not send messages to other agents or sessions, and edit nothing.
+Report where this session stands, in a short style: the cap is about 8 prose lines, and short table rows, code blocks and short headings don't count toward it. Read-only: do not start agents, do not send messages to other agents or sessions, and edit nothing.
 
 The only checks you may run are `git status --short`, `git log --oneline -20`, `gh pr view`, `gh pr checks` (never with `--web` or `--watch`), and reading result files. Do not run tests or builds.
 
-Cover the main agent and every subagent or builder you know of from this conversation. List only agents you know of from this conversation. If you started none, report the main session only and say so in the first line. Mark any agent whose state you cannot read as unknown, and never label such a row "checked now".
+Cover the main agent and every subagent or builder you know of from this conversation. If you started none, report the main session only and say so in the first line. Mark any agent whose state you cannot read as unknown, and never label such a row "checked now".
 
 Focus (empty means everything): $ARGUMENTS
 
