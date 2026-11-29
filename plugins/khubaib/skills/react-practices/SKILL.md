@@ -1,9 +1,9 @@
 ---
-name: khubaib-react-practices
+name: react-practices
 description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, and native Tailwind classes only (no arbitrary values). A guard runs after edits and applies only to React or Next targets.
 ---
 
-# khubaib-react-practices
+# react-practices
 
 These rules keep components small and readable, and keep logic testable and out of the UI.
 
@@ -53,7 +53,7 @@ If the guard itself fails (bad hook input, a broken `package.json`, a Claude Cod
 Run it by hand on any files:
 
 ```bash
-node ~/.claude/skills/khubaib-react-practices/scripts/react-practices.mjs --files app/page.tsx components/card.tsx
+node "${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs" --files app/page.tsx components/card.tsx
 ```
 
 ## Workflow
@@ -64,7 +64,7 @@ node ~/.claude/skills/khubaib-react-practices/scripts/react-practices.mjs --file
 
 ## Limits
 
-- The guard checks structure, not design. Use `fe-quality-bar` for states, accessibility and visual checks.
+- The guard checks structure, not design. Use `khubaib:fe-quality-bar` for states, accessibility and visual checks.
 - It reads text with patterns, not a parser. It skips comments. Bracket text that isn't shaped like a class (`items[0]`, a regex literal such as `/a-[0-9]/`) is ignored, but a bracket value in a plain string (`"a-[0-9]"`) still counts, and so does a tight tuple type such as `[k:string]`.
 - Outside a small component, rule 2 is strict: any hook other than the four plain-state ones, or one imported from a `use-*` module, counts as logic. That includes `useMemo`, `useCallback`, `useTransition` and Next's `useRouter`, `usePathname` and `useSearchParams`. Wrap them in the feature's `use-*.ts` hook.
 - "Small" counts the whole file's non-blank lines, comments included. An edit that takes a small file past 40 lines, or adds a third hook, makes all its hook calls count as new.

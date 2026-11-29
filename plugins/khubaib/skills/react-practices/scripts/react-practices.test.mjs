@@ -1,7 +1,7 @@
-// Tests for the React practices guard. Run: node --test home/skills/khubaib-react-practices/scripts/
+// Tests for the React practices guard. Run: node --test plugins/khubaib/skills/react-practices/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -317,4 +317,17 @@ test('a file in a folder whose name starts with two dots is still shown relative
   const text = 'export function A() { return <p className="w-[1px]" />; }\n';
   const root = tempRepo({ 'package.json': REACT_PKG, '..notes/a.tsx': text });
   assert.deepEqual(checkHookInput(writeCall(root, '..notes/a.tsx', text, null)).violations.map((v) => v.file), ['..notes/a.tsx']);
+});
+
+test('the hook runs from a plain copy of the script, as in the plugin cache', () => {
+  const text = 'export function A() { return <p className="text-[11px]" />; }\n';
+  const root = tempRepo({ 'package.json': REACT_PKG, 'a.tsx': text });
+  const copy = join(mkdtempSync(join(tmpdir(), 'rp-copy-')), 'react-practices.mjs');
+  copyFileSync(script, copy);
+  const run = spawnSync(process.execPath, [copy, '--hook'], {
+    input: JSON.stringify(writeCall(root, 'a.tsx', text, null)),
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /a\.tsx:1 tailwind-arbitrary: text-\[11px\]/);
 });

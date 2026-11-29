@@ -1,7 +1,7 @@
-// Tests for the reply-length Stop hook. Run: node --test home/skills/khubaib-adhd-replies/scripts/*.test.mjs
+// Tests for the reply-length Stop hook. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -331,6 +331,19 @@ test('runs when invoked through a symlink to the script', () => {
     const link = join(dir, 'reply-length.mjs');
     symlinkSync(script, link);
     const r = spawnSync(process.execPath, [link], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, KHUBAIB_REPLY_CAP: '' } });
+    assert.equal(r.status, 0);
+    assert.equal(JSON.parse(r.stdout).decision, 'block');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('runs from a plain copy of the script, as in the plugin cache', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rl-copy-'));
+  try {
+    const copy = join(dir, 'reply-length.mjs');
+    copyFileSync(script, copy);
+    const r = spawnSync(process.execPath, [copy], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, KHUBAIB_REPLY_CAP: '' } });
     assert.equal(r.status, 0);
     assert.equal(JSON.parse(r.stdout).decision, 'block');
   } finally {

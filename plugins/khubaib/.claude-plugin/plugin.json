@@ -1,0 +1,11 @@
+{
+  "name": "khubaib",
+  "description": "Khubaib's workflow: short replies, React structure checks, PR pipeline, frontend quality bar, ship-readiness audit, and four commands.",
+  "author": {
+    "name": "KhubaibQaiser",
+    "url": "https://github.com/KhubaibQaiser"
+  },
+  "homepage": "https://github.com/KhubaibQaiser/outerkit",
+  "repository": "https://github.com/KhubaibQaiser/outerkit",
+  "keywords": ["workflow", "skills", "hooks", "pull-requests"]
+}
