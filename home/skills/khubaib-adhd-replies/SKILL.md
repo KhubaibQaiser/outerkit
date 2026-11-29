@@ -38,7 +38,8 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
    - a progress bar or status marks (done, running, blocked) for state
    - a chart for numbers
 4. If the reply truly needs more: summary first, detail in a file. Write the full detail to a file
-   (project `.agent-notes/` or the scratchpad), and link its absolute path in the reply. Nothing is dropped.
+   inside the project's working directory, preferably its `.agent-notes/`, because only a file under
+   the working directory exempts a long reply, and link its absolute path in the reply. Nothing is dropped.
 5. Decisions: one question at a time, two or three options, recommendation first with one line of why.
 6. Words: small word over big word. No filler, no praise, no restating the question. Short
    sentences. Keep full grammar.
