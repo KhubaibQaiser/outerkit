@@ -106,7 +106,8 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   `SubagentStop`). It counts the prose lines of `last_assistant_message`, skipping code blocks,
   headings, table rows and link-only lines (a line over 100 characters counts as several), and
   blocks a reply over 8 lines (`KHUBAIB_REPLY_CAP` changes the cap). A reply that links a detail
-  file is exempt. It allows the stop when `stop_hook_active` is true, so it retries once and never loops. If its
+  file that exists (not inside a code span; relative paths resolve against the input's `cwd`) is
+  exempt. It allows the stop when `stop_hook_active` is true, so it retries once and never loops. If its
   input can't be read it exits 1, which shows the error without blocking.
 - **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
   Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild

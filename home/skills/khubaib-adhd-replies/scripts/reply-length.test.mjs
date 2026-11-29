@@ -1,6 +1,9 @@
 // Tests for the reply-length Stop hook. Run: node --test home/skills/khubaib-adhd-replies/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -72,8 +75,20 @@ test('a bad cap exits non-zero and does not block', () => {
 const fenced = (n, body) => `${'`'.repeat(n)}\n${body}\n${'`'.repeat(n)}`;
 
 test('a 3-backtick block inside a 4-backtick block does not close it early', () => {
-  const inner = `${lines(20)}\n${fenced(3, 'x')}\n${lines(20)}`;
-  assert.equal(run(stop(`${lines(2)}\n${fenced(4, inner)}`)).stdout, '');
+  // The 20 lines after the inner fence only stay hidden if the length check keeps the outer block open.
+  const inner = `${lines(3)}\n\`\`\`js\ncode\n\`\`\`\n${lines(20)}`;
+  assert.equal(run(stop(`${lines(2)}\n${fenced(4, inner)}\n${lines(2)}`)).stdout, '');
+});
+
+test('a ~~~ line inside a backtick fence does not close it', () => {
+  // Hidden only if the fence-character check keeps the backtick block open.
+  const body = `${lines(2)}\n~~~\n${lines(20)}`;
+  assert.equal(run(stop(`${lines(2)}\n${fenced(3, body)}\n${lines(2)}`)).stdout, '');
+});
+
+test('a line that starts with an inline code span is not a fence opener', () => {
+  const r = run(stop(`${lines(2)}\n\`\`\`x\`\`\` then prose\n${lines(12)}\n\`\`\``));
+  assert.equal(JSON.parse(r.stdout).decision, 'block');
 });
 
 test('an unclosed fence counts the rest as prose', () => {
@@ -128,12 +143,55 @@ test('JSON that is not an object exits 1 without blocking', () => {
   }
 });
 
-test('a long reply that links a detail file is exempt', () => {
-  assert.equal(run(stop(`${lines(20)}\nFull detail: [report](/work/.agent-notes/report.md)`)).stdout, '');
-  assert.equal(run(stop(`${lines(20)}\n[report](notes/report.md)`)).stdout, '');
+test('very long table rows, headings and link-only lines count', () => {
+  assert.equal(JSON.parse(run(stop(`| ${'a'.repeat(900)} |`)).stdout).decision, 'block');
+  assert.equal(JSON.parse(run(stop(`# ${'a'.repeat(900)}`)).stdout).decision, 'block');
+  assert.equal(JSON.parse(run(stop(`[${'a'.repeat(900)}](x.png)`)).stdout).decision, 'block');
+  assert.equal(run(stop('| short row |')).stdout, '');
 });
 
-test('a long reply with only an http link or image still blocks', () => {
-  assert.equal(JSON.parse(run(stop(`${lines(20)}\nSee [docs](https://example.com/x)`)).stdout).decision, 'block');
-  assert.equal(JSON.parse(run(stop(`${lines(20)}\n![chart](chart.png)`)).stdout).decision, 'block');
+function withDir(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'rl-'));
+  try {
+    writeFileSync(join(dir, 'report.md'), 'detail');
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const blocks = (r) => r.stdout !== '' && JSON.parse(r.stdout).decision === 'block';
+const longWith = (link) => stop(`${lines(20)}\n${link}`);
+
+test('a link to an existing file exempts, absolute or relative to cwd', () => {
+  withDir((dir) => {
+    assert.equal(run(longWith(`Detail: [report](${join(dir, 'report.md')})`)).stdout, '');
+    assert.equal(run({ ...longWith('Detail: [report](report.md)'), cwd: dir }).stdout, '');
+    assert.equal(run({ ...longWith('[report](report.md:12#top)'), cwd: dir }).stdout, '');
+    assert.equal(run(longWith(`[report](file://${join(dir, 'report.md')})`)).stdout, '');
+  });
+});
+
+test('a missing file, a directory, a bare name or a relative path with no cwd does not exempt', () => {
+  withDir((dir) => {
+    assert.ok(blocks(run({ ...longWith('[x](nope.md)'), cwd: dir })));
+    assert.ok(blocks(run(longWith(`[x](${join(dir, 'nope.md')})`))));
+    assert.ok(blocks(run(longWith(`[x](${dir})`))));
+    assert.ok(blocks(run(longWith('[x](report.md)')))); // relative, no cwd
+    assert.ok(blocks(run({ ...longWith('[x](report.md)'), cwd: 'relative/dir' })));
+  });
+});
+
+test('other schemes, //host and http links do not exempt', () => {
+  withDir((dir) => {
+    for (const t of ['a', 'ftp://a/b', 'javascript:alert(1)', '//host/a', 'https://example.com/x', `mailto:${join(dir, 'report.md')}`]) {
+      assert.ok(blocks(run({ ...longWith(`[x](${t})`), cwd: dir })), t);
+    }
+    assert.ok(blocks(run(longWith('![chart](chart.png)'))));
+  });
+});
+
+test('a link inside an inline code span does not exempt', () => {
+  withDir((dir) => {
+    assert.ok(blocks(run(longWith(`See \`[r](${join(dir, 'report.md')})\``))));
+  });
 });
