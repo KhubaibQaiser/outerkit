@@ -20,7 +20,7 @@ skills and commands that should follow me, and per-project rules that must reach
 
 Split what the repo installs into three layers:
 
-1. **Guard: managed settings.** `sudo ./setup managed-install` copies agent-guard into a root-owned
+1. **Guard: managed settings.** `sudo /bin/bash ./setup managed-install` copies agent-guard into a root-owned
    folder beside the managed settings file and adds its hook entries in a drop-in file,
    `managed-settings.d/50-outerkit-agent-guard.json`. The drop-in keeps the guard's entries apart
    from any other managed policy, and `managed-uninstall` can take them out without touching the
@@ -51,7 +51,7 @@ This ADR's first step is layer 1. Layers 2 and 3 get their own PRs and may chang
 
 ## Consequences
 
-- A guard update needs `sudo ./setup managed-install` again; `doctor` reports a stale copy.
+- A guard update needs `sudo /bin/bash ./setup managed-install` again; `doctor` reports a stale copy.
 - On a Mac with both installs the guard runs twice per call. Claude Code runs matching hooks in
   parallel, so the wait is about one run.
 - A managed file that isn't valid JSON stops Claude Code from starting

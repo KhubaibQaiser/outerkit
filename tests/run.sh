@@ -620,6 +620,9 @@ printf '#!/bin/sh\nfor a; do [ "$a" = status ] && exit 1; done\nexec %s "$@"\n' 
 chmod +x "$T/gitfail/git"
 out=$(OUTERKIT_SYSTEM_PATH="$T/gitfail:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
 check "it names the step" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step source: git status failed" && [ ! -e "$M" ]'
+printf '#!/bin/sh\nfor a; do [ "$a" = rev-parse ] && { echo "HEAD:x"; exit 0; }; done\nexec %s "$@"\n' "$GIT" >"$T/gitfail/git"
+out=$(OUTERKIT_SYSTEM_PATH="$T/gitfail:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "a commit id that isn't hex stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "isn.t hex" && [ ! -e "$M" ]'
 
 echo "managed-install stops when chown fails"
 fresh
@@ -635,11 +638,12 @@ mkdir -p "$T/fk2"
 printf '#!/bin/sh\ncase "$1" in *.agent-guard.new-*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$T/fk2/mv"
 printf '#!/bin/sh\nexit 1\n' >"$T/fk2/rmdir"
 chmod +x "$T/fk2/mv" "$T/fk2/rmdir"
-out=$(OUTERKIT_SYSTEM_PATH="$T/fk2:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+FK2="$T/fk2:/usr/bin:/bin:/usr/sbin:/sbin"
+out=$(OUTERKIT_SYSTEM_PATH="$FK2" "$S" managed-install 2>&1) && code=0 || code=$?
 check "after putting the old copy back" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step copy: couldn.t remove .*agent-guard.old-"'
 fresh
 "$S" managed-install >/dev/null
-out=$(OUTERKIT_SYSTEM_PATH="$T/fk2:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-uninstall 2>&1) && code=0 || code=$?
+out=$(OUTERKIT_SYSTEM_PATH="$FK2" "$S" managed-uninstall 2>&1) && code=0 || code=$?
 check "on managed-settings.d" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step remove: couldn.t remove $M/managed-settings.d"'
 fresh
 "$S" managed-install >/dev/null

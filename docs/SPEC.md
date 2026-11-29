@@ -34,7 +34,7 @@ skills still needs his approval per item.
 | Concurrency | One machine at a time. A pull that can't fast-forward is skipped with a warning. |
 | Memories | Not synced. Durable rules move into skills, or into `CLAUDE.md` when they must apply every turn. Each move is approved one by one. |
 | Secrets | macOS Keychain on the host. The launch scripts run on the Mac, read the Keychain and pass values as env vars when they start a container (`docker run -e`) or open a shell in the VM. Nothing is written to an image, a VM disk or the repo. |
-| Guard | agent-guard globally (moved into this repo), harness guard per repo where `/harness:init` ran. Its dependency rule is on everywhere. `AGENT_GUARD_ALLOW_INSTALL=1` lifts it for one session. On macOS, `sudo ./setup managed-install` also installs it at the managed level (see Three layers). |
+| Guard | agent-guard globally (moved into this repo), harness guard per repo where `/harness:init` ran. Its dependency rule is on everywhere. `AGENT_GUARD_ALLOW_INSTALL=1` lifts it for one session. On macOS, `sudo /bin/bash ./setup managed-install` also installs it at the managed level (see Three layers). |
 | Merge gate | CI on Linux and macOS. Until 2026-11-23 the repo was private and GitHub Actions didn't start jobs on it, so a PR merged on a local macOS run plus a Linux run in Docker. |
 | Sandbox use | Daily dev sessions and unattended runs |
 | Network in sandboxes | Strict allowlist: Anthropic, GitHub, npm, plus a per-project list |
@@ -79,8 +79,8 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 | `./setup update` | Moves the lock to the latest upstream commits and versions, shows the diff, installs. You commit and push. |
 | `./setup pull` | Fast-forward pull, then a quick link check. Run by the SessionStart hook. |
 | `./setup uninstall` | Removes the links and puts back each path from the earliest backup that has it, which is its state before setup. The backups stay on disk. |
-| `sudo ./setup managed-install` | macOS. Copies agent-guard into a root-owned folder beside Claude Code's managed settings and adds its hooks in a drop-in file there, merging with what the file holds and backing it up first |
-| `sudo ./setup managed-uninstall` | Removes only what `managed-install` added |
+| `sudo /bin/bash ./setup managed-install` | macOS. Copies agent-guard into a root-owned folder beside Claude Code's managed settings and adds its hooks in a drop-in file there, merging with what the file holds and backing it up first |
+| `sudo /bin/bash ./setup managed-uninstall` | Removes only what `managed-install` added |
 
 ## Edge cases
 
