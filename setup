@@ -68,8 +68,8 @@ legacy_links() {
 
 # Removes the legacy links and says which. Prints nothing when there are none.
 remove_legacy_links() {
-  local src dst
-  while IFS=$TAB read -r src dst; do
+  local dst
+  while IFS=$TAB read -r _ dst; do
     rm "$dst"
     echo "removed old link $(short "$dst") (skills and commands now come from the khubaib plugin)"
   done < <(legacy_links)
@@ -121,7 +121,7 @@ check_links() {
       problem "$(short "$dst") is missing" "./setup install"
     fi
   done < <(links)
-  while IFS=$TAB read -r src dst; do
+  while IFS=$TAB read -r _ dst; do
     problem "$(short "$dst") is an old link from before the plugin" "./setup install (removes it; the khubaib plugin replaces it)"
   done < <(legacy_links)
 }
