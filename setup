@@ -145,7 +145,7 @@ managed_paths() {
     MREAL=1
     MOWNER=0
     SYSPATH=/usr/bin:/bin:/usr/sbin:/sbin
-    CHOWN=chown
+    CHOWN="chown"
   else
     return 1
   fi
@@ -214,8 +214,7 @@ managed_source() {
     repo_git ls-files --error-unmatch "agent-guard/$f" >/dev/null 2>&1 ||
       die "step source: agent-guard/$f is not committed. Commit it, then run this again."
   done
-  # shellcheck disable=SC2086 # the file list splits on purpose
-  if ! repo_git diff --quiet HEAD -- $(for f in $GUARD_FILES; do echo "agent-guard/$f"; done); then
+  if ! repo_git diff --quiet HEAD -- agent-guard/run.sh agent-guard/guard.mjs; then
     die "step source: agent-guard/ differs from commit $head. Commit or stash the change, then run this again."
   fi
   if [ -z "$(repo_git status --porcelain)" ]; then state=clean; else state="has other uncommitted changes"; fi
