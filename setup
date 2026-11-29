@@ -3,7 +3,21 @@
 # Written for the bash 3.2 that ships with macOS.
 set -euo pipefail
 
-REPO=$(cd "$(dirname "$0")" && pwd)
+# The managed commands run as root, so they use only the system directories from the first line on.
+case "${1:-}" in
+  managed-install | managed-uninstall)
+    if [ -n "${OUTERKIT_MANAGED_DIR:-}" ] && [ -n "${OUTERKIT_SYSTEM_PATH:-}" ]; then
+      PATH=$OUTERKIT_SYSTEM_PATH
+    else
+      PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    fi
+    ;;
+esac
+# The test-only settings apply only together with the test folder.
+if [ -z "${OUTERKIT_MANAGED_DIR:-}" ]; then unset OUTERKIT_MANAGED_OWNER OUTERKIT_SYSTEM_PATH OUTERKIT_CHOWN; fi
+
+case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
+REPO=$(cd "$here" && pwd)
 CLAUDE="$HOME/.claude"
 BACKUPS="$HOME/.claude-setup-backup"
 TAB=$(printf '\t')
@@ -131,20 +145,20 @@ check_settings() {
 DROPIN=managed-settings.d/50-outerkit-agent-guard.json
 GUARD_FILES="run.sh guard.mjs"
 
-# Sets MDIR, MGUARD, MFILE, MMARK, MOWNER, MREAL, SYSPATH and CHOWN, or returns 1 on an
-# unsupported OS.
+# Sets MDIR, MGUARD, MFILE, MMARK, MOWNER, MREAL and CHOWN, or returns 1 on an unsupported OS.
 managed_paths() {
+  local uid
   if [ -n "${OUTERKIT_MANAGED_DIR:-}" ]; then
+    uid=$(id -u) || die "id not found in $PATH"
+    [ "$uid" -ne 0 ] || die "OUTERKIT_MANAGED_DIR is for the tests and is refused when running as root"
     MDIR=$OUTERKIT_MANAGED_DIR
     MREAL=0
-    MOWNER=${OUTERKIT_MANAGED_OWNER:-$(id -u)}
-    SYSPATH=${OUTERKIT_SYSTEM_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}
+    MOWNER=${OUTERKIT_MANAGED_OWNER:-$uid}
     CHOWN=${OUTERKIT_CHOWN:-}
   elif [ "$(uname -s)" = Darwin ]; then
     MDIR="/Library/Application Support/ClaudeCode"
     MREAL=1
     MOWNER=0
-    SYSPATH=/usr/bin:/bin:/usr/sbin:/sbin
     CHOWN="chown"
   else
     return 1
@@ -181,23 +195,29 @@ managed_start() {
   if [ "$MREAL" -eq 1 ] && [ "$(id -u)" -ne 0 ]; then
     die "this writes to $MDIR, which needs root. Run: sudo $REPO/setup $1 (sudo asks for the password, this script never does)"
   fi
-  # Root doesn't run tools from the caller's PATH.
-  PATH=$SYSPATH
   command -v jq >/dev/null || die "jq not found in $PATH"
   umask 022
-  for p in "$MDIR" "$MDIR/managed-settings.d"; do
+  for p in "$MDIR" "$MDIR/managed-settings.d" "$MGUARD"; do
     if [ -e "$p" ] || [ -L "$p" ]; then
       why=$(unsafe_path "$p" dir) || exit 1 # unsafe_path printed why
       [ -z "$why" ] || die "$p $why. Fix it first; nothing was changed."
     fi
   done
-  if [ -L "$MGUARD" ]; then die "$MGUARD is a symbolic link. Fix it first; nothing was changed."; fi
   if [ -L "$MFILE" ] || { [ -e "$MFILE" ] && [ ! -f "$MFILE" ]; }; then
     die "$MFILE is not a regular file. Fix it first; nothing was changed."
   fi
 }
 
-# Refuses to copy anything but committed, regular files, and says which commit it installs.
+# Git for the checks below. It runs as the user who called sudo, never as root, and with no
+# system, global or repository program (filesystem monitor, hooks, pager).
+repo_git() {
+  set -- env -i PATH="$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME=/var/empty \
+    git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat -C "$REPO" "$@"
+  if [ "$MREAL" -eq 1 ]; then sudo -n -u "#$SUDO_UID" -- "$@"; else "$@"; fi
+}
+
+# Takes each guard file from the checked-out commit into SRCTMP, after checking that the working
+# file is a regular file with the same bytes. Install copies from SRCTMP.
 managed_source() {
   local f head state
   [ ! -L "$REPO/agent-guard" ] || die "step source: $REPO/agent-guard is a symbolic link"
@@ -206,17 +226,24 @@ managed_source() {
       die "step source: agent-guard/$f is not a regular file"
     fi
   done
-  # The repo belongs to the caller, not root, so name it as a safe directory for this read.
-  command -v git >/dev/null || die "git not found in $PATH"
-  repo_git() { git -c safe.directory="$REPO" -C "$REPO" "$@"; }
-  head=$(repo_git rev-parse HEAD) || die "step source: $REPO is not a git checkout with a commit"
-  for f in $GUARD_FILES; do
-    repo_git ls-files --error-unmatch "agent-guard/$f" >/dev/null 2>&1 ||
-      die "step source: agent-guard/$f is not committed. Commit it, then run this again."
-  done
-  if ! repo_git diff --quiet HEAD -- agent-guard/run.sh agent-guard/guard.mjs; then
-    die "step source: agent-guard/ differs from commit $head. Commit or stash the change, then run this again."
+  if [ "$MREAL" -eq 1 ]; then
+    case "${SUDO_UID:-}" in
+      '' | 0 | *[!0-9]*) die "step source: run it with sudo from your own account. Git reads the repo as that account, never as root." ;;
+    esac
   fi
+  command -v git >/dev/null || die "git not found in $PATH"
+  head=$(repo_git rev-parse --verify HEAD) || die "step source: $REPO is not a git checkout with a commit"
+  SRCTMP=$(mktemp -d) || die "step source: couldn't make a temp folder"
+  trap 'rm -rf "$SRCTMP"' EXIT
+  for f in $GUARD_FILES; do
+    # -e only tests that the path is in the commit; git's own message adds nothing here.
+    repo_git cat-file -e "$head:agent-guard/$f" 2>/dev/null ||
+      die "step source: agent-guard/$f is not committed. Commit it, then run this again."
+    repo_git cat-file blob "$head:agent-guard/$f" >"$SRCTMP/$f" ||
+      die "step source: couldn't read agent-guard/$f from commit $head"
+    cmp -s "$SRCTMP/$f" "$REPO/agent-guard/$f" ||
+      die "step source: agent-guard/$f differs from commit $head. Commit or stash the change, then run this again."
+  done
   if [ -z "$(repo_git status --porcelain)" ]; then state=clean; else state="has other uncommitted changes"; fi
   echo "installing agent-guard from commit $head (working tree $state)"
 }
@@ -278,9 +305,9 @@ managed_write() {
     cp -p "$MFILE" "$backup" || die "step backup: couldn't copy $MFILE"
     echo "backed up $MFILE to $backup"
   fi
-  tmp="$(dirname "$MFILE")/.$(basename "$MFILE").tmp-$$"
+  tmp=$(mktemp "${MFILE%/*}/.${MFILE##*/}.tmp-XXXXXX") || die "step write: couldn't make a temp file beside $MFILE"
   printf '%s\n' "$json" | jq . >"$tmp" || die "step write: couldn't write $tmp"
-  chmod 644 "$tmp"
+  chmod 644 "$tmp" || die "step write: couldn't set the mode of $tmp"
   own "$tmp"
   mv -f "$tmp" "$MFILE" || die "step write: couldn't move $tmp to $MFILE"
   echo "wrote $MFILE"
@@ -320,32 +347,43 @@ cmd_managed_install() {
   [ -e "$MDIR" ] || made_root=1
   [ -e "$MDIR/managed-settings.d" ] || made_dropins=1
   mkdir -p "$MDIR/managed-settings.d" || die "step folders: couldn't create $MDIR/managed-settings.d"
-  if [ "$made_root" -eq 1 ]; then chmod 755 "$MDIR" && own "$MDIR"; fi
-  if [ "$made_dropins" -eq 1 ]; then chmod 755 "$MDIR/managed-settings.d" && own "$MDIR/managed-settings.d"; fi
-  if [ -d "$MGUARD" ] && cmp -s "$REPO/agent-guard/run.sh" "$MGUARD/run.sh" &&
-    cmp -s "$REPO/agent-guard/guard.mjs" "$MGUARD/guard.mjs"; then
+  if [ "$made_root" -eq 1 ]; then
+    chmod 755 "$MDIR" || die "step folders: couldn't set the mode of $MDIR"
+    own "$MDIR"
+  fi
+  if [ "$made_dropins" -eq 1 ]; then
+    chmod 755 "$MDIR/managed-settings.d" || die "step folders: couldn't set the mode of $MDIR/managed-settings.d"
+    own "$MDIR/managed-settings.d"
+  fi
+  if [ -d "$MGUARD" ] && cmp -s "$SRCTMP/run.sh" "$MGUARD/run.sh" &&
+    cmp -s "$SRCTMP/guard.mjs" "$MGUARD/guard.mjs"; then
     echo "guard copy already up to date"
   else
-    new="$MDIR/.agent-guard.new-$$"
-    old="$MDIR/.agent-guard.old-$$"
-    mkdir "$new" || die "step copy: couldn't create $new"
+    # Fresh unique names, so a folder left by an earlier run can't receive a move.
+    new=$(mktemp -d "$MDIR/.agent-guard.new-XXXXXX") || die "step copy: couldn't create a temp folder in $MDIR"
     for f in $GUARD_FILES; do
-      cp "$REPO/agent-guard/$f" "$new/$f" || die "step copy: couldn't copy agent-guard/$f"
+      cp "$SRCTMP/$f" "$new/$f" || die "step copy: couldn't copy agent-guard/$f"
     done
     printf '%s\n' "$marker" >"$new/installed-by-outerkit" || die "step copy: couldn't write the marker"
-    chmod 755 "$new" "$new/run.sh"
-    chmod 644 "$new/guard.mjs" "$new/installed-by-outerkit"
+    chmod 755 "$new" "$new/run.sh" || die "step copy: couldn't set the mode of $new and run.sh"
+    chmod 644 "$new/guard.mjs" "$new/installed-by-outerkit" || die "step copy: couldn't set the mode of guard.mjs and the marker"
     own "$new" "$new/run.sh" "$new/guard.mjs" "$new/installed-by-outerkit"
-    if [ -e "$MGUARD" ]; then mv "$MGUARD" "$old" || die "step copy: couldn't move the old copy aside"; fi
+    old=""
+    if [ -e "$MGUARD" ]; then
+      old=$(mktemp -d "$MDIR/.agent-guard.old-XXXXXX") || die "step copy: couldn't create a temp folder in $MDIR"
+      mv "$MGUARD" "$old/agent-guard" || die "step copy: couldn't move the old copy aside"
+    fi
+    [ ! -e "$MGUARD" ] || die "step copy: $MGUARD is still there after moving it aside"
     if ! mv "$new" "$MGUARD"; then
       rm -rf "$new"
-      if [ -e "$old" ]; then
-        mv "$old" "$MGUARD" || die "step copy: couldn't move the new copy into place, and couldn't put the old one back from $old"
+      if [ -n "$old" ]; then
+        mv "$old/agent-guard" "$MGUARD" || die "step copy: couldn't move the new copy into place, and couldn't put the old one back from $old/agent-guard"
+        rmdir "$old" || die "step copy: couldn't remove $old"
         die "step copy: couldn't move the new copy into place. The old copy is back in $MGUARD; nothing else changed."
       fi
       die "step copy: couldn't move the new copy to $MGUARD"
     fi
-    if [ -e "$old" ]; then rm -rf "$old"; fi
+    if [ -n "$old" ]; then rm -rf "$old"; fi
     echo "copied the guard to $MGUARD"
   fi
 
@@ -382,12 +420,13 @@ cmd_managed_uninstall() {
     rm -rf "$MGUARD"
     echo "removed $MGUARD"
   fi
-  if echo "$made" | grep -qx 'created managed-settings.d' && [ -z "$(ls -A "$MDIR/managed-settings.d")" ]; then
-    rmdir "$MDIR/managed-settings.d"
+  if echo "$made" | grep -qx 'created managed-settings.d' && [ -d "$MDIR/managed-settings.d" ] &&
+    [ -z "$(ls -A "$MDIR/managed-settings.d")" ]; then
+    rmdir "$MDIR/managed-settings.d" || die "step remove: couldn't remove $MDIR/managed-settings.d"
     echo "removed $MDIR/managed-settings.d"
   fi
-  if echo "$made" | grep -qx 'created \.' && [ -z "$(ls -A "$MDIR")" ]; then
-    rmdir "$MDIR"
+  if echo "$made" | grep -qx 'created \.' && [ -d "$MDIR" ] && [ -z "$(ls -A "$MDIR")" ]; then
+    rmdir "$MDIR" || die "step remove: couldn't remove $MDIR"
     echo "removed $MDIR"
   fi
   echo "Backups, if any, stay in $MDIR/managed-settings.d."
@@ -406,11 +445,12 @@ guard_node() {
 
 check_managed() {
   local p why want have node
-  echo "Managed guard"
   if ! managed_paths; then
+    echo "Managed guard"
     warn "the managed install supports macOS only"
     return 0
   fi
+  echo "Managed guard ($MDIR, owner uid $MOWNER)"
   if [ ! -e "$MFILE" ] && [ ! -e "$MGUARD" ]; then
     warn "not installed. To install: sudo $REPO/setup managed-install"
     return 0

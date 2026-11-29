@@ -305,9 +305,10 @@ chmod +x "$T/evil/jq"
 PATH="$T/evil:$PATH" "$S" managed-install >/dev/null
 check "a jq earlier on the caller's PATH is not run" '[ ! -e "$T/evil-ran" ] && [ "$(ours)" = 2 ]'
 fresh
-mkdir -p "$T/empty"
-out=$(OUTERKIT_SYSTEM_PATH="$T/empty" "$S" managed-install 2>&1) && code=0 || code=$?
-check "no jq in the system PATH stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "jq not found in $T/empty" && [ ! -e "$M" ]'
+mkdir -p "$T/nojq"
+ln -s "$(command -v id)" "$T/nojq/id"
+out=$(OUTERKIT_SYSTEM_PATH="$T/nojq" "$S" managed-install 2>&1) && code=0 || code=$?
+check "no jq in the system PATH stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "jq not found in $T/nojq" && [ ! -e "$M" ]'
 
 echo "managed-install copies only committed regular files"
 fresh
@@ -378,7 +379,7 @@ printf '#!/bin/sh\necho "$*" >>"%s"\n' "$T/chown.log" >"$T/rec-chown"
 chmod +x "$T/rec-chown"
 OUTERKIT_CHOWN="$T/rec-chown" "$S" managed-install >/dev/null
 check "the new folders get it" 'grep -qx "0:0 $M" "$T/chown.log" && grep -qx "0:0 $M/managed-settings.d" "$T/chown.log"'
-check "the guard copy gets it, file by file" 'grep -q "^0:0 $M/.agent-guard.new-[0-9]* .*/run.sh .*/guard.mjs .*/installed-by-outerkit$" "$T/chown.log"'
+check "the guard copy gets it, file by file" 'grep -q "^0:0 $M/.agent-guard.new-[^ /]* .*/run.sh .*/guard.mjs .*/installed-by-outerkit$" "$T/chown.log"'
 check "the drop-in file gets it" 'grep -q "^0:0 $M/managed-settings.d/.50-outerkit-agent-guard.json.tmp-" "$T/chown.log"'
 check "never recursively" '! grep -q -- "-R" "$T/chown.log"'
 echo '{}' >"$M/managed-settings.d/10-other.json"
@@ -466,6 +467,122 @@ commit_repo
 check "same created lines after the copy is replaced" 'cmp -s "$T/marker" "$M/agent-guard/installed-by-outerkit" && grep -qx "created ." "$T/marker"'
 "$S" managed-uninstall >/dev/null
 check "so uninstall still removes the folders it made" '[ ! -e "$M" ]'
+
+echo "managed-install runs no program the repo's git config names"
+fresh
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$T/fsmon-ran" >"$T/fsmon"
+chmod +x "$T/fsmon"
+git -C "$REPO" config core.fsmonitor "$T/fsmon"
+git -C "$REPO" config core.hooksPath "$T/hooks"
+mkdir -p "$T/hooks"
+cp "$T/fsmon" "$T/hooks/post-index-change"
+# An old mtime makes git status refresh the index, which runs the post-index-change hook.
+touch -t 202001010000 "$REPO/agent-guard/run.sh"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "the filesystem monitor and hooks don't run" '[ "$code" -eq 0 ] && [ ! -e "$T/fsmon-ran" ]'
+
+echo "managed-install checks the bytes against the commit"
+fresh
+echo "// local" >>"$REPO/agent-guard/guard.mjs"
+git -C "$REPO" update-index --assume-unchanged agent-guard/guard.mjs
+check "git itself reports the file unchanged" '[ -z "$(git -C "$REPO" status --porcelain)" ]'
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a changed file marked assume-unchanged stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs differs from commit" && [ ! -e "$M" ]'
+fresh
+git -C "$REPO" config filter.swap.clean "sed s/a/b/"
+git -C "$REPO" config filter.swap.smudge "sed s/b/a/"
+echo "agent-guard/* filter=swap" >"$REPO/.gitattributes"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a filter in the repo config doesn't change what is copied" '[ "$code" -eq 0 ] && cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
+
+echo "managed commands use the fixed PATH from the start"
+fresh
+mkdir -p "$T/fk"
+for t in id uname dirname; do
+  printf '#!/bin/sh\ntouch "%s"\nexec /usr/bin/env -i PATH=/usr/bin:/bin %s "$@"\n' "$T/fk-$t-ran" "$t" >"$T/fk/$t"
+  chmod +x "$T/fk/$t"
+done
+PATH="$T/fk:$PATH" "$S" managed-install >/dev/null
+PATH="$T/fk:$PATH" "$S" managed-uninstall >/dev/null
+check "id, uname and dirname from the caller's PATH never run" '[ -z "$(find "$T" -maxdepth 1 -name "fk-*-ran")" ]'
+
+echo "the test-only settings need the test folder"
+fresh
+"$S" install >/dev/null
+mkdir -p "$T/rec"
+printf '#!/bin/sh\nenv | grep "^OUTERKIT_" >"%s" || :\necho Darwin\n' "$T/rec-env" >"$T/rec/uname"
+chmod +x "$T/rec/uname"
+unset OUTERKIT_MANAGED_DIR
+out=$(PATH="$T/rec:$PATH" OUTERKIT_MANAGED_OWNER=4242 OUTERKIT_SYSTEM_PATH="$T/rec" OUTERKIT_CHOWN=/bin/echo "$S" doctor 2>&1) || : # only the lines below matter
+check "doctor uses the real folder and owner" 'echo "$out" | grep -q "Managed guard (/Library/Application Support/ClaudeCode, owner uid 0)"'
+check "and drops the test-only settings" '[ -f "$T/rec-env" ] && [ ! -s "$T/rec-env" ]'
+mkdir -p "$T/sp"
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$T/sp-ran" >"$T/sp/uname"
+cp "$T/sp/uname" "$T/sp/id"
+chmod +x "$T/sp/uname" "$T/sp/id"
+OUTERKIT_SYSTEM_PATH="$T/sp" "$S" managed-install >/dev/null 2>&1 || : # it refuses either way; only sp-ran matters
+check "the system PATH setting is ignored" '[ ! -e "$T/sp-ran" ]'
+fresh
+mkdir -p "$T/root"
+printf '#!/bin/sh\necho 0\n' >"$T/root/id"
+chmod +x "$T/root/id"
+out=$(OUTERKIT_SYSTEM_PATH="$T/root:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "the test folder is refused when running as root" '[ "$code" -ne 0 ] && echo "$out" | grep -q "refused when running as root" && [ ! -e "$M" ]'
+
+echo "managed steps stop on a failed call"
+fresh
+mkdir -p "$T/nochmod"
+printf '#!/bin/sh\nexit 1\n' >"$T/nochmod/chmod"
+chmod +x "$T/nochmod/chmod"
+out=$(OUTERKIT_SYSTEM_PATH="$T/nochmod:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "a failed chmod on a new managed folder stops install" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step folders: couldn.t set the mode of $M" && [ ! -e "$MF" ]'
+NOCHMOD="$T/nochmod:/usr/bin:/bin:/usr/sbin:/sbin"
+fresh
+mkdir -p "$M"
+out=$(OUTERKIT_SYSTEM_PATH="$NOCHMOD" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on a new managed-settings.d" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step folders: couldn.t set the mode of $M/managed-settings.d"'
+fresh
+mkdir -p "$M/managed-settings.d"
+out=$(OUTERKIT_SYSTEM_PATH="$NOCHMOD" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on the guard copy folder" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step copy: couldn.t set the mode of .* and run.sh" && [ ! -e "$M/agent-guard" ]'
+mkdir -p "$T/no644"
+printf '#!/bin/sh
+[ "$1" = 644 ] && exit 1
+exec /bin/chmod "$@"
+' >"$T/no644/chmod"
+chmod +x "$T/no644/chmod"
+out=$(OUTERKIT_SYSTEM_PATH="$T/no644:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on the guard files" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step copy: couldn.t set the mode of guard.mjs and the marker" && [ ! -e "$M/agent-guard" ]'
+"$S" managed-install >/dev/null
+jq '.hooks.PreToolUse[0].hooks[0].timeout = 99' "$MF" >"$T/s.json" && cp "$T/s.json" "$MF"
+out=$(OUTERKIT_SYSTEM_PATH="$NOCHMOD" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on the drop-in file" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step write: couldn.t set the mode" && [ "$(jq ".hooks.PreToolUse[0].hooks[0].timeout" "$MF")" = 99 ]'
+fresh
+"$S" managed-install >/dev/null
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+mkdir -p "$M/.agent-guard.old-$$" "$M/.agent-guard.new-$$" "$M/.agent-guard.old-1" "$M/.agent-guard.new-1"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "folders left by an earlier run don't receive the copy" '[ "$code" -eq 0 ] && [ -d "$M/.agent-guard.old-1" ] && [ -d "$M/.agent-guard.new-1" ] && cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs" && [ -z "$(find "$M/.agent-guard.old-1" "$M/.agent-guard.new-1" "$M/.agent-guard.old-$$" "$M/.agent-guard.new-$$" -mindepth 1)" ]'
+chmod 775 "$M/agent-guard"
+echo "// again" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "an agent-guard folder others can write is not replaced" '[ "$code" -ne 0 ] && echo "$out" | grep -q "agent-guard is writable by group or others" && ! cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
+fresh
+"$S" managed-install >/dev/null
+rm -rf "$M/managed-settings.d"
+out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "uninstall copes with a vanished managed-settings.d" '[ "$code" -eq 0 ] && [ ! -e "$M" ]'
+
+echo "doctor reports a managed path that is not a regular file"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+rm "$M/agent-guard/guard.mjs"
+mkdir "$M/agent-guard/guard.mjs"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a folder in place of guard.mjs fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs is not a regular file"'
 
 echo "managed-install without root"
 fresh

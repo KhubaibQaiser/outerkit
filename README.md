@@ -75,8 +75,10 @@ into `managed-settings.d/50-outerkit-agent-guard.json` beside it. It never edits
 `managed-settings.json`. If its drop-in file already exists, it keeps every other key and hook in it
 and saves a timestamped `.bak` copy first. It stops, changing nothing, on a file that isn't valid
 JSON, and on an existing managed folder that is a link, has another owner or can be written by
-others. It copies only regular files that match the checked-out commit, and prints that commit;
-commit or stash a guard change first. Running it twice leaves one set of entries. If the root-owned
+others. It takes each guard file from the checked-out commit, after checking that the file in the
+folder is a regular file with the same bytes, and prints that commit; commit or stash a guard change
+first. Git runs as the account that called `sudo`, with repository programs such as hooks switched
+off, and every tool comes from the system directories. Running it twice leaves one set of entries. If the root-owned
 copy goes missing, each call gets an "ask". A hook that crashes or times out blocks the call
 (`onFailure`, Claude Code 2.1.295 or later).
 
