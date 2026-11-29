@@ -60,7 +60,7 @@ sandbox: a determined command can still get past it.
 
 My own skills are in `home/skills/` and my own commands in `home/commands/`. `install` links them
 into `~/.claude`. For example, `/khubaib-share-progress` reports progress for the session and each
-agent it started, read-only.
+agent it started. It changes no existing file, starts no agent, sends no message, and writes at most one new detail file.
 
 ## Tests
 
