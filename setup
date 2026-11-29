@@ -40,21 +40,46 @@ short() { echo "~/${1#"$HOME"/}"; }
 links() {
   printf '%s\t%s\n' "$REPO/home/CLAUDE.md" "$CLAUDE/CLAUDE.md"
   printf '%s\t%s\n' "$REPO/home/settings.json" "$CLAUDE/settings.json"
-  printf '%s\t%s\n' "$REPO/home/commands" "$CLAUDE/commands"
-  for s in "$REPO"/home/skills/*/; do
-    [ -d "$s" ] || continue
-    s=${s%/}
-    printf '%s\t%s\n' "$s" "$CLAUDE/skills/$(basename "$s")"
-  done
   printf '%s\t%s\n' "$REPO/agent-guard" "$HOME/.agent-guard"
 }
 
 is_ours() { [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; }
 
+# Prints "source<TAB>target" for the links older versions made: ~/.claude/commands and each skill
+# folder, pointing into this repo's home/. Only a link whose target is exactly such a path counts, so
+# a real file or folder and a link that points elsewhere are never listed. The skills and commands
+# now come from the plugin (plugins/khubaib).
+legacy_links() {
+  local l t
+  l="$CLAUDE/commands"
+  if [ -L "$l" ] && [ "$(readlink "$l")" = "$REPO/home/commands" ]; then
+    printf '%s\t%s\n' "$REPO/home/commands" "$l"
+  fi
+  for l in "$CLAUDE"/skills/*; do
+    [ -L "$l" ] || continue
+    t=$(readlink "$l")
+    case "$t" in
+      "$REPO"/home/skills/*)
+        if [ "$t" = "$REPO/home/skills/$(basename "$l")" ]; then printf '%s\t%s\n' "$t" "$l"; fi
+        ;;
+    esac
+  done
+}
+
+# Removes the legacy links and says which. Prints nothing when there are none.
+remove_legacy_links() {
+  local src dst
+  while IFS=$TAB read -r src dst; do
+    rm "$dst"
+    echo "removed old link $(short "$dst") (skills and commands now come from the khubaib plugin)"
+  done < <(legacy_links)
+}
+
 cmd_install() {
   local backup src dst rel
   backup="$BACKUPS/$(date +%Y%m%d-%H%M%S)-$$"
-  mkdir -p "$CLAUDE/skills"
+  mkdir -p "$CLAUDE"
+  remove_legacy_links
   while IFS=$TAB read -r src dst; do
     is_ours "$src" "$dst" && continue
     if [ -e "$dst" ] || [ -L "$dst" ]; then
@@ -96,6 +121,49 @@ check_links() {
       problem "$(short "$dst") is missing" "./setup install"
     fi
   done < <(links)
+  while IFS=$TAB read -r src dst; do
+    problem "$(short "$dst") is an old link from before the plugin" "./setup install (removes it; the khubaib plugin replaces it)"
+  done < <(legacy_links)
+}
+
+# The plugin's id, and the commands that add it.
+PLUGIN_ID=khubaib@outerkit
+plugin_commands() {
+  echo "claude plugin marketplace add KhubaibQaiser/outerkit && claude plugin install $PLUGIN_ID"
+}
+
+check_plugin() {
+  local f="$REPO/.claude-plugin/marketplace.json" p="$REPO/plugins/khubaib" list row
+  echo "Plugin"
+  command -v jq >/dev/null || return 0 # check_tools already reported jq missing
+  if ! jq -e '.name == "outerkit" and (.plugins | map(.name) | index("khubaib"))' "$f" >/dev/null 2>&1; then
+    problem ".claude-plugin/marketplace.json is missing, invalid, or doesn't list khubaib" "git -C $REPO status, then restore it"
+    return 0
+  fi
+  if ! jq -e '.name == "khubaib"' "$p/.claude-plugin/plugin.json" >/dev/null 2>&1; then
+    problem "plugins/khubaib/.claude-plugin/plugin.json is missing or invalid" "git -C $REPO status, then restore it"
+    return 0
+  fi
+  good "marketplace outerkit lists plugin khubaib"
+  if ! jq -e '.hooks | type == "object"' "$p/hooks/hooks.json" >/dev/null 2>&1; then
+    problem "plugins/khubaib/hooks/hooks.json is missing or invalid" "git -C $REPO status, then restore it"
+  else
+    good "plugin hooks file is valid JSON"
+  fi
+  # claude plugin list --json is the documented way to read what is installed and enabled.
+  if ! command -v claude >/dev/null || ! list=$(claude plugin list --json 2>/dev/null) ||
+    ! printf '%s' "$list" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    warn "couldn't read the installed plugins. Check by hand: claude plugin list. To install: $(plugin_commands)"
+    return 0
+  fi
+  row=$(printf '%s' "$list" | jq -c --arg id "$PLUGIN_ID" '[.[] | select(.id == $id)] | first // empty')
+  if [ -z "$row" ]; then
+    warn "plugin $PLUGIN_ID is not installed. To install: $(plugin_commands)"
+  elif [ "$(printf '%s' "$row" | jq -r .enabled)" = true ]; then
+    good "plugin $PLUGIN_ID is installed and enabled ($(printf '%s' "$row" | jq -r '.scope + " scope, version " + .version'))"
+  else
+    problem "plugin $PLUGIN_ID is installed but disabled" "claude plugin enable $PLUGIN_ID"
+  fi
 }
 
 check_tools() {
@@ -551,6 +619,7 @@ check_managed() {
 cmd_doctor() {
   problems=0
   check_links
+  check_plugin
   check_tools
   check_settings
   check_managed
@@ -604,7 +673,7 @@ cmd_uninstall() {
     else
       echo "removed $(short "$dst")"
     fi
-  done < <(links)
+  done < <(links; legacy_links)
   echo "Backups stay in $(short "$BACKUPS"). Delete them once you're sure."
 }
 
