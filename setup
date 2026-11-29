@@ -165,6 +165,7 @@ managed_command() {
 }
 
 # jq filter that removes this setup's hook entries (any command naming the managed copy).
+# shellcheck disable=SC2016 # $guard is a jq variable, not a shell one
 JQ_STRIP='def ours: (.command? // "") | contains($guard);
   if (.hooks.PreToolUse | type) == "array" then
     .hooks.PreToolUse |= map(if (.hooks | type) == "array" and any(.hooks[]; ours)
