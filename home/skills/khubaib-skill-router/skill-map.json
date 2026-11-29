@@ -1,0 +1,65 @@
+{
+  "fallbackMinWords": 5,
+  "rules": [
+    {
+      "type": "ui",
+      "triggers": ["ui", "ux", "frontend", "front-end", "redesign*", "revamp*", "layout*", "styling", "css", "tailwind", "component*", "screen*", "landing page", "dashboard*", "animation*", "responsive", "dark mode", "modal*", "skeleton*", "empty state*"],
+      "skills": ["fe-quality-bar", "impeccable:impeccable", "ui-ux-pro-max:ui-ux-pro-max"]
+    },
+    {
+      "type": "react",
+      "triggers": ["react", "next.js", "nextjs", "tsx", "jsx", "react hook*", "usestate", "useeffect", "server component*", "client component*"],
+      "skills": ["khubaib-react-practices", "fe-quality-bar"]
+    },
+    {
+      "type": "release-check",
+      "triggers": ["ready to ship", "ready to share", "ship readiness", "final check", "final audit", "checkup", "release*", "audit*"],
+      "skills": ["ship-readiness-audit"]
+    },
+    {
+      "type": "review-pr",
+      "triggers": ["pr", "prs", "pull request*", "review*", "merge*", "branch*", "worktree*", "ship it"],
+      "skills": ["pr-pipeline"]
+    },
+    {
+      "type": "debugging",
+      "triggers": ["debug*", "bug*", "failing", "fails", "broken", "crash*", "stack trace", "regression*", "flaky"],
+      "skills": ["superpowers:systematic-debugging"]
+    },
+    {
+      "type": "planning",
+      "triggers": ["plan", "plans", "planning", "spec", "specs", "break down", "breakdown", "system design", "architect*", "adr", "scal*"],
+      "skills": ["archladder", "superpowers:writing-plans"]
+    },
+    {
+      "type": "diagram",
+      "triggers": ["diagram*", "flowchart*", "erd", "mermaid", "visuali*", "explainer*"],
+      "skills": ["archify"]
+    },
+    {
+      "type": "video",
+      "triggers": ["video*", "hyperframes", "launch film", "caption*", "voiceover*", "title card*"],
+      "skills": ["hyperframes", "hyperframes-cli"]
+    },
+    {
+      "type": "brag",
+      "triggers": ["brag", "launch video"],
+      "skills": ["brag:brag"]
+    },
+    {
+      "type": "slides",
+      "triggers": ["slides", "slideshow", "deck", "presentation*"],
+      "skills": ["slideshow"]
+    },
+    {
+      "type": "lean-code",
+      "triggers": ["simplest", "yagni", "over-engineer*", "overengineer*", "bloat*", "be lazy"],
+      "skills": ["ponytail:ponytail"]
+    },
+    {
+      "type": "reply-style",
+      "triggers": ["summarize", "summarise", "summary", "recap", "explain*", "status"],
+      "skills": ["khubaib-adhd-replies"]
+    }
+  ]
+}

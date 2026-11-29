@@ -109,6 +109,19 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   file that exists (outside code spans, inside the input's `cwd` after symlinks; relative paths resolve
   against it) is exempt. It allows the stop when `stop_hook_active` is true, so it retries once and never loops. If its
   input can't be read it exits 1, which shows the error without blocking.
+- **Skill router hook.** `khubaib-skill-router` registers the same script on `UserPromptSubmit` and
+  `SubagentStart`. It only returns `hookSpecificOutput.additionalContext`. On a prompt it matches
+  `prompt` against `skill-map.json` (whole words and phrases, any case, a trailing `*` for word
+  endings) and names the skills of every matching rule in map order, at most 5, with the
+  instruction to load them first, to name them in the first line or say why one was skipped, and
+  that the earlier skill wins a clash. With no match, a prompt of at least `fallbackMinWords` words
+  (5) gets one line telling the agent to pick from its installed skills; a shorter one, or one that
+  starts with `/`, gets nothing. `SubagentStart` input has no brief, so a subagent gets the map
+  itself. A skill is suggested only if it is installed: `name` needs
+  `~/.claude/skills/name/SKILL.md`, `plugin:skill` needs the plugin on under `enabledPlugins` in
+  `~/.claude/settings.json`. Plugins the desktop app syncs and project-level skills are not seen. A
+  broken map or unreadable input exits 1, which shows the error without blocking; exit 2 is never
+  used because it blocks a prompt. Nothing checks that the agent obeyed the note.
 - **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
   Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild
   updates them. The repo-scoped token inside a sandbox never has access to this repo.
