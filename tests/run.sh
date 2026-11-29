@@ -17,6 +17,8 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 # jq and git are real, because setup's own logic runs them.
 JQ=$(command -v jq) || { echo "tests need jq" >&2; exit 1; }
 GIT=$(command -v git) || { echo "tests need git" >&2; exit 1; }
+NODE=$(command -v node) || { echo "tests need node" >&2; exit 1; }
+NODE_BIN=$(dirname "$NODE")
 stub_tools() {
   mkdir -p "$1"
   ln -sf "$JQ" "$1/jq"
@@ -29,17 +31,34 @@ stub_tools() {
   chmod +x "$1/node"
 }
 
+# Every case folder lives in one folder this run made, removed when the run ends.
+# Some cases take write access away, so it is given back first.
+RUNTMP=$(mktemp -d)
+trap 'chmod -R u+rwx "$RUNTMP" && rm -rf "$RUNTMP"' EXIT
+
 # Each case gets a fresh HOME, repo copy and PATH.
 fresh() {
-  T=$(mktemp -d)
+  T=$(mktemp -d "$RUNTMP/case-XXXXXX")
   export HOME="$T/home"
   mkdir -p "$HOME"
   REPO="$T/repo"
   rsync -a --exclude .git "$SRC/" "$REPO/"
+  # managed-install copies only committed files, so the copy is a repo with one commit.
+  git -C "$REPO" -c init.defaultBranch=main init -q
+  git -C "$REPO" add -A
+  commit_repo
   stub_tools "$T/bin"
   export PATH="$T/bin:/usr/bin:/bin"
   S="$REPO/setup"
+  # The managed install goes to a temp folder, never the system one. The space matches macOS.
+  export OUTERKIT_MANAGED_DIR="$T/system dir/ClaudeCode"
+  M=$OUTERKIT_MANAGED_DIR
+  MF="$M/managed-settings.d/50-outerkit-agent-guard.json"
 }
+commit_repo() { git -C "$REPO" -c user.name=test -c user.email=test@example.invalid commit -qam "test" --allow-empty; }
+ours() { jq '[.hooks.PreToolUse[]? | select(any(.hooks[]; .command | contains("agent-guard/run.sh")))] | length' "$MF"; }
+baks() { find "$M/managed-settings.d" -name '*.bak' | wc -l | tr -d ' '; }
+mode() { if [ "$(uname -s)" = Darwin ]; then stat -f '%Lp' "$1"; else stat -c '%a' "$1"; fi; }
 
 echo "install on an empty HOME"
 fresh
@@ -143,6 +162,578 @@ mkdir -p "$HOME"
 check "doctor passes" '"$S" doctor >/dev/null'
 "$S" uninstall >/dev/null
 check "uninstall removes the links" '[ ! -L "$HOME/.claude/CLAUDE.md" ]'
+
+echo "managed-install on a machine with no managed settings"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+check "the guard is copied" 'cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs" && cmp -s "$REPO/agent-guard/run.sh" "$M/agent-guard/run.sh"'
+check "both guard hooks are in the drop-in file" '[ "$(ours)" = 2 ]'
+check "matchers come from home/settings.json" '[ "$(jq -c "[.hooks.PreToolUse[].matcher]" "$MF")" = "$(jq -c "[.hooks.PreToolUse[] | select(.hooks[0].command | contains(\"agent-guard\")) | .matcher]" "$REPO/home/settings.json")" ]'
+check "a hook that fails blocks the call" '[ "$(jq -r "[.hooks.PreToolUse[].hooks[].onFailure] | unique | join(\",\")" "$MF")" = block ]'
+check "modes: run.sh 755, guard.mjs 644, settings 644" '[ "$(mode "$M/agent-guard/run.sh") $(mode "$M/agent-guard/guard.mjs") $(mode "$MF")" = "755 644 644" ]'
+check "managed-settings.json is not created" '[ ! -e "$M/managed-settings.json" ]'
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor passes" '[ "$code" -eq 0 ]'
+check "doctor reports the managed guard" 'echo "$out" | grep -q "ok   managed settings run the guard (2 hook entries)"'
+
+echo "the managed hook command"
+cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$MF")
+deny='{"tool_name":"Bash","tool_input":{"command":"git push origin main"},"cwd":"/"}'
+check "runs the copy, which denies a push to main" '[ "$(echo "$deny" | PATH="$NODE_BIN:$PATH" sh -c "$cmd" | jq -r .hookSpecificOutput.permissionDecision)" = deny ]'
+mv "$M/agent-guard" "$T/aside"
+check "answers ask when the copy is missing" '[ "$(echo "$deny" | sh -c "$cmd" | jq -r .hookSpecificOutput.permissionDecision)" = ask ]'
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails when the copy is missing" '[ "$code" -ne 0 ] && echo "$out" | grep -q "differs from the repo or is missing"'
+mv "$T/aside" "$M/agent-guard"
+
+echo "managed-install twice is safe"
+"$S" managed-install >/dev/null
+check "still one set of guard hooks" '[ "$(ours)" = 2 ]'
+check "no backup when nothing changed" '[ "$(baks)" = 0 ]'
+
+echo "managed-install after a guard update"
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on a stale copy" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs differs from the repo"'
+"$S" managed-install >/dev/null
+check "the copy is updated" 'cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
+check "doctor passes again" '"$S" doctor >/dev/null'
+check "no leftover temp copies" '[ -z "$(find "$M" -name ".agent-guard.*")" ]'
+
+echo "doctor checks owner and mode"
+chmod 666 "$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a settings file others can write fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "writable by group or others"'
+chmod 644 "$MF"
+chmod 775 "$M/agent-guard"
+check "a guard folder the group can write fails" '! "$S" doctor >/dev/null 2>&1'
+chmod 755 "$M/agent-guard"
+echo '{"theme":"dark"}' >"$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a drop-in file without the guard hooks fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "has no agent-guard hook entries"'
+echo "{" >"$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "an invalid drop-in file fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not valid settings JSON"'
+
+echo "doctor when the managed guard isn't installed"
+fresh
+"$S" install >/dev/null
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor passes" '[ "$code" -eq 0 ]'
+check "doctor says how to install" 'echo "$out" | grep -q "warn not installed. To install: sudo .*setup managed-install"'
+
+echo "managed-install merges into an existing file"
+fresh
+mkdir -p "$M/managed-settings.d"
+echo '{"theme":"dark"}' >"$M/managed-settings.json"
+cat >"$MF" <<'JSON'
+{"permissions":{"deny":["Read(./secret)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/usr/bin/true"}]}],"Stop":[{"hooks":[{"type":"command","command":"/usr/bin/true"}]}]}}
+JSON
+cp "$MF" "$T/original.json"
+"$S" managed-install >/dev/null
+check "other keys stay" '[ "$(jq -r ".permissions.deny[0]" "$MF")" = "Read(./secret)" ]'
+check "other hooks stay" '[ "$(jq "[.hooks.PreToolUse[].hooks[] | select(.command == \"/usr/bin/true\")] | length" "$MF")" = 1 ] && [ "$(jq ".hooks.Stop | length" "$MF")" = 1 ]'
+check "the guard hooks are added" '[ "$(ours)" = 2 ]'
+check "the old file is backed up" '[ "$(baks)" = 1 ] && cmp -s "$T/original.json" "$(find "$M/managed-settings.d" -name "*.bak")"'
+check "the backup is not a .json file Claude Code would read" '[ -z "$(find "$M/managed-settings.d" -name "*.json" ! -name "50-outerkit-agent-guard.json")" ]'
+check "managed-settings.json is untouched" '[ "$(cat "$M/managed-settings.json")" = "{\"theme\":\"dark\"}" ]'
+"$S" managed-install >/dev/null
+check "a second install adds no second set" '[ "$(ours)" = 2 ] && [ "$(baks)" = 1 ]'
+
+echo "managed-uninstall keeps everything it didn't add"
+"$S" managed-uninstall >/dev/null
+check "the guard hooks are gone" '[ "$(ours)" = 0 ]'
+check "other keys and hooks stay" '[ "$(jq -S . "$MF")" = "$(jq -S . "$T/original.json")" ]'
+check "the guard copy is gone" '[ ! -e "$M/agent-guard" ]'
+check "the folders it didn't create stay" '[ -d "$M/managed-settings.d" ] && [ -f "$M/managed-settings.json" ]'
+
+echo "managed-uninstall after a fresh install removes all of it"
+fresh
+"$S" managed-install >/dev/null
+"$S" managed-uninstall >/dev/null
+check "nothing is left" '[ ! -e "$M" ]'
+out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "a second uninstall is a no-op" '[ "$code" -eq 0 ] && echo "$out" | grep -q "isn.t installed"'
+
+echo "managed-uninstall leaves folders that gained other files"
+fresh
+"$S" managed-install >/dev/null
+echo '{}' >"$M/managed-settings.d/10-other.json"
+"$S" managed-uninstall >/dev/null
+check "the drop-in file it created is removed" '[ ! -e "$MF" ]'
+check "the other drop-in file and its folder stay" '[ -f "$M/managed-settings.d/10-other.json" ]'
+
+echo "managed-uninstall keeps keys added to the file it created"
+fresh
+"$S" managed-install >/dev/null
+jq '.permissions.deny = ["Read(./x)"]' "$MF" >"$T/s.json" && cp "$T/s.json" "$MF"
+"$S" managed-uninstall >/dev/null
+check "the file stays with the added key" '[ "$(jq -c . "$MF")" = "{\"permissions\":{\"deny\":[\"Read(./x)\"]}}" ]'
+
+echo "managed-uninstall keeps a drop-in file that existed before"
+fresh
+mkdir -p "$M/managed-settings.d"
+echo '{}' >"$MF"
+"$S" managed-install >/dev/null
+"$S" managed-uninstall >/dev/null
+check "the file stays, back to empty" '[ "$(jq -c . "$MF")" = "{}" ]'
+
+echo "managed-install refuses what it can't merge"
+fresh
+mkdir -p "$M/managed-settings.d"
+echo '{"hooks": ' >"$MF"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "invalid JSON stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not a JSON object"'
+check "the invalid file is unchanged" '[ "$(cat "$MF")" = "{\"hooks\": " ]'
+check "no guard copy is made" '[ ! -e "$M/agent-guard" ]'
+echo '{"hooks": []}' >"$MF"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a hooks block of the wrong type stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "can.t merge into" && [ "$(cat "$MF")" = "{\"hooks\": []}" ]'
+echo '{"hooks": {"PreToolUse": {}}}' >"$MF"
+check "a PreToolUse that isn't a list stops it" '! "$S" managed-install >/dev/null 2>&1 && [ "$(jq -c . "$MF")" = "{\"hooks\":{\"PreToolUse\":{}}}" ]'
+rm "$MF"
+mkdir -p "$M/agent-guard"
+echo mine >"$M/agent-guard/note"
+check "an agent-guard folder it didn't make stops install" '! "$S" managed-install >/dev/null 2>&1 && [ "$(cat "$M/agent-guard/note")" = mine ]'
+out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "and stops uninstall" '[ "$code" -ne 0 ] && echo "$out" | grep -q "wasn.t made by this setup" && [ -f "$M/agent-guard/note" ]'
+check "a path with a single quote stops it" '! OUTERKIT_MANAGED_DIR="$T/it'"'"'s" "$S" managed-install >/dev/null 2>&1 && [ ! -e "$T/it'"'"'s" ]'
+check "a relative path stops it" '! (cd "$T" && OUTERKIT_MANAGED_DIR=rel "$S" managed-install >/dev/null 2>&1) && [ ! -e "$T/rel" ]'
+
+echo "managed-install uses only the system PATH"
+fresh
+mkdir -p "$T/evil"
+printf '#!/bin/sh\ntouch "%s"\nexec %s "$@"\n' "$T/evil-ran" "$JQ" >"$T/evil/jq"
+chmod +x "$T/evil/jq"
+PATH="$T/evil:$PATH" "$S" managed-install >/dev/null
+check "a jq earlier on the caller's PATH is not run" '[ ! -e "$T/evil-ran" ] && [ "$(ours)" = 2 ]'
+fresh
+mkdir -p "$T/nojq"
+ln -s "$(command -v id)" "$T/nojq/id"
+out=$(OUTERKIT_SYSTEM_PATH="$T/nojq" "$S" managed-install 2>&1) && code=0 || code=$?
+check "no jq in the system PATH stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "jq not found in $T/nojq" && [ ! -e "$M" ]'
+
+echo "managed-install copies only committed regular files"
+fresh
+out=$("$S" managed-install 2>&1)
+check "names the commit and a clean tree" 'echo "$out" | grep -q "installing agent-guard from commit $(git -C "$REPO" rev-parse HEAD) (working tree clean)"'
+fresh
+echo "note" >>"$REPO/README.md"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "other uncommitted changes are named but allowed" '[ "$code" -eq 0 ] && echo "$out" | grep -q "working tree has other uncommitted changes"'
+fresh
+echo "// local" >>"$REPO/agent-guard/guard.mjs"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "an uncommitted guard change stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "differs from commit .* Commit or stash" && [ ! -e "$M" ]'
+fresh
+git -C "$REPO" rm -q --cached agent-guard/run.sh
+commit_repo
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "an untracked guard file stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "agent-guard/run.sh is not committed" && [ ! -e "$M" ]'
+fresh
+mv "$REPO/agent-guard/guard.mjs" "$T/guard.mjs"
+ln -s "$T/guard.mjs" "$REPO/agent-guard/guard.mjs"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a symlinked guard file stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "agent-guard/guard.mjs is not a regular file" && [ ! -e "$M" ]'
+fresh
+rm -rf "$REPO/.git"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a folder that isn't a git checkout stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "is not a git checkout" && [ ! -e "$M" ]'
+
+echo "managed-install checks folders that already exist"
+fresh
+mkdir -p "$M" "$T/elsewhere"
+ln -s "$T/elsewhere" "$M/managed-settings.d"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a symlinked managed-settings.d stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "managed-settings.d is a symbolic link" && [ -z "$(ls -A "$T/elsewhere")" ]'
+fresh
+mkdir -p "$T/elsewhere" "$(dirname "$M")"
+ln -s "$T/elsewhere" "$M"
+check "a symlinked managed folder stops it" '! "$S" managed-install >/dev/null 2>&1 && [ -z "$(ls -A "$T/elsewhere")" ]'
+fresh
+mkdir -p "$M"
+chmod 775 "$M"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a group-writable managed folder stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "writable by group or others" && [ ! -e "$M/managed-settings.d" ]'
+fresh
+mkdir -p "$M/managed-settings.d"
+out=$(OUTERKIT_MANAGED_OWNER=4242 "$S" managed-install 2>&1) && code=0 || code=$?
+check "a folder with another owner stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "is owned by uid $(id -u), not 4242" && [ ! -e "$M/agent-guard" ]'
+fresh
+mkdir -p "$M/managed-settings.d"
+echo '{}' >"$T/target.json"
+ln -s "$T/target.json" "$MF"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a symlinked drop-in file stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "is not a regular file" && [ "$(cat "$T/target.json")" = "{}" ]'
+fresh
+mkdir -p "$M" "$T/g"
+ln -s "$T/g" "$M/agent-guard"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a symlinked agent-guard folder stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "agent-guard is a symbolic link" && [ -z "$(ls -A "$T/g")" ]'
+fresh
+mkdir -p "$(dirname "$M")"
+echo "not a folder" >"$M"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a managed path that is a file stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "is not a directory" && [ "$(cat "$M")" = "not a folder" ]'
+
+echo "managed-install sets the owner only on what it creates"
+fresh
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$T/chown.log" >"$T/rec-chown"
+chmod +x "$T/rec-chown"
+OUTERKIT_CHOWN="$T/rec-chown" "$S" managed-install >/dev/null
+check "the new folders get it" 'grep -qx "0:0 $M" "$T/chown.log" && grep -qx "0:0 $M/managed-settings.d" "$T/chown.log"'
+check "the guard copy gets it, file by file" 'grep -q "^0:0 $M/.agent-guard.new-[^ /]* .*/run.sh .*/guard.mjs .*/installed-by-outerkit$" "$T/chown.log"'
+check "the drop-in file gets it" 'grep -q "^0:0 $M/managed-settings.d/.50-outerkit-agent-guard.json.tmp-" "$T/chown.log"'
+check "never recursively" '! grep -qE -- "(^| )-R( |$)" "$T/chown.log"'
+echo '{}' >"$M/managed-settings.d/10-other.json"
+chmod 600 "$M/managed-settings.d/10-other.json"
+: >"$T/chown.log"
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+OUTERKIT_CHOWN="$T/rec-chown" "$S" managed-install >/dev/null
+check "a re-install leaves folders it didn't create in this run" '! grep -qx "0:0 $M" "$T/chown.log" && ! grep -qx "0:0 $M/managed-settings.d" "$T/chown.log"'
+check "a re-install leaves other files alone" '! grep -q "10-other" "$T/chown.log" && [ "$(mode "$M/managed-settings.d/10-other.json")" = 600 ]'
+
+echo "managed-install puts the old copy back when the swap fails"
+fresh
+"$S" managed-install >/dev/null
+cp "$M/agent-guard/guard.mjs" "$T/old-guard.mjs"
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+mkdir -p "$T/fakemv"
+printf '#!/bin/sh\ncase "$1" in *.agent-guard.new-*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$T/fakemv/mv"
+chmod +x "$T/fakemv/mv"
+out=$(OUTERKIT_SYSTEM_PATH="$T/fakemv:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "it stops and says the old copy is back" '[ "$code" -ne 0 ] && echo "$out" | grep -q "The old copy is back"'
+check "the old copy is in place" 'cmp -s "$T/old-guard.mjs" "$M/agent-guard/guard.mjs" && [ -f "$M/agent-guard/installed-by-outerkit" ]'
+check "no temp copy is left" '[ -z "$(find "$M" -name ".agent-guard.*")" ]'
+
+echo "managed errors name their step once"
+fresh
+mkdir -p "$M/managed-settings.d"
+echo '{' >"$MF"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "invalid JSON gives one message" '[ "$code" -ne 0 ] && [ "$(echo "$out" | grep -c "^setup:")" = 1 ]'
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":5}]}]}}' >"$MF"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a command that isn't a string is named" '[ "$code" -ne 0 ] && echo "$out" | grep -q "command is not a string" && [ "$(echo "$out" | grep -c "^setup:")" = 1 ]'
+if [ "$(id -u)" -ne 0 ]; then
+  fresh
+  "$S" managed-install >/dev/null
+  chmod 000 "$M/agent-guard/installed-by-outerkit"
+  out=$("$S" managed-install 2>&1) && code=0 || code=$?
+  check "an unreadable marker stops install with its step" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step marker: couldn.t read"'
+  out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
+  check "and stops uninstall" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step marker" && [ -e "$MF" ]'
+  chmod 644 "$M/agent-guard/installed-by-outerkit"
+fi
+
+echo "doctor compares the entries and checks owner, links and node"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+jq '.hooks.PreToolUse[0].hooks[0].timeout = 99' "$MF" >"$T/s.json" && cp "$T/s.json" "$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a changed timeout is stale" '[ "$code" -ne 0 ] && echo "$out" | grep -q "differ from what this version writes"'
+jq 'del(.hooks.PreToolUse[1].hooks[0].onFailure) | .hooks.PreToolUse[0].hooks[0].timeout = 10' "$MF" >"$T/s.json" && cp "$T/s.json" "$MF"
+check "a missing onFailure is stale" '! "$S" doctor >/dev/null 2>&1'
+"$S" managed-install >/dev/null
+check "a re-install fixes it" '"$S" doctor >/dev/null'
+out=$(OUTERKIT_MANAGED_OWNER=4242 "$S" doctor 2>&1) && code=0 || code=$?
+check "another owner fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "is owned by uid $(id -u), not 4242"'
+rm "$M/agent-guard/run.sh"
+ln -s "$REPO/agent-guard/run.sh" "$M/agent-guard/run.sh"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a symlink in the copy fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "run.sh is a symbolic link"'
+check "a node this user can change is a warning" 'echo "$out" | grep -q "warn the guard runs node at $T/bin/node, which this user can change"'
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 555 "$T/bin/node" "$T/bin"
+  out=$("$S" doctor 2>&1) || true # only the node line matters here
+  check "a node this user can't change is ok" 'echo "$out" | grep -q "ok   the guard runs node at $T/bin/node"'
+  chmod 755 "$T/bin"
+fi
+
+echo "managed-uninstall keeps folders that existed before"
+fresh
+mkdir -p "$M/managed-settings.d"
+"$S" managed-install >/dev/null
+"$S" managed-uninstall >/dev/null
+check "the empty folders stay" '[ -d "$M/managed-settings.d" ] && [ -z "$(ls -A "$M/managed-settings.d")" ]'
+
+echo "the marker is kept across a re-install"
+fresh
+"$S" managed-install >/dev/null
+cp "$M/agent-guard/installed-by-outerkit" "$T/marker"
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+"$S" managed-install >/dev/null
+check "same created lines after the copy is replaced" 'cmp -s "$T/marker" "$M/agent-guard/installed-by-outerkit" && grep -qx "created ." "$T/marker"'
+"$S" managed-uninstall >/dev/null
+check "so uninstall still removes the folders it made" '[ ! -e "$M" ]'
+
+echo "managed-install runs no program the repo's git config names"
+fresh
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$T/fsmon-ran" >"$T/fsmon"
+chmod +x "$T/fsmon"
+git -C "$REPO" config core.fsmonitor "$T/fsmon"
+git -C "$REPO" config core.hooksPath "$T/hooks"
+mkdir -p "$T/hooks"
+cp "$T/fsmon" "$T/hooks/post-index-change"
+# An old mtime makes git status refresh the index, which runs the post-index-change hook.
+touch -t 202001010000 "$REPO/agent-guard/run.sh"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "the filesystem monitor and hooks don't run" '[ "$code" -eq 0 ] && [ ! -e "$T/fsmon-ran" ]'
+
+echo "managed-install checks the bytes against the commit"
+fresh
+echo "// local" >>"$REPO/agent-guard/guard.mjs"
+git -C "$REPO" update-index --assume-unchanged agent-guard/guard.mjs
+check "git itself reports the file unchanged" '[ -z "$(git -C "$REPO" status --porcelain)" ]'
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a changed file marked assume-unchanged stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs differs from commit" && [ ! -e "$M" ]'
+fresh
+git -C "$REPO" config filter.swap.clean "sed s/a/b/"
+git -C "$REPO" config filter.swap.smudge "sed s/b/a/"
+echo "agent-guard/* filter=swap" >"$REPO/.gitattributes"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a filter in the repo config doesn't change what is copied" '[ "$code" -eq 0 ] && cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
+
+echo "managed commands use the fixed PATH from the start"
+fresh
+mkdir -p "$T/fk"
+for t in id uname dirname; do
+  printf '#!/bin/sh\ntouch "%s"\nexec /usr/bin/env -i PATH=/usr/bin:/bin %s "$@"\n' "$T/fk-$t-ran" "$t" >"$T/fk/$t"
+  chmod +x "$T/fk/$t"
+done
+PATH="$T/fk:$PATH" "$S" managed-install >/dev/null
+PATH="$T/fk:$PATH" "$S" managed-uninstall >/dev/null
+check "id, uname and dirname from the caller's PATH never run" '[ -z "$(find "$T" -maxdepth 1 -name "fk-*-ran")" ]'
+
+echo "the test-only settings need the test folder"
+fresh
+"$S" install >/dev/null
+mkdir -p "$T/rec"
+printf '#!/bin/sh\nenv | grep "^OUTERKIT_" >"%s" || :\necho Darwin\n' "$T/rec-env" >"$T/rec/uname"
+chmod +x "$T/rec/uname"
+unset OUTERKIT_MANAGED_DIR
+out=$(PATH="$T/rec:$PATH" OUTERKIT_MANAGED_OWNER=4242 OUTERKIT_SYSTEM_PATH="$T/rec" OUTERKIT_CHOWN=/bin/echo "$S" doctor 2>&1) || : # only the lines below matter
+check "doctor uses the real folder and owner" 'echo "$out" | grep -q "Managed guard (/Library/Application Support/ClaudeCode, owner uid 0)"'
+check "and drops the test-only settings" '[ -f "$T/rec-env" ] && [ ! -s "$T/rec-env" ]'
+mkdir -p "$T/sp"
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$T/sp-ran" >"$T/sp/uname"
+cp "$T/sp/uname" "$T/sp/id"
+chmod +x "$T/sp/uname" "$T/sp/id"
+OUTERKIT_SYSTEM_PATH="$T/sp" "$S" managed-install >/dev/null 2>&1 || : # it refuses either way; only sp-ran matters
+check "the system PATH setting is ignored" '[ ! -e "$T/sp-ran" ]'
+fresh
+mkdir -p "$T/root"
+printf '#!/bin/sh\necho 0\n' >"$T/root/id"
+chmod +x "$T/root/id"
+out=$(OUTERKIT_SYSTEM_PATH="$T/root:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "the test folder is refused when running as root" '[ "$code" -ne 0 ] && echo "$out" | grep -q "refused when running as root" && [ ! -e "$M" ]'
+
+echo "managed steps stop on a failed call"
+fresh
+mkdir -p "$T/nochmod"
+printf '#!/bin/sh\nexit 1\n' >"$T/nochmod/chmod"
+chmod +x "$T/nochmod/chmod"
+out=$(OUTERKIT_SYSTEM_PATH="$T/nochmod:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "a failed chmod on a new managed folder stops install" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step folders: couldn.t set the mode of $M" && [ ! -e "$MF" ]'
+NOCHMOD="$T/nochmod:/usr/bin:/bin:/usr/sbin:/sbin"
+fresh
+mkdir -p "$M"
+out=$(OUTERKIT_SYSTEM_PATH="$NOCHMOD" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on a new managed-settings.d" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step folders: couldn.t set the mode of $M/managed-settings.d"'
+fresh
+mkdir -p "$M/managed-settings.d"
+out=$(OUTERKIT_SYSTEM_PATH="$NOCHMOD" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on the guard copy folder" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step copy: couldn.t set the mode of .* and run.sh" && [ ! -e "$M/agent-guard" ]'
+mkdir -p "$T/no644"
+printf '#!/bin/sh
+[ "$1" = 644 ] && exit 1
+exec /bin/chmod "$@"
+' >"$T/no644/chmod"
+chmod +x "$T/no644/chmod"
+out=$(OUTERKIT_SYSTEM_PATH="$T/no644:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on the guard files" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step copy: couldn.t set the mode of guard.mjs and the marker" && [ ! -e "$M/agent-guard" ]'
+"$S" managed-install >/dev/null
+jq '.hooks.PreToolUse[0].hooks[0].timeout = 99' "$MF" >"$T/s.json" && cp "$T/s.json" "$MF"
+out=$(OUTERKIT_SYSTEM_PATH="$NOCHMOD" "$S" managed-install 2>&1) && code=0 || code=$?
+check "on the drop-in file" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step write: couldn.t set the mode" && [ "$(jq ".hooks.PreToolUse[0].hooks[0].timeout" "$MF")" = 99 ]'
+fresh
+"$S" managed-install >/dev/null
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+mkdir -p "$M/.agent-guard.old-$$" "$M/.agent-guard.new-$$" "$M/.agent-guard.old-1" "$M/.agent-guard.new-1"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "folders left by an earlier run don't receive the copy" '[ "$code" -eq 0 ] && [ -d "$M/.agent-guard.old-1" ] && [ -d "$M/.agent-guard.new-1" ] && cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs" && [ -z "$(find "$M/.agent-guard.old-1" "$M/.agent-guard.new-1" "$M/.agent-guard.old-$$" "$M/.agent-guard.new-$$" -mindepth 1)" ]'
+chmod 775 "$M/agent-guard"
+echo "// again" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "an agent-guard folder others can write is not replaced" '[ "$code" -ne 0 ] && echo "$out" | grep -q "agent-guard is writable by group or others" && ! cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
+fresh
+"$S" managed-install >/dev/null
+rm -rf "$M/managed-settings.d"
+out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "uninstall copes with a vanished managed-settings.d" '[ "$code" -eq 0 ] && [ ! -e "$M" ]'
+
+echo "doctor reports a managed path that is not a regular file"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+rm "$M/agent-guard/guard.mjs"
+mkdir "$M/agent-guard/guard.mjs"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a folder in place of guard.mjs fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs is not a regular file"'
+
+echo "managed-install repairs a copy with the right bytes but the wrong mode"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+chmod 666 "$M/agent-guard/guard.mjs"
+check "doctor fails on it" '! "$S" doctor >/dev/null 2>&1'
+"$S" managed-install >/dev/null
+check "a re-run repairs guard.mjs" '[ "$(mode "$M/agent-guard/guard.mjs")" = 644 ] && "$S" doctor >/dev/null'
+chmod 644 "$M/agent-guard/run.sh"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on a run.sh that isn't executable" '[ "$code" -ne 0 ] && echo "$out" | grep -q "run.sh is not executable"'
+"$S" managed-install >/dev/null
+check "a re-run repairs run.sh" '[ "$(mode "$M/agent-guard/run.sh")" = 755 ] && "$S" doctor >/dev/null'
+chmod 600 "$M/agent-guard/guard.mjs"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on a guard.mjs others can't read" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs has mode 600, not 644"'
+"$S" managed-install >/dev/null
+check "a re-run repairs it" '[ "$(mode "$M/agent-guard/guard.mjs")" = 644 ] && "$S" doctor >/dev/null'
+chmod 700 "$M/agent-guard"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on a guard folder others can't enter" '[ "$code" -ne 0 ] && echo "$out" | grep -q "agent-guard has mode 700, not 755"'
+"$S" managed-install >/dev/null
+check "a re-run repairs the folder" '[ "$(mode "$M/agent-guard")" = 755 ] && "$S" doctor >/dev/null'
+
+echo "managed-install reads the hook entries from the commit"
+fresh
+jq '.hooks.PreToolUse[0].hooks[0].timeout = 99' "$REPO/home/settings.json" >"$T/s.json" && cp "$T/s.json" "$REPO/home/settings.json"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "an uncommitted home/settings.json edit stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step source: home/settings.json differs from commit" && [ ! -e "$M" ]'
+jq '.hooks.PreToolUse[0].hooks[0].timeout = "10"' "$REPO/home/settings.json" >"$T/s.json" && cp "$T/s.json" "$REPO/home/settings.json"
+commit_repo
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a timeout that isn't a number stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step entries: .* timeout that isn.t a number" && [ ! -e "$MF" ]'
+
+echo "managed-install stops when git status fails"
+fresh
+mkdir -p "$T/gitfail"
+printf '#!/bin/sh\nfor a; do [ "$a" = status ] && exit 1; done\nexec %s "$@"\n' "$GIT" >"$T/gitfail/git"
+chmod +x "$T/gitfail/git"
+out=$(OUTERKIT_SYSTEM_PATH="$T/gitfail:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "it names the step" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step source: git status failed" && [ ! -e "$M" ]'
+printf '#!/bin/sh\nfor a; do [ "$a" = rev-parse ] && { echo "HEAD:x"; exit 0; }; done\nexec %s "$@"\n' "$GIT" >"$T/gitfail/git"
+out=$(OUTERKIT_SYSTEM_PATH="$T/gitfail:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "a commit id that isn't hex stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "isn.t hex" && [ ! -e "$M" ]'
+
+echo "managed-install stops when chown fails"
+fresh
+out=$(OUTERKIT_CHOWN=/usr/bin/false "$S" managed-install 2>&1) && code=0 || code=$?
+check "it names the step and writes no settings" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step owner: couldn.t set the owner" && [ ! -e "$MF" ]'
+
+echo "a failed rmdir is reported"
+fresh
+"$S" managed-install >/dev/null
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+mkdir -p "$T/fk2"
+printf '#!/bin/sh\ncase "$1" in *.agent-guard.new-*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$T/fk2/mv"
+printf '#!/bin/sh\nexit 1\n' >"$T/fk2/rmdir"
+chmod +x "$T/fk2/mv" "$T/fk2/rmdir"
+FK2="$T/fk2:/usr/bin:/bin:/usr/sbin:/sbin"
+out=$(OUTERKIT_SYSTEM_PATH="$FK2" "$S" managed-install 2>&1) && code=0 || code=$?
+check "after putting the old copy back" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step copy: couldn.t remove .*agent-guard.old-"'
+fresh
+"$S" managed-install >/dev/null
+out=$(OUTERKIT_SYSTEM_PATH="$FK2" "$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "on managed-settings.d" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step remove: couldn.t remove $M/managed-settings.d"'
+fresh
+"$S" managed-install >/dev/null
+mkdir -p "$T/fk3"
+printf '#!/bin/sh\ncase "$1" in *managed-settings.d) exec /bin/rmdir "$1" ;; esac\nexit 1\n' >"$T/fk3/rmdir"
+chmod +x "$T/fk3/rmdir"
+out=$(OUTERKIT_SYSTEM_PATH="$T/fk3:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "on the managed folder" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step remove: couldn.t remove $M"'
+
+echo "managed-install removes its temp source folder"
+fresh
+mkdir -p "$T/mt"
+printf '#!/bin/sh\nd=$(/usr/bin/mktemp "$@") || exit 1\necho "$d" >>"%s"\necho "$d"\n' "$T/mktemp.log" >"$T/mt/mktemp"
+chmod +x "$T/mt/mktemp"
+mkdir -p "$T/caller-tmp"
+TMPDIR="$T/caller-tmp" OUTERKIT_SYSTEM_PATH="$T/mt:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install >/dev/null
+gone() { [ -s "$T/mktemp.log" ] && while IFS= read -r d; do [ ! -e "$d" ] || return 1; done <"$T/mktemp.log"; }
+check "on success" 'gone'
+check "and not in the caller's TMPDIR" '[ -z "$(ls -A "$T/caller-tmp")" ] && ! grep -q caller-tmp "$T/mktemp.log"'
+: >"$T/mktemp.log"
+echo "// local" >>"$REPO/agent-guard/guard.mjs"
+OUTERKIT_SYSTEM_PATH="$T/mt:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install >/dev/null 2>&1 && code=0 || code=$?
+check "on failure" '[ "$code" -ne 0 ] && gone'
+
+echo "managed-install runs git with a cleared environment"
+fresh
+mkdir -p "$T/other"
+git -C "$T/other" -c init.defaultBranch=main init -q
+mkdir -p "$T/other/agent-guard"
+echo other >"$T/other/agent-guard/guard.mjs"
+git -C "$T/other" add -A
+git -C "$T/other" -c user.name=test -c user.email=test@example.invalid commit -qm other
+out=$(GIT_DIR="$T/other/.git" GIT_WORK_TREE="$T/other" "$S" managed-install 2>&1) && code=0 || code=$?
+check "a GIT_DIR in the caller's environment is ignored" '[ "$code" -eq 0 ] && cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
+
+echo "managed-install reads git as the sudo caller"
+fresh
+mkdir -p "$T/fs"
+printf '#!/bin/sh\necho "$*" >>"%s"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' "$T/sudo.log" >"$T/fs/sudo"
+chmod +x "$T/fs/sudo"
+FS="$T/fs:/usr/bin:/bin:/usr/sbin:/sbin"
+for u in "" 0 abc; do
+  out=$(SUDO_UID=$u OUTERKIT_SUDO=1 OUTERKIT_SYSTEM_PATH="$FS" "$S" managed-install 2>&1) && code=0 || code=$?
+  check "SUDO_UID '$u' is refused" '[ "$code" -ne 0 ] && echo "$out" | grep -q "run it with sudo from your own account" && [ ! -e "$M" ] && [ ! -e "$T/sudo.log" ]'
+done
+SUDO_UID=$(id -u) OUTERKIT_SUDO=1 OUTERKIT_SYSTEM_PATH="$FS" "$S" managed-install >/dev/null
+check "git runs through sudo as that uid with a cleared environment" '[ "$(ours)" = 2 ] && [ -s "$T/sudo.log" ] && ! grep -v "^-n -u #$(id -u) -- env -i PATH=" "$T/sudo.log"'
+
+echo "the root check comes before anything runs"
+# No match leaves a line number empty, which the check below reports as a failure.
+euid_line=$(grep -n '^if \[ "\$EUID" -eq 0 \]; then$' "$S" | head -1 | cut -d: -f1) || euid_line=""
+path_line=$(grep -n '^ *PATH=' "$S" | head -1 | cut -d: -f1) || path_line=""
+check "setup tests EUID before it sets PATH" '[ -n "$euid_line" ] && [ -n "$path_line" ] && [ "$euid_line" -lt "$path_line" ]'
+
+echo "the managed command is shown as sudo /bin/bash"
+check "setup starts with #!/bin/bash" '[ "$(head -1 "$S")" = "#!/bin/bash" ]'
+fresh
+"$S" install >/dev/null
+out=$("$S" doctor 2>&1) || : # only the hint matters
+check "doctor's install hint" 'echo "$out" | grep -q "To install: sudo /bin/bash $REPO/setup managed-install"'
+"$S" managed-install >/dev/null
+rm "$MF"
+out=$("$S" doctor 2>&1) || : # only the fix line matters
+check "doctor's fix hint" 'echo "$out" | grep -q "fix: sudo /bin/bash $REPO/setup managed-install"'
+
+echo "managed-install without root"
+fresh
+unset OUTERKIT_MANAGED_DIR
+if [ "$(id -u)" -eq 0 ]; then
+  echo "  skip running as root, so this would write to the real system folder"
+else
+  out=$("$S" managed-install 2>&1) && code=0 || code=$?
+  if [ "$(uname -s)" = Darwin ]; then
+    check "refuses and names sudo /bin/bash" '[ "$code" -ne 0 ] && echo "$out" | grep -q "needs root. Run: sudo /bin/bash $REPO/setup managed-install"'
+  else
+    check "refuses, macOS only" '[ "$code" -ne 0 ] && echo "$out" | grep -q "supports macOS only"'
+  fi
+  out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
+  check "uninstall refuses too" '[ "$code" -ne 0 ]'
+fi
 
 echo
 echo "$pass passed, $fail failed"
