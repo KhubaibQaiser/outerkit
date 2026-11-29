@@ -290,3 +290,37 @@ test('an unexpected filesystem error exits 1 naming the target, but only after t
     }
   });
 });
+
+test('a bad link target alone does not exempt and does not abort the check', () => {
+  withDir((dir) => {
+    const cases = {
+      'name too long': `${'a'.repeat(300)}.md`,
+      'NUL byte': 'x\u0000y.md',
+      'file used as a directory': 'report.md/zz',
+      'malformed percent escape': '%E0%A4%A.md',
+    };
+    for (const [name, target] of Object.entries(cases)) {
+      const r = run({ ...longWith(`[bad](${target})`), cwd: dir });
+      assert.equal(r.status, 0, name);
+      assert.ok(blocks(r), name);
+    }
+  });
+});
+
+test('a link to a directory inside cwd does not exempt', () => {
+  withDir((dir) => {
+    mkdirSync(join(dir, 'sub'));
+    assert.ok(blocks(run({ ...longWith('[x](sub)'), cwd: dir })));
+  });
+});
+
+test('an image of a real file in cwd does not exempt', () => {
+  withDir((dir) => assert.ok(blocks(run({ ...longWith('![x](report.md)'), cwd: dir }))));
+});
+
+test('a file in cwd whose name starts with two dots exempts', () => {
+  withDir((dir) => {
+    writeFileSync(join(dir, '..notes.md'), 'x');
+    assert.equal(run({ ...longWith('[x](..notes.md)'), cwd: dir }).stdout, '');
+  });
+});

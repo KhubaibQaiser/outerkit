@@ -2,7 +2,7 @@
 // Stop hook: blocks a reply with more prose lines than the cap (default 8).
 // Input fields (Claude Code hooks reference, Stop): stop_hook_active, last_assistant_message.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_CAP = 8;
@@ -90,7 +90,7 @@ export function linksExistingFile(target, cwd) {
   try {
     const real = realpathSync(path);
     const rel = relative(realpathSync(cwd), real);
-    if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return false;
+    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
     return statSync(real).isFile();
   } catch (err) {
     if (NOT_A_FILE.has(err.code)) return false;
