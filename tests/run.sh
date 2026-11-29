@@ -31,9 +31,14 @@ stub_tools() {
   chmod +x "$1/node"
 }
 
+# Every case folder lives in one folder this run made, removed when the run ends.
+# Some cases take write access away, so it is given back first.
+RUNTMP=$(mktemp -d)
+trap 'chmod -R u+rwx "$RUNTMP" && rm -rf "$RUNTMP"' EXIT
+
 # Each case gets a fresh HOME, repo copy and PATH.
 fresh() {
-  T=$(mktemp -d)
+  T=$(mktemp -d "$RUNTMP/case-XXXXXX")
   export HOME="$T/home"
   mkdir -p "$HOME"
   REPO="$T/repo"
@@ -583,6 +588,108 @@ rm "$M/agent-guard/guard.mjs"
 mkdir "$M/agent-guard/guard.mjs"
 out=$("$S" doctor 2>&1) && code=0 || code=$?
 check "a folder in place of guard.mjs fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs is not a regular file"'
+
+echo "managed-install repairs a copy with the right bytes but the wrong mode"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+chmod 666 "$M/agent-guard/guard.mjs"
+check "doctor fails on it" '! "$S" doctor >/dev/null 2>&1'
+"$S" managed-install >/dev/null
+check "a re-run repairs guard.mjs" '[ "$(mode "$M/agent-guard/guard.mjs")" = 644 ] && "$S" doctor >/dev/null'
+chmod 644 "$M/agent-guard/run.sh"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on a run.sh that isn't executable" '[ "$code" -ne 0 ] && echo "$out" | grep -q "run.sh is not executable"'
+"$S" managed-install >/dev/null
+check "a re-run repairs run.sh" '[ "$(mode "$M/agent-guard/run.sh")" = 755 ] && "$S" doctor >/dev/null'
+
+echo "managed-install reads the hook entries from the commit"
+fresh
+jq '.hooks.PreToolUse[0].hooks[0].timeout = 99' "$REPO/home/settings.json" >"$T/s.json" && cp "$T/s.json" "$REPO/home/settings.json"
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "an uncommitted home/settings.json edit stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step source: home/settings.json differs from commit" && [ ! -e "$M" ]'
+jq '.hooks.PreToolUse[0].hooks[0].timeout = "10"' "$REPO/home/settings.json" >"$T/s.json" && cp "$T/s.json" "$REPO/home/settings.json"
+commit_repo
+out=$("$S" managed-install 2>&1) && code=0 || code=$?
+check "a timeout that isn't a number stops it" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step entries: .* timeout that isn.t a number" && [ ! -e "$MF" ]'
+
+echo "managed-install stops when git status fails"
+fresh
+mkdir -p "$T/gitfail"
+printf '#!/bin/sh\nfor a; do [ "$a" = status ] && exit 1; done\nexec %s "$@"\n' "$GIT" >"$T/gitfail/git"
+chmod +x "$T/gitfail/git"
+out=$(OUTERKIT_SYSTEM_PATH="$T/gitfail:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "it names the step" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step source: git status failed" && [ ! -e "$M" ]'
+
+echo "managed-install stops when chown fails"
+fresh
+out=$(OUTERKIT_CHOWN=/usr/bin/false "$S" managed-install 2>&1) && code=0 || code=$?
+check "it names the step and writes no settings" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step owner: couldn.t set the owner" && [ ! -e "$MF" ]'
+
+echo "a failed rmdir is reported"
+fresh
+"$S" managed-install >/dev/null
+echo "// changed" >>"$REPO/agent-guard/guard.mjs"
+commit_repo
+mkdir -p "$T/fk2"
+printf '#!/bin/sh\ncase "$1" in *.agent-guard.new-*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$T/fk2/mv"
+printf '#!/bin/sh\nexit 1\n' >"$T/fk2/rmdir"
+chmod +x "$T/fk2/mv" "$T/fk2/rmdir"
+out=$(OUTERKIT_SYSTEM_PATH="$T/fk2:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install 2>&1) && code=0 || code=$?
+check "after putting the old copy back" '[ "$code" -ne 0 ] && echo "$out" | grep -q "step copy: couldn.t remove .*agent-guard.old-"'
+fresh
+"$S" managed-install >/dev/null
+out=$(OUTERKIT_SYSTEM_PATH="$T/fk2:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "on managed-settings.d" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step remove: couldn.t remove $M/managed-settings.d"'
+fresh
+"$S" managed-install >/dev/null
+mkdir -p "$T/fk3"
+printf '#!/bin/sh\ncase "$1" in *managed-settings.d) exec /bin/rmdir "$1" ;; esac\nexit 1\n' >"$T/fk3/rmdir"
+chmod +x "$T/fk3/rmdir"
+out=$(OUTERKIT_SYSTEM_PATH="$T/fk3:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-uninstall 2>&1) && code=0 || code=$?
+check "on the managed folder" '[ "$code" -ne 0 ] && echo "$out" | grep -qx "setup: step remove: couldn.t remove $M"'
+
+echo "managed-install removes its temp source folder"
+fresh
+mkdir -p "$T/mt"
+printf '#!/bin/sh\nd=$(/usr/bin/mktemp "$@") || exit 1\necho "$d" >>"%s"\necho "$d"\n' "$T/mktemp.log" >"$T/mt/mktemp"
+chmod +x "$T/mt/mktemp"
+mkdir -p "$T/caller-tmp"
+TMPDIR="$T/caller-tmp" OUTERKIT_SYSTEM_PATH="$T/mt:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install >/dev/null
+gone() { [ -s "$T/mktemp.log" ] && while IFS= read -r d; do [ ! -e "$d" ] || return 1; done <"$T/mktemp.log"; }
+check "on success" 'gone'
+check "and not in the caller's TMPDIR" '[ -z "$(ls -A "$T/caller-tmp")" ] && ! grep -q caller-tmp "$T/mktemp.log"'
+: >"$T/mktemp.log"
+echo "// local" >>"$REPO/agent-guard/guard.mjs"
+OUTERKIT_SYSTEM_PATH="$T/mt:/usr/bin:/bin:/usr/sbin:/sbin" "$S" managed-install >/dev/null 2>&1 && code=0 || code=$?
+check "on failure" '[ "$code" -ne 0 ] && gone'
+
+echo "managed-install runs git with a cleared environment"
+fresh
+mkdir -p "$T/other"
+git -C "$T/other" -c init.defaultBranch=main init -q
+mkdir -p "$T/other/agent-guard"
+echo other >"$T/other/agent-guard/guard.mjs"
+git -C "$T/other" add -A
+git -C "$T/other" -c user.name=test -c user.email=test@example.invalid commit -qm other
+out=$(GIT_DIR="$T/other/.git" GIT_WORK_TREE="$T/other" "$S" managed-install 2>&1) && code=0 || code=$?
+check "a GIT_DIR in the caller's environment is ignored" '[ "$code" -eq 0 ] && cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
+
+echo "managed-install reads git as the sudo caller"
+fresh
+mkdir -p "$T/fs"
+printf '#!/bin/sh\necho "$*" >>"%s"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' "$T/sudo.log" >"$T/fs/sudo"
+chmod +x "$T/fs/sudo"
+FS="$T/fs:/usr/bin:/bin:/usr/sbin:/sbin"
+for u in "" 0 abc; do
+  out=$(SUDO_UID=$u OUTERKIT_SUDO=1 OUTERKIT_SYSTEM_PATH="$FS" "$S" managed-install 2>&1) && code=0 || code=$?
+  check "SUDO_UID '$u' is refused" '[ "$code" -ne 0 ] && echo "$out" | grep -q "run it with sudo from your own account" && [ ! -e "$M" ] && [ ! -e "$T/sudo.log" ]'
+done
+SUDO_UID=$(id -u) OUTERKIT_SUDO=1 OUTERKIT_SYSTEM_PATH="$FS" "$S" managed-install >/dev/null
+check "git runs through sudo as that uid with a cleared environment" '[ "$(ours)" = 2 ] && [ -s "$T/sudo.log" ] && ! grep -v "^-n -u #$(id -u) -- env -i PATH=" "$T/sudo.log"'
+
+echo "the root check comes before anything runs"
+check "setup tests EUID before it sets PATH" '[ "$(grep -n "EUID" "$S" | head -1 | cut -d: -f1)" -lt "$(grep -n "PATH=" "$S" | head -1 | cut -d: -f1)" ]'
 
 echo "managed-install without root"
 fresh
