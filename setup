@@ -19,6 +19,7 @@ case "${1:-}" in
     else
       PATH=/usr/bin:/bin:/usr/sbin:/sbin
     fi
+    # Matters on Linux; macOS mktemp -d uses the caller's per-user temp folder and ignores TMPDIR.
     unset TMPDIR
     ;;
 esac
@@ -287,9 +288,12 @@ managed_entries() {
   printf '%s' "$entries"
 }
 
-# True when the managed copy has the bytes in SRCTMP, passes the safety check and run.sh is 755.
+# "path mode" for the copy: the modes install sets, so the user's hook can read and run it.
+copy_modes() { printf '%s\n' "$MGUARD 755" "$MGUARD/run.sh 755" "$MGUARD/guard.mjs 644"; }
+
+# True when the managed copy has the bytes in SRCTMP, passes the safety check and has the modes above.
 managed_copy_current() {
-  local f why
+  local f why l
   [ -d "$MGUARD" ] || return 1
   for f in $GUARD_FILES; do
     [ -e "$MGUARD/$f" ] || [ -L "$MGUARD/$f" ] || return 1
@@ -297,7 +301,9 @@ managed_copy_current() {
     [ -z "$why" ] || return 1
     cmp -s "$SRCTMP/$f" "$MGUARD/$f" || return 1
   done
-  [ "$(owner_mode "$MGUARD/run.sh")" = "$MOWNER 755" ]
+  while IFS= read -r l; do
+    [ "$(owner_mode "${l% *}")" = "$MOWNER ${l##* }" ] || return 1
+  done < <(copy_modes)
 }
 
 # jq: this setup's hook groups (any whose command names the managed copy), and a filter removing them.
@@ -479,7 +485,7 @@ guard_node() {
 }
 
 check_managed() {
-  local p why want have node fix="sudo /bin/bash $REPO/setup managed-install"
+  local p l why want have node fix="sudo /bin/bash $REPO/setup managed-install"
   if ! managed_paths; then
     echo "Managed guard"
     warn "the managed install supports macOS only"
@@ -525,6 +531,13 @@ check_managed() {
   if [ -f "$MGUARD/run.sh" ] && [ ! -x "$MGUARD/run.sh" ]; then
     problem "$MGUARD/run.sh is not executable, so each call gets an ask" "$fix"
   fi
+  while IFS= read -r l; do
+    p=${l% *}
+    if [ -e "$p" ] && [ ! -L "$p" ]; then
+      have=$(owner_mode "$p") || die "couldn't read the mode of $p"
+      [ "${have#* }" = "${l##* }" ] || problem "$p has mode ${have#* }, not ${l##* }" "$fix"
+    fi
+  done < <(copy_modes)
   node=$(guard_node)
   if [ -z "$node" ]; then
     warn "the guard finds no node, so each call gets its error answer"

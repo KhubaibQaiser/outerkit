@@ -386,7 +386,7 @@ OUTERKIT_CHOWN="$T/rec-chown" "$S" managed-install >/dev/null
 check "the new folders get it" 'grep -qx "0:0 $M" "$T/chown.log" && grep -qx "0:0 $M/managed-settings.d" "$T/chown.log"'
 check "the guard copy gets it, file by file" 'grep -q "^0:0 $M/.agent-guard.new-[^ /]* .*/run.sh .*/guard.mjs .*/installed-by-outerkit$" "$T/chown.log"'
 check "the drop-in file gets it" 'grep -q "^0:0 $M/managed-settings.d/.50-outerkit-agent-guard.json.tmp-" "$T/chown.log"'
-check "never recursively" '! grep -q -- "-R" "$T/chown.log"'
+check "never recursively" '! grep -qE -- "(^| )-R( |$)" "$T/chown.log"'
 echo '{}' >"$M/managed-settings.d/10-other.json"
 chmod 600 "$M/managed-settings.d/10-other.json"
 : >"$T/chown.log"
@@ -602,6 +602,16 @@ out=$("$S" doctor 2>&1) && code=0 || code=$?
 check "doctor fails on a run.sh that isn't executable" '[ "$code" -ne 0 ] && echo "$out" | grep -q "run.sh is not executable"'
 "$S" managed-install >/dev/null
 check "a re-run repairs run.sh" '[ "$(mode "$M/agent-guard/run.sh")" = 755 ] && "$S" doctor >/dev/null'
+chmod 600 "$M/agent-guard/guard.mjs"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on a guard.mjs others can't read" '[ "$code" -ne 0 ] && echo "$out" | grep -q "guard.mjs has mode 600, not 644"'
+"$S" managed-install >/dev/null
+check "a re-run repairs it" '[ "$(mode "$M/agent-guard/guard.mjs")" = 644 ] && "$S" doctor >/dev/null'
+chmod 700 "$M/agent-guard"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on a guard folder others can't enter" '[ "$code" -ne 0 ] && echo "$out" | grep -q "agent-guard has mode 700, not 755"'
+"$S" managed-install >/dev/null
+check "a re-run repairs the folder" '[ "$(mode "$M/agent-guard")" = 755 ] && "$S" doctor >/dev/null'
 
 echo "managed-install reads the hook entries from the commit"
 fresh
@@ -693,7 +703,21 @@ SUDO_UID=$(id -u) OUTERKIT_SUDO=1 OUTERKIT_SYSTEM_PATH="$FS" "$S" managed-instal
 check "git runs through sudo as that uid with a cleared environment" '[ "$(ours)" = 2 ] && [ -s "$T/sudo.log" ] && ! grep -v "^-n -u #$(id -u) -- env -i PATH=" "$T/sudo.log"'
 
 echo "the root check comes before anything runs"
-check "setup tests EUID before it sets PATH" '[ "$(grep -n "EUID" "$S" | head -1 | cut -d: -f1)" -lt "$(grep -n "PATH=" "$S" | head -1 | cut -d: -f1)" ]'
+# No match leaves a line number empty, which the check below reports as a failure.
+euid_line=$(grep -n '^if \[ "\$EUID" -eq 0 \]; then$' "$S" | head -1 | cut -d: -f1) || euid_line=""
+path_line=$(grep -n '^ *PATH=' "$S" | head -1 | cut -d: -f1) || path_line=""
+check "setup tests EUID before it sets PATH" '[ -n "$euid_line" ] && [ -n "$path_line" ] && [ "$euid_line" -lt "$path_line" ]'
+
+echo "the managed command is shown as sudo /bin/bash"
+check "setup starts with #!/bin/bash" '[ "$(head -1 "$S")" = "#!/bin/bash" ]'
+fresh
+"$S" install >/dev/null
+out=$("$S" doctor 2>&1) || : # only the hint matters
+check "doctor's install hint" 'echo "$out" | grep -q "To install: sudo /bin/bash $REPO/setup managed-install"'
+"$S" managed-install >/dev/null
+rm "$MF"
+out=$("$S" doctor 2>&1) || : # only the fix line matters
+check "doctor's fix hint" 'echo "$out" | grep -q "fix: sudo /bin/bash $REPO/setup managed-install"'
 
 echo "managed-install without root"
 fresh
@@ -703,7 +727,7 @@ if [ "$(id -u)" -eq 0 ]; then
 else
   out=$("$S" managed-install 2>&1) && code=0 || code=$?
   if [ "$(uname -s)" = Darwin ]; then
-    check "refuses and names sudo" '[ "$code" -ne 0 ] && echo "$out" | grep -q "needs root. Run: sudo "'
+    check "refuses and names sudo /bin/bash" '[ "$code" -ne 0 ] && echo "$out" | grep -q "needs root. Run: sudo /bin/bash $REPO/setup managed-install"'
   else
     check "refuses, macOS only" '[ "$code" -ne 0 ] && echo "$out" | grep -q "supports macOS only"'
   fi
