@@ -68,3 +68,72 @@ test('a bad cap exits non-zero and does not block', () => {
   assert.equal(r.status, 1);
   assert.equal(r.stdout, '');
 });
+
+const fenced = (n, body) => `${'`'.repeat(n)}\n${body}\n${'`'.repeat(n)}`;
+
+test('a 3-backtick block inside a 4-backtick block does not close it early', () => {
+  const inner = `${lines(20)}\n${fenced(3, 'x')}\n${lines(20)}`;
+  assert.equal(run(stop(`${lines(2)}\n${fenced(4, inner)}`)).stdout, '');
+});
+
+test('an unclosed fence counts the rest as prose', () => {
+  const r = run(stop(`${lines(2)}\n\`\`\`\n${lines(12)}`));
+  assert.equal(JSON.parse(r.stdout).decision, 'block');
+});
+
+test('blockquotes and numbered lists count', () => {
+  const q = Array.from({ length: 10 }, (_, i) => `> quote ${i}`).join('\n');
+  const n = Array.from({ length: 10 }, (_, i) => `${i + 1}. step`).join('\n');
+  assert.equal(JSON.parse(run(stop(q)).stdout).decision, 'block');
+  assert.equal(JSON.parse(run(stop(n)).stdout).decision, 'block');
+});
+
+test('an empty message passes', () => {
+  assert.equal(run(stop('')).stdout, '');
+});
+
+test('CRLF line endings are counted per line', () => {
+  assert.equal(JSON.parse(run(stop(lines(12).replace(/\n/g, '\r\n'))).stdout).decision, 'block');
+  assert.equal(run(stop(lines(5).replace(/\n/g, '\r\n'))).stdout, '');
+});
+
+test('exactly the cap passes, one over blocks', () => {
+  assert.equal(run(stop(lines(8))).stdout, '');
+  assert.equal(JSON.parse(run(stop(lines(9))).stdout).decision, 'block');
+});
+
+test('a long single line counts as ceil(length / 100) lines', () => {
+  assert.equal(run(stop('a'.repeat(800))).stdout, ''); // 8 lines
+  assert.equal(JSON.parse(run(stop('a'.repeat(801))).stdout).decision, 'block'); // 9 lines
+});
+
+test('"#1 failure" and "|x| is large" are prose, not heading or table', () => {
+  const text = Array.from({ length: 5 }, () => '#1 failure is X\n|x| is large').join('\n');
+  assert.equal(JSON.parse(run(stop(text)).stdout).decision, 'block');
+});
+
+test('stop_hook_active as a string is a malformed input: exit 1, no block', () => {
+  const r = run(stop(lines(30), { stop_hook_active: 'true' }));
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /stop_hook_active must be a boolean/);
+});
+
+test('JSON that is not an object exits 1 without blocking', () => {
+  for (const bad of ['null', '[]', '"x"', '3']) {
+    const r = run(bad);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /Stop input is not an object/);
+  }
+});
+
+test('a long reply that links a detail file is exempt', () => {
+  assert.equal(run(stop(`${lines(20)}\nFull detail: [report](/work/.agent-notes/report.md)`)).stdout, '');
+  assert.equal(run(stop(`${lines(20)}\n[report](notes/report.md)`)).stdout, '');
+});
+
+test('a long reply with only an http link or image still blocks', () => {
+  assert.equal(JSON.parse(run(stop(`${lines(20)}\nSee [docs](https://example.com/x)`)).stdout).decision, 'block');
+  assert.equal(JSON.parse(run(stop(`${lines(20)}\n![chart](chart.png)`)).stdout).decision, 'block');
+});

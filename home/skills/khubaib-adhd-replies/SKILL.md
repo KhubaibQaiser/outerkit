@@ -16,8 +16,17 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
 ## The rules
 
 1. Lead with the answer in one line.
-2. About 8 prose lines at most. Tables, code blocks, headings and link-only lines don't count.
-   A Stop hook checks this and blocks a longer reply. The cap is `KHUBAIB_REPLY_CAP` (default 8).
+2. About 8 prose lines at most. What counts and what doesn't:
+   - Counts: every non-blank line of text, including bullets, numbered lists, blockquotes and
+     HTML lines. A line over 100 characters counts as one line per 100 characters, rounded up.
+   - Doesn't count: fenced code blocks, headings (`#` to `######` then a space), table rows (a
+     line that starts and ends with `|`), and lines that hold only a link or an image. A fence
+     that never closes doesn't exempt what follows: those lines count.
+   - A Stop hook checks this. The cap is `KHUBAIB_REPLY_CAP` (default 8). The hook runs after the
+     reply is already shown, so a rewrite arrives after the long reply was displayed.
+   - Over the cap, rewrite once. The hook never blocks twice in a row.
+   - A reply that links a detail file (a markdown link to a file path, not an http link or an
+     image) is exempt, so a security finding or a failed-test report with its file never costs a retry.
 3. Add a visual when it fits, and only then. Pick the one that matches the content:
    - a table for comparisons and per-item status
    - a flow or milestone diagram for steps and order

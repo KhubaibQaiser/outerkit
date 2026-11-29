@@ -7,24 +7,52 @@ import { fileURLToPath } from 'node:url';
 export const DEFAULT_CAP = 8;
 
 const onlyLink = /^(!?\[[^\]]*\]\([^)]*\)|<?https?:\/\/\S+>?)$/;
+const LINE_WIDTH = 100;
+// A markdown link (not an image) to a file path: not http(s), mailto or a bare #anchor.
+const fileLink = /(?<!!)\[[^\]]*\]\((?!https?:|mailto:|#)[^)\s]+\)/;
 
-/** Count non-blank prose lines. Skips fenced code, headings, table rows and link-only or image-only lines. */
-export function countProseLines(text) {
-  let fence = null;
+function weight(line) {
+  return Math.ceil(line.length / LINE_WIDTH);
+}
+
+/**
+ * Count prose lines. A line over 100 characters counts as ceil(length / 100).
+ * Skipped: blank lines, headings (# to ######, then a space), table rows (start and end with |),
+ * link-only or image-only lines, and fenced code. A fence closes only on the same character, at
+ * least as long, with no info string. A fence that never closes counts its lines as prose.
+ * Also reports whether a prose line holds a markdown link to a file.
+ */
+export function analyze(text) {
+  let open = null; // { ch, len, lines: [] }
   let n = 0;
-  for (const raw of text.split('\n')) {
+  let fileLinked = false;
+  const prose = (line) => {
+    n += weight(line);
+    if (fileLink.test(line)) fileLinked = true;
+  };
+  for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    const m = line.match(/^(`{3,}|~{3,})/);
-    if (m) {
-      if (!fence) fence = m[1][0];
-      else if (m[1][0] === fence) fence = null;
+    const m = line.match(/^(`{3,}|~{3,})(.*)$/);
+    if (open) {
+      if (m && m[1][0] === open.ch && m[1].length >= open.len && m[2].trim() === '') open = null;
+      else open.lines.push(line);
       continue;
     }
-    if (fence || !line) continue;
-    if (line.startsWith('#') || line.startsWith('|') || onlyLink.test(line)) continue;
-    n++;
+    if (m) {
+      open = { ch: m[1][0], len: m[1].length, lines: [] };
+      continue;
+    }
+    if (!line) continue;
+    if (fileLink.test(line)) fileLinked = true;
+    if (/^#{1,6}\s/.test(line) || (line.length > 1 && line.startsWith('|') && line.endsWith('|')) || onlyLink.test(line)) continue;
+    prose(line);
   }
-  return n;
+  if (open) for (const l of open.lines) if (l) prose(l);
+  return { lines: n, fileLinked };
+}
+
+export function countProseLines(text) {
+  return analyze(text).lines;
 }
 
 export function capFromEnv(env) {
@@ -37,11 +65,16 @@ export function capFromEnv(env) {
 
 /** Returns the block reason, or null to allow the stop. */
 export function check(input, cap) {
-  if (input.stop_hook_active === true) return null; // already continuing because of a stop hook: never loop
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('Stop input is not an object');
+  if (input.stop_hook_active === true) return null; // already continuing because of a stop hook: one retry only, never loop
+  if (input.stop_hook_active !== undefined && input.stop_hook_active !== false) {
+    throw new Error(`stop_hook_active must be a boolean, got ${JSON.stringify(input.stop_hook_active)}`);
+  }
   if (typeof input.last_assistant_message !== 'string') throw new Error('Stop input has no last_assistant_message string');
-  const n = countProseLines(input.last_assistant_message);
-  if (n <= cap) return null;
-  return `Reply has ${n} prose lines, the cap is ${cap}. Cut it to ${cap} lines or fewer: answer first, a visual if one fits, and move the detail to a file the reply links to. Keep any failed test, skipped step, risk or security finding in the summary.`;
+  const { lines, fileLinked } = analyze(input.last_assistant_message);
+  if (lines <= cap) return null;
+  if (fileLinked) return null; // a reply that links a detail file already follows "summary first, detail in a file"
+  return `Reply has ${lines} prose lines, the cap is ${cap}. Cut it to ${cap} lines or fewer: answer first, a visual if one fits, and move the detail to a file the reply links to. Keep any failed test, skipped step, risk or security finding in the summary.`;
 }
 
 function main() {
