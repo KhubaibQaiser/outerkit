@@ -74,13 +74,18 @@ It copies `agent-guard/run.sh` and `guard.mjs` into
 into `managed-settings.d/50-outerkit-agent-guard.json` beside it. It never edits
 `managed-settings.json`. If its drop-in file already exists, it keeps every other key and hook in it
 and saves a timestamped `.bak` copy first. It stops, changing nothing, on a file that isn't valid
-JSON. Running it twice leaves one set of entries. If the root-owned copy goes missing, each call gets
-an "ask". A hook that crashes or times out blocks the call (`onFailure`, Claude Code 2.1.295 or later).
+JSON, and on an existing managed folder that is a link, has another owner or can be written by
+others. It copies only regular files that match the checked-out commit, and prints that commit;
+commit or stash a guard change first. Running it twice leaves one set of entries. If the root-owned
+copy goes missing, each call gets an "ask". A hook that crashes or times out blocks the call
+(`onFailure`, Claude Code 2.1.295 or later).
 
-After a change to `agent-guard/`, `doctor` reports the copy as stale. Run the same command again.
+After a change to `agent-guard/` or its hooks, `doctor` reports the managed install as stale. Run the
+same command again. `doctor` also names the `node` the guard starts and warns when this user can
+change it.
 `sudo ~/outerkit/setup managed-uninstall` removes the hook entries, the copy and any folder the
 install created that is now empty, and keeps the backups. Check the result in Claude Code with
-`/status`: the `Setting sources` line shows `Enterprise managed settings (drop-ins)`.
+`/status`: its `Setting sources` line should list managed settings.
 
 macOS only. Claude Code reads the same files from `/etc/claude-code/` on Linux and WSL and from
 `C:\Program Files\ClaudeCode\` on Windows; this setup doesn't write those. The user-level hooks

@@ -125,38 +125,101 @@ check_settings() {
 }
 
 # Managed guard: a root-owned copy of agent-guard, run by Claude Code's managed settings.
-# Design: docs/adr/0001-three-layer-install.md. OUTERKIT_MANAGED_DIR points it at another folder;
-# the tests use that to run everything without root.
+# Design: docs/adr/0001-three-layer-install.md. OUTERKIT_MANAGED_DIR points it at another folder
+# so the tests run without root. Only with it set do OUTERKIT_MANAGED_OWNER (expected owner uid),
+# OUTERKIT_SYSTEM_PATH (PATH for the managed commands) and OUTERKIT_CHOWN (stand-in for chown) apply.
 DROPIN=managed-settings.d/50-outerkit-agent-guard.json
+GUARD_FILES="run.sh guard.mjs"
 
-# Sets MDIR, MGUARD, MFILE, MMARK and MOWNER, or returns 1 on an OS this doesn't support.
+# Sets MDIR, MGUARD, MFILE, MMARK, MOWNER, MREAL, SYSPATH and CHOWN, or returns 1 on an
+# unsupported OS.
 managed_paths() {
   if [ -n "${OUTERKIT_MANAGED_DIR:-}" ]; then
     MDIR=$OUTERKIT_MANAGED_DIR
-    MOWNER=$(id -u)
+    MREAL=0
+    MOWNER=${OUTERKIT_MANAGED_OWNER:-$(id -u)}
+    SYSPATH=${OUTERKIT_SYSTEM_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}
+    CHOWN=${OUTERKIT_CHOWN:-}
   elif [ "$(uname -s)" = Darwin ]; then
     MDIR="/Library/Application Support/ClaudeCode"
+    MREAL=1
     MOWNER=0
+    SYSPATH=/usr/bin:/bin:/usr/sbin:/sbin
+    CHOWN=chown
   else
     return 1
   fi
+  case "$MOWNER" in '' | *[!0-9]*) die "OUTERKIT_MANAGED_OWNER must be a uid number" ;; esac
   MGUARD="$MDIR/agent-guard"
   MFILE="$MDIR/$DROPIN"
   MMARK="$MGUARD/installed-by-outerkit"
 }
 
+owner_mode() { if [ "$(uname -s)" = Darwin ]; then stat -f '%u %Lp' "$1"; else stat -c '%u %a' "$1"; fi; }
+
+# Prints why an existing path isn't safe to write through, or nothing when it is.
+# $2 is "dir" or "file".
+unsafe_path() {
+  local s uid mode
+  if [ -L "$1" ]; then echo "is a symbolic link"; return 0; fi
+  if [ "$2" = dir ] && [ ! -d "$1" ]; then echo "is not a directory"; return 0; fi
+  if [ "$2" = file ] && [ ! -f "$1" ]; then echo "is not a regular file"; return 0; fi
+  s=$(owner_mode "$1") || die "couldn't read the owner of $1"
+  read -r uid mode <<<"$s"
+  if [ "$uid" -ne "$MOWNER" ]; then echo "is owned by uid $uid, not $MOWNER"; return 0; fi
+  if ((8#$mode & 022)); then echo "is writable by group or others (mode $mode)"; fi
+}
+
 managed_start() {
+  local p why
   managed_paths || die "the managed install supports macOS only. Claude Code reads managed settings from /etc/claude-code on Linux and C:\\Program Files\\ClaudeCode on Windows; this setup doesn't write those."
   case "$MDIR" in
     *"'"*) die "the managed folder path can't contain a single quote: $MDIR" ;;
     /*) ;;
     *) die "the managed folder must be an absolute path: $MDIR" ;;
   esac
-  if [ "$(id -u)" -ne "$MOWNER" ]; then
+  if [ "$MREAL" -eq 1 ] && [ "$(id -u)" -ne 0 ]; then
     die "this writes to $MDIR, which needs root. Run: sudo $REPO/setup $1 (sudo asks for the password, this script never does)"
   fi
-  command -v jq >/dev/null || die "jq not found on root's PATH"
+  # Root doesn't run tools from the caller's PATH.
+  PATH=$SYSPATH
+  command -v jq >/dev/null || die "jq not found in $PATH"
   umask 022
+  for p in "$MDIR" "$MDIR/managed-settings.d"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then
+      why=$(unsafe_path "$p" dir) || exit 1 # unsafe_path printed why
+      [ -z "$why" ] || die "$p $why. Fix it first; nothing was changed."
+    fi
+  done
+  if [ -L "$MGUARD" ]; then die "$MGUARD is a symbolic link. Fix it first; nothing was changed."; fi
+  if [ -L "$MFILE" ] || { [ -e "$MFILE" ] && [ ! -f "$MFILE" ]; }; then
+    die "$MFILE is not a regular file. Fix it first; nothing was changed."
+  fi
+}
+
+# Refuses to copy anything but committed, regular files, and says which commit it installs.
+managed_source() {
+  local f head state
+  [ ! -L "$REPO/agent-guard" ] || die "step source: $REPO/agent-guard is a symbolic link"
+  for f in $GUARD_FILES; do
+    if [ -L "$REPO/agent-guard/$f" ] || [ ! -f "$REPO/agent-guard/$f" ]; then
+      die "step source: agent-guard/$f is not a regular file"
+    fi
+  done
+  # The repo belongs to the caller, not root, so name it as a safe directory for this read.
+  command -v git >/dev/null || die "git not found in $PATH"
+  repo_git() { git -c safe.directory="$REPO" -C "$REPO" "$@"; }
+  head=$(repo_git rev-parse HEAD) || die "step source: $REPO is not a git checkout with a commit"
+  for f in $GUARD_FILES; do
+    repo_git ls-files --error-unmatch "agent-guard/$f" >/dev/null 2>&1 ||
+      die "step source: agent-guard/$f is not committed. Commit it, then run this again."
+  done
+  # shellcheck disable=SC2086 # the file list splits on purpose
+  if ! repo_git diff --quiet HEAD -- $(for f in $GUARD_FILES; do echo "agent-guard/$f"; done); then
+    die "step source: agent-guard/ differs from commit $head. Commit or stash the change, then run this again."
+  fi
+  if [ -z "$(repo_git status --porcelain)" ]; then state=clean; else state="has other uncommitted changes"; fi
+  echo "installing agent-guard from commit $head (working tree $state)"
 }
 
 # The hook command. If the root-owned copy is missing, the call gets "ask", as for any guard error.
@@ -164,9 +227,22 @@ managed_command() {
   printf '%s' "g='$MGUARD/run.sh'; if [ -x \"\$g\" ]; then exec \"\$g\" --tool claude; fi; echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"agent-guard: the managed copy is missing, run sudo ./setup managed-install in outerkit\"}}'"
 }
 
-# jq filter that removes this setup's hook entries (any command naming the managed copy).
+# The hook entries this version writes: home/settings.json's agent-guard matchers and timeouts.
+managed_entries() {
+  local entries
+  entries=$(jq --arg cmd "$(managed_command)" '[.hooks.PreToolUse[]?
+    | select(any(.hooks[]?; (.command // "") | contains(".agent-guard/run.sh")))
+    | {matcher, hooks: [{type: "command", command: $cmd, timeout: .hooks[0].timeout, onFailure: "block"}]}]' \
+    "$REPO/home/settings.json") || die "step entries: couldn't read home/settings.json"
+  [ "$entries" != "[]" ] || die "step entries: home/settings.json has no agent-guard hooks to copy"
+  printf '%s' "$entries"
+}
+
+# jq: this setup's hook groups (any whose command names the managed copy), and a filter removing them.
 # shellcheck disable=SC2016 # $guard is a jq variable, not a shell one
-JQ_STRIP='def ours: (.command? // "") | contains($guard);
+JQ_OURS='def ours: (.command? // "") | contains($guard);'
+# shellcheck disable=SC2016
+JQ_STRIP="$JQ_OURS"'
   if (.hooks.PreToolUse | type) == "array" then
     .hooks.PreToolUse |= map(if (.hooks | type) == "array" and any(.hooks[]; ours)
       then (.hooks |= map(select(ours | not))) | select(.hooks | length > 0) else . end)
@@ -179,12 +255,16 @@ managed_current() {
   [ -e "$MFILE" ] || { echo '{}'; return 0; }
   jq -e 'type == "object"' "$MFILE" >/dev/null 2>&1 ||
     die "$MFILE is not a JSON object. Claude Code won't start with it either. Fix or move it, then run this again; nothing was changed."
-  jq -e '(.hooks == null or (.hooks | type) == "object") and (.hooks.PreToolUse == null or (.hooks.PreToolUse | type) == "array")' "$MFILE" >/dev/null ||
+  jq -e '(.hooks == null or (.hooks | type) == "object") and (.hooks.PreToolUse == null or (.hooks.PreToolUse | type) == "array")
+    and all(.hooks.PreToolUse[]?; type == "object" and (.hooks == null or (.hooks | type) == "array"))' "$MFILE" >/dev/null ||
     die "$MFILE has a hooks block this setup can't merge into. Nothing was changed."
+  jq -e 'all(.hooks.PreToolUse[]?.hooks[]?; type == "object" and (.command == null or (.command | type) == "string"))' "$MFILE" >/dev/null ||
+    die "$MFILE has a PreToolUse hook whose command is not a string. Fix it first; nothing was changed."
   cat "$MFILE"
 }
 
-own() { if [ "$MOWNER" -eq 0 ]; then chown -R 0:0 "$@"; fi; }
+# chown 0:0 on exactly the paths given, never recursively.
+own() { if [ -n "$CHOWN" ]; then "$CHOWN" 0:0 "$@" || die "step owner: couldn't set the owner of $*"; fi; }
 
 # Writes JSON to MFILE through a temp file. Keeps a timestamped copy of any file it replaces.
 managed_write() {
@@ -207,41 +287,42 @@ managed_write() {
   echo "wrote $MFILE"
 }
 
-# Records what install created, so remove takes away only that. Kept from the first install.
-managed_marker() {
-  if [ -f "$MMARK" ]; then
-    grep '^created ' "$MMARK" || [ $? -eq 1 ] # 1 = no lines: the first install created nothing
-    return 0
-  fi
-  [ -e "$MDIR" ] || echo "created ."
-  [ -e "$MDIR/managed-settings.d" ] || echo "created managed-settings.d"
-  [ -e "$MFILE" ] || echo "created $DROPIN"
+# Prints the "created" lines of the marker. Stops if it exists but can't be read.
+marker_lines() {
+  [ -f "$MMARK" ] || return 0
+  grep '^created ' "$MMARK" || [ $? -eq 1 ] || die "step marker: couldn't read $MMARK"
 }
 
 cmd_managed_install() {
-  local entries json marker new old
+  local entries cur json marker new old made_root=0 made_dropins=0 f
   managed_start managed-install
   if [ -e "$MGUARD" ] && [ ! -f "$MMARK" ]; then
     die "$MGUARD exists and wasn't made by this setup. Move it away first; nothing was changed."
   fi
-  entries=$(jq --arg cmd "$(managed_command)" '[.hooks.PreToolUse[]?
-    | select(any(.hooks[]?; (.command // "") | contains(".agent-guard/run.sh")))
-    | {matcher, hooks: [{type: "command", command: $cmd, timeout: .hooks[0].timeout, onFailure: "block"}]}]' \
-    "$REPO/home/settings.json") || die "step entries: couldn't read home/settings.json"
-  [ "$entries" != "[]" ] || die "step entries: home/settings.json has no agent-guard hooks to copy"
-  json=$(managed_current | jq --arg guard "$MGUARD/run.sh" --argjson ours "$entries" \
-    "$JQ_STRIP | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + \$ours)") || die "step merge: jq failed"
-  marker=$(managed_marker)
+  managed_source
+  entries=$(managed_entries) || exit 1 # managed_entries printed why
+  cur=$(managed_current) || exit 1     # managed_current printed why
+  json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" --argjson ours "$entries" \
+    "$JQ_STRIP | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + \$ours)") ||
+    die "step merge: couldn't merge the hook entries into $MFILE. Nothing was changed."
+  # What install created, kept from the first install so remove takes away only that.
+  if [ -f "$MMARK" ]; then
+    marker=$(marker_lines) || exit 1 # marker_lines printed why
+  else
+    marker=$(
+      [ -e "$MDIR" ] || echo "created ."
+      [ -e "$MDIR/managed-settings.d" ] || echo "created managed-settings.d"
+      [ -e "$MFILE" ] || echo "created $DROPIN"
+    )
+  fi
 
   # 1. The folders, then the guard copy, so the settings never point at a missing script.
+  # Owner and mode go only on what this run creates.
+  [ -e "$MDIR" ] || made_root=1
+  [ -e "$MDIR/managed-settings.d" ] || made_dropins=1
   mkdir -p "$MDIR/managed-settings.d" || die "step folders: couldn't create $MDIR/managed-settings.d"
-  if echo "$marker" | grep -qx 'created \.'; then
-    chmod 755 "$MDIR" "$MDIR/managed-settings.d"
-    own "$MDIR"
-  elif echo "$marker" | grep -qx 'created managed-settings.d'; then
-    chmod 755 "$MDIR/managed-settings.d"
-    own "$MDIR/managed-settings.d"
-  fi
+  if [ "$made_root" -eq 1 ]; then chmod 755 "$MDIR" && own "$MDIR"; fi
+  if [ "$made_dropins" -eq 1 ]; then chmod 755 "$MDIR/managed-settings.d" && own "$MDIR/managed-settings.d"; fi
   if [ -d "$MGUARD" ] && cmp -s "$REPO/agent-guard/run.sh" "$MGUARD/run.sh" &&
     cmp -s "$REPO/agent-guard/guard.mjs" "$MGUARD/guard.mjs"; then
     echo "guard copy already up to date"
@@ -249,13 +330,22 @@ cmd_managed_install() {
     new="$MDIR/.agent-guard.new-$$"
     old="$MDIR/.agent-guard.old-$$"
     mkdir "$new" || die "step copy: couldn't create $new"
-    cp "$REPO/agent-guard/run.sh" "$REPO/agent-guard/guard.mjs" "$new/" || die "step copy: couldn't copy the guard"
-    printf '%s\n' "$marker" >"$new/installed-by-outerkit"
+    for f in $GUARD_FILES; do
+      cp "$REPO/agent-guard/$f" "$new/$f" || die "step copy: couldn't copy agent-guard/$f"
+    done
+    printf '%s\n' "$marker" >"$new/installed-by-outerkit" || die "step copy: couldn't write the marker"
     chmod 755 "$new" "$new/run.sh"
     chmod 644 "$new/guard.mjs" "$new/installed-by-outerkit"
-    own "$new"
+    own "$new" "$new/run.sh" "$new/guard.mjs" "$new/installed-by-outerkit"
     if [ -e "$MGUARD" ]; then mv "$MGUARD" "$old" || die "step copy: couldn't move the old copy aside"; fi
-    mv "$new" "$MGUARD" || die "step copy: couldn't move $new to $MGUARD"
+    if ! mv "$new" "$MGUARD"; then
+      rm -rf "$new"
+      if [ -e "$old" ]; then
+        mv "$old" "$MGUARD" || die "step copy: couldn't move the new copy into place, and couldn't put the old one back from $old"
+        die "step copy: couldn't move the new copy into place. The old copy is back in $MGUARD; nothing else changed."
+      fi
+      die "step copy: couldn't move the new copy to $MGUARD"
+    fi
     if [ -e "$old" ]; then rm -rf "$old"; fi
     echo "copied the guard to $MGUARD"
   fi
@@ -266,7 +356,7 @@ cmd_managed_install() {
 }
 
 cmd_managed_uninstall() {
-  local json
+  local cur json made=""
   managed_start managed-uninstall
   if [ ! -e "$MFILE" ] && [ ! -e "$MGUARD" ]; then
     echo "the managed guard isn't installed, nothing to remove"
@@ -275,10 +365,13 @@ cmd_managed_uninstall() {
   if [ -e "$MGUARD" ] && [ ! -f "$MMARK" ]; then
     die "$MGUARD wasn't made by this setup, so it is left alone. Nothing was changed."
   fi
+  made=$(marker_lines) || exit 1 # marker_lines printed why
   # 1. The hook entries first, so no setting points at a removed script.
   if [ -e "$MFILE" ]; then
-    json=$(managed_current | jq --arg guard "$MGUARD/run.sh" "$JQ_STRIP") || die "step merge: jq failed"
-    if [ "$json" = "{}" ] && [ -f "$MMARK" ] && grep -qx "created $DROPIN" "$MMARK"; then
+    cur=$(managed_current) || exit 1 # managed_current printed why
+    json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" "$JQ_STRIP") ||
+      die "step merge: couldn't remove the hook entries from $MFILE. Nothing was changed."
+    if [ "$json" = "{}" ] && echo "$made" | grep -qx "created $DROPIN"; then
       rm "$MFILE"
       echo "removed $MFILE"
     else
@@ -287,26 +380,33 @@ cmd_managed_uninstall() {
   fi
   # 2. The guard copy, then any folder install created that is now empty.
   if [ -e "$MGUARD" ]; then
-    local made
-    made=$(grep '^created ' "$MMARK" || [ $? -eq 1 ]) || die "step remove: couldn't read $MMARK"
     rm -rf "$MGUARD"
     echo "removed $MGUARD"
-    if echo "$made" | grep -qx 'created managed-settings.d' && [ -z "$(ls -A "$MDIR/managed-settings.d")" ]; then
-      rmdir "$MDIR/managed-settings.d"
-      echo "removed $MDIR/managed-settings.d"
-    fi
-    if echo "$made" | grep -qx 'created \.' && [ -z "$(ls -A "$MDIR")" ]; then
-      rmdir "$MDIR"
-      echo "removed $MDIR"
-    fi
+  fi
+  if echo "$made" | grep -qx 'created managed-settings.d' && [ -z "$(ls -A "$MDIR/managed-settings.d")" ]; then
+    rmdir "$MDIR/managed-settings.d"
+    echo "removed $MDIR/managed-settings.d"
+  fi
+  if echo "$made" | grep -qx 'created \.' && [ -z "$(ls -A "$MDIR")" ]; then
+    rmdir "$MDIR"
+    echo "removed $MDIR"
   fi
   echo "Backups, if any, stay in $MDIR/managed-settings.d."
 }
 
-owner_mode() { if [ "$(uname -s)" = Darwin ]; then stat -f '%u %Lp' "$1"; else stat -c '%u %a' "$1"; fi; }
+# The node run.sh would start, found the same way run.sh finds it.
+guard_node() {
+  local n
+  # nvm version folders are plain names like v24.11.1, so ls is safe.
+  # shellcheck disable=SC2012
+  for n in "$(command -v node 2>/dev/null)" /opt/homebrew/bin/node /usr/local/bin/node \
+    "$(ls -d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | tail -1)"; do
+    if [ -n "$n" ] && [ -x "$n" ]; then echo "$n"; return 0; fi
+  done
+}
 
 check_managed() {
-  local p uid mode n stat
+  local p why want have node
   echo "Managed guard"
   if ! managed_paths; then
     warn "the managed install supports macOS only"
@@ -316,30 +416,46 @@ check_managed() {
     warn "not installed. To install: sudo $REPO/setup managed-install"
     return 0
   fi
+  want=$(managed_entries | jq -S .) || return 1
   if [ ! -e "$MFILE" ]; then
     problem "$MFILE is missing" "sudo $REPO/setup managed-install"
-  elif ! n=$(jq --arg guard "$MGUARD/run.sh" '[.hooks.PreToolUse[]? | select(any(.hooks[]?; (.command // "") | contains($guard)))] | length' "$MFILE" 2>/dev/null); then
-    problem "$MFILE is not valid settings JSON, Claude Code won't start" "jq . '$MFILE', then sudo $REPO/setup managed-install"
-  elif [ "$n" -gt 0 ]; then
-    good "managed settings run the guard ($n hook entries)"
-  else
+  elif ! have=$(jq -S --arg guard "$MGUARD/run.sh" "$JQ_OURS"'
+      [.hooks.PreToolUse[]? | select(type == "object" and any(.hooks[]?; ours))]' "$MFILE" 2>/dev/null); then
+    problem "$MFILE is not valid settings JSON or has a hook command that isn't a string" "jq . '$MFILE', then sudo $REPO/setup managed-install"
+  elif [ "$have" = "[]" ]; then
     problem "$MFILE has no agent-guard hook entries" "sudo $REPO/setup managed-install"
+  elif [ "$have" != "$want" ]; then
+    problem "the managed hook entries differ from what this version writes (stale)" "sudo $REPO/setup managed-install"
+  else
+    good "managed settings run the guard ($(echo "$want" | jq length) hook entries)"
   fi
-  for p in run.sh guard.mjs; do
+  for p in $GUARD_FILES; do
     if cmp -s "$REPO/agent-guard/$p" "$MGUARD/$p"; then
       good "managed copy of $p matches the repo"
     else
       problem "managed copy of $p differs from the repo or is missing" "sudo $REPO/setup managed-install"
     fi
   done
-  for p in "$MDIR" "$MDIR/managed-settings.d" "$MFILE" "$MGUARD" "$MGUARD/run.sh" "$MGUARD/guard.mjs"; do
-    [ -e "$p" ] || continue # a missing file is reported above
-    stat=$(owner_mode "$p") || die "couldn't read the owner of $p"
-    read -r uid mode <<<"$stat"
-    if [ -L "$p" ] || [ "$uid" -ne "$MOWNER" ] || (( 8#$mode & 022 )); then
-      problem "$p should be owned by uid $MOWNER, not a link, writable only by its owner (is uid $uid, mode $mode)" "sudo $REPO/setup managed-install"
+  for p in "$MDIR" "$MDIR/managed-settings.d" "$MGUARD"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then
+      why=$(unsafe_path "$p" dir) || exit 1 # unsafe_path printed why
+      [ -z "$why" ] || problem "$p $why" "sudo $REPO/setup managed-install"
     fi
   done
+  for p in "$MFILE" "$MGUARD/run.sh" "$MGUARD/guard.mjs"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then
+      why=$(unsafe_path "$p" file) || exit 1 # unsafe_path printed why
+      [ -z "$why" ] || problem "$p $why" "sudo $REPO/setup managed-install"
+    fi
+  done
+  node=$(guard_node)
+  if [ -z "$node" ]; then
+    warn "the guard finds no node, so each call gets its error answer"
+  elif [ -w "$node" ] || [ -w "$(dirname "$node")" ]; then
+    warn "the guard runs node at $node, which this user can change"
+  else
+    good "the guard runs node at $node"
+  fi
 }
 
 cmd_doctor() {
