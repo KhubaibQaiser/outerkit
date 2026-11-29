@@ -1,7 +1,7 @@
 // Tests for the reply-length Stop hook. Run: node --test home/skills/khubaib-adhd-replies/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('./reply-length.mjs', import.meta.url));
 const lines = (n) => Array.from({ length: n }, (_, i) => `Line ${i + 1} of prose.`).join('\n');
 
-function run(payload, env = {}) {
+function run(payload, env = {}, spawnCwd) {
   const input = typeof payload === 'string' ? payload : JSON.stringify(payload);
-  return spawnSync(process.execPath, [script], { input, encoding: 'utf8', env: { ...process.env, KHUBAIB_REPLY_CAP: '', ...env } });
+  return spawnSync(process.execPath, [script], { input, encoding: 'utf8', cwd: spawnCwd, env: { ...process.env, KHUBAIB_REPLY_CAP: '', ...env } });
 }
 const stop = (msg, extra = {}) => ({ hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: msg, ...extra });
 
@@ -154,6 +154,7 @@ function withDir(fn) {
   const dir = mkdtempSync(join(tmpdir(), 'rl-'));
   try {
     writeFileSync(join(dir, 'report.md'), 'detail');
+    writeFileSync(join(dir, 'my report.md'), 'detail');
     fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -162,20 +163,94 @@ function withDir(fn) {
 const blocks = (r) => r.stdout !== '' && JSON.parse(r.stdout).decision === 'block';
 const longWith = (link) => stop(`${lines(20)}\n${link}`);
 
-test('a link to an existing file exempts, absolute or relative to cwd', () => {
+test('a link to an existing file inside cwd exempts', () => {
   withDir((dir) => {
-    assert.equal(run(longWith(`Detail: [report](${join(dir, 'report.md')})`)).stdout, '');
-    assert.equal(run({ ...longWith('Detail: [report](report.md)'), cwd: dir }).stdout, '');
-    assert.equal(run({ ...longWith('[report](report.md:12#top)'), cwd: dir }).stdout, '');
-    assert.equal(run(longWith(`[report](file://${join(dir, 'report.md')})`)).stdout, '');
+    const ok = (link) => assert.equal(run({ ...longWith(link), cwd: dir }).stdout, '', link);
+    ok(`Detail: [report](${join(dir, 'report.md')})`);
+    ok('Detail: [report](report.md)');
+    ok('[report](report.md:12#top)');
+    ok(`[report](file://${join(dir, 'report.md')})`);
+    ok('[report](report.md "the report")');
+    ok('[report](<my report.md>)');
+    ok('[report](my%20report.md)');
+    ok('[report](sub/../report.md)');
   });
+});
+
+test('a file outside cwd, or reached with .. out of it, does not exempt', () => {
+  withDir((dir) => {
+    const sub = join(dir, 'sub');
+    mkdirSync(sub);
+    assert.ok(blocks(run({ ...longWith(`[x](${join(dir, 'report.md')})`), cwd: sub })));
+    assert.ok(blocks(run({ ...longWith('[x](../report.md)'), cwd: sub })));
+    assert.ok(blocks(run({ ...longWith('[x](../sub/inside.md)'), cwd: sub }))); // inside.md missing
+    writeFileSync(join(sub, 'inside.md'), 'x');
+    assert.equal(run({ ...longWith('[x](../sub/inside.md)'), cwd: sub }).stdout, '');
+  });
+});
+
+test('a symlink inside cwd that points outside does not exempt', () => {
+  withDir((dir) => {
+    const sub = join(dir, 'sub');
+    mkdirSync(sub);
+    symlinkSync(join(dir, 'report.md'), join(sub, 'link.md'));
+    assert.ok(blocks(run({ ...longWith('[x](link.md)'), cwd: sub })));
+  });
+});
+
+test('no cwd means no exemption, even for an absolute path', () => {
+  withDir((dir) => assert.ok(blocks(run(longWith(`[x](${join(dir, 'report.md')})`)))));
+});
+
+test('a leading // does not exempt even when the path is a real file in cwd', () => {
+  withDir((dir) => assert.ok(blocks(run({ ...longWith(`[x](/${join(dir, 'report.md')})`), cwd: dir }))));
+});
+
+test('a non-file scheme does not exempt even when a file of that name exists', () => {
+  withDir((dir) => {
+    writeFileSync(join(dir, 'ftp:report.md'), 'x');
+    assert.ok(blocks(run({ ...longWith('[x](ftp:report.md)'), cwd: dir })));
+  });
+});
+
+test('a relative cwd does not exempt even when it resolves from the process directory', () => {
+  withDir((dir) => {
+    mkdirSync(join(dir, 'sub'));
+    writeFileSync(join(dir, 'sub', 'report.md'), 'x');
+    assert.ok(blocks(run({ ...longWith('[x](report.md)'), cwd: 'sub' }, {}, dir)));
+  });
+});
+
+test('a closing fence with an info string does not close the block', () => {
+  const body = `${lines(2)}\n\`\`\`js\n${lines(20)}`;
+  assert.equal(run(stop(`${lines(2)}\n${fenced(3, body)}\n${lines(2)}`)).stdout, '');
+});
+
+test('one bad link target does not stop a later valid one', () => {
+  withDir((dir) => {
+    for (const bad of ['a'.repeat(300) + '.md', 'x\u0000y.md', '%E0%A4%A.md']) {
+      assert.equal(run({ ...longWith(`[bad](${bad}) [ok](report.md)`), cwd: dir }).stdout, '', bad.slice(0, 12));
+    }
+  });
+});
+
+test('headings and table rows over 100 characters count, at 100 they are free; link-only lines at 200', () => {
+  const rows = (len) => Array.from({ length: 5 }, () => `|${'a'.repeat(len - 2)}|`).join('\n');
+  const heads = (len) => Array.from({ length: 5 }, () => `# ${'a'.repeat(len - 2)}`).join('\n');
+  const links = (len) => Array.from({ length: 5 }, () => `[${'a'.repeat(len - 9)}](x.png)`).join('\n');
+  for (const f of [rows, heads]) {
+    assert.equal(run(stop(f(100))).stdout, '');
+    assert.ok(blocks(run(stop(f(101)))));
+  }
+  assert.equal(run(stop(links(200))).stdout, '');
+  assert.ok(blocks(run(stop(links(201)))));
 });
 
 test('a missing file, a directory, a bare name or a relative path with no cwd does not exempt', () => {
   withDir((dir) => {
     assert.ok(blocks(run({ ...longWith('[x](nope.md)'), cwd: dir })));
-    assert.ok(blocks(run(longWith(`[x](${join(dir, 'nope.md')})`))));
-    assert.ok(blocks(run(longWith(`[x](${dir})`))));
+    assert.ok(blocks(run({ ...longWith(`[x](${join(dir, 'nope.md')})`), cwd: dir })));
+    assert.ok(blocks(run({ ...longWith(`[x](${dir})`), cwd: dir })));
     assert.ok(blocks(run(longWith('[x](report.md)')))); // relative, no cwd
     assert.ok(blocks(run({ ...longWith('[x](report.md)'), cwd: 'relative/dir' })));
   });
@@ -192,6 +267,26 @@ test('other schemes, //host and http links do not exempt', () => {
 
 test('a link inside an inline code span does not exempt', () => {
   withDir((dir) => {
-    assert.ok(blocks(run(longWith(`See \`[r](${join(dir, 'report.md')})\``))));
+    assert.ok(blocks(run({ ...longWith(`See \`[r](${join(dir, 'report.md')})\``), cwd: dir })));
+  });
+});
+
+test('an unexpected filesystem error exits 1 naming the target, but only after the other targets were tried', { skip: process.getuid?.() === 0 }, () => {
+  withDir((dir) => {
+    const locked = join(dir, 'locked');
+    mkdirSync(locked);
+    writeFileSync(join(locked, 'x.md'), 'x');
+    chmodSync(locked, 0o000);
+    try {
+      const alone = run({ ...longWith('[x](locked/x.md)'), cwd: dir });
+      assert.equal(alone.status, 1);
+      assert.equal(alone.stdout, '');
+      assert.match(alone.stderr, /cannot check link target "locked\/x\.md"/);
+      const both = run({ ...longWith('[x](locked/x.md) [ok](report.md)'), cwd: dir });
+      assert.equal(both.status, 0);
+      assert.equal(both.stdout, '');
+    } finally {
+      chmodSync(locked, 0o755);
+    }
   });
 });

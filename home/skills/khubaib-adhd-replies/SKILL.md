@@ -19,9 +19,9 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
 2. About 8 prose lines at most. What counts and what doesn't:
    - Counts: every non-blank line of text, including bullets, numbered lists, blockquotes and
      HTML lines. A line over 100 characters counts as one line per 100 characters, rounded up.
-   - Doesn't count: fenced code blocks, headings (`#` to `######` then a space), table rows (a
-     line that starts and ends with `|`), and lines that hold only a link or an image. Such a
-     line over 200 characters does count, as one line per 100 characters. A fence that never
+   - Doesn't count: fenced code blocks, headings (`#` to `######` then a space) and table rows (a
+     line that starts and ends with `|`) up to 100 characters, and lines that hold only a link or
+     an image up to 200. Longer ones count, as one line per 100 characters. A fence that never
      closes doesn't exempt what follows: those lines count.
    - A Stop hook checks this. The cap is `KHUBAIB_REPLY_CAP` (default 8). The hook runs after the
      reply is already shown, so a rewrite arrives after the long reply was displayed.
@@ -29,8 +29,9 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
    - A reply that links a detail file that exists is exempt, so a security finding or a
      failed-test report with its file never costs a retry. The link is a markdown link to a file
      path (or a `file:` link), not an http link, other scheme or image, and not inside a code span.
-     A relative path is resolved against the hook's `cwd`. A `:line` or `#anchor` suffix is ignored.
-     A missing file doesn't exempt.
+     A title, an angle-bracket target and `%20` escapes work. A `:line` or `#anchor` suffix is
+     ignored. The file must exist and, after symlinks, sit inside the hook's `cwd`; relative paths
+     resolve against it. With no absolute `cwd` nothing exempts. A missing file doesn't exempt.
 3. Add a visual when it fits, and only then. Pick the one that matches the content:
    - a table for comparisons and per-item status
    - a flow or milestone diagram for steps and order
@@ -59,3 +60,9 @@ not a reason to hide them. They go in the summary lines.
 > | Live run | not done |
 >
 > Run the live check now, or ship as is? I recommend the live check, because the migration can't be undone.
+
+## Known limits
+
+- Prose inside a fenced block is not counted.
+- Short table rows and headings are not counted.
+- Windows drive paths and `file://localhost/` targets are not recognised.

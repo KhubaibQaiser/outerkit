@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Stop hook: blocks a reply with more prose lines than the cap (default 8).
 // Input fields (Claude Code hooks reference, Stop): stop_hook_active, last_assistant_message.
-import { statSync, readFileSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_CAP = 8;
 
 const onlyLink = /^(!?\[[^\]]*\]\([^)]*\)|<?https?:\/\/\S+>?)$/;
 const LINE_WIDTH = 100;
-// A markdown link (not an image); group 1 is the target.
-const linkRe = /(?<!!)\[[^\]]*\]\(([^)\s]+)\)/g;
+// A markdown link (not an image): the target is group 1 (angle-bracket form, may hold spaces) or group 2,
+// optionally followed by a "title".
+const linkRe = /(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\)/g;
 const codeSpan = /(`+)[^`]*?\1/g;
-const LONG_SKIPPED = 200;
+const LONG_LINK_ONLY = 200; // link-only lines are free up to this; headings and table rows up to LINE_WIDTH
 
 function weight(line) {
   return Math.ceil(line.length / LINE_WIDTH);
@@ -21,8 +22,8 @@ function weight(line) {
 /**
  * Count prose lines. A line over 100 characters counts as ceil(length / 100).
  * Skipped: blank lines, headings (# to ######, then a space), table rows (start and end with |),
- * link-only or image-only lines, and fenced code. A skipped line over 200 characters still counts
- * as ceil(length / 100). A fence closes only on the same character, at least as long, with no info
+ * link-only or image-only lines, and fenced code. A heading or table row over 100 characters, or a
+ * link-only line over 200, still counts as ceil(length / 100). A fence closes only on the same character, at least as long, with no info
  * string; a backtick fence's info string cannot hold a backtick. A fence that never closes counts
  * its lines as prose. Also returns the link targets found outside code spans.
  */
@@ -31,7 +32,7 @@ export function analyze(text) {
   let n = 0;
   const targets = [];
   const scan = (line) => {
-    for (const m of line.replace(codeSpan, '').matchAll(linkRe)) targets.push(m[1]);
+    for (const m of line.replace(codeSpan, '').matchAll(linkRe)) targets.push(m[1] ?? m[2]);
   };
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -47,9 +48,10 @@ export function analyze(text) {
     }
     if (!line) continue;
     scan(line);
-    const skipped = /^#{1,6}\s/.test(line) || (line.length > 1 && line.startsWith('|') && line.endsWith('|')) || onlyLink.test(line);
-    if (!skipped) n += weight(line);
-    else if (line.length > LONG_SKIPPED) n += weight(line);
+    const heading = /^#{1,6}\s/.test(line) || (line.length > 1 && line.startsWith('|') && line.endsWith('|'));
+    const linkOnly = onlyLink.test(line);
+    const free = heading ? line.length <= LINE_WIDTH : linkOnly ? line.length <= LONG_LINK_ONLY : false;
+    if (!free) n += weight(line);
   }
   if (open) {
     for (const l of open.lines) {
@@ -61,9 +63,16 @@ export function analyze(text) {
   return { lines: n, targets };
 }
 
-/** True if a link target names an existing file. Missing file: false. Any other fs error throws. */
+// ENOENT, ENOTDIR and ENAMETOOLONG all mean no such file can exist at that path; ERR_INVALID_ARG_VALUE is
+// Node's code for a path it can't use (a NUL byte). None of them says anything about the other targets.
+const NOT_A_FILE = new Set(['ENOENT', 'ENOTDIR', 'ENAMETOOLONG', 'ERR_INVALID_ARG_VALUE']);
+
+/**
+ * True if a link target names an existing file inside cwd (symlinks followed). Relative paths resolve
+ * against cwd; with no absolute cwd nothing exempts. Not-a-file errors return false; others throw.
+ */
 export function linksExistingFile(target, cwd) {
-  if (target.startsWith('//')) return false;
+  if (target.startsWith('//') || typeof cwd !== 'string' || !isAbsolute(cwd)) return false;
   let path = target;
   const scheme = path.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):(?!\d+([:#]|$))/); // not 'name.md:12'
   if (scheme) {
@@ -71,17 +80,36 @@ export function linksExistingFile(target, cwd) {
     path = path.replace(/^file:(\/\/)?/i, '');
   }
   path = path.replace(/#.*$/, '').replace(/:\d+(:\d+)?$/, '');
-  if (!path) return false;
-  if (!isAbsolute(path)) {
-    if (typeof cwd !== 'string' || !isAbsolute(cwd)) return false;
-    path = resolve(cwd, path);
-  }
   try {
-    return statSync(path).isFile();
+    path = decodeURIComponent(path);
+  } catch {
+    return false; // malformed %-escape: not a usable path
+  }
+  if (!path) return false;
+  path = resolve(cwd, path);
+  try {
+    const real = realpathSync(path);
+    const rel = relative(realpathSync(cwd), real);
+    if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return false;
+    return statSync(real).isFile();
   } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return false;
+    if (NOT_A_FILE.has(err.code)) return false;
     throw err;
   }
+}
+
+/** True if any target exempts. Every target is tried; the first unexpected error is thrown afterwards, naming its target. */
+export function anyExemptingTarget(targets, cwd) {
+  let failure = null;
+  for (const t of targets) {
+    try {
+      if (linksExistingFile(t, cwd)) return true;
+    } catch (err) {
+      failure ??= new Error(`cannot check link target "${t.slice(0, 80)}": ${err.message}`, { cause: err });
+    }
+  }
+  if (failure) throw failure;
+  return false;
 }
 
 export function countProseLines(text) {
@@ -106,7 +134,7 @@ export function check(input, cap) {
   if (typeof input.last_assistant_message !== 'string') throw new Error('Stop input has no last_assistant_message string');
   const { lines, targets } = analyze(input.last_assistant_message);
   if (lines <= cap) return null;
-  if (targets.some((t) => linksExistingFile(t, input.cwd))) return null; // a reply that links a detail file already follows "summary first, detail in a file"
+  if (anyExemptingTarget(targets, input.cwd)) return null; // a reply that links a detail file already follows "summary first, detail in a file"
   return `Reply has ${lines} prose lines, the cap is ${cap}. Cut it to ${cap} lines or fewer: answer first, a visual if one fits, and move the detail to a file the reply links to. Keep any failed test, skipped step, risk or security finding in the summary.`;
 }
 
