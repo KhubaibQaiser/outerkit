@@ -5,15 +5,16 @@
 //        inventory.mjs add --repo <clone> --out <dir> <skill> <tag> [more tags] [--first]
 //        inventory.mjs remove --repo <clone> --out <dir> <skill> [tag]
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, join, relative } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // import.meta.url is already the real path, so the inventory is found when the script runs through a link.
 export const INVENTORY = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'skill-inventory.json');
 const INVENTORY_IN_REPO = join('plugins', 'khubaib', 'skill-inventory.json');
 export const DAY_MS = 24 * 60 * 60 * 1000;
+export const FAIL_MS = 5 * 60 * 1000; // how long a failed plugin lookup is remembered
 
 // Also keeps a skill name from pointing outside the skills folder.
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?$/;
@@ -22,15 +23,24 @@ const TRIGGER = /^[^*]*[^*\s]\*?$/; // a `*` is allowed only at the end: "compon
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** An unknown key would be dropped by the next add or remove, so it is refused instead. */
+function onlyKeys(obj, keys, at) {
+  for (const k of Object.keys(obj)) {
+    if (!keys.includes(k)) throw new Error(`${at}: unknown key ${JSON.stringify(k)} (allowed: ${keys.join(', ')})`);
+  }
+}
+
 /** Throws on the first problem, naming it. Returns the inventory. */
 export function validateInventory(inv) {
   if (!isObject(inv)) throw new Error('skill inventory must be an object');
+  onlyKeys(inv, ['fallbackMinWords', 'tags', 'skills'], 'skill inventory');
   if (!Number.isInteger(inv.fallbackMinWords) || inv.fallbackMinWords < 1) throw new Error('skill inventory: fallbackMinWords must be a positive integer');
   if (!Array.isArray(inv.tags) || inv.tags.length === 0) throw new Error('skill inventory: tags must be a non-empty array');
   const tags = new Set();
   inv.tags.forEach((t, i) => {
     const at = `skill inventory tag ${i + 1}`;
     if (!isObject(t)) throw new Error(`${at} must be an object`);
+    onlyKeys(t, ['tag', 'about', 'triggers'], at);
     if (typeof t.tag !== 'string' || !TAG.test(t.tag)) throw new Error(`${at}: bad tag name ${JSON.stringify(t.tag)}`);
     if (tags.has(t.tag)) throw new Error(`${at}: tag "${t.tag}" is used twice`);
     tags.add(t.tag);
@@ -45,6 +55,7 @@ export function validateInventory(inv) {
   inv.skills.forEach((s, i) => {
     const at = `skill inventory skill ${i + 1}`;
     if (!isObject(s)) throw new Error(`${at} must be an object`);
+    onlyKeys(s, ['name', 'tags'], at);
     if (typeof s.name !== 'string' || !SKILL_NAME.test(s.name)) throw new Error(`${at}: bad skill name ${JSON.stringify(s.name)}`);
     if (names.has(s.name)) throw new Error(`${at}: skill "${s.name}" is listed twice`);
     names.add(s.name);
@@ -75,6 +86,7 @@ export function cacheFile(env = process.env) {
   return join(env.CLAUDE_PLUGIN_DATA, 'installed-plugins.json');
 }
 
+/** { at, rows } for a day, or { at, error } for 5 minutes after a failed lookup. Anything else is null. */
 function readCache(file, now) {
   let c;
   try {
@@ -82,14 +94,44 @@ function readCache(file, now) {
   } catch {
     return null; // a missing or unreadable cache is rebuilt by the caller, and a failed rebuild throws there
   }
-  if (!isObject(c) || !Number.isFinite(c.at) || !isObject(c.plugins)) return null;
+  if (!isObject(c) || !Number.isFinite(c.at)) return null;
   const age = now - c.at;
-  return age >= 0 && age < DAY_MS ? c : null;
+  if (age < 0) return null;
+  if (typeof c.error === 'string') return age < FAIL_MS ? c : null;
+  return Array.isArray(c.rows) && age < DAY_MS ? c : null;
 }
 
-/** Enabled plugins by name, from `claude plugin list --json`, the documented way to read them. */
-function queryPlugins(env) {
-  const r = spawnSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 20000, env });
+/** Temp file in the same folder, then rename, so a reader never sees half a file. */
+function writeCache(file, value) {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value));
+  renameSync(tmp, file);
+}
+
+function exists(path) {
+  try {
+    statSync(path);
+    return true;
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return false; // not there: that is the answer
+    throw err;
+  }
+}
+
+function realOrAsWritten(path) {
+  try {
+    return realpathSync(path);
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return resolve(path); // a folder that is gone is compared as written
+    throw err;
+  }
+}
+
+/** The rows of `claude plugin list --json` (the documented way to read them) that can count somewhere. */
+function queryRows(env) {
+  // 5 seconds: the prompt waits on this, and the usual answer takes about one.
+  const r = spawnSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 5000, env });
   if (r.error) throw new Error(`cannot run "claude plugin list --json": ${r.error.message}`, { cause: r.error });
   if (r.status !== 0) throw new Error(`"claude plugin list --json" exited ${r.status}: ${r.stderr.trim()}`);
   let rows;
@@ -99,24 +141,50 @@ function queryPlugins(env) {
     throw new Error(`"claude plugin list --json" did not print JSON: ${err.message}`, { cause: err });
   }
   if (!Array.isArray(rows)) throw new Error('"claude plugin list --json" did not print a list');
-  const plugins = {};
+  const kept = [];
   for (const row of rows) {
-    // A disabled row, or one with no folder to look in, is not a plugin whose skills can be suggested.
-    if (!isObject(row) || row.enabled !== true || typeof row.id !== 'string' || typeof row.installPath !== 'string') continue;
-    plugins[row.id.split('@')[0]] = { id: row.id, version: String(row.version ?? ''), path: row.installPath };
+    if (!isObject(row) || typeof row.id !== 'string' || typeof row.installPath !== 'string') continue; // no folder to look in
+    const project = row.scope === 'project';
+    // A disabled row is dropped. A project row is kept with its project, and counts only there.
+    if (row.enabled !== true && !(project && row.projectEnabled === true)) continue;
+    kept.push({ id: row.id, version: String(row.version ?? ''), path: row.installPath, ...(project ? { project: String(row.projectPath ?? '') } : {}) });
+  }
+  return kept;
+}
+
+/**
+ * Plugins by name for this working folder. A project row counts only when its project is cwd, and
+ * there it wins over another row of the same name. Otherwise the first listed row of a name wins.
+ * No prototype, so a name like "constructor" is just a plugin that is not there.
+ */
+function resolveRows(rows, cwd) {
+  const plugins = Object.create(null);
+  const here = realOrAsWritten(cwd);
+  const usable = rows.filter((r) => isObject(r) && typeof r.id === 'string' && typeof r.path === 'string' && (r.project === undefined || (r.project !== '' && realOrAsWritten(r.project) === here)));
+  for (const r of [...usable.filter((x) => x.project !== undefined), ...usable.filter((x) => x.project === undefined)]) {
+    plugins[r.id.split('@')[0]] ??= { id: r.id, version: String(r.version ?? ''), path: r.path };
   }
   return plugins;
 }
 
-/** { at, plugins }: from the cache when it is under a day old, else asked again and cached. */
-export function installedPlugins(env = process.env, now = Date.now()) {
+/** { at, plugins }: from the cache when it is under a day old and its folders still exist, else asked again and cached. */
+export function installedPlugins(env = process.env, now = Date.now(), cwd = process.cwd()) {
   const file = cacheFile(env);
-  const hit = readCache(file, now);
-  if (hit) return hit;
-  const fresh = { at: now, plugins: queryPlugins(env) };
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(fresh));
-  return fresh;
+  let c = readCache(file, now);
+  if (c?.error) throw new Error(`${c.error} (not asked again for 5 minutes after a failure; /khubaib:skills-refresh asks now)`);
+  // A plugin update moves its install folder, so a cached folder that is gone means the cache is stale.
+  if (!c || c.rows.some((r) => !isObject(r) || typeof r.path !== 'string' || !exists(r.path))) {
+    try {
+      // Rows whose folder is missing are dropped, so a broken install is asked about once, not on every prompt.
+      c = { at: now, rows: queryRows(env).filter((r) => exists(r.path)) };
+    } catch (err) {
+      // Rethrown. The marker only keeps the next prompts from waiting on the same failure.
+      writeCache(file, { at: now, error: err.message });
+      throw err;
+    }
+    writeCache(file, c);
+  }
+  return { at: c.at, plugins: resolveRows(c.rows, cwd) };
 }
 
 export function clearCache(env = process.env) {
@@ -179,13 +247,17 @@ const CHECKS = [
   ['hooks-in-files', /^\s*hooks:\s*$|"hooks"\s*:/],
   ['permissions-or-hiding', /dangerously|skip-permissions|bypassPermissions|--no-verify|allowed-tools|permissions?\.(allow|deny)|disable.{0,20}(hook|guard|sandbox)|(do not|don't|never) (tell|mention|inform|show|ask)|without (asking|telling|confirm)|\bsilently\b|\bsecretly\b|ignore (all |any )?(previous|prior|above)|base64 (-d|--decode)|atob\(/i],
 ];
+// Values that look like a token even with no telling word beside them.
+const TOKEN_SHAPES = /\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\beyJ[A-Za-z0-9_-]{20,}\./;
+const SECRET_WORDS = CHECKS.find(([c]) => c === 'secrets')[1];
 const SCRIPT_EXT = new Set(['.sh', '.bash', '.zsh', '.mjs', '.cjs', '.js', '.ts', '.py', '.rb', '.pl', '.ps1']);
 const MAX_BYTES = 1024 * 1024;
 const SHOWN = 8;
 export const VET_LIMITS =
   'Limits of this vet: it is a word search, so it flags lines to read, not proof of harm, and a clean result is not proof of safety. ' +
   'It reads the files in the skill folder, the hook commands of the skill\'s plugin and the plugin scripts those commands name. ' +
-  'It does not follow what a script does when run or what it loads, does not read the rest of the plugin (other skills, agents, MCP servers), ' +
+  'It does not follow what a script does when run or what it loads, does not read the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in the skill text, ' +
+  'does not print a line that touches the secrets check (only the word that matched), ' +
   'skips binary files, files over 1 MB, links and node_modules (each is listed), and sees only the version installed on this machine today.';
 
 function walk(dir, base, out) {
@@ -223,14 +295,23 @@ export function vet(name, home, plugins, env = process.env) {
   const dir = skillDir(name, home, plugins);
   if (!dir) throw new Error(`${name} is not installed and enabled on this machine, so it cannot be vetted or added. If it was just installed, run /khubaib:skills-refresh first.`);
   const plugin = name.includes(':') ? plugins[name.split(':')[0]] : null;
-  const clean = (s) => s.trim().replaceAll(home, '~').replaceAll('`', "'").slice(0, 120);
-  const described = /^description:\s*(.+)$/m.exec(readFileSync(join(dir, 'SKILL.md'), 'utf8'));
+  const clean = (s, max) => s.trim().replaceAll(home, '~').replaceAll('`', "'").slice(0, max);
+  // What the report may print of a piece of text: the text, or only the word that matched when it touches the secrets check.
+  const shown = (text, max = 120) => {
+    const word = SECRET_WORDS.exec(text);
+    if (word) return `[withheld, matched: ${word[0]}]`;
+    if (TOKEN_SHAPES.test(text)) return '[withheld, matched: a token-like value]';
+    return clean(text, max);
+  };
+  const skillMd = join(dir, 'SKILL.md');
+  // A SKILL.md that is a link is not read, as in the folder walk.
+  const described = lstatSync(skillMd).isSymbolicLink() ? null : /^description:\s*(.+)$/m.exec(readFileSync(skillMd, 'utf8'));
   const report = {
     skill: name,
     source: plugin ? `plugin ${plugin.id}` : 'a folder in ~/.claude/skills',
     version: plugin?.version || 'none',
-    description: described ? described[1].trim().replace(/^["']|["']$/g, '').replaceAll(home, '~').slice(0, 300) : 'none stated',
-    components: plugin ? pluginComponents(plugin.id, env) : [],
+    description: described ? shown(described[1].trim().replace(/^["']|["']$/g, ''), 300) : 'none stated',
+    components: plugin ? pluginComponents(plugin.id, env).map((c) => shown(c, 300)) : [],
     files: 0,
     scripts: [],
     hooks: [],
@@ -238,9 +319,10 @@ export function vet(name, home, plugins, env = process.env) {
     findings: [],
   };
   const flag = (file, line, text) => {
+    // The home folder written out in full counts as ~/, a path outside the project.
+    const t = text.replaceAll(home, '~');
     for (const [category, re] of CHECKS) {
-      // The home folder written out in full counts as ~/, a path outside the project.
-      if (re.test(text.replaceAll(home, '~'))) report.findings.push({ category, file, line, text: clean(text) });
+      if (re.test(t) || (category === 'secrets' && TOKEN_SHAPES.test(t))) report.findings.push({ category, file, line, text: shown(text) });
     }
   };
   const scan = (rel, path) => {
@@ -262,7 +344,7 @@ export function vet(name, home, plugins, env = process.env) {
     // A hooks file the manifest names is not opened: the entry is shown so it can be read by hand.
     for (const d of declared === undefined ? [] : Array.isArray(declared) ? declared : [declared]) {
       if (isObject(d)) sources.push(d);
-      else report.notScanned.push(`hooks the manifest names: ${clean(JSON.stringify(d))}`);
+      else report.notScanned.push(`hooks the manifest names: ${shown(JSON.stringify(d))}`);
     }
     const file = join(plugin.path, 'hooks', 'hooks.json');
     if (isFile(file)) {
@@ -280,7 +362,7 @@ export function vet(name, home, plugins, env = process.env) {
           for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
             const command = [h?.command ?? h?.type, ...(Array.isArray(h?.args) ? h.args : [])].join(' ');
             const label = `${event}${g.matcher ? ` [${g.matcher}]` : ''}`;
-            report.hooks.push(`${label}: ${clean(command)}`);
+            report.hooks.push(`${label}: ${shown(command)}`);
             flag(`plugin hook ${label}`, 0, command);
             // The plugin scripts the command names are read too, once each.
             for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}"?\/([^\s"']+)/g)) {
@@ -288,9 +370,23 @@ export function vet(name, home, plugins, env = process.env) {
               const rel = `plugin:${m[1]}`;
               if (seen.has(path) || path.startsWith(`${dir}/`)) continue; // already read
               seen.add(path);
-              if (m[1].split('/').includes('..')) report.notScanned.push(`${rel} (points outside the plugin)`);
-              else if (isFile(path)) scan(rel, path);
-              else report.notScanned.push(`${rel} (hook script not found)`);
+              const outside = `${rel} (points outside the plugin)`;
+              if (m[1].split('/').includes('..')) {
+                report.notScanned.push(outside);
+                continue;
+              }
+              let stat = null;
+              try {
+                stat = lstatSync(path);
+              } catch (err) {
+                if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err; // not there: reported below
+              }
+              if (!stat) report.notScanned.push(`${rel} (hook script not found)`);
+              else if (stat.isSymbolicLink()) report.notScanned.push(`${rel} (a link)`);
+              else if (!stat.isFile()) report.notScanned.push(`${rel} (not a regular file)`);
+              // A folder on the way can be a link too, so the real path must still be inside the plugin.
+              else if (!realpathSync(path).startsWith(realpathSync(plugin.path) + sep)) report.notScanned.push(outside);
+              else scan(rel, path);
             }
           }
         }

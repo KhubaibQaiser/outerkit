@@ -11,14 +11,19 @@ The skills come from the skill inventory: the list of skills Khubaib trusts, eac
 ## When you see the note
 
 1. Load the named skills before you start, in the order given.
-2. First line of your reply: name the skills you are using.
-3. If you skip one, say why in one line. "Not in my skills list" is a valid reason.
-4. On a clash between two skills, the one named earlier wins. Say which rule won.
-5. "No tag matched": assess the task, pick the tag that fits from the ones named, read the inventory
-   file the note names, and load that tag's skills that you have, in listed order. If no tag fits, say so.
+2. Open your reply with one visible line: the tag, the skills in use, and a one-line reason for any
+   skill you skipped. "Not in my skills list" is a valid reason. Write the same line again whenever
+   you start a new arc of work or change which skills you use, so Khubaib can always see it.
+3. On a clash between two skills, the one named earlier wins. Say which rule won.
+4. Never guess. If you can't tell which tag applies, or two skills clash in a way the order does
+   not settle, ask Khubaib which to use before you start, with your recommendation first.
+5. "No tag matched": if a tag could fit, ask Khubaib which tag or skills to use before you start,
+   recommendation first. The note names the tags and the inventory file that lists each tag's
+   skills. Do not pick one silently. If clearly none fits, say so in your first line and go on.
 
 A subagent gets every tag with its skills instead of a match, because its hook can't see the brief.
-It picks the tag for its task and follows the same rules.
+It follows the same rules, but it can't ask Khubaib: when unsure it says so in its first line and
+tells its parent, and does not guess.
 
 ## The inventory
 
@@ -71,3 +76,4 @@ It picks the tag for its task and follows the same rules.
   back and a message from another session. The hook can't tell these from a typed prompt.
 - The built-in `web-fetch` subagent runs managed hooks only, so it gets no note.
 - Nothing checks that the agent obeyed the note.
+- A skill name with capitals, underscores or dots can't be listed: the name pattern refuses it.

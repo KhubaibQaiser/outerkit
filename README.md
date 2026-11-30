@@ -122,9 +122,9 @@ a clash. The file changes only through a PR.
 
 | Command | What it does |
 |---|---|
-| `/khubaib:skills` | Lists the inventory tag by tag and marks skills that are not installed here. Read-only. |
+| `/khubaib:skills` | Lists the inventory tag by tag and marks skills that are not installed here. Read-only. Claude Code's built-in `/skills` lists every skill a session can use; this one lists only the ones I trust, by tag and priority. |
 | `/khubaib:skill-add <skill> <tag> [more tags] [--first]` | Vets the skill, shows the warnings and asks for a go-ahead, then edits the inventory in a fresh temporary clone and opens a PR. New skills go last unless `--first`. |
-| `/khubaib:skill-remove <skill> [tag]` | Removes the skill, or one of its tags, the same way. |
+| `/khubaib:skill-remove <skill> [tag]` | Asks for a go-ahead, then removes the skill, or one of its tags, the same way. |
 | `/khubaib:skills-refresh` | Clears the one-day cache of the installed check. |
 
 The commands never create a tag (a new tag is a hand edit in a PR), never touch the installed
@@ -132,17 +132,27 @@ plugin copy or an existing checkout, and never merge. A change is live after the
 plugin updates and `/khubaib:skills-refresh` runs.
 
 The router (`khubaib:skill-router`) is a hook on every prompt and every subagent start. A script
-matches the prompt against the trigger words and adds a short note: load these skills in this
-order, the earlier one wins a clash, and the first line names the skills in use or says why one was
-skipped. When no tag matches and the prompt has 5 words or more, the note asks the agent to assess
-the task and pick a tag itself. A short prompt with no match and a slash command get nothing. A
-subagent gets the tags with their skills, because its hook can't see the brief. The hook never
-blocks: on an error it prints the reason and exits 1.
+matches the prompt against the trigger words and adds a short note: load these skills first, in
+this order, and the earlier one wins a clash. The reply opens with one visible line naming the tag,
+the skills in use and why any was skipped, and the agent writes that line again when it starts a
+new arc of work. The agent never guesses: when it is unsure which tag or skill applies it asks me
+first, with its recommendation. When no tag matches and the prompt has 5 words or more, the note
+tells the agent to ask me which tag or skills to use if one could fit, and to say so if clearly none
+does. A short prompt with no match and a slash command get nothing. A subagent gets the tags with
+their skills, because its hook can't see the brief; it can't ask me, so when unsure it says so in
+its first line and tells its parent. The hook never blocks: on an error it prints the reason and
+exits 1.
 
 A skill that is not installed and enabled here is never suggested. The router reads that from
 `claude plugin list --json` once and keeps the answer for a day in the plugin's data folder, so run
 `/khubaib:skills-refresh` after a plugin is installed, enabled, disabled or removed, and after an
-inventory PR merges and the plugin updates.
+inventory PR merges and the plugin updates. A plugin installed for one project counts only in that
+project. If a cached install folder is gone, as after a plugin update, the list is asked for again.
+The lookup is cut at 5 seconds, and a failed one is not repeated for 5 minutes: prompts in that time
+show the same error at once.
+
+A skill name is lowercase letters, digits and hyphens, with one optional `plugin:` prefix. A name
+with capitals, underscores or dots is refused, so such a skill can't be listed.
 
 `/khubaib:skill-add` vets a skill before it changes anything. A script reads the skill's installed
 files, the hook commands its plugin registers and the plugin scripts those commands name, and takes
@@ -150,12 +160,14 @@ the plugin's component list from `claude plugin details`. It flags lines about n
 or eval use, secrets and credential files, paths outside the project, package installs, commands
 that run when the skill loads, hooks, and permission or hiding language. The agent then reads the
 `SKILL.md` for instructions the script can't judge. The warnings are shown, nothing changes without
-a go-ahead, and the PR body carries the same findings. A skill that is not installed here can't be
-vetted, so it is refused.
+a go-ahead, and the PR body carries the same findings. A line that touches the secrets check is
+never printed, only the word that matched. A skill that is not installed here can't be vetted, so
+it is refused.
 
-Limits of the vet. It is a word search, so it flags lines to read: it is not proof of harm, and a clean result is not
-proof of safety. It does not follow what a script does when run, does not read the rest of the
-plugin (other skills, agents, MCP servers), skips binary files, files over 1 MB, links and
+Limits of the vet. It is a word search, so it flags lines to read: it is not proof of harm, and a
+clean result is not proof of safety. It does not follow what a script does when run, does not read
+the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in a skill's
+text, skips binary files, files over 1 MB, links and
 `node_modules` (each is listed), and sees only the version installed on this machine today.
 
 A plugin can't deliver `CLAUDE.md`, so it keeps its symlink install from `./setup install`. The

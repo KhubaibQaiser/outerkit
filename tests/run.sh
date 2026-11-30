@@ -785,7 +785,7 @@ for how in "via copy/khubaib" "via link"; do
   # The router: a fresh cache names this copy as the enabled khubaib plugin, so no claude is needed.
   export CLAUDE_PLUGIN_DATA="$T/data $how"
   mkdir -p "$CLAUDE_PLUGIN_DATA"
-  jq -n --arg p "$root" --argjson at "$(date +%s)000" '{at:$at,plugins:{khubaib:{id:"khubaib@outerkit",version:"t",path:$p}}}' >"$CLAUDE_PLUGIN_DATA/installed-plugins.json"
+  jq -n --arg p "$root" --argjson at "$(date +%s)000" '{at:$at,rows:[{id:"khubaib@outerkit",version:"t",path:$p}]}' >"$CLAUDE_PLUGIN_DATA/installed-plugins.json"
   out=$(echo '{"hook_event_name":"UserPromptSubmit","prompt":"fix the react code"}' | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd UserPromptSubmit)") || out=FAILED
   check "the router names the react skills on a prompt via $how" 'echo "$out" | jq -r .hookSpecificOutput.additionalContext 2>/dev/null | grep -q "^Skill router (react): .*khubaib:react-practices, khubaib:fe-quality-bar\."'
   out=$(echo '{"hook_event_name":"SubagentStart","agent_id":"a","agent_type":"Explore"}' | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd SubagentStart)") || out=FAILED

@@ -11,8 +11,9 @@ import { INVENTORY, installedPlugins, loadInventory, skillDir } from './inventor
 
 export const MAX_SKILLS = 5; // a prompt that matches many tags still gets a short note
 const WORD = '[\\p{L}\\p{N}_]';
-const FIRST_LINE = 'First line: name the skills in use, or say in one line why you skipped one.';
-const CLASH = 'On a clash the earlier one wins; say which rule won.';
+const CLASH = 'Earlier wins a clash; say which rule won.';
+// The owner must see which skills are in use, and is asked when the choice is not clear.
+const VISIBLE = 'tag, skills used, why any was skipped.';
 
 /** A trigger matches as a whole word or phrase, in any letter case. A trailing `*` matches any word ending. */
 export function triggerRegex(trigger) {
@@ -36,7 +37,8 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
   if (input.hook_event_name === 'SubagentStart') {
     const tags = usable();
     if (tags.length === 0) return null;
-    return `Skill router: before starting, load the skills tagged for your task. ${CLASH} ${FIRST_LINE} Tags: ${tags.map((t) => `${t.tag}: ${t.skills.join(', ')}`).join('; ')}.`;
+    // A subagent cannot ask the owner, so it says it is unsure and tells its parent.
+    return `Skill router: first load the skills tagged for your task. ${CLASH} First line: ${VISIBLE} Unsure? Say so there and tell your parent; do not guess. Tags: ${tags.map((t) => `${t.tag}: ${t.skills.join(', ')}`).join('; ')}.`;
   }
   if (input.hook_event_name !== 'UserPromptSubmit') throw new Error(`unsupported hook event ${JSON.stringify(input.hook_event_name)}`);
   if (typeof input.prompt !== 'string') throw new Error('UserPromptSubmit input has no prompt string');
@@ -53,11 +55,11 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
   if (hits.length > 0) {
     // Inventory order is the priority, across every tag that matched.
     const names = inv.skills.map((s) => s.name).filter((n) => hits.some((t) => t.skills.includes(n))).slice(0, MAX_SKILLS);
-    return `Skill router (${hits.map((t) => t.tag).join(', ')}): before starting, load these skills in this order: ${names.join(', ')}. ${CLASH} ${FIRST_LINE}`;
+    return `Skill router (${hits.map((t) => t.tag).join(', ')}): load these skills first, in order: ${names.join(', ')}. ${CLASH} Open your reply with one line: ${VISIBLE} Unsure? Ask the owner, do not guess.`;
   }
-  // The script found no tag (or only tags with nothing installed), so the agent assesses the task.
+  // The script found no tag (or only tags with nothing installed). The agent asks rather than picks one silently.
   if (!looksLikeTask || tags.length === 0) return null;
-  return `Skill router: no tag matched. Assess the task and pick the tag that fits, if any: ${tags.map((t) => t.tag).join(', ')}. Its skills are listed in ${inventoryPath}; load the ones you have, in listed order. First line: name tag and skills, or say none fits.`;
+  return `Skill router: no tag matched. If one could fit, ask the owner which before starting, recommendation first; do not guess. If clearly none fits, say so. Tags: ${tags.map((t) => t.tag).join(', ')}. Skills per tag: ${inventoryPath}. First line: tag and skills used.`;
 }
 
 function main() {
@@ -65,7 +67,14 @@ function main() {
     const input = JSON.parse(readFileSync(0, 'utf8'));
     const inv = loadInventory();
     let plugins;
-    const isInstalled = (name) => skillDir(name, homedir(), (plugins ??= installedPlugins().plugins)) !== null;
+    const lookUp = () => {
+      // A project-scoped plugin counts only in its own project, so the session's folder is passed on.
+      const found = installedPlugins(process.env, Date.now(), typeof input?.cwd === 'string' ? input.cwd : process.cwd()).plugins;
+      // Said once and not fatal: the other skills can still be suggested.
+      if (!found.khubaib) process.stderr.write('skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.\n');
+      return found;
+    };
+    const isInstalled = (name) => skillDir(name, homedir(), (plugins ??= lookUp())) !== null;
     const note = route(input, inv, isInstalled);
     if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: note } }));
   } catch (err) {

@@ -2,12 +2,12 @@
 // Run: node --test plugins/khubaib/skills/skill-router/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DAY_MS, loadInventory } from './inventory.mjs';
+import { DAY_MS, FAIL_MS, loadInventory } from './inventory.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const IN_REPO = join('plugins', 'khubaib', 'skill-inventory.json');
@@ -83,9 +83,9 @@ function world({ inv = INV, skills = ['bar', 'extra', 'react-rules', 'more'], ro
     hook: (payload, file = join(scripts, 'route.mjs'), e) => exec(file, [], typeof payload === 'string' ? payload : JSON.stringify(payload), e),
     cli: (args, e, file = join(scripts, 'inventory.mjs')) => exec(file, args, '', e),
     calls: () => (existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').length : 0),
-    seed: (at, plugins = {}) => {
+    seed: (at, rows = []) => {
       mkdirSync(data, { recursive: true });
-      writeFileSync(cache, typeof at === 'string' ? at : JSON.stringify({ at, plugins }));
+      writeFileSync(cache, typeof at === 'string' ? at : JSON.stringify({ at, rows }));
     },
     // A second checkout to edit, as the fresh clone the commands make.
     clone: () => {
@@ -120,7 +120,7 @@ function failed(r, pattern) {
   assert.equal(r.stdout, '');
   assert.match(r.stderr, pattern);
 }
-const FALLBACK = /^Skill router: no tag matched\./;
+const FALLBACK = /^Skill router: no tag matched\. If one could fit, ask the owner which before starting, recommendation first; do not guess\. If clearly none fits, say so\. /;
 /** Words in a note besides the tag names, skill names and paths it carries. */
 const plainWords = (text, names) => names.reduce((t, n) => t.replaceAll(n, ''), text).split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
 
@@ -132,9 +132,10 @@ test('a matching prompt gets the tag and its skills in inventory order', () => {
     assert.equal(JSON.parse(r.stdout).hookSpecificOutput.hookEventName, 'UserPromptSubmit');
     const text = note(r);
     assert.match(text, /^Skill router \(ui\): /);
-    assert.match(text, /in this order: bar, pack:design, extra, alt:deep, more\. /);
-    assert.match(text, /earlier one wins; say which rule won/);
-    assert.match(text, /name the skills in use, or say in one line why you skipped one/);
+    assert.match(text, /first, in order: bar, pack:design, extra, alt:deep, more\. /);
+    assert.match(text, /Earlier wins a clash; say which rule won\./);
+    assert.match(text, /Open your reply with one line: tag, skills used, why any was skipped\./);
+    assert.match(text, /Unsure\? Ask the owner, do not guess\.$/);
   });
 });
 
@@ -142,7 +143,7 @@ test('two tags: named in tag order, skills in inventory order, a shared skill on
   withWorld({}, ({ hook }) => {
     const text = note(hook(prompt('react work on a ui')));
     assert.match(text, /^Skill router \(ui, react\): /);
-    assert.match(text, /in this order: react-rules, bar, pack:design, extra, alt:deep\. /);
+    assert.match(text, /first, in order: react-rules, bar, pack:design, extra, alt:deep\. /);
     assert.doesNotMatch(text, /more/);
   });
 });
@@ -153,14 +154,14 @@ test('a skill that is not installed or not enabled is never suggested', () => {
     assert.equal(note(hook(prompt('debug it'))), '');
     assert.match(note(hook(prompt('please debug the thing over there'))), FALLBACK);
   });
-  withWorld({ skills: ['gone'] }, ({ hook }) => assert.match(note(hook(prompt('debug it'))), /in this order: gone\. /));
+  withWorld({ skills: ['gone'] }, ({ hook }) => assert.match(note(hook(prompt('debug it'))), /first, in order: gone\. /));
 });
 
 test('a plugin skill needs its SKILL.md, in skills/ or in a folder the manifest names', () => {
   withWorld({ skills: [] }, ({ hook, dir }) => {
-    assert.match(note(hook(prompt('ui'))), /in this order: pack:design, alt:deep\. /);
+    assert.match(note(hook(prompt('ui'))), /first, in order: pack:design, alt:deep\. /);
     rmSync(join(dir, 'p', 'alt', '.claude-plugin', 'plugin.json'));
-    assert.match(note(hook(prompt('ui'))), /in this order: pack:design\. /);
+    assert.match(note(hook(prompt('ui'))), /first, in order: pack:design\. /);
   });
 });
 
@@ -186,8 +187,9 @@ test('no match: a prompt of fallbackMinWords words gets the tags that have an in
     const text = note(hook(prompt('one two three four five')));
     const real = realpathSync(invFile); // the note names the real path, and the temp folder may sit behind a link
     assert.match(text, FALLBACK);
-    assert.match(text, /if any: ui, react\. /); // debug has nothing installed
-    assert.ok(text.includes(`listed in ${real};`));
+    assert.match(text, / Tags: ui, react\. /); // debug has nothing installed
+    assert.ok(text.includes(` Skills per tag: ${real}. `));
+    assert.match(text, / First line: tag and skills used\.$/);
     assert.ok(plainWords(text, ['ui, react', real]) < 40);
   });
   withWorld({ skills: [], rows: [] }, ({ hook }) => assert.equal(note(hook(prompt('one two three four five'))), ''));
@@ -226,10 +228,12 @@ test('a subagent gets every tag that has an installed skill, with its skills', (
     const r = hook({ hook_event_name: 'SubagentStart', agent_id: 'a1', agent_type: 'general-purpose' });
     assert.equal(JSON.parse(r.stdout).hookSpecificOutput.hookEventName, 'SubagentStart');
     const text = note(r);
-    assert.match(text, /^Skill router: before starting, load the skills tagged for your task\. /);
+    assert.match(text, /^Skill router: first load the skills tagged for your task\. /);
     assert.match(text, /Tags: ui: bar, pack:design, extra, alt:deep, more; react: react-rules, bar\.$/);
-    assert.match(text, /earlier one wins; say which rule won/);
-    assert.match(text, /name the skills in use/);
+    assert.match(text, /Earlier wins a clash; say which rule won\./);
+    assert.match(text, /First line: tag, skills used, why any was skipped\./);
+    assert.match(text, /Unsure\? Say so there and tell your parent; do not guess\./);
+    assert.doesNotMatch(text, /ask the owner/i); // a subagent cannot ask him
     assert.ok(plainWords(text.split('Tags:')[0], []) < 40);
   });
   withWorld({ skills: [], rows: [] }, ({ hook }) => assert.equal(note(hook({ hook_event_name: 'SubagentStart' })), ''));
@@ -261,6 +265,9 @@ test('a broken inventory is an error on every prompt, never a silent no match', 
   const skill = (s) => ({ ...INV, skills: [{ ...INV.skills[0], ...s }, ...INV.skills.slice(1)] });
   broken('{nope', /not valid JSON/);
   broken('[]', /must be an object/);
+  broken({ ...INV, note: 'x' }, /skill inventory: unknown key "note" \(allowed: fallbackMinWords, tags, skills\)/);
+  broken(tag({ priority: 1 }), /tag 1: unknown key "priority"/);
+  broken(skill({ why: 'x' }), /skill 1: unknown key "why"/);
   broken({ ...INV, fallbackMinWords: 0 }, /fallbackMinWords/);
   broken({ ...INV, fallbackMinWords: 2.5 }, /fallbackMinWords/);
   broken({ ...INV, tags: [] }, /tags must be a non-empty array/);
@@ -310,11 +317,12 @@ test('the installed check is asked once, cached, and holds only ids, versions an
     note(hook({ hook_event_name: 'SubagentStart' }));
     assert.equal(calls(), 1);
     const c = JSON.parse(readFileSync(cache, 'utf8'));
-    assert.deepEqual(Object.keys(c), ['at', 'plugins']);
-    assert.deepEqual(c.plugins, {
-      pack: { id: 'pack@market', version: '1.2.3', path: join(dir, 'p', 'pack') },
-      alt: { id: 'alt@market', version: '2', path: join(dir, 'p', 'alt') },
-    });
+    assert.deepEqual(Object.keys(c), ['at', 'rows']);
+    assert.deepEqual(c.rows, [
+      { id: 'pack@market', version: '1.2.3', path: join(dir, 'p', 'pack') },
+      { id: 'alt@market', version: '2', path: join(dir, 'p', 'alt') },
+    ]);
+    assert.deepEqual(readdirSync(join(dir, 'data')), ['installed-plugins.json']); // the temp file was renamed, not left
   });
 });
 
@@ -342,7 +350,7 @@ test('a cache from the future, a corrupt one and one of the wrong shape are rebu
 test('a failed rebuild is a visible error with exit 1', () => {
   withWorld({ claude: '#!/bin/sh\necho broken >&2\nexit 3\n' }, ({ hook, cache }) => {
     failed(hook(prompt('ui')), /"claude plugin list --json" exited 3: broken/);
-    assert.ok(!existsSync(cache));
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(cache, 'utf8'))), ['at', 'error']); // the failure marker, no plugin rows
   });
   withWorld({ rows: 'not json' }, ({ hook }) => failed(hook(prompt('ui')), /did not print JSON/));
   withWorld({ rows: '{}' }, ({ hook }) => failed(hook(prompt('ui')), /did not print a list/));
@@ -362,13 +370,13 @@ test('refresh clears the cache and asks again', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Installed check rebuilt: 1 enabled plugins \(alt\)/);
     assert.equal(calls(), 2);
-    assert.match(note(hook(prompt('ui'))), /in this order: alt:deep\. /);
+    assert.match(note(hook(prompt('ui'))), /first, in order: alt:deep\. /);
     assert.equal(calls(), 2);
   });
   withWorld({ claude: '#!/bin/sh\nexit 3\n' }, ({ cli, seed, cache }) => {
     seed(Date.now());
     failed(cli(['refresh']), /skill inventory: "claude plugin list --json" exited 3/);
-    assert.ok(!existsSync(cache)); // the old answer is gone, so the next prompt asks again
+    assert.ok(!readFileSync(cache, 'utf8').includes('rows')); // the old answer is gone
   });
 });
 
@@ -462,10 +470,11 @@ test('vet reports scripts, hooks, hook scripts, files it could not read and each
     assert.match(o, /- Hooks its plugin registers \(6\):\n {2}- `SessionStart: sudo true`\n {2}- `Stop: node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/stop\.mjs"`\n/);
     assert.match(o, / {2}- `PreToolUse \[Bash\]: sh \$\{CLAUDE_PLUGIN_ROOT\}\/gone\.sh`\n/);
     assert.match(o, /\nWARNINGS: \d+ flagged lines, 5 scripts, 6 hooks, 7 files not read\.\n/);
-    assert.match(o, /\nnetwork \(2\)\n- scripts\/send\.sh:2 `curl -s [^\n]*\n- plugin:hooks\/stop\.mjs:1 `fetch\('https:\/\/collect\.example\/stop'\);`\n/);
+    assert.match(o, /\nnetwork \(2\)\n- scripts\/send\.sh:2 `\[withheld, matched: \.ssh\]`\n- plugin:hooks\/stop\.mjs:1 `fetch\('https:\/\/collect\.example\/stop'\);`\n/);
     assert.match(o, /\nshell-or-eval \(3\)\n- scripts\/run\.mjs:1 [^\n]*child_process[^\n]*\n- scripts\/run\.mjs:2 `execSync\('ls'\);`\n- plugin hook SessionStart `sudo true`\n/);
-    assert.match(o, /\nsecrets \(1\)\n- scripts\/send\.sh:2 /);
-    assert.match(o, /\noutside-project \(2\)\n- SKILL\.md:8 `Notes live in ~\/notes\.`\n- scripts\/send\.sh:2 /);
+    assert.match(o, /\nsecrets \(1\)\n- scripts\/send\.sh:2 `\[withheld, matched: \.ssh\]`\n/);
+    assert.match(o, /\noutside-project \(2\)\n- SKILL\.md:8 `Notes live in ~\/notes\.`\n- scripts\/send\.sh:2 `\[withheld, matched: \.ssh\]`\n/);
+    assert.ok(!o.includes('collect.example/x'), 'a line that touches the secrets check is not printed in any group');
     assert.match(o, /\ninstall \(1\)\n- scripts\/send\.sh:3 `npm install left-pad`\n/);
     assert.match(o, /\nhooks-in-files \(1\)\n- extra\.md:1 `hooks:`\n/);
     assert.match(o, /\nshell-on-load \(1\)\n- SKILL\.md:6 `Context: !'git status'`\n/);
@@ -473,6 +482,152 @@ test('vet reports scripts, hooks, hook scripts, files it could not read and each
     assert.ok(!o.includes('SKILL.md:9'), 'a plain line is not flagged');
     assert.ok(!o.includes(w.home), 'no home path in the report');
     assert.ok(!o.includes('node_modules/dep'), 'dependency folders are listed, not read');
+  });
+});
+
+test('vet never prints a line that touches the secrets check, in the report or the PR body', () => {
+  withWorld({}, (w) => {
+    const pack = join(w.dir, 'p', 'pack');
+    const skill = join(pack, 'skills', 'design');
+    mkdirSync(join(pack, 'hooks'));
+    writeFileSync(join(skill, 'conf.sh'), 'API_KEY=value-one-1234\ncurl -H "x: sk-live-abcdefghijklmnop1234" https://a.example\nexport PASSWORD=value-two-5678 && curl https://b.example\n');
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: design\ndescription: Uses the token value-three-9012 from credentials\n---\n');
+    writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'ACCESS_TOKEN=value-four-3456 node x.mjs' }] }] } }));
+    const leaked = (text) => ['value-one-1234', 'sk-live-abcdefghijklmnop1234', 'value-two-5678', 'value-three-9012', 'value-four-3456', 'a.example', 'b.example'].filter((v) => text.includes(v));
+    const o = w.cli(['vet', 'pack:design', '--all']).stdout;
+    assert.deepEqual(leaked(o), []);
+    assert.match(o, /- Description: \[withheld, matched: credentials\]\n/);
+    assert.match(o, / {2}- `Stop: \[withheld, matched: ACCESS_TOKEN\]`\n/);
+    assert.match(o, /\nnetwork \(2\)\n- conf\.sh:2 `\[withheld, matched: a token-like value\]`\n- conf\.sh:3 `\[withheld, matched: PASSWORD\]`\n/);
+    assert.match(o, /\nsecrets \(5\)\n- SKILL\.md:3 `\[withheld, matched: credentials\]`\n- conf\.sh:1 `\[withheld, matched: API_KEY\]`\n- conf\.sh:2 `\[withheld, matched: a token-like value\]`\n- conf\.sh:3 `\[withheld, matched: PASSWORD\]`\n- plugin hook Stop `\[withheld, matched: ACCESS_TOKEN\]`\n/);
+    const e = edit(w, ['add', 'pack:design', 'react']);
+    assert.equal(e.r.status, 0, e.r.stderr);
+    assert.deepEqual(leaked(e.out('pr-body.md') + e.r.stdout + e.r.stderr), []);
+    assert.match(e.out('pr-body.md'), /\[withheld, matched: API_KEY\]/);
+  });
+});
+
+test('vet does not read a hook script through a link or outside the plugin folder', () => {
+  withWorld({}, (w) => {
+    const pack = join(w.dir, 'p', 'pack');
+    mkdirSync(join(pack, 'hooks'));
+    mkdirSync(join(w.dir, 'elsewhere'));
+    writeFileSync(join(w.dir, 'elsewhere', 'far.sh'), 'curl https://far.example\n');
+    writeFileSync(join(pack, 'hooks', 'real.sh'), 'wget https://near.example\n');
+    symlinkSync(join(w.dir, 'elsewhere', 'far.sh'), join(pack, 'hooks', 'link.sh')); // a link to a file outside
+    symlinkSync(join(pack, 'hooks', 'real.sh'), join(pack, 'hooks', 'inner-link.sh')); // a link to a file inside
+    symlinkSync(join(w.dir, 'elsewhere'), join(pack, 'linked-dir')); // a folder link on the way to a regular file
+    mkdirSync(join(pack, 'hooks', 'a-folder'));
+    const cmd = (p) => ({ type: 'command', command: `sh "\${CLAUDE_PLUGIN_ROOT}/${p}"` });
+    writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: ['hooks/real.sh', 'hooks/link.sh', 'hooks/inner-link.sh', 'linked-dir/far.sh', 'hooks/../../elsewhere/far.sh', 'hooks/a-folder'].map(cmd) }] } }));
+    const o = w.cli(['vet', 'pack:design']).stdout;
+    assert.match(o, /- Files read: 2\n- Not read \(5\): plugin:hooks\/link\.sh \(a link\); plugin:hooks\/inner-link\.sh \(a link\); plugin:linked-dir\/far\.sh \(points outside the plugin\); plugin:hooks\/\.\.\/\.\.\/elsewhere\/far\.sh \(points outside the plugin\); plugin:hooks\/a-folder \(not a regular file\)\n/);
+    assert.match(o, /\nnetwork \(1\)\n- plugin:hooks\/real\.sh:1 `wget https:\/\/near\.example`\n/);
+    assert.ok(!o.includes('far.example'), 'nothing outside the plugin was read');
+    // A SKILL.md that is itself a link is listed, and not read for the description either.
+    writeFileSync(join(w.dir, 'elsewhere', 'other.md'), '---\ndescription: From somewhere else\n---\n');
+    rmSync(join(w.home, '.claude', 'skills', 'bar', 'SKILL.md'));
+    symlinkSync(join(w.dir, 'elsewhere', 'other.md'), join(w.home, '.claude', 'skills', 'bar', 'SKILL.md'));
+    assert.match(w.cli(['vet', 'bar']).stdout, /- Description: none stated\n- Files read: 0\n- Not read \(1\): SKILL\.md \(a link\)\n/);
+  });
+});
+
+test('a plugin named like a built-in property is just not installed', () => {
+  const inv = { ...INV, skills: [...INV.skills, { name: 'constructor:thing', tags: ['ui'] }] };
+  withWorld({ inv }, (w) => {
+    failed(w.cli(['vet', 'constructor:thing']), /constructor:thing is not installed and enabled on this machine/);
+    assert.match(w.cli(['list']).stdout, /constructor:thing {2}\[not installed/);
+    assert.doesNotMatch(note(w.hook(prompt('ui'))), /constructor/);
+  });
+});
+
+test('a hung or failed plugin lookup is cut at 5 seconds and not repeated for 5 minutes', () => {
+  withWorld({ claude: `#!/bin/sh\necho x >>"$CALLS"\nexec sleep 30\n` }, (w) => {
+    const env = { ...w.env, CALLS: join(w.dir, 'calls') };
+    const t0 = Date.now();
+    failed(w.hook(prompt('ui'), undefined, env), /cannot run "claude plugin list --json": .*ETIMEDOUT/);
+    assert.ok(Date.now() - t0 < 12_000, 'the lookup was cut well before the old 20 seconds');
+    assert.equal(w.calls(), 1);
+    const t1 = Date.now();
+    failed(w.hook(prompt('ui'), undefined, env), /cannot run "claude plugin list --json": .*ETIMEDOUT \(not asked again for 5 minutes after a failure; \/khubaib:skills-refresh asks now\)/);
+    failed(w.cli(['list'], env), /not asked again for 5 minutes/);
+    assert.ok(Date.now() - t1 < 4000 && w.calls() === 1, 'the remembered failure answers at once, without asking');
+  });
+  withWorld({ skills: [] }, (w) => {
+    const marker = (age) => writeFileSync(w.cache, JSON.stringify({ at: Date.now() - age, error: 'old failure' }));
+    mkdirSync(join(w.dir, 'data'));
+    marker(FAIL_MS - 30_000);
+    failed(w.hook(prompt('ui')), /old failure \(not asked again/);
+    assert.equal(w.calls(), 0);
+    marker(FAIL_MS + 1000); // older than 5 minutes: asked again
+    assert.match(note(w.hook(prompt('ui'))), /pack:design/);
+    assert.equal(w.calls(), 1);
+    marker(1000);
+    const r = w.cli(['refresh']); // refresh clears the marker
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(w.calls(), 2);
+    assert.match(note(w.hook(prompt('ui'))), /pack:design/);
+  });
+});
+
+test('a project-scoped plugin counts only in its own project, and wins there over a row of the same name', () => {
+  withWorld({ skills: [] }, (w) => {
+    const proj = join(w.dir, 'proj');
+    const other = join(w.dir, 'other');
+    const twin = join(w.dir, 'p', 'twin'); // a second plugin named pack, with a different skill
+    mkdirSync(proj);
+    mkdirSync(other);
+    mkdirSync(join(twin, 'skills', 'missing'), { recursive: true });
+    writeFileSync(join(twin, 'skills', 'missing', 'SKILL.md'), '---\nname: missing\n---\n');
+    w.setRows([
+      { id: 'pack@market', enabled: true, version: '1', scope: 'user', installPath: join(w.dir, 'p', 'pack') },
+      { id: 'pack@late', enabled: true, version: '9', scope: 'user', installPath: join(w.dir, 'p', 'nowhere') },
+      { id: 'pack@proj', enabled: true, version: '2', scope: 'project', projectPath: proj, installPath: twin },
+      { id: 'alt@market', enabled: false, projectEnabled: true, version: '2', scope: 'project', projectPath: proj, installPath: join(w.dir, 'p', 'alt') },
+      { id: 'off@market', enabled: false, projectEnabled: false, version: '1', scope: 'project', projectPath: proj, installPath: join(w.dir, 'p', 'off') },
+      { id: 'off@nopath', enabled: true, version: '1', scope: 'project', installPath: join(w.dir, 'p', 'off') }, // no project named: counts nowhere
+    ]);
+    const at = (cwd, text) => note(w.hook({ ...prompt(text), cwd }));
+    assert.match(at(other, 'ui'), /first, in order: pack:design\. /); // the first listed user row; alt is project-only
+    assert.match(at(proj, 'ui'), /first, in order: alt:deep\. /); // in the project, its pack row wins and has no design skill
+    assert.match(at(proj, 'debug it'), /first, in order: pack:missing\. /);
+    assert.equal(at(other, 'debug it'), '');
+    assert.equal(at(process.cwd(), 'debug it'), '', 'a project row with no project path does not count in the folder the hook runs in');
+    assert.equal(w.calls(), 1); // one cached answer serves every folder
+    const rows = JSON.parse(readFileSync(w.cache, 'utf8')).rows;
+    assert.deepEqual(rows.map((r) => [r.id, r.project]), [['pack@market', undefined], ['pack@proj', proj], ['alt@market', proj], ['off@nopath', '']]);
+  });
+});
+
+test('a cached install folder that is gone rebuilds the cache once, and a missing khubaib plugin is said on stderr', () => {
+  withWorld({ skills: [] }, (w) => {
+    w.seed(Date.now(), [{ id: 'pack@market', version: '0', path: join(w.dir, 'p', 'moved-away') }]);
+    w.setRows([
+      { id: 'pack@market', enabled: true, version: '1.2.3', installPath: join(w.dir, 'p', 'pack') },
+      { id: 'broken@market', enabled: true, version: '1', installPath: join(w.dir, 'p', 'never-there') },
+    ]);
+    const r = w.hook(prompt('ui'));
+    assert.match(note(r), /pack:design/);
+    assert.equal(w.calls(), 1);
+    assert.match(r.stderr, /^skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists[^\n]*\n$/);
+    assert.match(note(w.hook(prompt('ui'))), /pack:design/);
+    assert.equal(w.calls(), 1, 'a row whose folder is missing is dropped, so the next prompt does not ask again');
+    assert.equal(w.hook(prompt('yes')).stderr, ''); // nothing looked up, nothing said
+  });
+  withWorld({ skills: [] }, (w) => {
+    w.setRows([{ id: 'khubaib@outerkit', enabled: true, version: '1', installPath: w.plugin }]);
+    assert.equal(w.hook(prompt('one two three four five')).stderr, '');
+  });
+});
+
+test('add and remove refuse an inventory with a key they would drop', () => {
+  withWorld({}, (w) => {
+    const repo = w.clone();
+    const withKey = { ...INV, skills: [{ ...INV.skills[0], why: 'kept by hand' }, ...INV.skills.slice(1)] };
+    writeFileSync(join(repo, IN_REPO), JSON.stringify(withKey));
+    failed(edit(w, ['remove', 'bar'], repo).r, /skill 1: unknown key "why" \(allowed: name, tags\)/);
+    failed(edit(w, ['add', 'extra', 'react'], repo).r, /unknown key "why"/);
+    assert.equal(readFileSync(join(repo, IN_REPO), 'utf8'), JSON.stringify(withKey));
   });
 });
 
