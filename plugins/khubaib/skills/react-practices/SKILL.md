@@ -1,6 +1,6 @@
 ---
 name: react-practices
-description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, and native Tailwind classes only (no arbitrary values). A guard runs after edits and applies only to React or Next targets.
+description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, native Tailwind classes only (no arbitrary values), a folder with an index.ts for anything with more than one related file, shared hooks in the hooks folder, and tailwind-merge for joining classes. A guard runs after edits and applies only to React or Next targets.
 ---
 
 # react-practices
@@ -18,10 +18,25 @@ Otherwise the rules don't apply. Say so and skip them. Test files, `.d.ts` files
 ## The rules
 
 1. **One React component per file.** Name the file after the component, in kebab-case: `contact-card.tsx` holds `ContactCard`. Plain helper functions may sit beside it.
-2. **A component file holds UI only.** Business logic, effects, data fetching and derived state go in a `use-*.ts` hook beside the feature. Shared hooks go in the repo's shared hooks folder. Plain state may stay in the component: `useState`, `useId`, `useContext` and `useRef`. A component may call a hook imported from a `use-*` module. A very small component may call up to two other hooks itself: 40 non-blank lines or fewer in the file, effects included. Past that, the logic moves to a hook.
+2. **A component file holds UI only.** Business logic, effects, data fetching and derived state go in a `use-*.ts` hook beside the feature. Shared hooks follow rule 5. Plain state may stay in the component: `useState`, `useId`, `useContext` and `useRef`. A component may call a hook imported from a `use-*` module. A very small component may call up to two other hooks itself: 40 non-blank lines or fewer in the file, effects included. Past that, the logic moves to a hook.
 3. **Native Tailwind classes only.** Use the theme's scale steps, breakpoint variants and tokens. No arbitrary values or properties such as `text-[11px]`, `h-[98px]` or `[content-visibility:auto]`. Pick the closest scale step or variant. If none fits, add a token to the theme. Don't add a bracket value. Arbitrary variants are fine (`data-[state=open]:`, `aria-[current=page]:`, `has-[[aria-invalid=true]]:`), because Radix and ARIA states often have no built-in variant. The utility after them still follows the rule.
+4. **More than one related file means a folder with an `index.ts`.** When a component, page, hook, util or similar unit has more than one related file (the component and its hook, its types, its helpers), put them in a folder named after the unit, and export what other code needs from that folder's `index.ts`. Other code imports from the folder, never from a file inside it. A unit with a single file stays a single file. Files a framework names itself, such as Next's `page.tsx` and `layout.tsx`, keep their names and place.
+5. **Global and shared hooks go in the `hooks` folder.** A hook used by more than one feature lives in the repo's top-level `hooks` folder (`src/hooks` where the code sits under `src`), not beside one of the features. A hook used by one feature stays in that feature's folder.
+6. **Join classes with `tailwind-merge`.** Build a class list with `twMerge` (or the repo's `cn` helper where one wraps it), never with string concatenation or template strings. Pass conditions as arguments: `twMerge("px-4", isActive && "bg-primary", className)`. Later classes win a clash, so a caller's `className` goes last. If the repo doesn't have `tailwind-merge` yet, ask Khubaib before adding it.
 
 ## Examples
+
+Several related files (rule 4):
+
+```text
+contact-card/
+  contact-card.tsx
+  use-contact-card.ts
+  types.ts
+  index.ts        exports ContactCard and the types other code needs
+```
+
+Other code writes `import { ContactCard } from "@/components/contact-card"`.
 
 Logic in a component (breaks rule 2):
 
@@ -41,6 +56,8 @@ export function ContactList({ rows }: Props) {
   return <ul>{sorted.map(...)}</ul>;
 }
 ```
+
+String concatenation (breaks rule 6): `className={"px-4 " + (isActive ? "bg-primary" : "")}` becomes `className={twMerge("px-4", isActive && "bg-primary")}`.
 
 Arbitrary value (breaks rule 3): `text-[11px]` becomes `text-xs`, or the nearest scale step. `gap-[3px]` becomes `gap-0.75`.
 
@@ -64,6 +81,7 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs" 
 
 ## Limits
 
+- The guard enforces rules 1 to 3 only. Rules 4 and 5 are about where files sit, which a check of one edited file can't see. Rule 6 has no check yet. Follow all three by hand.
 - The guard checks structure, not design. Use `khubaib:fe-quality-bar` for states, accessibility and visual checks.
 - It reads text with patterns, not a parser. It skips comments. Bracket text that isn't shaped like a class (`items[0]`, a regex literal such as `/a-[0-9]/`) is ignored, but a bracket value in a plain string (`"a-[0-9]"`) still counts, and so does a tight tuple type such as `[k:string]`.
 - Outside a small component, rule 2 is strict: any hook other than the four plain-state ones, or one imported from a `use-*` module, counts as logic. That includes `useMemo`, `useCallback`, `useTransition` and Next's `useRouter`, `usePathname` and `useSearchParams`. Wrap them in the feature's `use-*.ts` hook.
