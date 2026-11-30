@@ -59,7 +59,7 @@ Confirmed assumptions:
 |---|---|---|
 | `home/CLAUDE.md` | `~/.claude/CLAUDE.md` | Global rules |
 | `home/settings.json` | `~/.claude/settings.json` | Guard hooks, permissions, plugins, marketplaces, model. `$HOME` appears only in hook commands, which run in a shell. Other fields don't expand variables, so `doctor` fails on `$HOME` anywhere else. |
-| `plugins/khubaib/` | | The `khubaib` plugin: skills, commands and the reply-length and React hooks. Installed from this repo's marketplace (`.claude-plugin/marketplace.json`, named `outerkit`), not linked. |
+| `plugins/khubaib/` | | The `khubaib` plugin: skills, commands, the skill inventory (`skill-inventory.json`) and the reply-length, React and skill router hooks. Installed from this repo's marketplace (`.claude-plugin/marketplace.json`, named `outerkit`), not linked. |
 | `agent-guard/` | `~/.agent-guard` | Also used by Cursor's hooks |
 | `skills.lock` | | Third-party skills: repo, commit, path |
 | `Brewfile` | | git, gh, jq, ripgrep, gitleaks, nvm, lima. Node 24 comes through nvm. pnpm comes through corepack, at the version each project pins in its `packageManager` field. Ruled on 2026-11-23: no kit-wide pnpm version. |
@@ -100,7 +100,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 - **Hook changes.** Claude Code watches its settings files and applies most edits, hooks and
   permissions included, to the running session ([settings docs](https://code.claude.com/docs/en/settings)).
   Not yet checked: whether the watcher follows the symlinked `~/.claude/settings.json`.
-- **Plugin hooks.** The two workflow hooks live in `plugins/khubaib/hooks/hooks.json` and find their
+- **Plugin hooks.** The workflow hooks live in `plugins/khubaib/hooks/hooks.json` and find their
   scripts through `${CLAUDE_PLUGIN_ROOT}`. Each script compares its real path with the module URL, so
   it runs from a copy in Claude Code's plugin cache and through a symlink.
 - **Old links.** `install` removes `~/.claude/commands` and `~/.claude/skills/<name>` only when the
@@ -151,7 +151,19 @@ Proposed in [ADR 0001](adr/0001-three-layer-install.md). Each layer is where its
 2. **Workflow as a plugin.** Skills, commands and the non-guard hooks move into one plugin with a
    marketplace in this repo. Step 2a, built: plugin `khubaib` in `plugins/khubaib/`, marketplace
    `outerkit`. Names carry the plugin prefix (`/khubaib:audit`). `CLAUDE.md` can't ship in a plugin
-   and keeps its link. Step 2b, the skill router and inventory, is separate and not started.
+   and keeps its link. Step 2b, built: the skill inventory and router.
+   `skill-inventory.json` lists the trusted skills, each with tags, in priority order, plus the tag
+   table with trigger words. It changes only through a PR: `/khubaib:skill-add` and
+   `/khubaib:skill-remove` edit a fresh temporary clone and open the PR, `/khubaib:skills` lists it.
+   The router hook (`UserPromptSubmit`, `SubagentStart`) tags the prompt with a script and names the
+   installed skills under the matched tags, at most 5. With no match on a prompt of 5 words or more,
+   the agent picks the tag. The hook only adds context and exits 1 on error, which does not block.
+   The installed check comes from `claude plugin list --json`, cached for a day in the plugin's data
+   folder and cleared by `/khubaib:skills-refresh`. `/khubaib:skill-add` vets first:
+   a scripted word search over the skill's files, its plugin's hook commands and the scripts they
+   name, plus the agent's read of the `SKILL.md`, then a stop for a go-ahead. Claude Code has no
+   content vet of its own; `claude plugin details` supplies the component list. The vet flags lines
+   to read and proves nothing either way.
 3. **Per-repo settings for cloud and CI.** Each project commits its own `.claude/` settings and
    hook scripts, since cloud sessions and CI runners don't read `~/.claude`. Not started.
 

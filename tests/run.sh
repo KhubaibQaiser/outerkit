@@ -738,8 +738,11 @@ check "marketplace.json has name, owner.name and one plugin entry with name and 
 check "the entry has a category and tags" 'jq -e ".plugins[0] | (.category | type == \"string\") and (.tags | type == \"array\")" "$MK" >/dev/null'
 check "plugin.json is valid and named khubaib, as in the entry" 'jq -e ".name == \"khubaib\"" "$PL/.claude-plugin/plugin.json" >/dev/null'
 check "the entry source folder holds the manifest" '[ -d "$SRC/$(jq -r ".plugins[0].source" "$MK")/.claude-plugin" ]'
-check "hooks.json wraps the events in a hooks key" 'jq -e ".hooks | has(\"Stop\") and has(\"PostToolUse\")" "$PL/hooks/hooks.json" >/dev/null'
-check "hooks.json names exactly two scripts through the plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\${CLAUDE_PLUGIN_ROOT}/skills/.*\.mjs")" = 2 ]'
+check "hooks.json wraps the events in a hooks key" 'jq -e ".hooks | keys == [\"PostToolUse\", \"Stop\", \"SubagentStart\", \"UserPromptSubmit\"]" "$PL/hooks/hooks.json" >/dev/null'
+check "hooks.json names exactly four commands, each through the quoted plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\"\${CLAUDE_PLUGIN_ROOT}/skills/.*\.mjs\"")" = 4 ] && [ "$(jq "[.hooks[][].hooks[]] | length" "$PL/hooks/hooks.json")" = 4 ]'
+check "the router hooks have no matcher and no blocking shape" 'jq -e "[.hooks.UserPromptSubmit, .hooks.SubagentStart] | all(length == 1 and (.[0] | has(\"matcher\") | not) and .[0].hooks[0].type == \"command\")" "$PL/hooks/hooks.json" >/dev/null'
+check "the plugin carries the eight commands and six skills" '[ "$(cd "$PL" && ls commands | tr "\n" " ")" = "audit.md share-progress.md ship-pr.md skill-add.md skill-remove.md skills-refresh.md skills.md ui-check.md " ] && [ "$(cd "$PL" && ls skills | tr "\n" " ")" = "adhd-replies fe-quality-bar pr-pipeline react-practices ship-readiness-audit skill-router " ]'
+check "the inventory names only khubaib skills that exist" '( for n in $(jq -r ".skills[].name | select(startswith(\"khubaib:\")) | sub(\"khubaib:\"; \"\")" "$PL/skill-inventory.json"); do [ -f "$PL/skills/$n/SKILL.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "every hook script path names the plugin root and exists" '( for c in $(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -o "CLAUDE_PLUGIN_ROOT}/[^\"]*mjs"); do [ -f "$PL/${c#CLAUDE_PLUGIN_ROOT\}/}" ] || exit 1; done )'
 check "the guard hooks stay in home/settings.json" 'jq -e ".hooks | keys == [\"PreToolUse\"]" "$SRC/home/settings.json" >/dev/null'
 
@@ -750,7 +753,7 @@ check "each /khubaib:<name> is a command or a skill" '( for n in $names; do [ -f
 check "each skill folder holds a SKILL.md named like the folder" '( for d in "$PL"/skills/*/; do n=$(basename "$d"); [ "$(sed -n "s/^name: //p" "$d/SKILL.md" | head -1)" = "$n" ] || { echo "bad $n"; exit 1; }; done )'
 check "each command and skill reference to a khubaib skill resolves" '( for n in $(grep -rhoE "khubaib:[a-z-]+" "$PL" | sort -u | sed "s/khubaib://"); do [ -f "$PL/skills/$n/SKILL.md" ] || [ -f "$PL/commands/$n.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "no bare skill or command name in a skill or command (use khubaib:<name>)" '( bare=$(for f in "$PL"/skills/*/SKILL.md "$PL"/commands/*.md; do
-    sed -E "/^name: /d; /^# /d" "$f" | sed -E "s#khubaib:[a-z-]+##g; s#skills/[a-z-]+##g; s#[a-z-]+\.mjs##g" | grep -nwE "adhd-replies|fe-quality-bar|pr-pipeline|react-practices|ship-readiness-audit|share-progress|ship-pr|ui-check" | sed "s#^#$f:#"
+    sed -E "/^name: /d; /^# /d" "$f" | sed -E "s#khubaib:[a-z-]+##g; s#skills/[a-z-]+##g; s#[a-z-]+\.mjs##g" | grep -nwE "adhd-replies|fe-quality-bar|pr-pipeline|react-practices|ship-readiness-audit|share-progress|ship-pr|ui-check|skill-router|skill-add|skill-remove|skills-refresh" | sed "s#^#$f:#"
   done); [ -z "$bare" ] || { echo "$bare"; exit 1; } )'
 
 echo "no file still uses an old khubaib- name"
@@ -779,6 +782,15 @@ for how in "via copy/khubaib" "via link"; do
   call=$(jq -n --arg f "$T/proj-$$/a.tsx" --arg c "$T/proj-$$" '{cwd:$c,tool_name:"Write",tool_input:{file_path:$f},tool_response:{originalFile:null}}')
   echo "$call" | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd PostToolUse)" >/dev/null 2>"$T/rp.err" && code=0 || code=$?
   check "react-practices blocks an arbitrary value via $how" '[ "$code" -eq 2 ] && grep -q "tailwind-arbitrary" "$T/rp.err"'
+  # The router: a fresh cache names this copy as the enabled khubaib plugin, so no claude is needed.
+  export CLAUDE_PLUGIN_DATA="$T/data $how"
+  mkdir -p "$CLAUDE_PLUGIN_DATA"
+  jq -n --arg p "$root" --argjson at "$(date +%s)000" '{at:$at,plugins:{khubaib:{id:"khubaib@outerkit",version:"t",path:$p}}}' >"$CLAUDE_PLUGIN_DATA/installed-plugins.json"
+  out=$(echo '{"hook_event_name":"UserPromptSubmit","prompt":"fix the react code"}' | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd UserPromptSubmit)") || out=FAILED
+  check "the router names the react skills on a prompt via $how" 'echo "$out" | jq -r .hookSpecificOutput.additionalContext 2>/dev/null | grep -q "^Skill router (react): .*khubaib:react-practices, khubaib:fe-quality-bar\."'
+  out=$(echo '{"hook_event_name":"SubagentStart","agent_id":"a","agent_type":"Explore"}' | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd SubagentStart)") || out=FAILED
+  check "the router gives a subagent the tags via $how" 'echo "$out" | jq -r .hookSpecificOutput.additionalContext 2>/dev/null | grep -q "Tags: ui: khubaib:fe-quality-bar; react: khubaib:react-practices, khubaib:fe-quality-bar; review-pr: khubaib:pr-pipeline"'
+  unset CLAUDE_PLUGIN_DATA
 done
 unset CLAUDE_PLUGIN_ROOT
 

@@ -1,0 +1,73 @@
+---
+name: skill-router
+description: Suggests which trusted skills to load before work starts. A hook on every prompt and every subagent start matches the task against the tagged skill inventory and adds a short note. Read this when a "Skill router" note appears, or to see how the inventory works.
+---
+
+# skill-router
+
+A hook adds a note that starts with `Skill router`. The note names skills to load before starting.
+The skills come from the skill inventory: the list of skills Khubaib trusts, each with one or more tags.
+
+## When you see the note
+
+1. Load the named skills before you start, in the order given.
+2. First line of your reply: name the skills you are using.
+3. If you skip one, say why in one line. "Not in my skills list" is a valid reason.
+4. On a clash between two skills, the one named earlier wins. Say which rule won.
+5. "No tag matched": assess the task, pick the tag that fits from the ones named, read the inventory
+   file the note names, and load that tag's skills that you have, in listed order. If no tag fits, say so.
+
+A subagent gets every tag with its skills instead of a match, because its hook can't see the brief.
+It picks the tag for its task and follows the same rules.
+
+## The inventory
+
+`skill-inventory.json` at the plugin root. It lives in the outerkit repo and changes only through a PR.
+
+```json
+{
+  "fallbackMinWords": 5,
+  "tags": [{ "tag": "ui", "about": "UI and design work", "triggers": ["ui", "component*", "dark mode"] }],
+  "skills": [{ "name": "khubaib:fe-quality-bar", "tags": ["ui", "react"] }]
+}
+```
+
+- `skills` is in priority order: the earlier skill wins a clash, under every tag.
+- `tags` is the fixed tag list. Its order decides which tag is named first.
+- A trigger is a word or phrase. It matches whole words, in any letter case. A `*` at the end also
+  matches longer words: `component*` matches `components`.
+- A skill is `name` (a folder in `~/.claude/skills`) or `plugin:skill`.
+- `fallbackMinWords`: a prompt with no match gets the "no tag matched" note only when it has at
+  least this many words. A bare "yes" or "continue" gets nothing.
+- A broken inventory is an error shown on every prompt, never a silent "no match".
+
+## Commands
+
+- `/khubaib:skills` lists the inventory tag by tag and marks skills that are not installed here.
+- `/khubaib:skill-add` vets a skill for security concerns, asks for a go-ahead, then changes the
+  inventory in a fresh clone and opens a PR. `/khubaib:skill-remove` removes one the same way.
+  A new tag is a hand edit in a PR.
+- `/khubaib:skills-refresh` clears the one-day cache of the installed check.
+
+## What the hook does
+
+- Every matching tag applies. A skill under two matching tags appears once. At most 5 skills are named.
+- A skill that is not installed and enabled is left out. `name` needs `~/.claude/skills/name/SKILL.md`.
+  `plugin:skill` needs the plugin enabled in `claude plugin list --json` and the skill's `SKILL.md`
+  in the plugin's `skills/` folder or a folder its manifest names.
+- That list is asked for once and kept for a day in the plugin's data folder. It is not asked for
+  at all when there is no note to give.
+- A tag left with no installed skill counts as no match.
+- A prompt that starts with `/` gets no note.
+- The hook only adds context. It never blocks and never changes the prompt. If it fails it exits 1,
+  which shows the error and lets the prompt go ahead.
+
+## Known limits
+
+- Project-level skills, and skills a plugin declares in some other way, are not seen.
+- After a plugin is installed, enabled, disabled or removed, the hook is up to a day behind until
+  `/khubaib:skills-refresh` runs.
+- Claude Code also fires the prompt hook for a scheduled task, a background subagent reporting
+  back and a message from another session. The hook can't tell these from a typed prompt.
+- The built-in `web-fetch` subagent runs managed hooks only, so it gets no note.
+- Nothing checks that the agent obeyed the note.
