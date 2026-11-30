@@ -130,8 +130,10 @@ claude plugin install khubaib@outerkit
 
 `setup install` removes only the old links that point into this repo's `home/skills/` or
 `home/commands/`, and prints each one. A real folder, or a link that points elsewhere, stays. Then
-run `/reload-plugins` in an open session, or start a new one. Between the `install` step and the
-plugin install, a session has no skills, commands or workflow hooks; the guard is unaffected.
+start a new session. The gap with no skills, commands or workflow hooks starts at `git pull`, not at
+`install`: `settings.json` is linked live, so the hooks leave it at the pull, and the old skill and
+command links dangle once the folders are gone. Run the pull, `setup install` and the plugin
+install back to back. The guard is unaffected.
 `./setup doctor` shows whether the plugin is installed and enabled.
 
 To pick up a later change:
@@ -142,7 +144,9 @@ claude plugin update khubaib@outerkit
 ```
 
 `plugin.json` sets no `version`, so Claude Code uses the commit of the marketplace checkout as the
-version and every change to `main` counts as an update. Run `/reload-plugins` in an open session.
+version and every change to `main` counts as an update. `claude plugin update --help` says a
+restart is required to apply it, while the plugin docs mention `/reload-plugins` for auto-updates;
+start a new session to be sure.
 
 ## Tests
 

@@ -749,6 +749,9 @@ check "docs name at least one command" '[ -n "$names" ]'
 check "each /khubaib:<name> is a command or a skill" '( for n in $names; do [ -f "$PL/commands/$n.md" ] || [ -f "$PL/skills/$n/SKILL.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "each skill folder holds a SKILL.md named like the folder" '( for d in "$PL"/skills/*/; do n=$(basename "$d"); [ "$(sed -n "s/^name: //p" "$d/SKILL.md" | head -1)" = "$n" ] || { echo "bad $n"; exit 1; }; done )'
 check "each command and skill reference to a khubaib skill resolves" '( for n in $(grep -rhoE "khubaib:[a-z-]+" "$PL" | sort -u | sed "s/khubaib://"); do [ -f "$PL/skills/$n/SKILL.md" ] || [ -f "$PL/commands/$n.md" ] || { echo "missing $n"; exit 1; }; done )'
+check "no bare skill or command name in a skill or command (use khubaib:<name>)" '( bare=$(for f in "$PL"/skills/*/SKILL.md "$PL"/commands/*.md; do
+    sed -E "/^name: /d; /^# /d" "$f" | sed -E "s#khubaib:[a-z-]+##g; s#skills/[a-z-]+##g; s#[a-z-]+\.mjs##g" | grep -nwE "adhd-replies|fe-quality-bar|pr-pipeline|react-practices|ship-readiness-audit|share-progress|ship-pr|ui-check" | sed "s#^#$f:#"
+  done); [ -z "$bare" ] || { echo "$bare"; exit 1; } )'
 
 echo "no file still uses an old khubaib- name"
 # Allow-list: this file, and README.md and docs/SPEC.md on the lines that describe the move. setup
@@ -761,10 +764,11 @@ echo "the hook scripts run through a symlink and through a copy"
 fresh
 hookcmd() { jq -r ".hooks.$1[0].hooks[0].command" "$PL/hooks/hooks.json"; }
 stop_in='{"stop_hook_active":false,"last_assistant_message":"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12","cwd":"/"}'
-mkdir "$T/viacopy"
-cp -R "$PL" "$T/viacopy/khubaib"
-ln -s "$PL" "$T/vialink"
-for how in viacopy/khubaib vialink; do
+# The folder names hold a space, so an unquoted ${CLAUDE_PLUGIN_ROOT} in hooks.json fails.
+mkdir "$T/via copy"
+cp -R "$PL" "$T/via copy/khubaib"
+ln -s "$PL" "$T/via link"
+for how in "via copy/khubaib" "via link"; do
   root="$T/$how"
   export CLAUDE_PLUGIN_ROOT="$root"
   out=$(echo "$stop_in" | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd Stop)") || out=FAILED
@@ -780,8 +784,9 @@ unset CLAUDE_PLUGIN_ROOT
 
 echo "install removes only its own old links"
 fresh
-mkdir -p "$HOME/.claude/skills/real-skill" "$T/elsewhere/foreign" "$T/elsewhere/cmds"
+mkdir -p "$HOME/.claude/skills/real-skill" "$HOME/.claude/skills/aaa-real" "$T/elsewhere/foreign" "$T/elsewhere/cmds"
 echo mine >"$HOME/.claude/skills/real-skill/SKILL.md"
+echo mine >"$HOME/.claude/skills/aaa-real/SKILL.md"
 ln -s "$T/elsewhere/foreign" "$HOME/.claude/skills/foreign"
 ln -s "$REPO/home/skills/pr-pipeline" "$HOME/.claude/skills/pr-pipeline"
 ln -s "$REPO/home/skills/gone/../pr-pipeline" "$HOME/.claude/skills/tricky"
@@ -790,6 +795,7 @@ out=$("$S" install 2>&1) || true
 check "the old skill link is removed and printed" '[ ! -e "$HOME/.claude/skills/pr-pipeline" ] && [ ! -L "$HOME/.claude/skills/pr-pipeline" ] && echo "$out" | grep -q "removed old link ~/.claude/skills/pr-pipeline"'
 check "the old commands link is removed and printed" '[ ! -L "$HOME/.claude/commands" ] && echo "$out" | grep -q "removed old link ~/.claude/commands"'
 check "a real skill folder survives" '[ "$(cat "$HOME/.claude/skills/real-skill/SKILL.md")" = mine ]'
+check "a real folder sorting before an old link doesn't stop the listing" '[ "$(cat "$HOME/.claude/skills/aaa-real/SKILL.md")" = mine ]'
 check "a link pointing elsewhere survives" '[ "$(readlink "$HOME/.claude/skills/foreign")" = "$T/elsewhere/foreign" ]'
 check "a link into the repo that is not a plain old link survives" '[ -L "$HOME/.claude/skills/tricky" ]'
 check "the foreign folder it points to is untouched" '[ -d "$T/elsewhere/foreign" ]'
