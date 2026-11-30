@@ -21,7 +21,7 @@ merged with history intact. The point is a legible history that Khubaib can defe
 - One task per PR, or a tiny group of closely related tasks. If two tasks need the same new component,
   split that component into its own small PR first so both can proceed in parallel.
 - Read the project's spec, plan and ADR index before starting. Check the change against the brief.
-- Visual changes need an approved mockup before code (see `fe-quality-bar`).
+- Visual changes need an approved mockup before code (see `khubaib:fe-quality-bar`).
 
 ## 3. Build test first
 

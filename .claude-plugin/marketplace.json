@@ -1,0 +1,17 @@
+{
+  "name": "outerkit",
+  "description": "outerkit: Khubaib's Claude Code workflow as one plugin.",
+  "owner": {
+    "name": "KhubaibQaiser",
+    "url": "https://github.com/KhubaibQaiser"
+  },
+  "plugins": [
+    {
+      "name": "khubaib",
+      "source": "./plugins/khubaib",
+      "description": "Skills, commands and two workflow hooks: reply length and React structure.",
+      "category": "workflow",
+      "tags": ["workflow", "skills", "hooks", "pull-requests"]
+    }
+  ]
+}

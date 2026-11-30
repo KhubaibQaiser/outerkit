@@ -33,8 +33,13 @@ Public. The design and every decision are in [docs/SPEC.md](docs/SPEC.md).
    ~/outerkit/setup install
    ```
 
-`install` backs up anything it replaces into `~/.claude-setup-backup/<time>/`, links the managed
-files into `~/.claude` and `~/.agent-guard`, then runs `doctor`. If `git`, `gh`, `jq`, `rg`,
+6. Add the workflow plugin (skills, commands and two hooks), see [Skills and commands](#skills-and-commands):
+   ```bash
+   claude plugin marketplace add KhubaibQaiser/outerkit && claude plugin install khubaib@outerkit
+   ```
+
+`install` backs up anything it replaces into `~/.claude-setup-backup/<time>/`, links `CLAUDE.md` and
+`settings.json` into `~/.claude` and the guard into `~/.agent-guard`, then runs `doctor`. If `git`, `gh`, `jq`, `rg`,
 `gitleaks`, `claude`, `pnpm` or `node` is missing, the links are still made and `install` exits
 non-zero with the list of what to install.
 
@@ -45,8 +50,8 @@ rename. A clone made under the old name keeps working from its old folder.
 
 | Command | What it does |
 |---|---|
-| `./setup install` | Backs up and links the managed files, then runs `doctor` |
-| `./setup doctor` | Checks links, tools, `settings.json` and the managed guard. Prints a fix per problem, exits non-zero if any. |
+| `./setup install` | Removes the old skill and command links (see below), backs up and links the managed files, then runs `doctor` |
+| `./setup doctor` | Checks links, the plugin files and whether the plugin is installed and enabled, tools, `settings.json` and the managed guard. Prints a fix per problem, exits non-zero if any. |
 | `./setup adopt <path>` | When an app replaced a link with a real file, moves that file into the repo and relinks it |
 | `./setup uninstall` | Removes the links and puts back each original from the earliest backup that has it |
 | `sudo /bin/bash ./setup managed-install` | Installs the guard at Claude Code's managed level (macOS), see below |
@@ -97,23 +102,66 @@ runs twice per call, in parallel.
 
 ## Skills and commands
 
-My own skills are in `home/skills/` and my own commands in `home/commands/`. `install` links them
-into `~/.claude`. For example, `/khubaib-share-progress` reports progress for the session and each
-agent it started. It changes no existing file, starts no agent, sends no message, and writes at most one new detail file.
+The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
+marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
+(`adhd-replies`, `react-practices`, `fe-quality-bar`, `pr-pipeline`, `ship-readiness-audit`), the
+commands and two hooks: the reply-length `Stop` hook and the React practices `PostToolUse` hook.
+Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
+`/khubaib:ship-pr`, `/khubaib:ui-check`, and the skills `khubaib:adhd-replies`,
+`khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:pr-pipeline`,
+`khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
+session and each agent it started. It changes no existing file, starts no agent, sends no message,
+and writes at most one new detail file.
+
+A plugin can't deliver `CLAUDE.md`, so it keeps its symlink install from `./setup install`. The
+guard hooks stay in `home/settings.json` and in the managed install.
+
+### Switching over from the linked skills
+
+Before this change, `install` linked each skill folder and the commands folder into `~/.claude`.
+The old names (`/khubaib-audit` and so on) stop working. On each machine, in this order:
+
+```bash
+git -C ~/outerkit pull
+~/outerkit/setup install
+claude plugin marketplace add KhubaibQaiser/outerkit
+claude plugin install khubaib@outerkit
+```
+
+`setup install` removes only the old links that point into this repo's `home/skills/` or
+`home/commands/`, and prints each one. A real folder, or a link that points elsewhere, stays. Then
+start a new session. The gap with no skills, commands or workflow hooks starts at `git pull`, not at
+`install`: `settings.json` is linked live, so the hooks leave it at the pull, and the old skill and
+command links dangle once the folders are gone. Run the pull, `setup install` and the plugin
+install back to back. The guard is unaffected.
+`./setup doctor` shows whether the plugin is installed and enabled.
+
+To pick up a later change:
+
+```bash
+claude plugin marketplace update outerkit
+claude plugin update khubaib@outerkit
+```
+
+`plugin.json` sets no `version`, so Claude Code uses the commit of the marketplace checkout as the
+version and every change to `main` counts as an update. `claude plugin update --help` says a
+restart is required to apply it, while the plugin docs mention `/reload-plugins` for auto-updates;
+start a new session to be sure.
 
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs home/skills/khubaib-react-practices/scripts/*.test.mjs home/skills/khubaib-adhd-replies/scripts/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs
 ```
 
 CI runs them on Linux and macOS, plus shellcheck on Linux. To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs home/skills/khubaib-react-practices/scripts/*.test.mjs home/skills/khubaib-adhd-replies/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status
 
-Install, links, doctor, adopt, uninstall and the managed guard are done. The managed guard is
-step 1 of the three-layer plan in [docs/SPEC.md](docs/SPEC.md). Next: the skills lock and `update`.
+Install, links, doctor, adopt, uninstall, the managed guard and the workflow plugin are done. The
+guard is step 1 and the plugin step 2a of the three-layer plan in [docs/SPEC.md](docs/SPEC.md).
+Next: the skill router (2b), the skills lock and `update`.

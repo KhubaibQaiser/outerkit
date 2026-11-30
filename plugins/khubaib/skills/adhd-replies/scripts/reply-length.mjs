@@ -150,6 +150,6 @@ function main() {
   }
 }
 
-// Compare real paths: setup links the skill folder into ~/.claude, and Node resolves the symlink in
-// import.meta.url but not in argv[1].
+// Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy,
+// and Node resolves the symlink in import.meta.url but not in argv[1].
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main();

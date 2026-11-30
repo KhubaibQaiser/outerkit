@@ -65,20 +65,17 @@ fresh
 "$S" install >/dev/null
 check "CLAUDE.md is linked" '[ "$(readlink "$HOME/.claude/CLAUDE.md")" = "$REPO/home/CLAUDE.md" ]'
 check "settings.json is linked" '[ "$(readlink "$HOME/.claude/settings.json")" = "$REPO/home/settings.json" ]'
-check "commands is linked" '[ "$(readlink "$HOME/.claude/commands")" = "$REPO/home/commands" ]'
-check "each own skill is linked" '[ "$(readlink "$HOME/.claude/skills/pr-pipeline")" = "$REPO/home/skills/pr-pipeline" ]'
+check "skills and commands are not linked, the plugin carries them" '[ ! -e "$HOME/.claude/commands" ] && [ ! -e "$HOME/.claude/skills" ]'
 check "agent-guard is linked" '[ "$(readlink "$HOME/.agent-guard")" = "$REPO/agent-guard" ]'
 check "doctor passes" '"$S" doctor >/dev/null'
 
 echo "install backs up existing files"
 fresh
-mkdir -p "$HOME/.claude/skills/pr-pipeline"
+mkdir -p "$HOME/.claude"
 echo "old rules" >"$HOME/.claude/CLAUDE.md"
-echo "old skill" >"$HOME/.claude/skills/pr-pipeline/SKILL.md"
 "$S" install >/dev/null
 b=$(ls -d "$HOME"/.claude-setup-backup/* | head -1)
 check "old CLAUDE.md is in the backup" '[ "$(cat "$b/.claude/CLAUDE.md")" = "old rules" ]'
-check "old skill is in the backup" '[ "$(cat "$b/.claude/skills/pr-pipeline/SKILL.md")" = "old skill" ]'
 
 echo "install twice is safe"
 "$S" install >/dev/null
@@ -129,24 +126,23 @@ fresh
 mkdir -p "$HOME/.claude"
 echo "old rules" >"$HOME/.claude/CLAUDE.md"
 "$S" install >/dev/null
-mkdir -p "$REPO/home/skills/new-skill" "$HOME/.claude/skills/new-skill"
-echo "repo" >"$REPO/home/skills/new-skill/SKILL.md"
-echo "mine" >"$HOME/.claude/skills/new-skill/SKILL.md"
+rm "$HOME/.claude/settings.json"
+echo "mine" >"$HOME/.claude/settings.json"
 sleep 1
 "$S" install >/dev/null
 "$S" uninstall >/dev/null
 check "CLAUDE.md comes from the first backup" '[ "$(cat "$HOME/.claude/CLAUDE.md")" = "old rules" ]'
-check "the skill comes from the later backup" '[ "$(cat "$HOME/.claude/skills/new-skill/SKILL.md")" = "mine" ]'
+check "settings.json comes from the later backup" '[ "$(cat "$HOME/.claude/settings.json")" = "mine" ]'
 
 echo "adopt a directory keeps the repo copy if the move fails"
 fresh
 "$S" install >/dev/null
-rm "$HOME/.claude/commands"
-mkdir "$HOME/.claude/commands"
-echo "new" >"$HOME/.claude/commands/new.md"
-"$S" adopt "$HOME/.claude/commands" >/dev/null
-check "the repo directory is the adopted one" '[ -f "$REPO/home/commands/new.md" ] && [ ! -e "$REPO/home/commands/khubaib-audit.md" ]'
-check "no leftover copy in the repo" '[ ! -e "$REPO/home/commands.adopt-old" ]'
+rm "$HOME/.agent-guard"
+mkdir "$HOME/.agent-guard"
+echo "new" >"$HOME/.agent-guard/new.md"
+"$S" adopt "$HOME/.agent-guard" >/dev/null
+check "the repo directory is the adopted one" '[ -f "$REPO/agent-guard/new.md" ] && [ ! -e "$REPO/agent-guard/guard.mjs" ]'
+check "no leftover copy in the repo" '[ ! -e "$REPO/agent-guard.adopt-old" ]'
 
 echo "doctor checks every path in a hook command"
 fresh
@@ -734,6 +730,125 @@ else
   out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
   check "uninstall refuses too" '[ "$code" -ne 0 ]'
 fi
+
+echo "the plugin and marketplace files"
+PL="$SRC/plugins/khubaib"
+MK="$SRC/.claude-plugin/marketplace.json"
+check "marketplace.json has name, owner.name and one plugin entry with name and source" 'jq -e ".name == \"outerkit\" and (.owner.name | length > 0) and (.plugins | length == 1) and .plugins[0].name == \"khubaib\" and .plugins[0].source == \"./plugins/khubaib\"" "$MK" >/dev/null'
+check "the entry has a category and tags" 'jq -e ".plugins[0] | (.category | type == \"string\") and (.tags | type == \"array\")" "$MK" >/dev/null'
+check "plugin.json is valid and named khubaib, as in the entry" 'jq -e ".name == \"khubaib\"" "$PL/.claude-plugin/plugin.json" >/dev/null'
+check "the entry source folder holds the manifest" '[ -d "$SRC/$(jq -r ".plugins[0].source" "$MK")/.claude-plugin" ]'
+check "hooks.json wraps the events in a hooks key" 'jq -e ".hooks | has(\"Stop\") and has(\"PostToolUse\")" "$PL/hooks/hooks.json" >/dev/null'
+check "hooks.json names exactly two scripts through the plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\${CLAUDE_PLUGIN_ROOT}/skills/.*\.mjs")" = 2 ]'
+check "every hook script path names the plugin root and exists" '( for c in $(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -o "CLAUDE_PLUGIN_ROOT}/[^\"]*mjs"); do [ -f "$PL/${c#CLAUDE_PLUGIN_ROOT\}/}" ] || exit 1; done )'
+check "the guard hooks stay in home/settings.json" 'jq -e ".hooks | keys == [\"PreToolUse\"]" "$SRC/home/settings.json" >/dev/null'
+
+echo "the docs name only skills and commands that exist"
+names=$(grep -rhoE "/khubaib:[a-z-]+" "$SRC/README.md" "$SRC/docs/SPEC.md" | sort -u | sed 's#/khubaib:##')
+check "docs name at least one command" '[ -n "$names" ]'
+check "each /khubaib:<name> is a command or a skill" '( for n in $names; do [ -f "$PL/commands/$n.md" ] || [ -f "$PL/skills/$n/SKILL.md" ] || { echo "missing $n"; exit 1; }; done )'
+check "each skill folder holds a SKILL.md named like the folder" '( for d in "$PL"/skills/*/; do n=$(basename "$d"); [ "$(sed -n "s/^name: //p" "$d/SKILL.md" | head -1)" = "$n" ] || { echo "bad $n"; exit 1; }; done )'
+check "each command and skill reference to a khubaib skill resolves" '( for n in $(grep -rhoE "khubaib:[a-z-]+" "$PL" | sort -u | sed "s/khubaib://"); do [ -f "$PL/skills/$n/SKILL.md" ] || [ -f "$PL/commands/$n.md" ] || { echo "missing $n"; exit 1; }; done )'
+check "no bare skill or command name in a skill or command (use khubaib:<name>)" '( bare=$(for f in "$PL"/skills/*/SKILL.md "$PL"/commands/*.md; do
+    sed -E "/^name: /d; /^# /d" "$f" | sed -E "s#khubaib:[a-z-]+##g; s#skills/[a-z-]+##g; s#[a-z-]+\.mjs##g" | grep -nwE "adhd-replies|fe-quality-bar|pr-pipeline|react-practices|ship-readiness-audit|share-progress|ship-pr|ui-check" | sed "s#^#$f:#"
+  done); [ -z "$bare" ] || { echo "$bare"; exit 1; } )'
+
+echo "no file still uses an old khubaib- name"
+# Allow-list: this file, and README.md and docs/SPEC.md on the lines that describe the move. setup
+# names the old paths it cleans up. Add a line here if a history note must keep an old name.
+old=$(cd "$SRC" && grep -rInE "khubaib-(audit|share-progress|ship-pr|ui-check|adhd-replies|react-practices)|home/(skills|commands)" . --exclude-dir=.git --exclude=run.sh --exclude=setup |
+  grep -vE "^\./(README\.md|docs/SPEC\.md):[0-9]+:.*(stop working|home/skills|home/commands|old names)" || true)
+check "no old name or old path in any file" '[ -z "$old" ] || { echo "$old"; false; }'
+
+echo "the hook scripts run through a symlink and through a copy"
+fresh
+hookcmd() { jq -r ".hooks.$1[0].hooks[0].command" "$PL/hooks/hooks.json"; }
+stop_in='{"stop_hook_active":false,"last_assistant_message":"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12","cwd":"/"}'
+# The folder names hold a space, so an unquoted ${CLAUDE_PLUGIN_ROOT} in hooks.json fails.
+mkdir "$T/via copy"
+cp -R "$PL" "$T/via copy/khubaib"
+ln -s "$PL" "$T/via link"
+for how in "via copy/khubaib" "via link"; do
+  root="$T/$how"
+  export CLAUDE_PLUGIN_ROOT="$root"
+  out=$(echo "$stop_in" | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd Stop)") || out=FAILED
+  check "reply-length blocks a long reply via $how" '[ "$(echo "$out" | jq -r .decision 2>/dev/null)" = block ]'
+  mkdir -p "$T/proj-$$"
+  echo '{"dependencies":{"react":"1"}}' >"$T/proj-$$/package.json"
+  printf 'export function A() { return <p className="w-[1px]" />; }\n' >"$T/proj-$$/a.tsx"
+  call=$(jq -n --arg f "$T/proj-$$/a.tsx" --arg c "$T/proj-$$" '{cwd:$c,tool_name:"Write",tool_input:{file_path:$f},tool_response:{originalFile:null}}')
+  echo "$call" | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd PostToolUse)" >/dev/null 2>"$T/rp.err" && code=0 || code=$?
+  check "react-practices blocks an arbitrary value via $how" '[ "$code" -eq 2 ] && grep -q "tailwind-arbitrary" "$T/rp.err"'
+done
+unset CLAUDE_PLUGIN_ROOT
+
+echo "install removes only its own old links"
+fresh
+mkdir -p "$HOME/.claude/skills/real-skill" "$HOME/.claude/skills/aaa-real" "$T/elsewhere/foreign" "$T/elsewhere/cmds"
+echo mine >"$HOME/.claude/skills/real-skill/SKILL.md"
+echo mine >"$HOME/.claude/skills/aaa-real/SKILL.md"
+ln -s "$T/elsewhere/foreign" "$HOME/.claude/skills/foreign"
+ln -s "$REPO/home/skills/pr-pipeline" "$HOME/.claude/skills/pr-pipeline"
+ln -s "$REPO/home/skills/gone/../pr-pipeline" "$HOME/.claude/skills/tricky"
+ln -s "$REPO/home/commands" "$HOME/.claude/commands"
+out=$("$S" install 2>&1) || true
+check "the old skill link is removed and printed" '[ ! -e "$HOME/.claude/skills/pr-pipeline" ] && [ ! -L "$HOME/.claude/skills/pr-pipeline" ] && echo "$out" | grep -q "removed old link ~/.claude/skills/pr-pipeline"'
+check "the old commands link is removed and printed" '[ ! -L "$HOME/.claude/commands" ] && echo "$out" | grep -q "removed old link ~/.claude/commands"'
+check "a real skill folder survives" '[ "$(cat "$HOME/.claude/skills/real-skill/SKILL.md")" = mine ]'
+check "a real folder sorting before an old link doesn't stop the listing" '[ "$(cat "$HOME/.claude/skills/aaa-real/SKILL.md")" = mine ]'
+check "a link pointing elsewhere survives" '[ "$(readlink "$HOME/.claude/skills/foreign")" = "$T/elsewhere/foreign" ]'
+check "a link into the repo that is not a plain old link survives" '[ -L "$HOME/.claude/skills/tricky" ]'
+check "the foreign folder it points to is untouched" '[ -d "$T/elsewhere/foreign" ]'
+fresh
+mkdir -p "$HOME/.claude/commands"
+echo mine >"$HOME/.claude/commands/mine.md"
+"$S" install >/dev/null 2>&1 || true
+check "a real commands folder survives install" '[ "$(cat "$HOME/.claude/commands/mine.md")" = mine ]'
+fresh
+mkdir -p "$HOME/.claude" "$T/elsewhere/cmds"
+ln -s "$T/elsewhere/cmds" "$HOME/.claude/commands"
+"$S" install >/dev/null 2>&1 || true
+check "a commands link pointing elsewhere survives install" '[ "$(readlink "$HOME/.claude/commands")" = "$T/elsewhere/cmds" ]'
+
+echo "doctor and the plugin"
+fresh
+"$S" install >/dev/null
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor passes with the plugin unreadable and says how to check" '[ "$code" -eq 0 ] && echo "$out" | grep -q "claude plugin list" && echo "$out" | grep -q "claude plugin marketplace add KhubaibQaiser/outerkit"'
+mkdir -p "$HOME/.claude/skills"
+ln -s "$REPO/home/skills/pr-pipeline" "$HOME/.claude/skills/pr-pipeline"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on an old link and names the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "old link" && echo "$out" | grep -q "./setup install"'
+rm "$HOME/.claude/skills/pr-pipeline"
+claude_says() { printf '#!/bin/sh\ncat <<EOF\n%s\nEOF\n' "$1" >"$T/bin/claude"; chmod +x "$T/bin/claude"; }
+claude_says '[]'
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "not installed: a warning with the install commands, no failure" '[ "$code" -eq 0 ] && echo "$out" | grep -q "warn plugin khubaib@outerkit is not installed"'
+claude_says '[{"id":"khubaib@outerkit","version":"abc","scope":"user","enabled":true,"installPath":"/x"}]'
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "installed and enabled: ok" '[ "$code" -eq 0 ] && echo "$out" | grep -q "ok   plugin khubaib@outerkit is installed and enabled"'
+claude_says '[{"id":"khubaib@outerkit","version":"abc","scope":"user","enabled":false,"installPath":"/x"}]'
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "installed but disabled: fails with the enable command" '[ "$code" -ne 0 ] && echo "$out" | grep -q "claude plugin enable khubaib@outerkit"'
+claude_says 'not json'
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "unreadable output: warns, does not claim installed" '[ "$code" -eq 0 ] && echo "$out" | grep -q "couldn.t read the installed plugins"'
+claude_says '[]'
+rm "$REPO/plugins/khubaib/hooks/hooks.json"
+check "doctor fails when the plugin hooks file is missing" '! "$S" doctor >/dev/null 2>&1'
+fresh
+"$S" install >/dev/null
+rm "$REPO/.claude-plugin/marketplace.json"
+check "doctor fails when the marketplace file is missing" '! "$S" doctor >/dev/null 2>&1'
+echo '{"name":"outerkit","owner":{"name":"x"},"plugins":[]}' >"$REPO/.claude-plugin/marketplace.json"
+check "doctor fails when the marketplace doesn't list khubaib" '! "$S" doctor >/dev/null 2>&1'
+
+echo "uninstall also removes old links"
+fresh
+mkdir -p "$HOME/.claude"
+ln -s "$REPO/home/commands" "$HOME/.claude/commands"
+"$S" uninstall >/dev/null
+check "the old commands link is gone" '[ ! -L "$HOME/.claude/commands" ]'
 
 echo
 echo "$pass passed, $fail failed"

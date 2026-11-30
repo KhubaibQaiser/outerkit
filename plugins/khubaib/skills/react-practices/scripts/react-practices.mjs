@@ -243,7 +243,7 @@ export function checkHookInput(input) {
 }
 
 const GUIDANCE = [
-  'Fix these before you go on (khubaib-react-practices):',
+  'Fix these before you go on (khubaib:react-practices):',
   '- One React component per file, named after the component. Split the others out.',
   '- A component file holds UI only. Move logic and effects into a use-*.ts hook. Plain state (useState, useId, useContext, useRef) can stay, and a component of 40 non-blank lines or fewer may call up to two logic hooks itself.',
   '- Tailwind: native classes and the theme scale only. No arbitrary values such as text-[11px]. Use a scale step or a token. Arbitrary variants such as data-[state=open]: are fine.',
@@ -292,15 +292,15 @@ async function main(argv) {
   return 1;
 }
 
-// Compare real paths: setup links the skill folder into ~/.claude, and Node resolves the symlink in
-// import.meta.url but not in argv[1].
+// Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy,
+// and Node resolves the symlink in import.meta.url but not in argv[1].
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
     // Exit 1, not 2: Claude Code shows exit 1 to the user without blocking the edit, while exit 2
     // would hand a guard failure to Claude as if it were a rule violation.
-    console.error(`khubaib-react-practices: ${error.message}`);
+    console.error(`khubaib:react-practices: ${error.message}`);
     process.exitCode = 1;
   }
 }

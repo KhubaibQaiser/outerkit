@@ -58,9 +58,8 @@ Confirmed assumptions:
 | Repo path | Linked to | Notes |
 |---|---|---|
 | `home/CLAUDE.md` | `~/.claude/CLAUDE.md` | Global rules |
-| `home/settings.json` | `~/.claude/settings.json` | Hooks, permissions, plugins, marketplaces, model. `$HOME` appears only in hook commands, which run in a shell. Other fields don't expand variables, so `doctor` fails on `$HOME` anywhere else. |
-| `home/commands/` | `~/.claude/commands` | `khubaib-*` commands |
-| `home/skills/<name>/` | `~/.claude/skills/<name>` | My own skills, linked one by one |
+| `home/settings.json` | `~/.claude/settings.json` | Guard hooks, permissions, plugins, marketplaces, model. `$HOME` appears only in hook commands, which run in a shell. Other fields don't expand variables, so `doctor` fails on `$HOME` anywhere else. |
+| `plugins/khubaib/` | | The `khubaib` plugin: skills, commands and the reply-length and React hooks. Installed from this repo's marketplace (`.claude-plugin/marketplace.json`, named `outerkit`), not linked. |
 | `agent-guard/` | `~/.agent-guard` | Also used by Cursor's hooks |
 | `skills.lock` | | Third-party skills: repo, commit, path |
 | `Brewfile` | | git, gh, jq, ripgrep, gitleaks, nvm, lima. Node 24 comes through nvm. pnpm comes through corepack, at the version each project pins in its `packageManager` field. Ruled on 2026-11-23: no kit-wide pnpm version. |
@@ -73,7 +72,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 
 | Command | What it does |
 |---|---|
-| `./setup install` | Backs up anything it would replace into `~/.claude-setup-backup/<timestamp>/`, links the managed files, installs locked skills and plugins, then runs `doctor` |
+| `./setup install` | Removes the old skill and command links that point into this repo, backs up anything it would replace into `~/.claude-setup-backup/<timestamp>/`, links the managed files, installs locked skills and plugins, then runs `doctor` |
 | `./setup adopt <path>` | Moves a file that replaced its link into the repo, then relinks it |
 | `./setup doctor` | Checks every link, the lock against what's installed, the hooks, the tools and the guards. Prints a fix for each problem and exits non-zero if any. |
 | `./setup update` | Moves the lock to the latest upstream commits and versions, shows the diff, installs. You commit and push. |
@@ -101,12 +100,18 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 - **Hook changes.** Claude Code watches its settings files and applies most edits, hooks and
   permissions included, to the running session ([settings docs](https://code.claude.com/docs/en/settings)).
   Not yet checked: whether the watcher follows the symlinked `~/.claude/settings.json`.
-- **React structure hook.** `khubaib-react-practices` runs after every Edit and Write. It acts
+- **Plugin hooks.** The two workflow hooks live in `plugins/khubaib/hooks/hooks.json` and find their
+  scripts through `${CLAUDE_PLUGIN_ROOT}`. Each script compares its real path with the module URL, so
+  it runs from a copy in Claude Code's plugin cache and through a symlink.
+- **Old links.** `install` removes `~/.claude/commands` and `~/.claude/skills/<name>` only when the
+  link's target is exactly this repo's old `home/commands` or `home/skills/<name>`. Real files and
+  folders and links that point elsewhere stay. `uninstall` handles them too.
+- **React structure hook.** `khubaib:react-practices` runs after every Edit and Write. It acts
   only in a React or Next project (a monorepo root counts), or on a `.tsx`/`.jsx` file or one that
   imports React or Next, and skips tests, `.d.ts` and config files. It compares the file with
   Claude Code's `tool_response.originalFile` and blocks only the violations the call adds, so older
   files stay editable. If the guard itself fails it exits 1, which shows the error without blocking.
-- **Reply length hook.** `khubaib-adhd-replies` registers a `Stop` hook (main session only, not
+- **Reply length hook.** `khubaib:adhd-replies` registers a `Stop` hook (main session only, not
   `SubagentStop`). It counts the prose lines of `last_assistant_message`, skipping code blocks,
   headings, table rows and link-only lines (a line over 100 characters counts as several), and
   blocks a reply over 8 lines (`KHUBAIB_REPLY_CAP` changes the cap). A reply that links a detail
@@ -144,7 +149,9 @@ Proposed in [ADR 0001](adr/0001-three-layer-install.md). Each layer is where its
    the `sudo` command again. The user-level hooks stay for machines without it. Step 1, built; each Mac runs the
    command once.
 2. **Workflow as a plugin.** Skills, commands and the non-guard hooks move into one plugin with a
-   marketplace in this repo. Not started.
+   marketplace in this repo. Step 2a, built: plugin `khubaib` in `plugins/khubaib/`, marketplace
+   `outerkit`. Names carry the plugin prefix (`/khubaib:audit`). `CLAUDE.md` can't ship in a plugin
+   and keeps its link. Step 2b, the skill router and inventory, is separate and not started.
 3. **Per-repo settings for cloud and CI.** Each project commits its own `.claude/` settings and
    hook scripts, since cloud sessions and CI runners don't read `~/.claude`. Not started.
 

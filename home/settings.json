@@ -33,29 +33,6 @@
           }
         ]
       }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$HOME/.claude/skills/khubaib-adhd-replies/scripts/reply-length.mjs\"",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$HOME/.claude/skills/khubaib-react-practices/scripts/react-practices.mjs\" --hook",
-            "timeout": 10
-          }
-        ]
-      }
     ]
   },
   "enabledPlugins": {

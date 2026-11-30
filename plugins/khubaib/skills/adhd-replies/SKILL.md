@@ -1,9 +1,9 @@
 ---
-name: khubaib-adhd-replies
+name: adhd-replies
 description: Short, scannable replies. Applies to every reply to the user, in every project and for every kind of answer. Covers the 8-line cap, answer first, a visual where it fits, detail in a file, one decision at a time. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
 ---
 
-# khubaib-adhd-replies
+# adhd-replies
 
 Replies to Khubaib are short and easy to scan. Precision still matters: this is not broken grammar.
 
