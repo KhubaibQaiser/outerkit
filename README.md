@@ -133,9 +133,8 @@ plugin updates and `/khubaib:skills-refresh` runs.
 
 The router (`khubaib:skill-router`) is a hook on every prompt and every subagent start. A script
 matches the prompt against the trigger words and adds a short note: load these skills first, in
-this order, and the earlier one wins a clash. The reply opens with one visible line naming the tag,
-the skills in use and why any was skipped, and the agent writes that line again when it starts a
-new arc of work. The agent never guesses: when it is unsure which tag or skill applies it asks me
+this order, and the earlier one wins a clash. Each reply, and each new arc of work, opens with one
+visible line naming the tag, the skills in use and why any was skipped. The agent never guesses: when it is unsure which tag or skill applies it asks me
 first, with its recommendation. When no tag matches and the prompt has 5 words or more, the note
 tells the agent to ask me which tag or skills to use if one could fit, and to say so if clearly none
 does. A short prompt with no match and a slash command get nothing. A subagent gets the tags with
@@ -146,8 +145,9 @@ exits 1.
 A skill that is not installed and enabled here is never suggested. The router reads that from
 `claude plugin list --json` once and keeps the answer for a day in the plugin's data folder, so run
 `/khubaib:skills-refresh` after a plugin is installed, enabled, disabled or removed, and after an
-inventory PR merges and the plugin updates. A plugin installed for one project counts only in that
-project. If a cached install folder is gone, as after a plugin update, the list is asked for again.
+inventory PR merges and the plugin updates. Which plugins are enabled depends on the folder (a plugin installed for one project is on only
+there), so the list is asked for in the session's folder and kept in one cache file per folder;
+the refresh clears them all. If a cached install folder is gone, as after a plugin update, the list is asked for again.
 The lookup is cut at 5 seconds, and a failed one is not repeated for 5 minutes: prompts in that time
 show the same error at once.
 
@@ -165,8 +165,8 @@ never printed, only the word that matched. A skill that is not installed here ca
 it is refused.
 
 Limits of the vet. It is a word search, so it flags lines to read: it is not proof of harm, and a
-clean result is not proof of safety. It does not follow what a script does when run, does not read
-the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in a skill's
+clean result is not proof of safety. It does not follow what a script does when run, reads the plugin's manifest and hooks file only when they are regular files inside the plugin, does
+not read the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in a skill's
 text, skips binary files, files over 1 MB, links and
 `node_modules` (each is listed), and sees only the version installed on this machine today.
 

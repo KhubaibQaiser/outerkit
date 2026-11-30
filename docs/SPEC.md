@@ -160,7 +160,8 @@ Proposed in [ADR 0001](adr/0001-three-layer-install.md). Each layer is where its
    use. The agent does not guess: with no match on a prompt of 5 words or more, or when unsure, it
    asks the owner first (a subagent tells its parent). The hook only adds context and exits 1 on error, which does not block.
    The installed check comes from `claude plugin list --json`, cached for a day in the plugin's data
-   folder and cleared by `/khubaib:skills-refresh`; a project-scoped plugin counts only in its project. `/khubaib:skill-add` vets first:
+   folder and cleared by `/khubaib:skills-refresh`. The command answers for the folder it runs in, so it runs in the
+   session's folder and the cache has one file per folder. `/khubaib:skill-add` vets first:
    a scripted word search over the skill's files, its plugin's hook commands and the scripts they
    name, plus the agent's read of the `SKILL.md`, then a stop for a go-ahead. Claude Code has no
    content vet of its own; `claude plugin details` supplies the component list. The vet flags lines

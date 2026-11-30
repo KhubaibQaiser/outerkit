@@ -5,9 +5,10 @@
 //        inventory.mjs add --repo <clone> --out <dir> <skill> <tag> [more tags] [--first]
 //        inventory.mjs remove --repo <clone> --out <dir> <skill> [tag]
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // import.meta.url is already the real path, so the inventory is found when the script runs through a link.
@@ -81,9 +82,15 @@ export function loadInventory(file = INVENTORY) {
 
 // ---- what is installed and enabled -------------------------------------------------------------
 
-export function cacheFile(env = process.env) {
+/**
+ * One cache file per working folder, because `claude plugin list --json` answers for the folder it
+ * runs in: installed-plugins-<first 16 hex of sha256 of the folder's real path>.json in the data folder.
+ */
+export function cacheFile(env = process.env, cwd = process.cwd()) {
   if (!env.CLAUDE_PLUGIN_DATA) throw new Error('CLAUDE_PLUGIN_DATA is not set, so there is nowhere to keep the installed-plugins cache');
-  return join(env.CLAUDE_PLUGIN_DATA, 'installed-plugins.json');
+  // The native call gives the folder's real spelling, so a link or a different letter case is the same key.
+  const key = createHash('sha256').update(realpathSync.native(cwd)).digest('hex').slice(0, 16);
+  return join(env.CLAUDE_PLUGIN_DATA, `installed-plugins-${key}.json`);
 }
 
 /** { at, rows } for a day, or { at, error } for 5 minutes after a failed lookup. Anything else is null. */
@@ -106,7 +113,12 @@ function writeCache(file, value) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(value));
-  renameSync(tmp, file);
+  try {
+    renameSync(tmp, file);
+  } catch (err) {
+    rmSync(tmp, { force: true }); // the temp file is ours and useless now; the rename error is what gets reported
+    throw err;
+  }
 }
 
 function exists(path) {
@@ -119,19 +131,13 @@ function exists(path) {
   }
 }
 
-function realOrAsWritten(path) {
-  try {
-    return realpathSync(path);
-  } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return resolve(path); // a folder that is gone is compared as written
-    throw err;
-  }
-}
-
-/** The rows of `claude plugin list --json` (the documented way to read them) that can count somewhere. */
-function queryRows(env) {
+/**
+ * The enabled rows of `claude plugin list --json`, the documented way to read them. The command is
+ * run in cwd, because a row's `enabled` says whether the plugin is on in the folder the command runs in.
+ */
+function queryRows(env, cwd) {
   // 5 seconds: the prompt waits on this, and the usual answer takes about one.
-  const r = spawnSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 5000, env });
+  const r = spawnSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 5000, env, cwd });
   if (r.error) throw new Error(`cannot run "claude plugin list --json": ${r.error.message}`, { cause: r.error });
   if (r.status !== 0) throw new Error(`"claude plugin list --json" exited ${r.status}: ${r.stderr.trim()}`);
   let rows;
@@ -143,52 +149,50 @@ function queryRows(env) {
   if (!Array.isArray(rows)) throw new Error('"claude plugin list --json" did not print a list');
   const kept = [];
   for (const row of rows) {
-    if (!isObject(row) || typeof row.id !== 'string' || typeof row.installPath !== 'string') continue; // no folder to look in
-    const project = row.scope === 'project';
-    // A disabled row is dropped. A project row is kept with its project, and counts only there.
-    if (row.enabled !== true && !(project && row.projectEnabled === true)) continue;
-    kept.push({ id: row.id, version: String(row.version ?? ''), path: row.installPath, ...(project ? { project: String(row.projectPath ?? '') } : {}) });
+    // A disabled row, or one with no folder to look in, is not a plugin whose skills can be suggested.
+    if (!isObject(row) || row.enabled !== true || typeof row.id !== 'string' || typeof row.installPath !== 'string') continue;
+    kept.push({ id: row.id, version: String(row.version ?? ''), path: row.installPath });
   }
   return kept;
 }
 
 /**
- * Plugins by name for this working folder. A project row counts only when its project is cwd, and
- * there it wins over another row of the same name. Otherwise the first listed row of a name wins.
- * No prototype, so a name like "constructor" is just a plugin that is not there.
+ * { at, plugins } for this working folder: from its cache when that is under a day old and its
+ * folders still exist, else asked again and cached. The first listed row of a plugin name wins.
  */
-function resolveRows(rows, cwd) {
-  const plugins = Object.create(null);
-  const here = realOrAsWritten(cwd);
-  const usable = rows.filter((r) => isObject(r) && typeof r.id === 'string' && typeof r.path === 'string' && (r.project === undefined || (r.project !== '' && realOrAsWritten(r.project) === here)));
-  for (const r of [...usable.filter((x) => x.project !== undefined), ...usable.filter((x) => x.project === undefined)]) {
-    plugins[r.id.split('@')[0]] ??= { id: r.id, version: String(r.version ?? ''), path: r.path };
-  }
-  return plugins;
-}
-
-/** { at, plugins }: from the cache when it is under a day old and its folders still exist, else asked again and cached. */
 export function installedPlugins(env = process.env, now = Date.now(), cwd = process.cwd()) {
-  const file = cacheFile(env);
+  const file = cacheFile(env, cwd);
   let c = readCache(file, now);
   if (c?.error) throw new Error(`${c.error} (not asked again for 5 minutes after a failure; /khubaib:skills-refresh asks now)`);
   // A plugin update moves its install folder, so a cached folder that is gone means the cache is stale.
-  if (!c || c.rows.some((r) => !isObject(r) || typeof r.path !== 'string' || !exists(r.path))) {
+  if (!c || c.rows.some((r) => !isObject(r) || typeof r.id !== 'string' || typeof r.path !== 'string' || !exists(r.path))) {
     try {
       // Rows whose folder is missing are dropped, so a broken install is asked about once, not on every prompt.
-      c = { at: now, rows: queryRows(env).filter((r) => exists(r.path)) };
+      c = { at: now, rows: queryRows(env, cwd).filter((r) => exists(r.path)) };
     } catch (err) {
       // Rethrown. The marker only keeps the next prompts from waiting on the same failure.
-      writeCache(file, { at: now, error: err.message });
+      try {
+        writeCache(file, { at: now, error: err.message });
+      } catch (markerErr) {
+        throw new Error(`${err.message} (and the failure could not be remembered: ${markerErr.message})`, { cause: err });
+      }
       throw err;
     }
     writeCache(file, c);
   }
-  return { at: c.at, plugins: resolveRows(c.rows, cwd) };
+  // No prototype, so a name like "constructor" is just a plugin that is not there.
+  const plugins = Object.create(null);
+  for (const r of c.rows) plugins[r.id.split('@')[0]] ??= { id: r.id, version: String(r.version ?? ''), path: r.path };
+  return { at: c.at, plugins };
 }
 
+/** Removes the cache of every folder, and any failure marker with it. */
 export function clearCache(env = process.env) {
-  rmSync(cacheFile(env), { force: true });
+  if (!env.CLAUDE_PLUGIN_DATA) throw new Error('CLAUDE_PLUGIN_DATA is not set, so there is nowhere to keep the installed-plugins cache');
+  if (!exists(env.CLAUDE_PLUGIN_DATA)) return; // nothing cached yet
+  for (const name of readdirSync(env.CLAUDE_PLUGIN_DATA)) {
+    if (/^installed-plugins(-[0-9a-f]{16})?\.json$/.test(name)) rmSync(join(env.CLAUDE_PLUGIN_DATA, name), { force: true });
+  }
 }
 
 function isFile(path) {
@@ -200,21 +204,42 @@ function isFile(path) {
   }
 }
 
+/**
+ * Why a plugin file is not read, or null when it may be: it must be there, be a regular file and not
+ * a link, and its real path must be inside the plugin folder (a folder on the way can be a link too).
+ */
+function whyNotRead(pluginPath, path) {
+  let stat;
+  try {
+    stat = lstatSync(path);
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return 'not found';
+    throw err;
+  }
+  if (stat.isSymbolicLink()) return 'a link';
+  if (!stat.isFile()) return 'not a regular file';
+  if (!realpathSync(path).startsWith(realpathSync(pluginPath) + sep)) return 'points outside the plugin';
+  return null;
+}
+
+/** { manifest, skipped }: the plugin's manifest, or {} with the reason it was not read. It is optional. */
 function readManifest(pluginPath) {
   const file = join(pluginPath, '.claude-plugin', 'plugin.json');
-  if (!isFile(file)) return {}; // the manifest is optional
+  const skipped = whyNotRead(pluginPath, file);
+  if (skipped) return { manifest: {}, skipped };
   try {
     const m = JSON.parse(readFileSync(file, 'utf8'));
-    return isObject(m) ? m : {};
+    return { manifest: isObject(m) ? m : {}, skipped: null };
   } catch (err) {
-    throw new Error(`${file} is not valid JSON: ${err.message}`, { cause: err });
+    // The parser's own message can quote the file, so it is kept as the cause and out of the text.
+    throw new Error(`${file} is not valid JSON`, { cause: err });
   }
 }
 
 /**
  * The folder that holds the skill's SKILL.md, or null when the skill is not installed and enabled.
  * "name" is ~/.claude/skills/name. "plugin:skill" needs the plugin enabled and the skill in its
- * skills/ folder or in a folder its manifest names under "skills".
+ * skills/ folder or in a folder its manifest names under "skills", inside the plugin folder.
  * ponytail: project-level skills and skills a plugin declares some other way are not seen. Upgrade
  * if Claude Code documents a way to list the skills a session has.
  */
@@ -226,11 +251,12 @@ export function skillDir(name, home, plugins) {
   const [pluginName, skill] = name.split(':');
   const plugin = plugins[pluginName];
   if (!plugin) return null;
-  const extra = readManifest(plugin.path).skills ?? [];
+  const extra = readManifest(plugin.path).manifest.skills ?? [];
   for (const base of ['skills', ...(Array.isArray(extra) ? extra : [extra])]) {
     if (typeof base !== 'string') continue; // not a path, so nothing to look in
     const dir = join(plugin.path, base, skill);
-    if (isFile(join(dir, 'SKILL.md'))) return dir;
+    // A skills path that leads out of the plugin folder is not this plugin's skill.
+    if (isFile(join(dir, 'SKILL.md')) && realpathSync(dir).startsWith(realpathSync(plugin.path) + sep)) return dir;
   }
   return null;
 }
@@ -340,19 +366,22 @@ export function vet(name, home, plugins, env = process.env) {
   }
   if (plugin) {
     const sources = [];
-    const declared = readManifest(plugin.path).hooks;
+    const { manifest, skipped } = readManifest(plugin.path);
+    if (skipped && skipped !== 'not found') report.notScanned.push(`the plugin's manifest (${skipped})`);
     // A hooks file the manifest names is not opened: the entry is shown so it can be read by hand.
-    for (const d of declared === undefined ? [] : Array.isArray(declared) ? declared : [declared]) {
+    for (const d of manifest.hooks === undefined ? [] : Array.isArray(manifest.hooks) ? manifest.hooks : [manifest.hooks]) {
       if (isObject(d)) sources.push(d);
       else report.notScanned.push(`hooks the manifest names: ${shown(JSON.stringify(d))}`);
     }
     const file = join(plugin.path, 'hooks', 'hooks.json');
-    if (isFile(file)) {
+    const whyNot = whyNotRead(plugin.path, file);
+    if (whyNot && whyNot !== 'not found') report.notScanned.push(`the plugin's hooks/hooks.json (${whyNot})`);
+    if (!whyNot) {
       try {
         sources.push(JSON.parse(readFileSync(file, 'utf8')).hooks);
-      } catch (err) {
-        // Not thrown: an unreadable hooks file is itself a thing to warn about, and the report shows it.
-        report.notScanned.push(`the plugin's hooks/hooks.json (not valid JSON: ${err.message})`);
+      } catch {
+        // Not thrown: an unreadable hooks file is itself a thing to warn about. The parser's message can quote the file, so it is left out.
+        report.notScanned.push("the plugin's hooks/hooks.json (not valid JSON)");
       }
     }
     const seen = new Set();
@@ -361,31 +390,22 @@ export function vet(name, home, plugins, env = process.env) {
         for (const g of Array.isArray(groups) ? groups : []) {
           for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
             const command = [h?.command ?? h?.type, ...(Array.isArray(h?.args) ? h.args : [])].join(' ');
-            const label = `${event}${g.matcher ? ` [${g.matcher}]` : ''}`;
+            // The event, matcher and script paths come from the plugin's files, so they are printed with the same care as any line.
+            const label = shown(`${event}${g.matcher ? ` [${g.matcher}]` : ''}`);
             report.hooks.push(`${label}: ${shown(command)}`);
             flag(`plugin hook ${label}`, 0, command);
             // The plugin scripts the command names are read too, once each.
             for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}"?\/([^\s"']+)/g)) {
               const path = join(plugin.path, m[1]);
-              const rel = `plugin:${m[1]}`;
+              const rel = `plugin:${shown(m[1])}`;
               if (seen.has(path) || path.startsWith(`${dir}/`)) continue; // already read
               seen.add(path);
-              const outside = `${rel} (points outside the plugin)`;
               if (m[1].split('/').includes('..')) {
-                report.notScanned.push(outside);
+                report.notScanned.push(`${rel} (points outside the plugin)`);
                 continue;
               }
-              let stat = null;
-              try {
-                stat = lstatSync(path);
-              } catch (err) {
-                if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err; // not there: reported below
-              }
-              if (!stat) report.notScanned.push(`${rel} (hook script not found)`);
-              else if (stat.isSymbolicLink()) report.notScanned.push(`${rel} (a link)`);
-              else if (!stat.isFile()) report.notScanned.push(`${rel} (not a regular file)`);
-              // A folder on the way can be a link too, so the real path must still be inside the plugin.
-              else if (!realpathSync(path).startsWith(realpathSync(plugin.path) + sep)) report.notScanned.push(outside);
+              const why = whyNotRead(plugin.path, path);
+              if (why) report.notScanned.push(`${rel} (${why === 'not found' ? 'hook script not found' : why})`);
               else scan(rel, path);
             }
           }

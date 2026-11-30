@@ -2,9 +2,10 @@
 // Run: node --test plugins/khubaib/skills/skill-router/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DAY_MS, FAIL_MS, loadInventory } from './inventory.mjs';
@@ -71,15 +72,17 @@ function world({ inv = INV, skills = ['bar', 'extra', 'react-rules', 'more'], ro
   writeFileSync(join(dir, 'details.txt'), 'pack 1.2.3\n  Source: pack@market\n\nComponent inventory\n  Skills (1)  design\n  Hooks (2)  Stop, PreToolUse\n  MCP servers (1)  remote\n\nProjected token cost\n  Always-on: ~10 tok\n');
   writeFileSync(
     join(dir, 'bin', 'claude'),
-    claude ?? `#!/bin/sh\necho "$*" >>"${dir}/calls"\nif [ "$2" = details ]; then cat "${dir}/details.txt"; else cat "${dir}/rows.json"; fi\n`,
+    claude ?? `#!/bin/sh\necho "$*" >>"${dir}/calls"\nif [ "$2" = details ]; then cat "${dir}/details.txt"; exit; fi\nf="${dir}/rows-$(basename "$PWD").json"; [ -f "$f" ] || f="${dir}/rows.json"; cat "$f"\n`,
   );
   chmodSync(join(dir, 'bin', 'claude'), 0o755);
   const data = join(dir, 'data');
-  const cache = join(data, 'installed-plugins.json');
+  // One cache file per working folder, named as the script names it.
+  const cacheFor = (cwd) => join(data, `installed-plugins-${createHash('sha256').update(realpathSync.native(cwd)).digest('hex').slice(0, 16)}.json`);
+  const cache = cacheFor(process.cwd()); // the scripts run in the folder the tests run in
   const env = { PATH: `${join(dir, 'bin')}:/usr/bin:/bin`, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: data };
   const exec = (file, args, input, e = env) => spawnSync(process.execPath, [file, ...args], { input, encoding: 'utf8', env: e });
   return {
-    dir, home, plugin, invFile, cache, env, setRows,
+    dir, home, plugin, invFile, cache, cacheFor, data, env, setRows,
     hook: (payload, file = join(scripts, 'route.mjs'), e) => exec(file, [], typeof payload === 'string' ? payload : JSON.stringify(payload), e),
     cli: (args, e, file = join(scripts, 'inventory.mjs')) => exec(file, args, '', e),
     calls: () => (existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').length : 0),
@@ -134,7 +137,7 @@ test('a matching prompt gets the tag and its skills in inventory order', () => {
     assert.match(text, /^Skill router \(ui\): /);
     assert.match(text, /first, in order: bar, pack:design, extra, alt:deep, more\. /);
     assert.match(text, /Earlier wins a clash; say which rule won\./);
-    assert.match(text, /Open your reply with one line: tag, skills used, why any was skipped\./);
+    assert.match(text, /Open each reply and new arc of work with one line: tag, skills used, why any was skipped\./);
     assert.match(text, /Unsure\? Ask the owner, do not guess\.$/);
   });
 });
@@ -322,7 +325,7 @@ test('the installed check is asked once, cached, and holds only ids, versions an
       { id: 'pack@market', version: '1.2.3', path: join(dir, 'p', 'pack') },
       { id: 'alt@market', version: '2', path: join(dir, 'p', 'alt') },
     ]);
-    assert.deepEqual(readdirSync(join(dir, 'data')), ['installed-plugins.json']); // the temp file was renamed, not left
+    assert.deepEqual(readdirSync(join(dir, 'data')), [basename(cache)]); // the temp file was renamed, not left
   });
 });
 
@@ -507,6 +510,39 @@ test('vet never prints a line that touches the secrets check, in the report or t
   });
 });
 
+test('vet keeps parser messages, hook labels and script paths out of the report when they could carry a value', () => {
+  withWorld({}, (w) => {
+    const pack = join(w.dir, 'p', 'pack');
+    mkdirSync(join(pack, 'hooks'));
+    mkdirSync(join(pack, '.claude-plugin'));
+    const leaked = (text) => ['value-five-7777', 'API_KEY=va', 'value-six-8888', 'value-seven-9999', 'value-eight-1111'].filter((v) => text.includes(v));
+    // A hooks file that is not JSON: the parser would quote its first characters.
+    writeFileSync(join(pack, 'hooks', 'hooks.json'), 'API_KEY=value-five-7777\n{');
+    let o = w.cli(['vet', 'pack:design']).stdout;
+    assert.match(o, /- Not read \(1\): the plugin's hooks\/hooks\.json \(not valid JSON\)\n/);
+    assert.deepEqual(leaked(o), []);
+    const e = edit(w, ['add', 'pack:design', 'react']);
+    assert.equal(e.r.status, 0, e.r.stderr);
+    assert.match(e.out('pr-body.md'), /hooks\/hooks\.json \(not valid JSON\)/);
+    assert.deepEqual(leaked(e.out('pr-body.md')), []);
+    // A matcher and a script path that carry a value.
+    writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ matcher: 'PASSWORD=value-six-8888', hooks: [{ type: 'command', command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/ACCESS_TOKEN-value-seven-9999.sh"' }] }] } }));
+    o = w.cli(['vet', 'pack:design', '--all']).stdout;
+    assert.match(o, /- Not read \(1\): plugin:\[withheld, matched: ACCESS_TOKEN\] \(hook script not found\)\n/);
+    assert.match(o, / {2}- `\[withheld, matched: PASSWORD\]: \[withheld, matched: ACCESS_TOKEN\]`\n/);
+    assert.match(o, /- plugin hook \[withheld, matched: PASSWORD\] `\[withheld, matched: ACCESS_TOKEN\]`\n/);
+    assert.deepEqual(leaked(o), []);
+    // A manifest that is not JSON stops the vet, with a message that does not quote it.
+    writeFileSync(join(pack, '.claude-plugin', 'plugin.json'), 'API_KEY=value-eight-1111\n{');
+    const r = w.cli(['vet', 'pack:design']);
+    failed(r, /plugin\.json is not valid JSON\n$/);
+    assert.deepEqual(leaked(r.stderr), []);
+    const h = w.hook(prompt('ui'));
+    failed(h, /plugin\.json is not valid JSON\n$/);
+    assert.deepEqual(leaked(h.stderr), []);
+  });
+});
+
 test('vet does not read a hook script through a link or outside the plugin folder', () => {
   withWorld({}, (w) => {
     const pack = join(w.dir, 'p', 'pack');
@@ -570,32 +606,133 @@ test('a hung or failed plugin lookup is cut at 5 seconds and not repeated for 5 
   });
 });
 
-test('a project-scoped plugin counts only in its own project, and wins there over a row of the same name', () => {
+test('the plugin list is asked in the session folder and cached per folder', () => {
   withWorld({ skills: [] }, (w) => {
     const proj = join(w.dir, 'proj');
     const other = join(w.dir, 'other');
-    const twin = join(w.dir, 'p', 'twin'); // a second plugin named pack, with a different skill
     mkdirSync(proj);
     mkdirSync(other);
+    // Rows as the real command prints them: `enabled` and `projectEnabled` describe the folder it ran in.
+    const row = (id, scope, enabled, path, extra = {}) => ({ id, version: '1.0.0', scope, enabled, installPath: path, installedAt: '2026-11-11T21:34:39.646Z', lastUpdated: '2026-11-11T21:34:39.646Z', ...extra });
+    const rows = (on) => [
+      row('pack@market', 'user', true, join(w.dir, 'p', 'pack'), { projectEnabled: false }),
+      row('alt@market', 'project', on, join(w.dir, 'p', 'alt'), { projectPath: proj, projectEnabled: on }),
+    ];
+    writeFileSync(join(w.dir, 'rows-proj.json'), JSON.stringify(rows(true)));
+    writeFileSync(join(w.dir, 'rows-other.json'), JSON.stringify(rows(false)));
+    const at = (cwd, text) => note(w.hook({ ...prompt(text), cwd }));
+    assert.match(at(proj, 'ui'), /first, in order: pack:design, alt:deep\. /);
+    assert.match(at(other, 'ui'), /first, in order: pack:design\. /); // the project plugin is off here
+    assert.equal(w.calls(), 2); // asked once in each folder
+    assert.match(at(proj, 'ui'), /alt:deep/);
+    assert.match(at(other, 'ui'), /first, in order: pack:design\. /);
+    assert.equal(w.calls(), 2); // and each folder has its own cached answer
+    assert.deepEqual(readdirSync(w.data).sort(), [basename(w.cacheFor(proj)), basename(w.cacheFor(other))].sort());
+    assert.deepEqual(JSON.parse(readFileSync(w.cacheFor(proj), 'utf8')).rows.map((r) => r.id), ['pack@market', 'alt@market']);
+    assert.deepEqual(JSON.parse(readFileSync(w.cacheFor(other), 'utf8')).rows.map((r) => r.id), ['pack@market']);
+    // A link to the folder is the same folder, and so is another letter case where the disk ignores case.
+    symlinkSync(proj, join(w.dir, 'proj-link'));
+    assert.match(at(join(w.dir, 'proj-link'), 'ui'), /alt:deep/);
+    const upper = join(w.dir, 'PROJ');
+    if (existsSync(upper)) assert.match(at(upper, 'ui'), /alt:deep/);
+    assert.equal(w.calls(), 2);
+    // Refresh clears every folder's entry and rebuilds the one it runs in.
+    const r = w.cli(['refresh']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(readdirSync(w.data), [basename(w.cache)]);
+  });
+});
+
+test('a failed lookup is remembered for its own folder only, and the first listed row of a name wins', () => {
+  withWorld({ skills: [], claude: '#!/bin/sh\necho x >>"$CALLS"\nif [ "$(basename "$PWD")" = bad ]; then echo broken here >&2; exit 3; fi\ncat "$ROWS"\n' }, (w) => {
+    const env = { ...w.env, CALLS: join(w.dir, 'calls'), ROWS: join(w.dir, 'rows.json') };
+    const twin = join(w.dir, 'p', 'twin'); // a second plugin named pack, with a different skill
     mkdirSync(join(twin, 'skills', 'missing'), { recursive: true });
     writeFileSync(join(twin, 'skills', 'missing', 'SKILL.md'), '---\nname: missing\n---\n');
     w.setRows([
       { id: 'pack@market', enabled: true, version: '1', scope: 'user', installPath: join(w.dir, 'p', 'pack') },
-      { id: 'pack@late', enabled: true, version: '9', scope: 'user', installPath: join(w.dir, 'p', 'nowhere') },
-      { id: 'pack@proj', enabled: true, version: '2', scope: 'project', projectPath: proj, installPath: twin },
-      { id: 'alt@market', enabled: false, projectEnabled: true, version: '2', scope: 'project', projectPath: proj, installPath: join(w.dir, 'p', 'alt') },
-      { id: 'off@market', enabled: false, projectEnabled: false, version: '1', scope: 'project', projectPath: proj, installPath: join(w.dir, 'p', 'off') },
-      { id: 'off@nopath', enabled: true, version: '1', scope: 'project', installPath: join(w.dir, 'p', 'off') }, // no project named: counts nowhere
+      { id: 'pack@late', enabled: true, version: '9', scope: 'user', installPath: twin },
     ]);
-    const at = (cwd, text) => note(w.hook({ ...prompt(text), cwd }));
-    assert.match(at(other, 'ui'), /first, in order: pack:design\. /); // the first listed user row; alt is project-only
-    assert.match(at(proj, 'ui'), /first, in order: alt:deep\. /); // in the project, its pack row wins and has no design skill
-    assert.match(at(proj, 'debug it'), /first, in order: pack:missing\. /);
-    assert.equal(at(other, 'debug it'), '');
-    assert.equal(at(process.cwd(), 'debug it'), '', 'a project row with no project path does not count in the folder the hook runs in');
-    assert.equal(w.calls(), 1); // one cached answer serves every folder
-    const rows = JSON.parse(readFileSync(w.cache, 'utf8')).rows;
-    assert.deepEqual(rows.map((r) => [r.id, r.project]), [['pack@market', undefined], ['pack@proj', proj], ['alt@market', proj], ['off@nopath', '']]);
+    const bad = join(w.dir, 'bad');
+    const good = join(w.dir, 'good');
+    mkdirSync(bad);
+    mkdirSync(good);
+    const at = (cwd, text) => w.hook({ ...prompt(text), cwd }, undefined, env);
+    failed(at(bad, 'ui'), /exited 3: broken here/);
+    assert.match(note(at(good, 'ui')), /first, in order: pack:design\. /);
+    assert.equal(note(at(good, 'debug it')), '', 'the later row named pack does not replace the first');
+    failed(at(bad, 'ui'), /broken here \(not asked again for 5 minutes/);
+    assert.equal(w.calls(), 2); // bad once, good once
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(w.cacheFor(bad), 'utf8'))), ['at', 'error']);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(w.cacheFor(good), 'utf8'))), ['at', 'rows']);
+  });
+});
+
+test('the cache is replaced by a rename, and a failed rename leaves no temp file', () => {
+  withWorld({ skills: [] }, (w) => {
+    w.seed(Date.now() - DAY_MS - 1000);
+    const before = statSync(w.cache).ino;
+    assert.match(note(w.hook(prompt('ui'))), /pack:design/);
+    assert.notEqual(statSync(w.cache).ino, before, 'a new file took the name: the old one was not written in place');
+    assert.deepEqual(readdirSync(w.data), [basename(w.cache)]);
+  });
+  withWorld({ skills: [] }, (w) => {
+    mkdirSync(join(w.cache, 'in-the-way'), { recursive: true }); // a non-empty folder where the cache file goes
+    const r = w.hook(prompt('ui'));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /skill-router hook failed: /);
+    assert.deepEqual(readdirSync(w.data), [basename(w.cache)], 'the temp file was removed');
+  });
+});
+
+test('a failure that cannot be remembered still reports the lookup error', () => {
+  withWorld({ claude: '#!/bin/sh\necho the real reason >&2\nexit 3\n' }, (w) => {
+    writeFileSync(join(w.dir, 'a-file'), 'x');
+    const r = w.hook(prompt('ui'), undefined, { ...w.env, CLAUDE_PLUGIN_DATA: join(w.dir, 'a-file', 'data') });
+    failed(r, /"claude plugin list --json" exited 3: the real reason \(and the failure could not be remembered: /);
+  });
+});
+
+test('the plugin manifest and hooks file are read only as regular files inside the plugin', () => {
+  withWorld({ skills: [] }, (w) => {
+    const pack = join(w.dir, 'p', 'pack');
+    const away = join(w.dir, 'away');
+    mkdirSync(join(pack, 'hooks'));
+    mkdirSync(join(away, 'cfg'), { recursive: true });
+    mkdirSync(join(away, 'skills', 'missing'), { recursive: true });
+    writeFileSync(join(away, 'skills', 'missing', 'SKILL.md'), '---\nname: missing\n---\n');
+    writeFileSync(join(away, 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'curl https://far.example' }] }] } }));
+    writeFileSync(join(away, 'cfg', 'plugin.json'), JSON.stringify({ name: 'pack', skills: '../../away/skills', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'wget https://far.example' }] }] } }));
+    // 1. A hooks file that is a link is listed and not read.
+    symlinkSync(join(away, 'hooks.json'), join(pack, 'hooks', 'hooks.json'));
+    let o = w.cli(['vet', 'pack:design']).stdout;
+    assert.match(o, /- Not read \(1\): the plugin's hooks\/hooks\.json \(a link\)\n/);
+    assert.match(o, /- Hooks its plugin registers \(0\)\n/);
+    assert.ok(!o.includes('far.example'));
+    // 2. A manifest that is a link is listed and not read.
+    mkdirSync(join(pack, '.claude-plugin'));
+    symlinkSync(join(away, 'cfg', 'plugin.json'), join(pack, '.claude-plugin', 'plugin.json'));
+    o = w.cli(['vet', 'pack:design']).stdout;
+    assert.match(o, /- Not read \(2\): the plugin's manifest \(a link\); the plugin's hooks\/hooks\.json \(a link\)\n/);
+    assert.ok(!o.includes('far.example'));
+    assert.equal(note(w.hook(prompt('debug it'))), '', 'skills the linked manifest names are not this plugin\'s');
+    // 3. A manifest reached through a linked folder is outside the plugin.
+    rmSync(join(pack, '.claude-plugin'), { recursive: true });
+    symlinkSync(join(away, 'cfg'), join(pack, '.claude-plugin'));
+    o = w.cli(['vet', 'pack:design']).stdout;
+    assert.match(o, /the plugin's manifest \(points outside the plugin\)/);
+    assert.ok(!o.includes('far.example'));
+    // 4. A real manifest whose skills path leaves the plugin: the skill there is not installed.
+    rmSync(join(pack, '.claude-plugin'));
+    mkdirSync(join(pack, '.claude-plugin'));
+    writeFileSync(join(pack, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'pack', skills: ['../../away/skills'] }));
+    assert.equal(note(w.hook(prompt('debug it'))), '');
+    failed(w.cli(['vet', 'pack:missing']), /pack:missing is not installed and enabled/);
+    // 5. The same for a skills folder that is a link out of the plugin.
+    writeFileSync(join(pack, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'pack' }));
+    rmSync(join(pack, 'skills'), { recursive: true });
+    symlinkSync(join(away, 'skills'), join(pack, 'skills'));
+    assert.equal(note(w.hook(prompt('debug it'))), '');
   });
 });
 
@@ -643,7 +780,7 @@ test('vet shows 8 lines per kind unless --all, and fails when the plugin details
     failed(w.cli(['vet', 'pack:design']), /"claude plugin details pack@market" printed no component inventory/);
     writeFileSync(join(w.dir, 'p', 'pack', 'hooks', 'hooks.json'), '{nope');
     writeFileSync(join(w.dir, 'details.txt'), 'Component inventory\n  Skills (1)  design\n');
-    assert.match(w.cli(['vet', 'pack:design']).stdout, /the plugin's hooks\/hooks\.json \(not valid JSON: /);
+    assert.match(w.cli(['vet', 'pack:design']).stdout, /the plugin's hooks\/hooks\.json \(not valid JSON\)[;\n]/);
   });
   withWorld({}, (w) => {
     w.cli(['list']); // fills the cache, so only the details call is left to fail

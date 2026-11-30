@@ -11,7 +11,7 @@ The skills come from the skill inventory: the list of skills Khubaib trusts, eac
 ## When you see the note
 
 1. Load the named skills before you start, in the order given.
-2. Open your reply with one visible line: the tag, the skills in use, and a one-line reason for any
+2. Open your reply, and each new arc of work, with one visible line: the tag, the skills in use, and a one-line reason for any
    skill you skipped. "Not in my skills list" is a valid reason. Write the same line again whenever
    you start a new arc of work or change which skills you use, so Khubaib can always see it.
 3. On a clash between two skills, the one named earlier wins. Say which rule won.
@@ -60,8 +60,10 @@ tells its parent, and does not guess.
 - A skill that is not installed and enabled is left out. `name` needs `~/.claude/skills/name/SKILL.md`.
   `plugin:skill` needs the plugin enabled in `claude plugin list --json` and the skill's `SKILL.md`
   in the plugin's `skills/` folder or a folder its manifest names.
-- That list is asked for once and kept for a day in the plugin's data folder. It is not asked for
-  at all when there is no note to give.
+- That list depends on the folder, so it is asked for in the session's folder, once, and kept for a
+  day in the plugin's data folder, one file per folder. It is not asked for at all when there is no
+  note to give. The lookup is cut at 5 seconds, and a failed one is remembered for 5 minutes: prompts
+  in that time show the same error at once, and `/khubaib:skills-refresh` asks again.
 - A tag left with no installed skill counts as no match.
 - A prompt that starts with `/` gets no note.
 - The hook only adds context. It never blocks and never changes the prompt. If it fails it exits 1,

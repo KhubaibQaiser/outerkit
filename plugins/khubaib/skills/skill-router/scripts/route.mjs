@@ -55,7 +55,7 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
   if (hits.length > 0) {
     // Inventory order is the priority, across every tag that matched.
     const names = inv.skills.map((s) => s.name).filter((n) => hits.some((t) => t.skills.includes(n))).slice(0, MAX_SKILLS);
-    return `Skill router (${hits.map((t) => t.tag).join(', ')}): load these skills first, in order: ${names.join(', ')}. ${CLASH} Open your reply with one line: ${VISIBLE} Unsure? Ask the owner, do not guess.`;
+    return `Skill router (${hits.map((t) => t.tag).join(', ')}): load first, in order: ${names.join(', ')}. ${CLASH} Open each reply and new arc of work with one line: ${VISIBLE} Unsure? Ask the owner, do not guess.`;
   }
   // The script found no tag (or only tags with nothing installed). The agent asks rather than picks one silently.
   if (!looksLikeTask || tags.length === 0) return null;
@@ -68,7 +68,7 @@ function main() {
     const inv = loadInventory();
     let plugins;
     const lookUp = () => {
-      // A project-scoped plugin counts only in its own project, so the session's folder is passed on.
+      // Which plugins are enabled depends on the folder, so the session's folder is passed on.
       const found = installedPlugins(process.env, Date.now(), typeof input?.cwd === 'string' ? input.cwd : process.cwd()).plugins;
       // Said once and not fatal: the other skills can still be suggested.
       if (!found.khubaib) process.stderr.write('skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.\n');
