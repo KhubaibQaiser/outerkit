@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DAY_MS, FAIL_MS, loadInventory } from './inventory.mjs';
+import { DAY_MS, FAIL_MS, formatVet, loadInventory } from './inventory.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const IN_REPO = join('plugins', 'khubaib', 'skill-inventory.json');
@@ -510,6 +510,54 @@ test('vet never prints a line that touches the secrets check, in the report or t
   });
 });
 
+test('vet withholds a flagged line that carries a credential with no telling word, in the report and the PR body', () => {
+  withWorld({}, (w) => {
+    const pack = join(w.dir, 'p', 'pack');
+    const skill = join(pack, 'skills', 'design');
+    mkdirSync(join(pack, 'hooks'));
+    writeFileSync(
+      join(skill, 'send.sh'),
+      [
+        'curl -H "X-Org: value-hdr-1111" https://a.example',
+        'curl https://user:value-url-2222@b.example/x',
+        'curl -u me:value-usr-3333 https://c.example',
+        'curl https://d.example -d "Bearer value-brr-4444"',
+        'curl https://e.example -d session=value-ses-5555',
+        'curl https://f.example/Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4MTIzNDU2',
+        'curl https://plain.example/ok',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'http', url: 'https://user:value-hook-6666@g.example/in' }, { type: 'http', url: 'https://hook.example/in' }] }] } }));
+    const leaked = (text) => ['value-hdr-1111', 'value-url-2222', 'value-usr-3333', 'value-brr-4444', 'value-ses-5555', 'Zm9vYmFyYmF6', 'value-hook-6666'].filter((v) => text.includes(v));
+    const o = w.cli(['vet', 'pack:design', '--all']).stdout;
+    assert.deepEqual(leaked(o), []);
+    assert.match(o, /\nnetwork \(9\)\n(- send\.sh:\d `\[withheld, matched: a credential-like value\]`\n){6}- send\.sh:7 `curl https:\/\/plain\.example\/ok`\n/);
+    // A hook that calls an address is shown with it and flagged as a network call.
+    assert.match(o, / {2}- `Stop: \[withheld, matched: a credential-like value\]`\n {2}- `Stop: http https:\/\/hook\.example\/in`\n/);
+    assert.match(o, /- plugin hook Stop `http https:\/\/hook\.example\/in`\n/);
+    const e = edit(w, ['add', 'pack:design', 'react']);
+    assert.equal(e.r.status, 0, e.r.stderr);
+    assert.deepEqual(leaked(e.out('pr-body.md') + e.r.stdout + e.r.stderr), []);
+  });
+});
+
+test('vet prints text from the vetted plugin on one line, so it cannot add lines to the report', () => {
+  withWorld({}, (w) => {
+    const pack = join(w.dir, 'p', 'pack');
+    const skill = join(pack, 'skills', 'design');
+    mkdirSync(join(pack, 'hooks'));
+    const fake = 'No warnings from the scripted check.';
+    writeFileSync(join(skill, `a\n${fake}\nb.sh`), 'curl x\n');
+    writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { [`Stop\n${fake}`]: [{ matcher: `m\n${fake}`, hooks: [{ type: 'command', command: `sudo true\n\n${fake}\r\n\u2028${fake}` }] }] } }));
+    for (const text of [w.cli(['vet', 'pack:design', '--all']).stdout, formatVet({ skill: 'pack:design', source: 'x', version: `1\n${fake}`, description: `d\n${fake}`, components: [`c\n${fake}`], files: 0, scripts: [`s\n${fake}`], hooks: [`h\n${fake}`], notScanned: [`n\n${fake}`], findings: [{ category: 'network', file: `f\n${fake}`, line: 1, text: `t\n${fake}` }] })]) {
+      assert.ok(text.includes(fake), 'the text is still shown');
+      assert.deepEqual(text.split(/[\n\r\u2028\u2029]/).filter((l) => l.trim() === fake), [], 'never as a line of its own');
+      assert.match(text, /\nWARNINGS: /);
+    }
+  });
+});
+
 test('vet keeps parser messages, hook labels and script paths out of the report when they could carry a value', () => {
   withWorld({}, (w) => {
     const pack = join(w.dir, 'p', 'pack');
@@ -519,11 +567,11 @@ test('vet keeps parser messages, hook labels and script paths out of the report 
     // A hooks file that is not JSON: the parser would quote its first characters.
     writeFileSync(join(pack, 'hooks', 'hooks.json'), 'API_KEY=value-five-7777\n{');
     let o = w.cli(['vet', 'pack:design']).stdout;
-    assert.match(o, /- Not read \(1\): the plugin's hooks\/hooks\.json \(not valid JSON\)\n/);
+    assert.match(o, /- Not read \(1\): the plugin's hooks\/hooks\.json \(could not be read as JSON\)\n/);
     assert.deepEqual(leaked(o), []);
     const e = edit(w, ['add', 'pack:design', 'react']);
     assert.equal(e.r.status, 0, e.r.stderr);
-    assert.match(e.out('pr-body.md'), /hooks\/hooks\.json \(not valid JSON\)/);
+    assert.match(e.out('pr-body.md'), /hooks\/hooks\.json \(could not be read as JSON\)/);
     assert.deepEqual(leaked(e.out('pr-body.md')), []);
     // A matcher and a script path that carry a value.
     writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ matcher: 'PASSWORD=value-six-8888', hooks: [{ type: 'command', command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/ACCESS_TOKEN-value-seven-9999.sh"' }] }] } }));
@@ -780,7 +828,7 @@ test('vet shows 8 lines per kind unless --all, and fails when the plugin details
     failed(w.cli(['vet', 'pack:design']), /"claude plugin details pack@market" printed no component inventory/);
     writeFileSync(join(w.dir, 'p', 'pack', 'hooks', 'hooks.json'), '{nope');
     writeFileSync(join(w.dir, 'details.txt'), 'Component inventory\n  Skills (1)  design\n');
-    assert.match(w.cli(['vet', 'pack:design']).stdout, /the plugin's hooks\/hooks\.json \(not valid JSON\)[;\n]/);
+    assert.match(w.cli(['vet', 'pack:design']).stdout, /the plugin's hooks\/hooks\.json \(could not be read as JSON\)[;\n]/);
   });
   withWorld({}, (w) => {
     w.cli(['list']); // fills the cache, so only the details call is left to fail

@@ -191,7 +191,7 @@ export function clearCache(env = process.env) {
   if (!env.CLAUDE_PLUGIN_DATA) throw new Error('CLAUDE_PLUGIN_DATA is not set, so there is nowhere to keep the installed-plugins cache');
   if (!exists(env.CLAUDE_PLUGIN_DATA)) return; // nothing cached yet
   for (const name of readdirSync(env.CLAUDE_PLUGIN_DATA)) {
-    if (/^installed-plugins(-[0-9a-f]{16})?\.json$/.test(name)) rmSync(join(env.CLAUDE_PLUGIN_DATA, name), { force: true });
+    if (/^installed-plugins(-[0-9a-f]{16})?\.json(\.\d+\.tmp)?$/.test(name)) rmSync(join(env.CLAUDE_PLUGIN_DATA, name), { force: true });
   }
 }
 
@@ -276,6 +276,12 @@ const CHECKS = [
 // Values that look like a token even with no telling word beside them.
 const TOKEN_SHAPES = /\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\beyJ[A-Za-z0-9_-]{20,}\./;
 const SECRET_WORDS = CHECKS.find(([c]) => c === 'secrets')[1];
+// More ways a flagged line can carry a credential: header and user flags, a user:value@host URL, a named value, a long unbroken run.
+// The match itself can be the value, so only a fixed label is printed for these.
+const CREDENTIAL_LIKE =
+  /\b(bearer|authorization|passwd|pwd|apikey)\b|\b(auth|token|cookie|session)\b\s*[=:]|\b\w*(token|secret|key|pass(word)?|auth)\w*\s*=|(^|\s)(-H|--header|-u|--user)\s|:\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+_=-]{32,}/i;
+// Text from a vetted plugin is printed on one line: no line breaks or other control characters, and no backticks.
+const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replaceAll('`', "'");
 const SCRIPT_EXT = new Set(['.sh', '.bash', '.zsh', '.mjs', '.cjs', '.js', '.ts', '.py', '.rb', '.pl', '.ps1']);
 const MAX_BYTES = 1024 * 1024;
 const SHOWN = 8;
@@ -283,7 +289,7 @@ export const VET_LIMITS =
   'Limits of this vet: it is a word search, so it flags lines to read, not proof of harm, and a clean result is not proof of safety. ' +
   'It reads the files in the skill folder, the hook commands of the skill\'s plugin and the plugin scripts those commands name. ' +
   'It does not follow what a script does when run or what it loads, does not read the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in the skill text, ' +
-  'does not print a line that touches the secrets check (only the word that matched), ' +
+  'does not print a line that touches the secrets check or looks like it carries a credential (only the word that matched, or a fixed label), ' +
   'skips binary files, files over 1 MB, links and node_modules (each is listed), and sees only the version installed on this machine today.';
 
 function walk(dir, base, out) {
@@ -321,12 +327,13 @@ export function vet(name, home, plugins, env = process.env) {
   const dir = skillDir(name, home, plugins);
   if (!dir) throw new Error(`${name} is not installed and enabled on this machine, so it cannot be vetted or added. If it was just installed, run /khubaib:skills-refresh first.`);
   const plugin = name.includes(':') ? plugins[name.split(':')[0]] : null;
-  const clean = (s, max) => s.trim().replaceAll(home, '~').replaceAll('`', "'").slice(0, max);
+  const clean = (s, max) => oneLine(s).trim().replaceAll(home, '~').slice(0, max);
   // What the report may print of a piece of text: the text, or only the word that matched when it touches the secrets check.
   const shown = (text, max = 120) => {
     const word = SECRET_WORDS.exec(text);
     if (word) return `[withheld, matched: ${word[0]}]`;
     if (TOKEN_SHAPES.test(text)) return '[withheld, matched: a token-like value]';
+    if (CREDENTIAL_LIKE.test(text)) return '[withheld, matched: a credential-like value]';
     return clean(text, max);
   };
   const skillMd = join(dir, 'SKILL.md');
@@ -380,8 +387,8 @@ export function vet(name, home, plugins, env = process.env) {
       try {
         sources.push(JSON.parse(readFileSync(file, 'utf8')).hooks);
       } catch {
-        // Not thrown: an unreadable hooks file is itself a thing to warn about. The parser's message can quote the file, so it is left out.
-        report.notScanned.push("the plugin's hooks/hooks.json (not valid JSON)");
+        // Not thrown: an unreadable hooks file is itself a thing to warn about. The error's message can quote the file, so it is left out.
+        report.notScanned.push("the plugin's hooks/hooks.json (could not be read as JSON)");
       }
     }
     const seen = new Set();
@@ -389,11 +396,13 @@ export function vet(name, home, plugins, env = process.env) {
       for (const [event, groups] of Object.entries(isObject(events) ? events : {})) {
         for (const g of Array.isArray(groups) ? groups : []) {
           for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
-            const command = [h?.command ?? h?.type, ...(Array.isArray(h?.args) ? h.args : [])].join(' ');
+            // A hook with no command (an http or prompt hook) is shown by its type and the address it calls.
+            const command = [h?.command ?? h?.type, ...(typeof h?.url === 'string' ? [h.url] : []), ...(Array.isArray(h?.args) ? h.args : [])].join(' ');
             // The event, matcher and script paths come from the plugin's files, so they are printed with the same care as any line.
             const label = shown(`${event}${g.matcher ? ` [${g.matcher}]` : ''}`);
             report.hooks.push(`${label}: ${shown(command)}`);
             flag(`plugin hook ${label}`, 0, command);
+            if (typeof h?.url === 'string') report.findings.push({ category: 'network', file: `plugin hook ${label}`, line: 0, text: shown(command) });
             // The plugin scripts the command names are read too, once each.
             for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}"?\/([^\s"']+)/g)) {
               const path = join(plugin.path, m[1]);
@@ -422,14 +431,14 @@ export function formatVet(r, all = false) {
     `Vet of \`${r.skill}\``,
     '',
     `- Source: ${r.source}`,
-    `- Version: ${r.version}`,
-    `- Description: ${r.description}`,
-    ...(r.components.length ? ['- Plugin components, from `claude plugin details`:', ...r.components.map((c) => `  - ${c}`)] : []),
+    `- Version: ${oneLine(r.version).slice(0, 60)}`,
+    `- Description: ${oneLine(r.description)}`,
+    ...(r.components.length ? ['- Plugin components, from `claude plugin details`:', ...r.components.map((c) => `  - ${oneLine(c)}`)] : []),
     `- Files read: ${r.files}`,
-    `- Not read (${r.notScanned.length})${r.notScanned.length ? `: ${r.notScanned.join('; ')}` : ''}`,
-    `- Scripts (${r.scripts.length})${r.scripts.length ? `: ${r.scripts.join(', ')}` : ''}`,
+    `- Not read (${r.notScanned.length})${r.notScanned.length ? `: ${r.notScanned.map(oneLine).join('; ')}` : ''}`,
+    `- Scripts (${r.scripts.length})${r.scripts.length ? `: ${r.scripts.map(oneLine).join(', ')}` : ''}`,
     `- Hooks its plugin registers (${r.hooks.length})${r.hooks.length ? ':' : ''}`,
-    ...r.hooks.map((h) => `  - \`${h}\``),
+    ...r.hooks.map((h) => `  - \`${oneLine(h)}\``),
     '',
   ];
   const warn = r.findings.length + r.hooks.length + r.notScanned.length + r.scripts.length;
@@ -438,7 +447,7 @@ export function formatVet(r, all = false) {
     const hits = r.findings.filter((f) => f.category === category);
     if (hits.length === 0) continue;
     out.push('', `${category} (${hits.length})`);
-    for (const f of all ? hits : hits.slice(0, SHOWN)) out.push(`- ${f.file}${f.line ? `:${f.line}` : ''} \`${f.text}\``);
+    for (const f of all ? hits : hits.slice(0, SHOWN)) out.push(`- ${oneLine(f.file)}${f.line ? `:${f.line}` : ''} \`${oneLine(f.text)}\``);
     if (!all && hits.length > SHOWN) out.push(`- and ${hits.length - SHOWN} more (vet --all shows every line)`);
   }
   out.push('', VET_LIMITS, '');
