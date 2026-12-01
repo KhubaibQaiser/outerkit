@@ -183,3 +183,7 @@ Each step is one small PR, reviewed by a fresh agent and merged with a merge com
 5. Memory rules into skills, with per-item approval
 6. Dev container
 7. Lima VM
+
+Separate from this list: how the skill router is proven to work is specified in
+[skill-router-verification.md](skill-router-verification.md) (spec only, not built), with
+[ADR 0002](adr/0002-skill-router-verification.md), proposed.
