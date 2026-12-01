@@ -277,7 +277,9 @@ const CHECKS = [
 const TOKEN_SHAPES = /\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\beyJ[A-Za-z0-9_-]{20,}\./;
 const SECRET_WORDS = CHECKS.find(([c]) => c === 'secrets')[1];
 // Text from a vetted plugin is printed on one line: no line breaks or other control characters, and no backticks.
-const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replaceAll('`', "'");
+const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replaceAll('`', "'").replaceAll('<', '&lt;').replaceAll('>', '&gt;').replace(/(?<![\w.])@(?=\w)/g, '@ ');
+// Only the start of a very long line is checked, so one huge line cannot stall the patterns. The file is listed when that happens.
+const MAX_LINE = 4000;
 const SCRIPT_EXT = new Set(['.sh', '.bash', '.zsh', '.mjs', '.cjs', '.js', '.ts', '.py', '.rb', '.pl', '.ps1']);
 const MAX_BYTES = 1024 * 1024;
 const SHOWN = 8;
@@ -286,7 +288,7 @@ export const VET_LIMITS =
   'It reads the files in the skill folder, the hook commands of the skill\'s plugin and the plugin scripts those commands name. ' +
   'It does not follow what a script does when run or what it loads, does not read the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in the skill text, ' +
   'never prints the text of a flagged line or of a hook command (only the file, the line number and the kind of flag: open the file to read it), ' +
-  'skips binary files, files over 1 MB, links and node_modules (each is listed), and sees only the version installed on this machine today.';
+  'checks only the first 4000 characters of a line (the file is listed), skips binary files, files over 1 MB, links and node_modules (each is listed), and sees only the version installed on this machine today.';
 
 function walk(dir, base, out) {
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((x, y) => (x.name < y.name ? -1 : 1))) {
@@ -326,7 +328,8 @@ export function vet(name, home, plugins, env = process.env) {
   const clean = (s, max) => oneLine(s).trim().replaceAll(home, '~').slice(0, max);
   // For the few named fields the report prints (description, components, matchers, script paths): the text, or only the word
   // that matched when it touches the secrets check. The content of a flagged line or of a hook command is never printed at all.
-  const shown = (text, max = 120) => {
+  const shown = (full, max = 120) => {
+    const text = String(full).slice(0, MAX_LINE);
     const word = SECRET_WORDS.exec(text);
     if (word) return `[withheld, matched: ${word[0]}]`;
     if (TOKEN_SHAPES.test(text)) return '[withheld, matched: a token-like value]';
@@ -348,12 +351,16 @@ export function vet(name, home, plugins, env = process.env) {
     findings: [],
   };
   // A finding is where to look and what kind of thing was matched, never the text itself: no pattern can tell every credential.
+  const added = new Set();
   const add = (category, file, line) => {
-    if (!report.findings.some((f) => f.category === category && f.file === file && f.line === line)) report.findings.push({ category, file, line });
+    const key = JSON.stringify([category, file, line]);
+    if (added.has(key)) return;
+    added.add(key);
+    report.findings.push({ category, file, line });
   };
   const flag = (file, line, text) => {
     // The home folder written out in full counts as ~/, a path outside the project.
-    const t = text.replaceAll(home, '~');
+    const t = text.slice(0, MAX_LINE).replaceAll(home, '~');
     for (const [category, re] of CHECKS) {
       if (re.test(t) || (category === 'secrets' && TOKEN_SHAPES.test(t))) add(category, file, line);
     }
@@ -365,7 +372,10 @@ export function vet(name, home, plugins, env = process.env) {
     if (text.includes('\0')) return report.notScanned.push(`${rel} (binary)`);
     report.files += 1;
     if (SCRIPT_EXT.has(extname(rel)) || text.startsWith('#!') || (stat.mode & 0o111) !== 0) report.scripts.push(rel);
-    text.split('\n').forEach((line, i) => flag(rel, i + 1, line));
+    const lines = text.split('\n');
+    lines.forEach((line, i) => flag(rel, i + 1, line));
+    const long = lines.filter((l) => l.length > MAX_LINE).length;
+    if (long) report.notScanned.push(`${rel} (${long} ${long === 1 ? 'line' : 'lines'} over ${MAX_LINE} characters, checked only at the start)`);
   };
   for (const f of walk(dir, dir, [])) {
     if (f.skip) report.notScanned.push(`${f.rel} (${f.skip})`);
@@ -378,7 +388,7 @@ export function vet(name, home, plugins, env = process.env) {
     // A hooks file the manifest names is not opened: the entry is shown so it can be read by hand.
     for (const d of manifest.hooks === undefined ? [] : Array.isArray(manifest.hooks) ? manifest.hooks : [manifest.hooks]) {
       if (isObject(d)) sources.push(d);
-      else report.notScanned.push(`hooks the manifest names: ${shown(JSON.stringify(d))}`);
+      else report.notScanned.push('hooks the manifest names in another file');
     }
     const file = join(plugin.path, 'hooks', 'hooks.json');
     const whyNot = whyNotRead(plugin.path, file);
@@ -402,11 +412,11 @@ export function vet(name, home, plugins, env = process.env) {
             // Numbered, so two hooks on one event stay two entries.
             const label = `${shown(`${event}${g.matcher ? ` [${g.matcher}]` : ''}`)} #${report.hooks.length + 1}`;
             const kind = ['command', 'http', 'prompt', 'agent'].includes(h?.type) ? h.type : 'unknown';
-            report.hooks.push(`${label}: a ${kind} hook`);
+            report.hooks.push(`${label}: ${kind} hook`);
             flag(`plugin hook ${label}`, 0, command);
-            if (typeof h?.url === 'string') add('network', `plugin hook ${label}`, 0);
+            if (h?.type === 'http' || h?.url !== undefined) add('network', `plugin hook ${label}`, 0);
             // The plugin scripts the command names are read too, once each.
-            for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}"?\/([^\s"']+)/g)) {
+            for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}"?\/([\w./-]+)/g)) {
               const path = join(plugin.path, m[1]);
               const rel = `plugin:${shown(m[1])}`;
               if (seen.has(path) || path.startsWith(`${dir}/`)) continue; // already read
@@ -432,7 +442,7 @@ export function formatVet(r, all = false) {
   const out = [
     `Vet of \`${r.skill}\``,
     '',
-    `- Source: ${r.source}`,
+    `- Source: ${oneLine(r.source)}`,
     `- Version: ${oneLine(r.version).slice(0, 60)}`,
     `- Description: ${oneLine(r.description)}`,
     ...(r.components.length ? ['- Plugin components, from `claude plugin details`:', ...r.components.map((c) => `  - ${oneLine(c)}`)] : []),

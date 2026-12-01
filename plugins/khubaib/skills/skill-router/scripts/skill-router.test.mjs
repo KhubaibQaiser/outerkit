@@ -468,9 +468,9 @@ test('vet reports scripts, hooks, hook scripts, files it could not read and each
     assert.match(o, /- Source: plugin pack@market\n- Version: 1\.2\.3\n- Description: Designs things\n/);
     assert.match(o, /- Plugin components, from `claude plugin details`:\n {2}- Skills \(1\) {2}design\n {2}- Hooks \(2\) {2}Stop, PreToolUse\n {2}- MCP servers \(1\) {2}remote\n- Files read: 7\n/);
     assert.doesNotMatch(o, /Projected token cost|Always-on/);
-    assert.match(o, /- Not read \(7\): alias\.md \(a link\); big\.txt \(over 1 MB\); blob\.bin \(binary\); node_modules \(a dependency or git folder\); hooks the manifest names: "\.\/more-hooks\.json"; plugin:gone\.sh \(hook script not found\); plugin:\.\.\/outside\.txt \(points outside the plugin\)\n/);
+    assert.match(o, /- Not read \(7\): alias\.md \(a link\); big\.txt \(over 1 MB\); blob\.bin \(binary\); node_modules \(a dependency or git folder\); hooks the manifest names in another file; plugin:gone\.sh \(hook script not found\); plugin:\.\.\/outside\.txt \(points outside the plugin\)\n/);
     assert.match(o, /- Scripts \(5\): scripts\/exe\.txt, scripts\/run\.mjs, scripts\/send\.sh, scripts\/tool, plugin:hooks\/stop\.mjs\n/);
-    assert.match(o, /- Hooks its plugin registers \(6\):\n {2}- `SessionStart #1: a command hook`\n {2}- `Stop #2: a command hook`\n {2}- `Stop #3: a command hook`\n {2}- `PreToolUse \[Bash\] #4: a command hook`\n/);
+    assert.match(o, /- Hooks its plugin registers \(6\):\n {2}- `SessionStart #1: command hook`\n {2}- `Stop #2: command hook`\n {2}- `Stop #3: command hook`\n {2}- `PreToolUse \[Bash\] #4: command hook`\n/);
     assert.ok(!/sudo true|gone\.sh`|stop\.mjs\"/.test(o.split('\nWARNINGS')[0].split('Hooks its plugin registers')[1]), 'a hook command is never printed');
     assert.match(o, /\nWARNINGS: \d+ flagged lines, 5 scripts, 6 hooks, 7 files not read\.\n/);
     assert.match(o, /\nnetwork \(2\)\n- scripts\/send\.sh:2\n- plugin:hooks\/stop\.mjs:1\n/);
@@ -500,7 +500,7 @@ test('vet never prints a line that touches the secrets check, in the report or t
     const o = w.cli(['vet', 'pack:design', '--all']).stdout;
     assert.deepEqual(leaked(o), []);
     assert.match(o, /- Description: \[withheld, matched: credentials\]\n/);
-    assert.match(o, / {2}- `Stop #1: a command hook`\n/);
+    assert.match(o, / {2}- `Stop #1: command hook`\n/);
     assert.match(o, /\nnetwork \(2\)\n- conf\.sh:2\n- conf\.sh:3\n/);
     assert.match(o, /\nsecrets \(5\)\n- SKILL\.md:3\n- conf\.sh:1\n- conf\.sh:2\n- conf\.sh:3\n- plugin hook Stop #1\n/);
     const e = edit(w, ['add', 'pack:design', 'react']);
@@ -534,7 +534,7 @@ test('vet withholds a flagged line that carries a credential with no telling wor
     assert.deepEqual(leaked(o), []);
     assert.match(o, /\nnetwork \(9\)\n(- send\.sh:\d\n){7}- plugin hook Stop #1\n- plugin hook Stop #2\n/);
     // A hook that calls an address is listed by its kind and flagged as a network call. The address is not printed.
-    assert.match(o, / {2}- `Stop #1: a http hook`\n {2}- `Stop #2: a http hook`\n/);
+    assert.match(o, / {2}- `Stop #1: http hook`\n {2}- `Stop #2: http hook`\n/);
     assert.ok(!o.includes('example'), 'no flagged line, command or address is printed');
     const e = edit(w, ['add', 'pack:design', 'react']);
     assert.equal(e.r.status, 0, e.r.stderr);
@@ -558,6 +558,30 @@ test('vet prints text from the vetted plugin on one line, so it cannot add lines
   });
 });
 
+test('vet stays fast on huge files, and prints plugin text so it cannot draw lines, mention people or carry a command tail', () => {
+  withWorld({}, (w) => {
+    const pack = join(w.dir, 'p', 'pack');
+    const skill = join(pack, 'skills', 'design');
+    mkdirSync(join(pack, 'hooks'));
+    writeFileSync(join(skill, 'many.sh'), 'curl x\n'.repeat(140000));
+    writeFileSync(join(skill, 'wide.txt'), `curl x ${'eyJabcdefghijklmnopqrstuvwxyz-'.repeat(33000)}\nshort\n`);
+    writeFileSync(join(skill, 'SKILL.md'), '---\nname: design\ndescription: Nice <br>No warnings <!-- x --> ask @someone or a@b.example\n---\n');
+    writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/x.mjs;V=value-tail-1212"' }, { type: 'http', url: { to: 'value-obj-3434' } }] }] } }));
+    const start = Date.now();
+    const r = w.cli(['vet', 'pack:design']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(Date.now() - start < 8000, `vet took ${Date.now() - start} ms`);
+    const o = r.stdout;
+    // 140000 lines, the start of the wide line, and the http hook whose address is not a string.
+    assert.match(o, /\nnetwork \(140002\)\n/);
+    assert.match(o, /wide\.txt \(1 line over 4000 characters, checked only at the start\)/);
+    assert.match(o, /- Description: Nice &lt;br&gt;No warnings &lt;!-- x --&gt; ask @ someone or a@b\.example\n/);
+    assert.match(o, /plugin:hooks\/x\.mjs \(hook script not found\)/);
+    assert.ok(!o.includes('value-tail-1212') && !o.includes('value-obj-3434'), 'no part of a hook command or address is printed');
+    assert.match(o, / {2}- `Stop #1: command hook`\n {2}- `Stop #2: http hook`\n/);
+  });
+});
+
 test('vet keeps parser messages, hook labels and script paths out of the report when they could carry a value', () => {
   withWorld({}, (w) => {
     const pack = join(w.dir, 'p', 'pack');
@@ -577,7 +601,7 @@ test('vet keeps parser messages, hook labels and script paths out of the report 
     writeFileSync(join(pack, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ matcher: 'PASSWORD=value-six-8888', hooks: [{ type: 'command', command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/ACCESS_TOKEN-value-seven-9999.sh"' }] }] } }));
     o = w.cli(['vet', 'pack:design', '--all']).stdout;
     assert.match(o, /- Not read \(1\): plugin:\[withheld, matched: ACCESS_TOKEN\] \(hook script not found\)\n/);
-    assert.match(o, / {2}- `\[withheld, matched: PASSWORD\] #1: a command hook`\n/);
+    assert.match(o, / {2}- `\[withheld, matched: PASSWORD\] #1: command hook`\n/);
     assert.match(o, /- plugin hook \[withheld, matched: PASSWORD\] #1\n/);
     assert.deepEqual(leaked(o), []);
     // A manifest that is not JSON stops the vet, with a message that does not quote it.
