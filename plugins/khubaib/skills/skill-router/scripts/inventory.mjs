@@ -276,10 +276,6 @@ const CHECKS = [
 // Values that look like a token even with no telling word beside them.
 const TOKEN_SHAPES = /\b(sk|pk|rk)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\beyJ[A-Za-z0-9_-]{20,}\./;
 const SECRET_WORDS = CHECKS.find(([c]) => c === 'secrets')[1];
-// More ways a flagged line can carry a credential: header and user flags, a user:value@host URL, a named value, a long unbroken run.
-// The match itself can be the value, so only a fixed label is printed for these.
-const CREDENTIAL_LIKE =
-  /\b(bearer|authorization|passwd|pwd|apikey)\b|\b(auth|token|cookie|session)\b\s*[=:]|\b\w*(token|secret|key|pass(word)?|auth)\w*\s*=|(^|\s)(-H|--header|-u|--user)\s|:\/\/[^/\s:@]+:[^/\s@]+@|[A-Za-z0-9+_=-]{32,}/i;
 // Text from a vetted plugin is printed on one line: no line breaks or other control characters, and no backticks.
 const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replaceAll('`', "'");
 const SCRIPT_EXT = new Set(['.sh', '.bash', '.zsh', '.mjs', '.cjs', '.js', '.ts', '.py', '.rb', '.pl', '.ps1']);
@@ -289,7 +285,7 @@ export const VET_LIMITS =
   'Limits of this vet: it is a word search, so it flags lines to read, not proof of harm, and a clean result is not proof of safety. ' +
   'It reads the files in the skill folder, the hook commands of the skill\'s plugin and the plugin scripts those commands name. ' +
   'It does not follow what a script does when run or what it loads, does not read the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in the skill text, ' +
-  'does not print a line that touches the secrets check or looks like it carries a credential (only the word that matched, or a fixed label), ' +
+  'never prints the text of a flagged line or of a hook command (only the file, the line number and the kind of flag: open the file to read it), ' +
   'skips binary files, files over 1 MB, links and node_modules (each is listed), and sees only the version installed on this machine today.';
 
 function walk(dir, base, out) {
@@ -328,12 +324,12 @@ export function vet(name, home, plugins, env = process.env) {
   if (!dir) throw new Error(`${name} is not installed and enabled on this machine, so it cannot be vetted or added. If it was just installed, run /khubaib:skills-refresh first.`);
   const plugin = name.includes(':') ? plugins[name.split(':')[0]] : null;
   const clean = (s, max) => oneLine(s).trim().replaceAll(home, '~').slice(0, max);
-  // What the report may print of a piece of text: the text, or only the word that matched when it touches the secrets check.
+  // For the few named fields the report prints (description, components, matchers, script paths): the text, or only the word
+  // that matched when it touches the secrets check. The content of a flagged line or of a hook command is never printed at all.
   const shown = (text, max = 120) => {
     const word = SECRET_WORDS.exec(text);
     if (word) return `[withheld, matched: ${word[0]}]`;
     if (TOKEN_SHAPES.test(text)) return '[withheld, matched: a token-like value]';
-    if (CREDENTIAL_LIKE.test(text)) return '[withheld, matched: a credential-like value]';
     return clean(text, max);
   };
   const skillMd = join(dir, 'SKILL.md');
@@ -351,11 +347,15 @@ export function vet(name, home, plugins, env = process.env) {
     notScanned: [],
     findings: [],
   };
+  // A finding is where to look and what kind of thing was matched, never the text itself: no pattern can tell every credential.
+  const add = (category, file, line) => {
+    if (!report.findings.some((f) => f.category === category && f.file === file && f.line === line)) report.findings.push({ category, file, line });
+  };
   const flag = (file, line, text) => {
     // The home folder written out in full counts as ~/, a path outside the project.
     const t = text.replaceAll(home, '~');
     for (const [category, re] of CHECKS) {
-      if (re.test(t) || (category === 'secrets' && TOKEN_SHAPES.test(t))) report.findings.push({ category, file, line, text: shown(text) });
+      if (re.test(t) || (category === 'secrets' && TOKEN_SHAPES.test(t))) add(category, file, line);
     }
   };
   const scan = (rel, path) => {
@@ -396,13 +396,15 @@ export function vet(name, home, plugins, env = process.env) {
       for (const [event, groups] of Object.entries(isObject(events) ? events : {})) {
         for (const g of Array.isArray(groups) ? groups : []) {
           for (const h of Array.isArray(g?.hooks) ? g.hooks : []) {
-            // A hook with no command (an http or prompt hook) is shown by its type and the address it calls.
+            // The command, the address an http hook calls and the arguments are checked as one line. None of it is printed.
             const command = [h?.command ?? h?.type, ...(typeof h?.url === 'string' ? [h.url] : []), ...(Array.isArray(h?.args) ? h.args : [])].join(' ');
             // The event, matcher and script paths come from the plugin's files, so they are printed with the same care as any line.
-            const label = shown(`${event}${g.matcher ? ` [${g.matcher}]` : ''}`);
-            report.hooks.push(`${label}: ${shown(command)}`);
+            // Numbered, so two hooks on one event stay two entries.
+            const label = `${shown(`${event}${g.matcher ? ` [${g.matcher}]` : ''}`)} #${report.hooks.length + 1}`;
+            const kind = ['command', 'http', 'prompt', 'agent'].includes(h?.type) ? h.type : 'unknown';
+            report.hooks.push(`${label}: a ${kind} hook`);
             flag(`plugin hook ${label}`, 0, command);
-            if (typeof h?.url === 'string') report.findings.push({ category: 'network', file: `plugin hook ${label}`, line: 0, text: shown(command) });
+            if (typeof h?.url === 'string') add('network', `plugin hook ${label}`, 0);
             // The plugin scripts the command names are read too, once each.
             for (const m of command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}"?\/([^\s"']+)/g)) {
               const path = join(plugin.path, m[1]);
@@ -425,7 +427,7 @@ export function vet(name, home, plugins, env = process.env) {
   return report;
 }
 
-/** The report as Markdown, for the terminal and the PR body. Shows 8 lines per category unless all. */
+/** The report as Markdown, for the terminal and the PR body. Lists 8 places per category unless all, and never the text of a flagged line. */
 export function formatVet(r, all = false) {
   const out = [
     `Vet of \`${r.skill}\``,
@@ -447,8 +449,8 @@ export function formatVet(r, all = false) {
     const hits = r.findings.filter((f) => f.category === category);
     if (hits.length === 0) continue;
     out.push('', `${category} (${hits.length})`);
-    for (const f of all ? hits : hits.slice(0, SHOWN)) out.push(`- ${oneLine(f.file)}${f.line ? `:${f.line}` : ''} \`${oneLine(f.text)}\``);
-    if (!all && hits.length > SHOWN) out.push(`- and ${hits.length - SHOWN} more (vet --all shows every line)`);
+    for (const f of all ? hits : hits.slice(0, SHOWN)) out.push(`- ${oneLine(f.file)}${f.line ? `:${f.line}` : ''}`);
+    if (!all && hits.length > SHOWN) out.push(`- and ${hits.length - SHOWN} more (vet --all lists every one)`);
   }
   out.push('', VET_LIMITS, '');
   return out.join('\n');

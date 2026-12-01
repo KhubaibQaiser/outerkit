@@ -160,8 +160,9 @@ the plugin's component list from `claude plugin details`. It flags lines about n
 or eval use, secrets and credential files, paths outside the project, package installs, commands
 that run when the skill loads, hooks, and permission or hiding language. The agent then reads the
 `SKILL.md` for instructions the script can't judge. The warnings are shown, nothing changes without
-a go-ahead, and the PR body carries the same findings. A line that touches the secrets check is
-never printed, only the word that matched. A skill that is not installed here can't be vetted, so
+a go-ahead, and the PR body carries the same findings. The report never prints the text of a
+flagged line or of a hook command, only the file, the line number and the kind of flag, because no
+pattern can tell every credential: open the file to read the line. A skill that is not installed here can't be vetted, so
 it is refused.
 
 Limits of the vet. It is a word search, so it flags lines to read: it is not proof of harm, and a
