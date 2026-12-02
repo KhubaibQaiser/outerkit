@@ -652,3 +652,58 @@ test('--all skips submodules and directories named like source files', () => {
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /No violations in 1 React file/);
 });
+
+// ---- Review round 2: quoting inside $(...), comments and wrapper flags ----
+
+test('gate: the usual commit message heredoc inside "$(...)" reads, whatever quotes the message holds', () => {
+  const root = stagedCleanUnstagedBad();
+  const msg = (body) => `git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`;
+  for (const body of ['fix 5" pipe', "it's done", 'say "hi"', 'a ) b ( c', 'use `x`']) {
+    const r = gate(root, msg(body));
+    assert.equal(r.status, 0, `${body}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', body);
+  }
+  assert.equal(gate(root, `git add -A && ${msg('fix 5" pipe')}`).decision, 'deny', 'staging before it still checks the working tree');
+});
+
+test('gate: comments, ANSI-C quotes and arithmetic do not confuse the parser', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ["git commit -m x # don't", "# don't git commit yet\nls", "ls; git log --oneline # commit it's", "git commit -m $'it\\'s'", 'x=$((1<<2))\ngit commit -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', command);
+  }
+  assert.equal(gate(root, 'x=$((1<<2))\ngit commit -am x').decision, 'deny', 'a commit after arithmetic is still seen');
+  assert.equal(gate(root, "git commit -am x # it's").decision, 'deny', 'a comment after a commit hides nothing before it');
+});
+
+test('gate: commits inside double-quoted $(...), eval, <(...) and behind wrapper flag values are seen', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [
+    'echo "$(git commit -am x)"',
+    'X="$(git commit -am x)"',
+    "eval 'git commit -am x'",
+    'cat <(git commit -am x)',
+    'env -u FOO git commit -am x',
+    'sudo -u me git commit -am x',
+    'xargs -I {} git commit -am x',
+  ]) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: cd resolves ~, and a cd target it cannot resolve blocks', () => {
+  const root = stagedCleanUnstagedBad();
+  const home = dirname(root);
+  const viaHome = spawnSync(process.execPath, [script, '--commit-hook'], {
+    input: JSON.stringify({ cwd: '/', tool_name: 'Bash', tool_input: { command: `cd ~/${root.split('/').pop()} && git commit -am x` } }),
+    encoding: 'utf8',
+    env: { ...GIT_ENV, HOME: home },
+  });
+  assert.equal(JSON.parse(viaHome.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  for (const command of ['cd $R && git commit -am x', 'cd - && git commit -am x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/);
+  }
+});
