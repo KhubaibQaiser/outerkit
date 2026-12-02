@@ -1,6 +1,6 @@
 ---
 name: adhd-replies
-description: Short, scannable replies. Applies to every reply to the user, in every project and for every kind of answer. Covers the 8-line cap, answer first, a visual where it fits, detail in a file, one decision at a time. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
+description: Short, scannable replies. Applies to every reply to the user, in every project and for every kind of answer. Covers the line cap (12 in this kit), answer first, a visual where it fits, detail in a file, one decision at a time. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
 ---
 
 # adhd-replies
@@ -16,14 +16,15 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
 ## The rules
 
 1. Lead with the answer in one line.
-2. About 8 prose lines at most. What counts and what doesn't:
+2. About 12 prose lines at most, the cap this kit sets (8 where `KHUBAIB_REPLY_CAP` is unset). What counts and what doesn't:
    - Counts: every non-blank line of text, including bullets, numbered lists, blockquotes and
      HTML lines. A line over 100 characters counts as one line per 100 characters, rounded up.
    - Doesn't count: fenced code blocks, headings (`#` to `######` then a space) and table rows (a
      line that starts and ends with `|`) up to 100 characters, and lines that hold only a link or
      an image up to 200. Longer ones count, as one line per 100 characters. A fence that never
      closes doesn't exempt what follows: those lines count.
-   - A Stop hook checks this. The cap is `KHUBAIB_REPLY_CAP` (default 8). The hook runs after the
+   - A Stop hook checks this. The cap is `KHUBAIB_REPLY_CAP`: 8 by default, and the kit's
+     `home/settings.json` sets 12. The hook runs after the
      reply is already shown, so a rewrite arrives after the long reply was displayed.
    - Over the cap, rewrite once. The hook never blocks twice in a row.
    - A reply that links a detail file that exists is exempt, so a security finding or a

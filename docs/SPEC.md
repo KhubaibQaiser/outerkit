@@ -117,7 +117,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 - **Reply length hook.** `khubaib:adhd-replies` registers a `Stop` hook (main session only, not
   `SubagentStop`). It counts the prose lines of `last_assistant_message`, skipping code blocks,
   headings, table rows and link-only lines (a line over 100 characters counts as several), and
-  blocks a reply over 8 lines (`KHUBAIB_REPLY_CAP` changes the cap). A reply that links a detail
+  blocks a reply over the cap: 8 by default, 12 as `home/settings.json` sets `KHUBAIB_REPLY_CAP`. A reply that links a detail
   file that exists (outside code spans, inside the input's `cwd` after symlinks; relative paths resolve
   against it) is exempt. It allows the stop when `stop_hook_active` is true, so it retries once and never loops. If its
   input can't be read it exits 1, which shows the error without blocking.
