@@ -1,6 +1,6 @@
 ---
 name: react-practices
-description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, native Tailwind classes only (no arbitrary values), a folder with an index.ts for anything with more than one related file, shared hooks in the hooks folder, and tailwind-merge for joining classes. A guard runs after edits and applies only to React or Next targets.
+description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, native Tailwind classes only (no arbitrary values), a folder with an index.ts for anything with more than one related file, shared hooks in the hooks folder, and tailwind-merge for joining classes. A guard runs after edits and before an agent's git commit, and applies only to React or Next targets. Also covers cleaning up a codebase that already breaks the rules.
 ---
 
 # react-practices
@@ -67,21 +67,32 @@ A Claude Code PostToolUse hook runs `scripts/react-practices.mjs --hook` after `
 
 If the guard itself fails (bad hook input, a broken `package.json`, a Claude Code that doesn't send `originalFile`), it prints one line and exits 1. Claude Code shows that to you without blocking the edit.
 
-Run it by hand on any files:
+A second hook gates commits. Before an agent's Bash call that runs `git commit` (also with `git -C`, after `cd`, or after `git add` in the same command), `--commit-hook` compares what the commit would hold with the last commit, the parent for `--amend`, and denies the call if it adds a violation. A plain commit is judged on what is staged. A command that also stages, `commit -a`, or a commit that names paths is judged on the working tree, untracked files included. A merge, cherry-pick or revert in progress passes, because the incoming side isn't the agent's change. There is no override: fix the lines, or stop and ask Khubaib, who can commit from his own terminal. If the gate itself fails, the commit is blocked (Khubaib's call, 2026-12-02).
+
+Run it by hand on any files, or on the whole repo:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs" --files app/page.tsx components/card.tsx
+node "${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs" --all
 ```
+
+To clean up a codebase that already breaks the rules, follow [references/cleanup.md](references/cleanup.md), or run `/khubaib:react-cleanup`.
 
 ## Workflow
 
 - Before you write a component, decide which hook holds its logic, and name the files.
-- When the guard blocks an edit, fix each reported line. Don't work around it with an arbitrary value or by adding a component to the same file.
+- When the guard blocks an edit or a commit, fix each reported line. Don't work around it with an arbitrary value or by adding a component to the same file.
 - If a design really needs a value the scale lacks, ask Khubaib before you add a bracket value.
 
 ## Limits
 
 - The guard enforces rules 1 to 3 only. Rules 4 and 5 are about where files sit, which a check of one edited file can't see. Rule 6 has no check yet. Follow all three by hand.
+- The commit gate is a best-effort seatbelt for agents, not a git hook: `--no-verify` doesn't skip it, and commits from your own terminal never hit it. It reads the command with a small shell parser. It sees `git commit` in compound commands, after `cd`, `-C` or `--work-tree`, behind `VAR=value`, `env`, `sudo`, `xargs`, `timeout`, `nice`, `then`, `do` or `{`, after `pushd`, inside `$(...)` (also in double quotes), backticks, `<(...)` and `>(...)`, `eval` and `bash -c`. It skips redirections, heredoc bodies, `#` comments and arithmetic. A `case` pattern's `)` inside `$(...)` or `( ... )` ends it early, so what follows can be misread, and an unquoted `(` in a `[[ =~ ]]` regex blocks the commit as unreadable. It doesn't see a commit made by a script, an alias or a function, it ignores `GIT_DIR` and `--git-dir`, and it doesn't gate commits git makes without `git commit` (`git merge` without `--no-commit`, `cherry-pick`, `rebase`). The hook's `if: "Bash(git *)"` filter is best-effort too: whether Claude Code runs the hook for a commit hidden in `bash -c` or `eval` is not verified.
+- A commit it can't place blocks: a quote, bracket or backtick that never closes, or a commit in a folder it can't know (`cd $DIR`, `cd -`, `git -C "$(pwd)"`). Use a literal path, as in `git -C /path/to/repo commit`. A `cd $DIR` with no commit after it is fine.
+- A `git add`, `checkout`, `switch`, `reset` or similar earlier in the same command makes the commit judged on the working tree. `git checkout -b <name>` and `git switch -c <name>` don't, because they change neither the index nor the tree.
+- A broken `package.json` between a changed `.js` or `.ts` file and the repo root blocks the commit, because the gate can't tell whether the file is React. An unreadable file blocks a commit that stages the working tree. Fix the file or ask Khubaib.
+- For a commit that stages the working tree, the gate runs `git add -A` into a throwaway index. That writes loose objects into the repo (unreferenced, removed by `git gc`) and runs any clean filter the repo configures. It judges every changed and untracked file, so it can block on a file the commit wouldn't include. The message names the file.
+- `--amend` is judged against the parent, so amending only the message of a commit that already added a violation is blocked too.
 - The guard checks structure, not design. Use `khubaib:fe-quality-bar` for states, accessibility and visual checks.
 - It reads text with patterns, not a parser. It skips comments. Bracket text that isn't shaped like a class (`items[0]`, a regex literal such as `/a-[0-9]/`) is ignored, but a bracket value in a plain string (`"a-[0-9]"`) still counts, and so does a tight tuple type such as `[k:string]`.
 - Outside a small component, rule 2 is strict: any hook other than the four plain-state ones, or one imported from a `use-*` module, counts as logic. That includes `useMemo`, `useCallback`, `useTransition` and Next's `useRouter`, `usePathname` and `useSearchParams`. Wrap them in the feature's `use-*.ts` hook.

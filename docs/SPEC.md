@@ -114,6 +114,13 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   The skill's two file-layout rules (a folder with an `index.ts` for a unit with more than one
   related file, shared hooks in the `hooks` folder) and its `tailwind-merge` rule are text only;
   the hook does not check them.
+- **React commit gate.** The same script runs as a `PreToolUse` hook on `Bash`, filtered with
+  `if: "Bash(git *)"`. When the command runs `git commit`, it compares what the commit would hold
+  with the last commit (the parent for `--amend`) and denies the call if it adds a violation. A
+  plain commit is judged on the index; one that also stages, uses `-a` or names paths, on the
+  working tree, staged into a throwaway index so renames pair up. A merge, cherry-pick or revert in progress passes. It fails closed: the script exits
+  2 on its own errors and the entry sets `onFailure: "block"` (Claude Code 2.1.295 or later).
+  Rulings and the clean-up procedure: `docs/plans/2026-11-30-react-cleanup.md`.
 - **Reply length hook.** `khubaib:adhd-replies` registers a `Stop` hook (main session only, not
   `SubagentStop`). It counts the prose lines of `last_assistant_message`, skipping code blocks,
   headings, table rows and link-only lines (a line over 100 characters counts as several), and

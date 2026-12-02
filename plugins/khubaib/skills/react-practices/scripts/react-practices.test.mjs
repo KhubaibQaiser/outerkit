@@ -331,3 +331,455 @@ test('the hook runs from a plain copy of the script, as in the plugin cache', ()
   assert.equal(run.status, 2);
   assert.match(run.stderr, /a\.tsx:1 tailwind-arbitrary: text-\[11px\]/);
 });
+
+test('a bracket value with quotes in it is still a bracket value', () => {
+  assert.deepEqual(findArbitraryClasses(`<p className="before:content-['·'] p-2" />`), [`before:content-['·']`]);
+  assert.deepEqual(findArbitraryClasses(`<p className='after:content-["x"]' />`), [`after:content-["x"]`]);
+  assert.deepEqual(findArbitraryClasses(`const v = items['a'] + map["b"];`), [], 'an index into an object is not a class');
+});
+
+// ---- Git-backed tests: --all and the commit gate ----
+
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+
+function git(root, ...args) {
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env: GIT_ENV });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** A git repo with `files` committed as its first commit. */
+function gitRepo(files) {
+  const root = tempRepo(files);
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'init');
+  return root;
+}
+
+function write(root, name, text) {
+  mkdirSync(join(root, name, '..'), { recursive: true });
+  writeFileSync(join(root, name), text);
+}
+
+/** Run the commit gate as Claude Code does: a PreToolUse Bash payload on stdin. */
+function gate(cwd, command, raw) {
+  const input = raw ?? JSON.stringify({ cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+  const run = spawnSync(process.execPath, [script, '--commit-hook'], { input, encoding: 'utf8', env: GIT_ENV });
+  const decision = run.stdout ? JSON.parse(run.stdout).hookSpecificOutput : null;
+  return { status: run.status, stderr: run.stderr, decision: decision?.permissionDecision ?? 'allow', reason: decision?.permissionDecisionReason ?? '' };
+}
+
+const CLEAN = 'export function A() { return <p className="p-2" />; }\n';
+const OLD_BAD = 'export function A() { return <p className="w-[1px]" />; }\n';
+const NEW_BAD = 'export function A() { return <p className="w-[1px] gap-[3px]" />; }\n';
+
+test('gate: a plain commit that stages a new violation is denied, naming file, line and fix', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'add', 'src/a.tsx');
+  const r = gate(root, 'git commit -m "tweak"');
+  assert.equal(r.status, 0);
+  assert.equal(r.decision, 'deny');
+  assert.match(r.reason, /src\/a\.tsx:1 tailwind-arbitrary: w-\[1px\]/);
+  assert.match(r.reason, /Use a scale step or a token/);
+});
+
+test('gate: a commit that edits an old file without adding a violation passes', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  write(root, 'src/a.tsx', `${OLD_BAD}// note\n`);
+  git(root, 'add', 'src/a.tsx');
+  assert.equal(gate(root, 'git commit -m x').decision, 'allow');
+});
+
+test('gate: a plain commit checks only what is staged', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN, 'src/b.tsx': CLEAN });
+  write(root, 'src/a.tsx', `${CLEAN}// staged\n`);
+  git(root, 'add', 'src/a.tsx');
+  write(root, 'src/b.tsx', OLD_BAD); // unstaged, not part of this commit
+  assert.equal(gate(root, 'git commit -m x').decision, 'allow');
+});
+
+test('gate: staging in the same command checks the working tree, untracked files included', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/new.tsx', OLD_BAD);
+  for (const command of ['git add -A && git commit -m x', 'git add . ; git commit -m x', "git add src && git commit -m 'msg with ; and && in it'"]) {
+    const r = gate(root, command);
+    assert.equal(r.decision, 'deny', command);
+    assert.match(r.reason, /src\/new\.tsx:1 tailwind-arbitrary: w-\[1px\]/);
+  }
+});
+
+test('gate: commit -a, -am and a commit with paths check the working tree', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  for (const command of ['git commit -a -m x', 'git commit -am x', 'git commit --all -m x', 'git commit -m x src/a.tsx']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: --amend is judged against the parent of the commit it replaces', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'commit', '-qam', 'adds a violation');
+  assert.equal(gate(root, 'git commit --amend --no-edit').decision, 'deny', 'the amended commit still adds w-[1px]');
+  const clean = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  write(clean, 'src/b.tsx', CLEAN);
+  git(clean, 'add', '-A');
+  git(clean, 'commit', '-qm', 'clean');
+  assert.equal(gate(clean, 'git commit --amend -m better').decision, 'allow');
+});
+
+test('gate: a merge in progress passes, because the incoming side is not the agent\'s change', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  git(root, 'checkout', '-q', '-b', 'other');
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'commit', '-qam', 'theirs');
+  git(root, 'checkout', '-q', 'main');
+  write(root, 'src/b.tsx', CLEAN);
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'ours');
+  git(root, 'merge', '-q', '--no-commit', '--no-ff', 'other');
+  assert.equal(gate(root, 'git commit -m merge').decision, 'allow');
+});
+
+test('gate: the first commit of a repo owns every violation in it', () => {
+  const root = tempRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '-A');
+  assert.equal(gate(root, 'git commit -m init').decision, 'deny');
+});
+
+test('gate: moving a file with old violations adds nothing', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  mkdirSync(join(root, 'src/card'));
+  git(root, 'mv', 'src/a.tsx', 'src/card/a.tsx');
+  assert.equal(gate(root, 'git commit -m move').decision, 'allow');
+});
+
+test('gate: git -C and cd reach the repo the commit runs in', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'add', '-A');
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  assert.equal(gate(elsewhere, `git -C "${root}" commit -m x`).decision, 'deny');
+  assert.equal(gate(elsewhere, `cd "${root}" && git commit -m x`).decision, 'deny');
+  assert.equal(gate(elsewhere, `GIT_EDITOR=true git -c core.quotepath=off -C ${root} commit -m x`).decision, 'deny');
+});
+
+test('gate: silent for other commands, other git commands and non-React repos', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'add', '-A');
+  for (const command of ['git status', 'git log --oneline -3', 'echo "git commit -m x"', 'ls', 'git commit --dry-run -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.decision, 'allow', command);
+    assert.equal(r.stderr, '', command);
+  }
+  const plain = gitRepo({ 'package.json': JSON.stringify({ dependencies: { zod: '4.0.0' } }), 'lib/x.ts': 'export const a = 1;\n' });
+  write(plain, 'lib/x.ts', 'export const s = "text-[11px]";\n');
+  git(plain, 'add', '-A');
+  assert.equal(gate(plain, 'git commit -m x').decision, 'allow');
+  assert.equal(gate(mkdtempSync(join(tmpdir(), 'rp-nogit-')), 'git commit -m x').decision, 'allow', 'not a repo: git reports that itself');
+});
+
+test('gate: when the gate itself fails it blocks the commit with exit 2 and says why', () => {
+  const r = gate('/', '', 'not json');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /commit gate failed, so the commit is blocked/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /, 'no stack trace');
+  const broken = gitRepo({ 'package.json': REACT_PKG, 'lib/x.ts': 'export const a = 1;\n' });
+  write(broken, 'package.json', '{ broken');
+  write(broken, 'lib/x.ts', 'export const a = 2;\n');
+  git(broken, 'add', '-A');
+  const b = gate(broken, 'git commit -m x');
+  assert.equal(b.status, 2);
+  assert.match(b.stderr, /package\.json is not valid JSON/);
+});
+
+test('--all scans tracked and untracked React files, skips ignored ones, and sums up by kind and folder', () => {
+  const root = gitRepo({
+    'package.json': REACT_PKG,
+    '.gitignore': 'node_modules\n',
+    'src/ui/a.tsx': 'export function A() {}\nexport function B() { return <p className="w-[1px]" />; }\n',
+    'src/ui/b.tsx': CLEAN,
+  });
+  write(root, 'src/pages/new.tsx', OLD_BAD);
+  write(root, 'node_modules/lib/x.tsx', OLD_BAD);
+  const run = spawnSync(process.execPath, [script, '--all'], { cwd: join(root, 'src'), encoding: 'utf8', env: GIT_ENV });
+  assert.equal(run.status, 1);
+  // Paths are shown relative to the folder it runs from (src); folders in the summary are from the repo root.
+  assert.match(run.stdout, /^ui\/a\.tsx:2 tailwind-arbitrary: w-\[1px\]/m);
+  assert.match(run.stdout, /^pages\/new\.tsx:1 tailwind-arbitrary: w-\[1px\]/m);
+  assert.doesNotMatch(run.stdout, /node_modules/);
+  assert.match(run.stdout, /4 violations in 2 of 3 React files/);
+  assert.match(run.stdout, /tailwind-arbitrary\s+2/);
+  assert.match(run.stdout, /one-component-per-file\s+2/);
+  assert.match(run.stdout, /src\/ui\s+3/);
+  assert.match(run.stdout, /src\/pages\s+1/);
+  const clean = gitRepo({ 'package.json': REACT_PKG, 'a.tsx': CLEAN });
+  const ok = spawnSync(process.execPath, [script, '--all'], { cwd: clean, encoding: 'utf8', env: GIT_ENV });
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /No violations in 1 React file/);
+});
+
+// ---- Review round 1: forms the first gate misread ----
+
+/** A repo with a staged clean change and an unstaged new violation, so only working-tree mode denies. */
+function stagedCleanUnstagedBad() {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN, 'src/b.tsx': CLEAN });
+  write(root, 'src/a.tsx', `${CLEAN}// staged\n`);
+  git(root, 'add', 'src/a.tsx');
+  write(root, 'src/b.tsx', OLD_BAD);
+  return root;
+}
+
+test('gate: an attached flag value never swallows the next flag', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -mtest -a', 'git commit -minit --all', 'git commit -qam x', 'git commit --message=x -a']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+  const amended = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(amended, 'src/a.tsx', OLD_BAD);
+  git(amended, 'commit', '-qam', 'adds a violation');
+  assert.equal(gate(amended, 'git commit -mbetter --amend').decision, 'deny', '--amend after an attached -m value');
+});
+
+test('gate: letters inside a flag value, -u and -S do not switch to the working tree', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -minit', 'git commit -mupdate', 'git commit -uno -m x', 'git commit -uall -m x', 'git commit -u -m x', 'git commit -Sabc -m x', 'git commit -s -m x', 'git commit -v -m x']) {
+    assert.equal(gate(root, command).decision, 'allow', command);
+  }
+});
+
+test('gate: redirections and heredocs are not paths', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -m x 2>&1', 'git commit -m x >/dev/null', 'git commit -m x > out.log', 'git commit -F - < msg.txt', "git commit -F - <<'EOF'\nFix the card\nEOF", 'git commit -F - <<EOF\ndon\'t do it\nEOF']) {
+    assert.equal(gate(root, command).decision, 'allow', command);
+  }
+});
+
+test('gate: a quote in a heredoc body does not hide a later commit', () => {
+  const root = stagedCleanUnstagedBad();
+  assert.equal(gate(root, "cat > m.txt <<'EOF'\ndon't do it\nEOF\ngit commit -a -F m.txt").decision, 'deny');
+  assert.equal(gate(root, "git commit -F - <<-EOF\n\tit's fine\n\tEOF\ngit commit -am again").decision, 'deny', 'a <<- body ends at a tab-indented delimiter');
+});
+
+test('gate: a quote that never closes blocks, because the command cannot be read', () => {
+  const root = stagedCleanUnstagedBad();
+  const r = gate(root, "git commit -m 'oops");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /quote that never closes/);
+});
+
+test('gate: commits behind shell keywords, prefixes, subshells and sh -c are seen', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [
+    'if true; then git commit -a -m x; fi',
+    'for i in 1; do git commit -a -m x; done',
+    '{ git commit -a -m x; }',
+    '! git commit -a -m x',
+    'env GIT_EDITOR=true git commit -a -m x',
+    'command git commit -a -m x',
+    'time git commit -a -m x',
+    'echo `git commit -a -m x`',
+    'echo $(git commit -a -m x)',
+    'bash -c "git add -A && git commit -m x"',
+    "sh -lc 'git commit -am x'",
+  ]) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: a cd inside a subshell stays in the subshell', () => {
+  const root = stagedCleanUnstagedBad();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  assert.equal(gate(root, `(cd "${elsewhere}" && ls) && git commit -a -m x`).decision, 'deny', 'the commit runs in root, not in the subshell folder');
+});
+
+test('gate: --pathspec-from-file, --patch and --work-tree are understood', () => {
+  const root = stagedCleanUnstagedBad();
+  assert.equal(gate(root, 'git commit --pathspec-from-file=p -m x').decision, 'deny');
+  assert.equal(gate(root, 'git commit --pathspec-from-file p -m x').decision, 'deny');
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  assert.equal(gate(elsewhere, `git --work-tree=${root} -C ${root} commit -a -m x`).decision, 'deny');
+});
+
+test('gate: a plain mv picked up by git add -A is a rename, not a new file', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  mkdirSync(join(root, 'src/card'));
+  spawnSync('mv', [join(root, 'src/a.tsx'), join(root, 'src/card/a.tsx')]);
+  assert.equal(gate(root, 'git add -A && git commit -m move').decision, 'allow');
+  assert.equal(gate(root, 'git commit -am move').decision, 'allow', '-a leaves the moved file unstaged, so nothing new is committed');
+});
+
+test('gate: the working-tree check leaves the real index alone', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/new.tsx', OLD_BAD);
+  gate(root, 'git add -A && git commit -m x');
+  assert.equal(git(root, 'status', '--porcelain'), '?? src/new.tsx\n', 'new.tsx is still untracked');
+});
+
+test('gate: submodules, symlinks and unmerged files are skipped, not read', () => {
+  const sub = gitRepo({ 'x.txt': 'x\n' });
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  spawnSync('git', ['-C', root, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'src/mod.tsx'], { env: GIT_ENV });
+  symlinkSync('a.tsx', join(root, 'src/link.tsx'));
+  git(root, 'add', '-A');
+  const r = gate(root, 'git commit -m x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.decision, 'allow');
+});
+
+test('gate: a large commit finishes well inside the hook timeout', () => {
+  const files = { 'package.json': REACT_PKG };
+  for (let i = 0; i < 400; i += 1) files[`src/f${i}.tsx`] = OLD_BAD;
+  const root = gitRepo(files);
+  for (let i = 0; i < 400; i += 1) write(root, `src/f${i}.tsx`, `${OLD_BAD}// ${i}\n`);
+  const start = Date.now();
+  const r = gate(root, 'git add -A && git commit -m x');
+  assert.equal(r.decision, 'allow');
+  assert.ok(Date.now() - start < 15000, `took ${Date.now() - start} ms`);
+});
+
+test('--all skips submodules and directories named like source files', () => {
+  const sub = gitRepo({ 'x.txt': 'x\n' });
+  const root = gitRepo({ 'package.json': REACT_PKG, 'a.tsx': CLEAN });
+  spawnSync('git', ['-C', root, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'mod.tsx'], { env: GIT_ENV });
+  mkdirSync(join(root, 'dir.tsx'));
+  writeFileSync(join(root, 'dir.tsx/b.txt'), 'b\n');
+  const run = spawnSync(process.execPath, [script, '--all'], { cwd: root, encoding: 'utf8', env: GIT_ENV });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /No violations in 1 React file/);
+});
+
+// ---- Review round 2: quoting inside $(...), comments and wrapper flags ----
+
+test('gate: the usual commit message heredoc inside "$(...)" reads, whatever quotes the message holds', () => {
+  const root = stagedCleanUnstagedBad();
+  const msg = (body) => `git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`;
+  for (const body of ['fix 5" pipe', "it's done", 'say "hi"', 'a ) b ( c', 'use `x`']) {
+    const r = gate(root, msg(body));
+    assert.equal(r.status, 0, `${body}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', body);
+  }
+  assert.equal(gate(root, `git add -A && ${msg('fix 5" pipe')}`).decision, 'deny', 'staging before it still checks the working tree');
+});
+
+test('gate: comments, ANSI-C quotes and arithmetic do not confuse the parser', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ["git commit -m x # don't", "# don't git commit yet\nls", "ls; git log --oneline # commit it's", "git commit -m $'it\\'s'", 'x=$((1<<2))\ngit commit -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', command);
+  }
+  assert.equal(gate(root, 'x=$((1<<2))\ngit commit -am x').decision, 'deny', 'a commit after arithmetic is still seen');
+  assert.equal(gate(root, "git commit -am x # it's").decision, 'deny', 'a comment after a commit hides nothing before it');
+});
+
+test('gate: commits inside double-quoted $(...), eval, <(...) and behind wrapper flag values are seen', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [
+    'echo "$(git commit -am x)"',
+    'X="$(git commit -am x)"',
+    "eval 'git commit -am x'",
+    'cat <(git commit -am x)',
+    'env -u FOO git commit -am x',
+    'sudo -u me git commit -am x',
+    'xargs -I {} git commit -am x',
+  ]) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: cd resolves ~, and a cd target it cannot resolve blocks', () => {
+  const root = stagedCleanUnstagedBad();
+  const home = dirname(root);
+  const viaHome = spawnSync(process.execPath, [script, '--commit-hook'], {
+    input: JSON.stringify({ cwd: '/', tool_name: 'Bash', tool_input: { command: `cd ~/${root.split('/').pop()} && git commit -am x` } }),
+    encoding: 'utf8',
+    env: { ...GIT_ENV, HOME: home },
+  });
+  assert.equal(JSON.parse(viaHome.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  for (const command of ['cd $R && git commit -am x', 'cd - && git commit -am x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/);
+  }
+});
+
+// ---- Review round 3: a $(...) keeps its command whole ----
+
+test('gate: words after a $(...) stay in the same command', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [
+    'git commit -m "$(echo hi)" -a',
+    `git commit -m "$(cat <<'EOF'\nmsg\nEOF\n)" -a`,
+    'git commit -m "$(echo hi)" --all',
+    'git commit -m "$(echo hi)" src/b.tsx',
+    'git commit -m `echo hi` -a',
+    `git -C "${root}" -c user.name="$(whoami)" commit -am x`,
+  ]) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: a folder the gate cannot know blocks only when a commit runs there', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git -C "$(pwd)" commit -am x', 'git -C "$R" commit -am x', 'git -C $R commit -m x', 'cd "$(mktemp -d)" && git commit -m x', 'cd "" && git commit -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+  for (const command of ['cd $R && git log --grep commit', 'cd "$R" && git status # commit later']) {
+    assert.equal(gate(root, command).status, 0, command);
+  }
+  assert.equal(gate(root, `cd $R; cd "${root}" && git commit -am x`).decision, 'deny', 'a later literal cd makes the folder known again');
+});
+
+test('gate: (( )) arithmetic is not a heredoc', () => {
+  const root = stagedCleanUnstagedBad();
+  assert.equal(gate(root, '((x=1<<2))\ngit commit -am x').decision, 'deny');
+});
+
+test('gate: timeout, nice and similar wrappers do not hide a commit', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['timeout 30 git commit -am x', 'timeout -s KILL 30 git commit -am x', 'nice git commit -am x', 'nice -n 10 git commit -am x', 'caffeinate git commit -am x']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: creating a branch from HEAD before a plain commit keeps it judged on the index', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git checkout -b feat && git commit -m x', 'git switch -c feat && git commit -m x']) {
+    assert.equal(gate(root, command).decision, 'allow', command);
+  }
+  assert.equal(gate(root, 'git checkout other-branch && git commit -m x').decision, 'deny', 'a checkout that can change the tree still counts as staging');
+});
+
+// ---- Review round 4: arithmetic after keywords, process substitution, cd flags ----
+
+test('gate: (( )) after a keyword is arithmetic too', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const head of ['if true; then ((n=1<<2)); fi', 'for ((i=0;i<1<<2;i++)); do :; done', '{ ((n=1<<2)); }', 'while ((i<<1 < 10)); do i=$((i+1)); done', 'if (( x << 2 > 1 )); then echo y; fi']) {
+    assert.equal(gate(root, `${head}\ngit commit -am x`).decision, 'deny', head);
+  }
+});
+
+test('gate: process substitution keeps its command whole', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -F <(echo m) -a', 'git commit -F <(echo m) --all', 'git commit > >(tee log) -m x -a', 'cat < <(git commit -am x)']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+  assert.equal(gate(root, 'git commit -F <(echo m)').decision, 'allow', 'the substitution is not a path');
+});
+
+test('gate: cd flags are not folders, and pushd moves like cd', () => {
+  const root = stagedCleanUnstagedBad();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  for (const command of [`cd -P "${root}" && git commit -am x`, `cd -- "${root}" && git commit -am x`, `pushd "${root}" && git commit -am x`, `gtimeout 30 git -C "${root}" commit -am x`]) {
+    assert.equal(gate(elsewhere, command).decision, 'deny', command);
+  }
+  const r = gate(root, 'popd && git commit -m x');
+  assert.equal(r.status, 2, 'popd goes somewhere the gate cannot know');
+});

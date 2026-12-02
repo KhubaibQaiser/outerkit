@@ -105,10 +105,10 @@ runs twice per call, in parallel.
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
 (`adhd-replies`, `react-practices`, `fe-quality-bar`, `pr-pipeline`, `ship-readiness-audit`), the
-commands and the hooks: the reply-length `Stop` hook, the React practices `PostToolUse` hook and
-the skill router on `UserPromptSubmit` and `SubagentStart`.
+commands and the hooks: the reply-length `Stop` hook, the React practices `PostToolUse` hook, its
+commit gate on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
-`/khubaib:ship-pr`, `/khubaib:ui-check`, and the skills `khubaib:adhd-replies`,
+`/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no existing file, starts no agent, sends no message,
