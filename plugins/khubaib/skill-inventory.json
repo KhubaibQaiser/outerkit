@@ -76,7 +76,7 @@
     },
     {
       "tag": "planning",
-      "about": "Plans, specs, breakdowns and system design",
+      "about": "Plans, specs, breakdowns and brainstorms",
       "triggers": [
         "plan",
         "plans",
@@ -85,7 +85,13 @@
         "specs",
         "break down",
         "breakdown",
-        "brainstorm*",
+        "brainstorm*"
+      ]
+    },
+    {
+      "tag": "system-design",
+      "about": "System design, architecture and scaling",
+      "triggers": [
         "system design",
         "architect*",
         "adr",
@@ -226,7 +232,7 @@
     {
       "name": "archladder",
       "tags": [
-        "planning"
+        "system-design"
       ]
     },
     {
