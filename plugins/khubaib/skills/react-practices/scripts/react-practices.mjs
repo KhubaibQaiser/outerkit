@@ -492,8 +492,8 @@ export function splitCommand(command) {
       word ??= '';
       continue;
     }
-    if (c === '(' && next === '(' && word === null && words.length === 0) {
-      i = arithmeticEnd(i); // (( x = 1 << 2 )) is arithmetic, not a subshell with a heredoc
+    if (c === '(' && next === '(' && word === null && words.every((w) => PREFIX.has(w) || w === 'for')) {
+      i = arithmeticEnd(i); // (( x = 1 << 2 )), also after if, while or for: arithmetic, not a subshell with a heredoc
       continue;
     }
     const resume = expansion(i);
@@ -512,7 +512,10 @@ export function splitCommand(command) {
       i += 1;
     } else if (c === '<' || c === '>') {
       if (next === '(') {
-        endWord(); // process substitution: the ( opens a subshell next
+        // Process substitution, <(...) or >(...): like $(...), the outer command goes on after it.
+        endWord();
+        openSubstitution('(');
+        i += 1;
         continue;
       }
       const fileDescriptor = word !== null && /^\d+$/.test(word); // the 2 in 2>&1
@@ -549,7 +552,7 @@ export function splitCommand(command) {
 }
 
 // Words that can stand before the real command: shell keywords and wrappers.
-const PREFIX = new Set(['then', 'do', 'else', 'if', 'elif', 'while', 'until', '{', '!', 'time', 'env', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'xargs', 'timeout', 'nice', 'ionice', 'caffeinate', 'stdbuf', 'chronic']);
+const PREFIX = new Set(['then', 'do', 'else', 'if', 'elif', 'while', 'until', '{', '!', 'time', 'env', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'xargs', 'timeout', 'gtimeout', 'nice', 'gnice', 'ionice', 'caffeinate', 'stdbuf', 'chronic']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
 // Wrapper flags that take the next word as their value, so it isn't read as the command.
 const WRAPPER_VALUE_FLAGS = {
@@ -559,10 +562,12 @@ const WRAPPER_VALUE_FLAGS = {
   time: ['-f', '-o'],
   timeout: ['-s', '-k', '--signal', '--kill-after'],
   nice: ['-n', '--adjustment'],
+  gtimeout: ['-s', '-k', '--signal', '--kill-after'],
+  gnice: ['-n', '--adjustment'],
   ionice: ['-c', '-n', '-p', '--class', '--classdata'],
 };
 // Wrappers that take plain arguments before the command: timeout's duration.
-const WRAPPER_ARGS = { timeout: 1 };
+const WRAPPER_ARGS = { timeout: 1, gtimeout: 1 };
 // git options that take a separate value before the subcommand.
 const GIT_VALUE_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env']);
 // Long commit options that take the next word as their value when written without `=`.
@@ -608,6 +613,19 @@ function moveTo(from, target, what) {
   if (target === '' || target === '-' || /^~|[$`]/.test(target) || target.includes(SUBST)) return unknownFolder(what);
   if (isAbsolute(target)) return known(target);
   return from.path === null ? from : known(resolve(from.path, target));
+}
+
+/** The folder after `cd [-L|-P|-e|-@] [--] [dir]` or `pushd [dir]`. */
+function changeFolder(folder, [name, ...args]) {
+  let k = 0;
+  while (args[k]?.startsWith('-') && args[k] !== '-') {
+    k += 1;
+    if (args[k - 1] === '--') break;
+  }
+  const target = args[k];
+  if (target === undefined) return name === 'cd' ? moveTo(folder, '~', 'cd') : unknownFolder(name); // a bare pushd swaps the top two folders
+  if (name === 'pushd' && /^[+-]\d/.test(target)) return unknownFolder(`pushd ${target}`);
+  return moveTo(folder, target, `${name} ${target}`);
 }
 
 /** Read one simple command as git: its folder and subcommand, or null when it isn't git. */
@@ -690,8 +708,12 @@ export function findCommits(command, cwd, start = known(cwd)) {
       continue;
     }
     const words = stripPrefix(raw);
-    if (words[0] === 'cd') {
-      folder = words[1] === undefined ? moveTo(folder, '~', 'cd') : moveTo(folder, words[1], `cd ${words[1]}`);
+    if (words[0] === 'cd' || words[0] === 'pushd') {
+      folder = changeFolder(folder, words);
+      continue;
+    }
+    if (words[0] === 'popd') {
+      folder = unknownFolder('popd');
       continue;
     }
     if (words[0] === 'eval') {

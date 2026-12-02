@@ -756,3 +756,30 @@ test('gate: creating a branch from HEAD before a plain commit keeps it judged on
   }
   assert.equal(gate(root, 'git checkout other-branch && git commit -m x').decision, 'deny', 'a checkout that can change the tree still counts as staging');
 });
+
+// ---- Review round 4: arithmetic after keywords, process substitution, cd flags ----
+
+test('gate: (( )) after a keyword is arithmetic too', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const head of ['if true; then ((n=1<<2)); fi', 'for ((i=0;i<1<<2;i++)); do :; done', '{ ((n=1<<2)); }', 'while ((i<<1 < 10)); do i=$((i+1)); done', 'if (( x << 2 > 1 )); then echo y; fi']) {
+    assert.equal(gate(root, `${head}\ngit commit -am x`).decision, 'deny', head);
+  }
+});
+
+test('gate: process substitution keeps its command whole', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -F <(echo m) -a', 'git commit -F <(echo m) --all', 'git commit > >(tee log) -m x -a', 'cat < <(git commit -am x)']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+  assert.equal(gate(root, 'git commit -F <(echo m)').decision, 'allow', 'the substitution is not a path');
+});
+
+test('gate: cd flags are not folders, and pushd moves like cd', () => {
+  const root = stagedCleanUnstagedBad();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  for (const command of [`cd -P "${root}" && git commit -am x`, `cd -- "${root}" && git commit -am x`, `pushd "${root}" && git commit -am x`, `gtimeout 30 git -C "${root}" commit -am x`]) {
+    assert.equal(gate(elsewhere, command).decision, 'deny', command);
+  }
+  const r = gate(root, 'popd && git commit -m x');
+  assert.equal(r.status, 2, 'popd goes somewhere the gate cannot know');
+});
