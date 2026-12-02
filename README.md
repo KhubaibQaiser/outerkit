@@ -33,7 +33,7 @@ Public. The design and every decision are in [docs/SPEC.md](docs/SPEC.md).
    ~/outerkit/setup install
    ```
 
-6. Add the workflow plugin (skills, commands and two hooks), see [Skills and commands](#skills-and-commands):
+6. Add the workflow plugin (skills, commands and hooks), see [Skills and commands](#skills-and-commands):
    ```bash
    claude plugin marketplace add KhubaibQaiser/outerkit && claude plugin install khubaib@outerkit
    ```
@@ -105,13 +105,71 @@ runs twice per call, in parallel.
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
 (`adhd-replies`, `react-practices`, `fe-quality-bar`, `pr-pipeline`, `ship-readiness-audit`), the
-commands and two hooks: the reply-length `Stop` hook and the React practices `PostToolUse` hook.
+commands and the hooks: the reply-length `Stop` hook, the React practices `PostToolUse` hook and
+the skill router on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no existing file, starts no agent, sends no message,
 and writes at most one new detail file.
+
+### Skill inventory and router
+
+`plugins/khubaib/skill-inventory.json` is the list of skills I trust. Each skill carries one or more
+tags, and each tag has trigger words. The order of the skills is the priority: the earlier one wins
+a clash. The file changes only through a PR.
+
+| Command | What it does |
+|---|---|
+| `/khubaib:skills` | Lists the inventory tag by tag and marks skills that are not installed here. Read-only. Claude Code's built-in `/skills` lists every skill a session can use; this one lists only the ones I trust, by tag and priority. |
+| `/khubaib:skill-add <skill> <tag> [more tags] [--first]` | Vets the skill, shows the warnings and asks for a go-ahead, then edits the inventory in a fresh temporary clone and opens a PR. New skills go last unless `--first`. |
+| `/khubaib:skill-remove <skill> [tag]` | Asks for a go-ahead, then removes the skill, or one of its tags, the same way. |
+| `/khubaib:skills-refresh` | Clears the one-day cache of the installed check. |
+
+The commands never create a tag (a new tag is a hand edit in a PR), never touch the installed
+plugin copy or an existing checkout, and never merge. A change is live after the PR merges, the
+plugin updates and `/khubaib:skills-refresh` runs.
+
+The router (`khubaib:skill-router`) is a hook on every prompt and every subagent start. A script
+matches the prompt against the trigger words and adds a short note: load these skills first, in
+this order, and the earlier one wins a clash. Each reply, and each new arc of work, opens with one
+visible line naming the tag, the skills in use and why any was skipped. The agent never guesses: when it is unsure which tag or skill applies it asks me
+first, with its recommendation. When no tag matches and the prompt has 5 words or more, the note
+tells the agent to ask me which tag or skills to use if one could fit, and to say so if clearly none
+does. A short prompt with no match and a slash command get nothing. A subagent gets the tags with
+their skills, because its hook can't see the brief; it can't ask me, so when unsure it says so in
+its first line and tells its parent. The hook never blocks: on an error it prints the reason and
+exits 1.
+
+A skill that is not installed and enabled here is never suggested. The router reads that from
+`claude plugin list --json` once and keeps the answer for a day in the plugin's data folder, so run
+`/khubaib:skills-refresh` after a plugin is installed, enabled, disabled or removed, and after an
+inventory PR merges and the plugin updates. Which plugins are enabled depends on the folder (a plugin installed for one project is on only
+there), so the list is asked for in the session's folder and kept in one cache file per folder;
+the refresh clears them all. If a cached install folder is gone, as after a plugin update, the list is asked for again.
+The lookup is cut at 5 seconds, and a failed one is not repeated for 5 minutes: prompts in that time
+show the same error at once.
+
+A skill name is lowercase letters, digits and hyphens, with one optional `plugin:` prefix. A name
+with capitals, underscores or dots is refused, so such a skill can't be listed.
+
+`/khubaib:skill-add` vets a skill before it changes anything. A script reads the skill's installed
+files, the hook commands its plugin registers and the plugin scripts those commands name, and takes
+the plugin's component list from `claude plugin details`. It flags lines about network calls, shell
+or eval use, secrets and credential files, paths outside the project, package installs, commands
+that run when the skill loads, hooks, and permission or hiding language. The agent then reads the
+`SKILL.md` for instructions the script can't judge. The warnings are shown, nothing changes without
+a go-ahead, and the PR body carries the same findings. The report never prints the text of a
+flagged line or of a hook command, only the file, the line number and the kind of flag, because no
+pattern can tell every credential: open the file to read the line. A skill that is not installed here can't be vetted, so
+it is refused.
+
+Limits of the vet. It is a word search, so it flags lines to read: it is not proof of harm, and a
+clean result is not proof of safety. It does not follow what a script does when run, reads the plugin's manifest and hooks file only when they are regular files inside the plugin, does
+not read the rest of the plugin (other skills, agents, MCP servers) or plugin files named only in a skill's
+text, skips binary files, files over 1 MB, links and
+`node_modules` (each is listed), and sees only the version installed on this machine today.
 
 A plugin can't deliver `CLAUDE.md`, so it keeps its symlink install from `./setup install`. The
 guard hooks stay in `home/settings.json` and in the managed install.
@@ -151,17 +209,17 @@ start a new session to be sure.
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs
 ```
 
 CI runs them on Linux and macOS, plus shellcheck on Linux. To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status
 
-Install, links, doctor, adopt, uninstall, the managed guard and the workflow plugin are done. The
-guard is step 1 and the plugin step 2a of the three-layer plan in [docs/SPEC.md](docs/SPEC.md).
-Next: the skill router (2b), the skills lock and `update`.
+Install, links, doctor, adopt, uninstall, the managed guard, the workflow plugin and the skill
+inventory with its router are done. The guard is step 1, the plugin step 2a and the router step 2b
+of the three-layer plan in [docs/SPEC.md](docs/SPEC.md). Next: the skills lock and `update`.

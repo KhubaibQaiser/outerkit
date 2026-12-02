@@ -1,4 +1,5 @@
 {
+  "env": { "KHUBAIB_REPLY_CAP": "12" },
   "model": "sonnet",
   "permissions": {
     "ask": [

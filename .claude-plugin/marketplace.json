@@ -9,7 +9,7 @@
     {
       "name": "khubaib",
       "source": "./plugins/khubaib",
-      "description": "Skills, commands and two workflow hooks: reply length and React structure.",
+      "description": "Skills, commands and workflow hooks: reply length, React structure and the skill router.",
       "category": "workflow",
       "tags": ["workflow", "skills", "hooks", "pull-requests"]
     }
