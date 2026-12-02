@@ -707,3 +707,52 @@ test('gate: cd resolves ~, and a cd target it cannot resolve blocks', () => {
     assert.match(r.stderr, /cannot tell which folder/);
   }
 });
+
+// ---- Review round 3: a $(...) keeps its command whole ----
+
+test('gate: words after a $(...) stay in the same command', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [
+    'git commit -m "$(echo hi)" -a',
+    `git commit -m "$(cat <<'EOF'\nmsg\nEOF\n)" -a`,
+    'git commit -m "$(echo hi)" --all',
+    'git commit -m "$(echo hi)" src/b.tsx',
+    'git commit -m `echo hi` -a',
+    `git -C "${root}" -c user.name="$(whoami)" commit -am x`,
+  ]) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: a folder the gate cannot know blocks only when a commit runs there', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git -C "$(pwd)" commit -am x', 'git -C "$R" commit -am x', 'git -C $R commit -m x', 'cd "$(mktemp -d)" && git commit -m x', 'cd "" && git commit -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+  for (const command of ['cd $R && git log --grep commit', 'cd "$R" && git status # commit later']) {
+    assert.equal(gate(root, command).status, 0, command);
+  }
+  assert.equal(gate(root, `cd $R; cd "${root}" && git commit -am x`).decision, 'deny', 'a later literal cd makes the folder known again');
+});
+
+test('gate: (( )) arithmetic is not a heredoc', () => {
+  const root = stagedCleanUnstagedBad();
+  assert.equal(gate(root, '((x=1<<2))\ngit commit -am x').decision, 'deny');
+});
+
+test('gate: timeout, nice and similar wrappers do not hide a commit', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['timeout 30 git commit -am x', 'timeout -s KILL 30 git commit -am x', 'nice git commit -am x', 'nice -n 10 git commit -am x', 'caffeinate git commit -am x']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: creating a branch from HEAD before a plain commit keeps it judged on the index', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git checkout -b feat && git commit -m x', 'git switch -c feat && git commit -m x']) {
+    assert.equal(gate(root, command).decision, 'allow', command);
+  }
+  assert.equal(gate(root, 'git checkout other-branch && git commit -m x').decision, 'deny', 'a checkout that can change the tree still counts as staging');
+});

@@ -340,24 +340,28 @@ function scanAll(cwd) {
 
 // ---- --commit-hook ----
 
+// Stands in for the unknown text a $(...) or backtick substitution produces, inside the outer word.
+const SUBST = '\u0001';
+
 /**
  * Split a shell command into simple commands, each a list of words. Splits on unquoted ;, &, |
  * and line breaks. A subshell, `$(...)` (also inside double quotes) and backticks open with a `(`
- * command and close with a `)` command, so a caller can scope `cd` to them. Redirection targets,
- * heredoc bodies, `#` comments and `$((...))` arithmetic are dropped. Throws on a quote, bracket or
- * backtick that never closes, because then the command can't be read.
+ * command and close with a `)` command, so a caller can scope `cd` to them. A substitution leaves
+ * SUBST in the outer word, and the outer command carries on after it. Redirection targets, heredoc
+ * bodies, `#` comments and arithmetic are dropped. Throws on a quote, bracket or backtick that
+ * never closes, because then the command can't be read.
  */
 export function splitCommand(command) {
   const len = command.length;
   const commands = [];
-  const stack = []; // open contexts: '"', '$(', '(' or '`'
+  const stack = []; // open contexts: { ctx: '"' | '$(' | '`' | '(', outer?: saved state of the outer command }
   const heredocs = [];
   let words = [];
   let word = null;
   let skipWord = false; // the next word is a redirection target
   let heredocWord = false; // the next word is a heredoc delimiter
   let stripTabs = false;
-  const unclosed = (what) => new Error(`the command has a ${what} that never closes, so the gate cannot read it`);
+  const unclosed = (what) => new Error(`the command has a ${what} that never closes, so the gate cannot read it. Close it, or put the message in a file and use git commit -F <file>`);
   const add = (text) => {
     word = (word ?? '') + text;
   };
@@ -375,32 +379,67 @@ export function splitCommand(command) {
     if (words.length) commands.push(words);
     words = [];
   };
-  const open = (ctx) => {
+  const openGroup = () => {
     endCommand();
-    stack.push(ctx);
+    stack.push({ ctx: '(' });
+    commands.push(['(']);
+  };
+  // A substitution runs its own commands, then the outer command goes on with SUBST in its word.
+  const openSubstitution = (ctx) => {
+    stack.push({ ctx, outer: { words, word, skipWord, heredocWord } });
+    words = [];
+    word = null;
+    skipWord = false;
+    heredocWord = false;
     commands.push(['(']);
   };
   const close = () => {
     endCommand();
-    stack.pop();
+    const { outer } = stack.pop();
     commands.push([')']);
-  };
-  /** From the `$` of `$((`, the index of the `)` that ends the arithmetic. */
-  const arithmeticEnd = (start) => {
-    for (let j = start + 1, depth = 0; j < len; j += 1) {
-      if (command[j] === '(') depth += 1;
-      else if (command[j] === ')' && (depth -= 1) === 0) return j;
+    if (outer) {
+      ({ words, skipWord, heredocWord } = outer);
+      word = (outer.word ?? '') + SUBST;
     }
-    throw unclosed('$((');
   };
-  /** After a line break, skip the bodies of the heredocs that line opened. Returns the new index. */
+  /** From the first `(` of `((` or `$((`, the index of the `)` that ends the arithmetic. */
+  const arithmeticEnd = (start) => {
+    let depth = 0;
+    for (let j = start; j < len; j += 1) {
+      if (command[j] === '(') depth += 1;
+      if (command[j] === ')') depth -= 1;
+      if (depth === 0) return j;
+    }
+    throw unclosed('((');
+  };
+  /** At `$((`, `$(` or a backtick, open it and return the index to go on from. -1 when none starts here. */
+  const expansion = (i) => {
+    if (command[i] === '$' && command[i + 1] === '(' && command[i + 2] === '(') {
+      add(SUBST);
+      return arithmeticEnd(i + 1);
+    }
+    if (command[i] === '$' && command[i + 1] === '(') {
+      openSubstitution('$(');
+      return i + 1;
+    }
+    if (command[i] === '`') {
+      openSubstitution('`');
+      return i;
+    }
+    return -1;
+  };
+  const lineEnd = (i) => {
+    const end = command.indexOf('\n', i);
+    return end === -1 ? len : end;
+  };
+  /** After a line break at `i`, skip the bodies of the heredocs that line opened. Returns the new index. */
   const skipHeredocs = (i) => {
     while (heredocs.length) {
       const { delim, strip } = heredocs.shift();
       while (i < len) {
-        const end = command.indexOf('\n', i + 1);
-        const line = command.slice(i + 1, end === -1 ? len : end);
-        i = end === -1 ? len : end;
+        const end = lineEnd(i + 1);
+        const line = command.slice(i + 1, end);
+        i = end;
         if ((strip ? line.replace(/^\t+/, '') : line) === delim) break;
       }
     }
@@ -409,57 +448,75 @@ export function splitCommand(command) {
   for (let i = 0; i < len; i += 1) {
     const c = command[i];
     const next = command[i + 1];
-    const ctx = stack[stack.length - 1];
+    const ctx = stack[stack.length - 1]?.ctx;
     if (ctx === '"') {
-      if (c === '"') stack.pop();
-      else if (c === '\\' && next !== undefined) add(command[(i += 1)]);
-      else if (c === '$' && next === '(' && command[i + 2] === '(') i = arithmeticEnd(i);
-      else if (c === '$' && next === '(') {
-        i += 1; // past the (
-        open('$(');
+      if (c === '"') {
+        stack.pop();
+      } else if (c === '\\' && next !== undefined) {
+        add(next);
+        i += 1;
+      } else {
+        const resume = expansion(i);
+        if (resume === -1) add(c);
+        else i = resume;
       }
-      else if (c === '`') open('`');
-      else add(c);
       continue;
     }
-    if (c === '`' && ctx === '`') close();
-    else if (c === ')' && (ctx === '$(' || ctx === '(')) close();
-    else if (c === "'") {
+    if ((c === '`' && ctx === '`') || (c === ')' && (ctx === '$(' || ctx === '('))) {
+      close();
+      continue;
+    }
+    if (c === "'") {
       const end = command.indexOf("'", i + 1);
       if (end === -1) throw unclosed('quote');
       add(command.slice(i + 1, end));
       i = end;
-    } else if (c === '$' && next === "'") {
-      // ANSI-C quoting: $'it\'s'
-      let j = i + 2;
+      continue;
+    }
+    if (c === '$' && next === "'") {
+      // ANSI-C quoting, $'it\'s': a backslash keeps the next character.
       let value = '';
-      for (; j < len && command[j] !== "'"; j += 1) value += command[j] === '\\' && j + 1 < len ? command[(j += 1)] : command[j];
+      let j = i + 2;
+      while (j < len && command[j] !== "'") {
+        if (command[j] === '\\' && j + 1 < len) j += 1;
+        value += command[j];
+        j += 1;
+      }
       if (j >= len) throw unclosed('quote');
       add(value);
       i = j;
-    } else if (c === '"') {
-      stack.push('"');
-      word ??= '';
-    } else if (c === '$' && next === '(' && command[i + 2] === '(') i = arithmeticEnd(i);
-    else if (c === '$' && next === '(') {
-      i += 1; // past the (
-      open('$(');
+      continue;
     }
-    else if (c === '`') open('`');
-    else if (c === '(') open('(');
-    else if (c === ')') endCommand(); // a stray ), as in a case pattern
-    else if (c === '#' && word === null) {
-      const end = command.indexOf('\n', i);
-      i = (end === -1 ? len : end) - 1; // the line break itself still ends the command
+    if (c === '"') {
+      stack.push({ ctx: '"' });
+      word ??= '';
+      continue;
+    }
+    if (c === '(' && next === '(' && word === null && words.length === 0) {
+      i = arithmeticEnd(i); // (( x = 1 << 2 )) is arithmetic, not a subshell with a heredoc
+      continue;
+    }
+    const resume = expansion(i);
+    if (resume !== -1) {
+      i = resume;
+      continue;
+    }
+    if (c === '(') {
+      openGroup();
+    } else if (c === ')') {
+      endCommand(); // a stray ), as in a case pattern
+    } else if (c === '#' && word === null) {
+      i = lineEnd(i) - 1; // a comment runs to the line break, which still ends the command
     } else if (c === '\\' && next !== undefined) {
-      i += 1;
       if (next !== '\n') add(next); // backslash-newline continues the line
+      i += 1;
     } else if (c === '<' || c === '>') {
       if (next === '(') {
         endWord(); // process substitution: the ( opens a subshell next
         continue;
       }
-      if (word !== null && /^\d+$/.test(word)) word = null; // the 2 in 2>&1 is a file descriptor
+      const fileDescriptor = word !== null && /^\d+$/.test(word); // the 2 in 2>&1
+      if (fileDescriptor) word = null;
       else endWord();
       if (c === '<' && next === '<' && command[i + 2] !== '<') {
         i += 1;
@@ -468,27 +525,31 @@ export function splitCommand(command) {
         heredocWord = true;
         continue;
       }
-      while (command[i + 1] === '<' || command[i + 1] === '>' || command[i + 1] === '|') i += 1;
+      while ('<>|'.includes(command[i + 1] ?? 'x')) i += 1;
       if (command[i + 1] === '&') {
         i += 1;
-        while (/[\d-]/.test(command[i + 1] ?? '')) i += 1;
+        while (/[\d-]/.test(command[i + 1] ?? '')) i += 1; // >&2, >&-
         continue;
       }
       skipWord = true;
     } else if (c === '\n') {
       endCommand();
       i = skipHeredocs(i);
-    } else if (c === ';' || c === '&' || c === '|') endCommand();
-    else if (c === ' ' || c === '\t') endWord();
-    else add(c);
+    } else if (c === ';' || c === '&' || c === '|') {
+      endCommand();
+    } else if (c === ' ' || c === '\t') {
+      endWord();
+    } else {
+      add(c);
+    }
   }
-  if (stack.length) throw unclosed(stack[stack.length - 1] === '"' ? 'quote' : stack[stack.length - 1]);
+  if (stack.length) throw unclosed(stack[stack.length - 1].ctx === '"' ? 'quote' : stack[stack.length - 1].ctx);
   endCommand();
   return commands;
 }
 
 // Words that can stand before the real command: shell keywords and wrappers.
-const PREFIX = new Set(['then', 'do', 'else', 'if', 'elif', 'while', 'until', '{', '!', 'time', 'env', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'xargs']);
+const PREFIX = new Set(['then', 'do', 'else', 'if', 'elif', 'while', 'until', '{', '!', 'time', 'env', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'xargs', 'timeout', 'nice', 'ionice', 'caffeinate', 'stdbuf', 'chronic']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
 // Wrapper flags that take the next word as their value, so it isn't read as the command.
 const WRAPPER_VALUE_FLAGS = {
@@ -496,7 +557,12 @@ const WRAPPER_VALUE_FLAGS = {
   sudo: ['-u', '-g', '-h', '-C', '-p', '-U', '-r', '-t', '-D', '--user', '--group', '--host'],
   xargs: ['-I', '-n', '-L', '-P', '-d', '-E', '-s', '-a'],
   time: ['-f', '-o'],
+  timeout: ['-s', '-k', '--signal', '--kill-after'],
+  nice: ['-n', '--adjustment'],
+  ionice: ['-c', '-n', '-p', '--class', '--classdata'],
 };
+// Wrappers that take plain arguments before the command: timeout's duration.
+const WRAPPER_ARGS = { timeout: 1 };
 // git options that take a separate value before the subcommand.
 const GIT_VALUE_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env']);
 // Long commit options that take the next word as their value when written without `=`.
@@ -505,46 +571,64 @@ const COMMIT_VALUE_OPTS = new Set(['--message', '--file', '--reuse-message', '--
 const COMMIT_WORKTREE_OPTS = new Set(['--all', '--include', '--only', '--patch', '--interactive', '--pathspec-from-file']);
 const STAGING = new Set(['add', 'rm', 'mv', 'stage', 'restore', 'checkout', 'switch', 'apply', 'reset', 'stash', 'cherry-pick', 'revert', 'merge', 'pull', 'am']);
 
-/** Drop leading assignments, keywords and wrappers (`FOO=1`, `then`, `env -i`, `sudo`). */
+/** Drop leading assignments, keywords and wrappers (`FOO=1`, `then`, `env -u X`, `timeout 30`). */
 function stripPrefix(words) {
+  let wrapper = null;
+  let args = 0;
   let i = 0;
-  for (let wrapper = null; i < words.length; i += 1) {
+  for (; i < words.length; i += 1) {
     const w = words[i];
-    if (PREFIX.has(w)) wrapper = w;
-    else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) continue;
-    else if (wrapper && w.startsWith('-')) {
-      if (WRAPPER_VALUE_FLAGS[wrapper]?.includes(w)) i += 1; // env -u FOO, sudo -u me
-    } else break;
+    if (PREFIX.has(w)) {
+      wrapper = w;
+      args = WRAPPER_ARGS[w] ?? 0;
+    } else if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
+      continue;
+    } else if (wrapper && w.startsWith('-')) {
+      if (WRAPPER_VALUE_FLAGS[wrapper]?.includes(w)) i += 1; // the flag's value
+    } else if (args > 0) {
+      args -= 1;
+    } else {
+      break;
+    }
   }
   return words.slice(i);
 }
 
-/** The folder `cd <target>` goes to. Throws when the gate can't know it, as with `cd $DIR` or `cd -`. */
-function cdTarget(dir, target) {
+/** A folder as the gate tracks it: a path, or null with the reason it can't be known. */
+const known = (path) => ({ path, why: null });
+const unknownFolder = (what) => ({
+  path: null,
+  why: `the gate cannot tell which folder \`${what.replaceAll(SUBST, '$(...)')}\` goes to. Use a literal path, as in git -C /path/to/repo commit`,
+});
+
+/** The folder `cd <target>` or `git -C <target>` reaches from `from`. */
+function moveTo(from, target, what) {
   const home = process.env.HOME;
-  if (target === undefined || target === '~' || target.startsWith('~/')) {
-    if (!home) throw new Error('the gate cannot tell which folder cd goes to, because HOME is not set');
-    return resolve(home, target ? target.slice(2) : '.');
-  }
-  if (target === '-' || target.startsWith('~') || target.includes('$') || target.includes('`')) {
-    throw new Error(`the gate cannot tell which folder \`cd ${target}\` goes to. Run the commit with git -C <path>, or cd to a literal path`);
-  }
-  return resolve(dir, target);
+  if (target === '~' || target.startsWith('~/')) return home ? known(resolve(home, target.slice(2))) : unknownFolder(what);
+  if (target === '' || target === '-' || /^~|[$`]/.test(target) || target.includes(SUBST)) return unknownFolder(what);
+  if (isAbsolute(target)) return known(target);
+  return from.path === null ? from : known(resolve(from.path, target));
 }
 
-/** Read one simple command as git: its working folder and subcommand, or null when it isn't git. */
-function readGit(words, cwd) {
+/** Read one simple command as git: its folder and subcommand, or null when it isn't git. */
+function readGit(words, folder) {
   if (words.length === 0 || basename(words[0]) !== 'git') return null;
-  let dir = cwd;
+  let at = folder;
   let i = 1;
   for (; i < words.length && words[i].startsWith('-'); i += 1) {
     const [name, value] = words[i].split(/=(.*)/s);
-    if (name === '-C') dir = resolve(dir, words[i + 1] ?? '.');
-    if (name === '--work-tree') dir = resolve(dir, value ?? words[i + 1] ?? '.');
+    if (name === '-C' || name === '--work-tree') {
+      const target = value ?? words[i + 1] ?? '.';
+      at = moveTo(at, target, `git ${name} ${target}`);
+    }
     if (GIT_VALUE_OPTS.has(name) && value === undefined) i += 1;
   }
-  return { dir, sub: words[i] ?? '', args: words.slice(i + 1) };
+  return { folder: at, sub: words[i] ?? '', args: words.slice(i + 1) };
 }
+
+/** `git checkout -b x` and `git switch -c x` make a branch at HEAD and change neither the index nor the tree. */
+const createsBranchAtHead = ({ sub, args }) =>
+  args.length <= 2 && ((sub === 'checkout' && /^-[bB]$/.test(args[0] ?? '')) || (sub === 'switch' && /^(-[cC]|--create|--force-create)$/.test(args[0] ?? '')));
 
 /** How a commit's arguments pick its content. */
 function readCommitArgs(args) {
@@ -583,48 +667,50 @@ function readCommitArgs(args) {
   return { worktree, amend, dryRun };
 }
 
-/** Find the `git commit` calls in a command, with the folder each runs in and how it picks its content. */
-export function findCommits(command, cwd) {
+/**
+ * Find the `git commit` calls in a command, with the folder each runs in and how it picks its
+ * content. Throws when a commit runs in a folder the gate can't know, as after `cd $DIR`.
+ */
+export function findCommits(command, cwd, start = known(cwd)) {
   const commits = [];
-  const dirs = [];
-  let dir = cwd;
+  const saved = [];
+  let folder = start;
   let staged = false; // a command before the commit changed the index or the tree
+  const nested = (inner) => {
+    commits.push(...findCommits(inner, cwd, folder).map((c) => ({ ...c, worktree: c.worktree || staged })));
+    if (/\bgit\b/.test(inner)) staged = true;
+  };
   for (const raw of splitCommand(command)) {
-    if (raw[0] === '(' && raw.length === 1) {
-      dirs.push(dir);
+    if (raw.length === 1 && raw[0] === '(') {
+      saved.push(folder);
       continue;
     }
-    if (raw[0] === ')' && raw.length === 1) {
-      dir = dirs.pop() ?? dir;
+    if (raw.length === 1 && raw[0] === ')') {
+      folder = saved.pop() ?? folder;
       continue;
     }
     const words = stripPrefix(raw);
     if (words[0] === 'cd') {
-      dir = cdTarget(dir, words[1]);
+      folder = words[1] === undefined ? moveTo(folder, '~', 'cd') : moveTo(folder, words[1], `cd ${words[1]}`);
       continue;
     }
     if (words[0] === 'eval') {
-      const inner = findCommits(words.slice(1).join(' '), dir);
-      commits.push(...inner.map((c) => ({ ...c, worktree: c.worktree || staged })));
-      if (/\bgit\b/.test(words.join(' '))) staged = true;
+      nested(words.slice(1).join(' '));
       continue;
     }
     if (SHELLS.has(basename(words[0] ?? ''))) {
       const flag = words.findIndex((w, i) => i > 0 && /^-[a-z]*c[a-z]*$/.test(w));
-      if (flag !== -1 && words[flag + 1] !== undefined) {
-        const inner = findCommits(words[flag + 1], dir);
-        commits.push(...inner.map((c) => ({ ...c, worktree: c.worktree || staged })));
-        if (inner.length || /\bgit\b/.test(words[flag + 1])) staged = true;
-      }
+      if (flag !== -1 && words[flag + 1] !== undefined) nested(words[flag + 1]);
       continue;
     }
-    const g = readGit(words, dir);
+    const g = readGit(words, folder);
     if (!g) continue;
     if (g.sub === 'commit') {
       const { worktree, amend, dryRun } = readCommitArgs(g.args);
-      if (!dryRun) commits.push({ dir: g.dir, worktree: staged || worktree, amend });
+      if (!dryRun && g.folder.path === null) throw new Error(g.folder.why);
+      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend });
     }
-    if (STAGING.has(g.sub)) staged = true;
+    if (STAGING.has(g.sub) && !createsBranchAtHead(g)) staged = true;
   }
   return commits;
 }
