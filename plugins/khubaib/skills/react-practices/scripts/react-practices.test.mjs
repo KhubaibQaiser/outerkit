@@ -331,3 +331,194 @@ test('the hook runs from a plain copy of the script, as in the plugin cache', ()
   assert.equal(run.status, 2);
   assert.match(run.stderr, /a\.tsx:1 tailwind-arbitrary: text-\[11px\]/);
 });
+
+test('a bracket value with quotes in it is still a bracket value', () => {
+  assert.deepEqual(findArbitraryClasses(`<p className="before:content-['·'] p-2" />`), [`before:content-['·']`]);
+  assert.deepEqual(findArbitraryClasses(`<p className='after:content-["x"]' />`), [`after:content-["x"]`]);
+  assert.deepEqual(findArbitraryClasses(`const v = items['a'] + map["b"];`), [], 'an index into an object is not a class');
+});
+
+// ---- Git-backed tests: --all and the commit gate ----
+
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+
+function git(root, ...args) {
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env: GIT_ENV });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** A git repo with `files` committed as its first commit. */
+function gitRepo(files) {
+  const root = tempRepo(files);
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'init');
+  return root;
+}
+
+function write(root, name, text) {
+  mkdirSync(join(root, name, '..'), { recursive: true });
+  writeFileSync(join(root, name), text);
+}
+
+/** Run the commit gate as Claude Code does: a PreToolUse Bash payload on stdin. */
+function gate(cwd, command, raw) {
+  const input = raw ?? JSON.stringify({ cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+  const run = spawnSync(process.execPath, [script, '--commit-hook'], { input, encoding: 'utf8', env: GIT_ENV });
+  const decision = run.stdout ? JSON.parse(run.stdout).hookSpecificOutput : null;
+  return { status: run.status, stderr: run.stderr, decision: decision?.permissionDecision ?? 'allow', reason: decision?.permissionDecisionReason ?? '' };
+}
+
+const CLEAN = 'export function A() { return <p className="p-2" />; }\n';
+const OLD_BAD = 'export function A() { return <p className="w-[1px]" />; }\n';
+const NEW_BAD = 'export function A() { return <p className="w-[1px] gap-[3px]" />; }\n';
+
+test('gate: a plain commit that stages a new violation is denied, naming file, line and fix', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'add', 'src/a.tsx');
+  const r = gate(root, 'git commit -m "tweak"');
+  assert.equal(r.status, 0);
+  assert.equal(r.decision, 'deny');
+  assert.match(r.reason, /src\/a\.tsx:1 tailwind-arbitrary: w-\[1px\]/);
+  assert.match(r.reason, /Use a scale step or a token/);
+});
+
+test('gate: a commit that edits an old file without adding a violation passes', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  write(root, 'src/a.tsx', `${OLD_BAD}// note\n`);
+  git(root, 'add', 'src/a.tsx');
+  assert.equal(gate(root, 'git commit -m x').decision, 'allow');
+});
+
+test('gate: a plain commit checks only what is staged', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN, 'src/b.tsx': CLEAN });
+  write(root, 'src/a.tsx', `${CLEAN}// staged\n`);
+  git(root, 'add', 'src/a.tsx');
+  write(root, 'src/b.tsx', OLD_BAD); // unstaged, not part of this commit
+  assert.equal(gate(root, 'git commit -m x').decision, 'allow');
+});
+
+test('gate: staging in the same command checks the working tree, untracked files included', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/new.tsx', OLD_BAD);
+  for (const command of ['git add -A && git commit -m x', 'git add . ; git commit -m x', "git add src && git commit -m 'msg with ; and && in it'"]) {
+    const r = gate(root, command);
+    assert.equal(r.decision, 'deny', command);
+    assert.match(r.reason, /src\/new\.tsx:1 tailwind-arbitrary: w-\[1px\]/);
+  }
+});
+
+test('gate: commit -a, -am and a commit with paths check the working tree', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  for (const command of ['git commit -a -m x', 'git commit -am x', 'git commit --all -m x', 'git commit -m x src/a.tsx']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: --amend is judged against the parent of the commit it replaces', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'commit', '-qam', 'adds a violation');
+  assert.equal(gate(root, 'git commit --amend --no-edit').decision, 'deny', 'the amended commit still adds w-[1px]');
+  const clean = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  write(clean, 'src/b.tsx', CLEAN);
+  git(clean, 'add', '-A');
+  git(clean, 'commit', '-qm', 'clean');
+  assert.equal(gate(clean, 'git commit --amend -m better').decision, 'allow');
+});
+
+test('gate: a merge in progress passes, because the incoming side is not the agent\'s change', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  git(root, 'checkout', '-q', '-b', 'other');
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'commit', '-qam', 'theirs');
+  git(root, 'checkout', '-q', 'main');
+  write(root, 'src/b.tsx', CLEAN);
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'ours');
+  git(root, 'merge', '-q', '--no-commit', '--no-ff', 'other');
+  assert.equal(gate(root, 'git commit -m merge').decision, 'allow');
+});
+
+test('gate: the first commit of a repo owns every violation in it', () => {
+  const root = tempRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '-A');
+  assert.equal(gate(root, 'git commit -m init').decision, 'deny');
+});
+
+test('gate: moving a file with old violations adds nothing', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  mkdirSync(join(root, 'src/card'));
+  git(root, 'mv', 'src/a.tsx', 'src/card/a.tsx');
+  assert.equal(gate(root, 'git commit -m move').decision, 'allow');
+});
+
+test('gate: git -C and cd reach the repo the commit runs in', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'add', '-A');
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  assert.equal(gate(elsewhere, `git -C "${root}" commit -m x`).decision, 'deny');
+  assert.equal(gate(elsewhere, `cd "${root}" && git commit -m x`).decision, 'deny');
+  assert.equal(gate(elsewhere, `GIT_EDITOR=true git -c core.quotepath=off -C ${root} commit -m x`).decision, 'deny');
+});
+
+test('gate: silent for other commands, other git commands and non-React repos', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.tsx', OLD_BAD);
+  git(root, 'add', '-A');
+  for (const command of ['git status', 'git log --oneline -3', 'echo "git commit -m x"', 'ls', 'git commit --dry-run -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.decision, 'allow', command);
+    assert.equal(r.stderr, '', command);
+  }
+  const plain = gitRepo({ 'package.json': JSON.stringify({ dependencies: { zod: '4.0.0' } }), 'lib/x.ts': 'export const a = 1;\n' });
+  write(plain, 'lib/x.ts', 'export const s = "text-[11px]";\n');
+  git(plain, 'add', '-A');
+  assert.equal(gate(plain, 'git commit -m x').decision, 'allow');
+  assert.equal(gate(mkdtempSync(join(tmpdir(), 'rp-nogit-')), 'git commit -m x').decision, 'allow', 'not a repo: git reports that itself');
+});
+
+test('gate: when the gate itself fails it blocks the commit with exit 2 and says why', () => {
+  const r = gate('/', '', 'not json');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /commit gate failed, so the commit is blocked/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /, 'no stack trace');
+  const broken = gitRepo({ 'package.json': REACT_PKG, 'lib/x.ts': 'export const a = 1;\n' });
+  write(broken, 'package.json', '{ broken');
+  write(broken, 'lib/x.ts', 'export const a = 2;\n');
+  git(broken, 'add', '-A');
+  const b = gate(broken, 'git commit -m x');
+  assert.equal(b.status, 2);
+  assert.match(b.stderr, /package\.json is not valid JSON/);
+});
+
+test('--all scans tracked and untracked React files, skips ignored ones, and sums up by kind and folder', () => {
+  const root = gitRepo({
+    'package.json': REACT_PKG,
+    '.gitignore': 'node_modules\n',
+    'src/ui/a.tsx': 'export function A() {}\nexport function B() { return <p className="w-[1px]" />; }\n',
+    'src/ui/b.tsx': CLEAN,
+  });
+  write(root, 'src/pages/new.tsx', OLD_BAD);
+  write(root, 'node_modules/lib/x.tsx', OLD_BAD);
+  const run = spawnSync(process.execPath, [script, '--all'], { cwd: join(root, 'src'), encoding: 'utf8', env: GIT_ENV });
+  assert.equal(run.status, 1);
+  // Paths are shown relative to the folder it runs from (src); folders in the summary are from the repo root.
+  assert.match(run.stdout, /^ui\/a\.tsx:2 tailwind-arbitrary: w-\[1px\]/m);
+  assert.match(run.stdout, /^pages\/new\.tsx:1 tailwind-arbitrary: w-\[1px\]/m);
+  assert.doesNotMatch(run.stdout, /node_modules/);
+  assert.match(run.stdout, /4 violations in 2 of 3 React files/);
+  assert.match(run.stdout, /tailwind-arbitrary\s+2/);
+  assert.match(run.stdout, /one-component-per-file\s+2/);
+  assert.match(run.stdout, /src\/ui\s+3/);
+  assert.match(run.stdout, /src\/pages\s+1/);
+  const clean = gitRepo({ 'package.json': REACT_PKG, 'a.tsx': CLEAN });
+  const ok = spawnSync(process.execPath, [script, '--all'], { cwd: clean, encoding: 'utf8', env: GIT_ENV });
+  assert.equal(ok.status, 0);
+  assert.match(ok.stdout, /No violations in 1 React file/);
+});

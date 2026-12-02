@@ -10,6 +10,12 @@
 //                    Exits 2 with feedback for Claude when the call adds a violation. Violations the
 //                    file already had pass, so older files stay editable.
 //   --files <paths>  Check named files and print every violation. Exits 1 if there are any.
+//   --all            Scan every React file git knows in this repo (tracked and untracked, not
+//                    ignored), print each violation and a summary by kind and folder. Exits 1 if any.
+//   --commit-hook    Claude Code PreToolUse hook for Bash. When the command runs `git commit`, it
+//                    denies the call if the commit would add a violation, compared with the last
+//                    commit. It fails closed: when the gate itself fails it exits 2, which blocks.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,7 +26,8 @@ const SMALL_COMPONENT_LINES = 40;
 const SMALL_COMPONENT_HOOKS = 2;
 // A class-like token: runs of non-separator characters, where a bracket group stays whole, so
 // `[&>svg]:text-[11px]` is one token even though `>` separates JSX tags.
-const CLASS_TOKEN = /(?:\[[^\]\s'"`]*\]|[^\s'"`{};<>[])+/g;
+// Quotes may sit inside a bracket group, as in `before:content-['·']`.
+const CLASS_TOKEN = /(?:\[[^\]\s]*\]|[^\s'"`{};<>[])+/g;
 const tokensOf = (text) => text.match(CLASS_TOKEN) ?? [];
 // One capital, or PascalCase with a lower-case letter, so constants such as MAX or API_URL are not components.
 const PASCAL = '[A-Z](?:[A-Za-z0-9]*[a-z][A-Za-z0-9]*)?';
@@ -195,9 +202,10 @@ export function isReactRepo(root) {
 }
 
 /** Any package.json from the file's folder up to the git root says React or Next, so monorepo roots count. */
-function inReactProject(file) {
+function inReactProject(file, cache = new Map()) {
   for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (isReactRepo(dir)) return true;
+    if (!cache.has(dir)) cache.set(dir, isReactRepo(dir));
+    if (cache.get(dir)) return true;
     if (existsSync(join(dir, '.git')) || dirname(dir) === dir) return false;
   }
 }
@@ -242,6 +250,222 @@ export function checkHookInput(input) {
   return { applies: true, violations };
 }
 
+// ---- git ----
+
+/** Run git and return stdout. `allowFail` returns null on a non-zero exit instead of throwing. */
+function git(cwd, args, { allowFail = false } = {}) {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (r.error) throw new Error(`could not run git (${r.error.message})`, { cause: r.error });
+  if (r.status !== 0) {
+    if (allowFail) return null;
+    throw new Error(`git ${args.join(' ')} failed in ${cwd}: ${r.stderr.trim()}`);
+  }
+  return r.stdout;
+}
+
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/** Parse `git diff --name-status -z -M` into { path, oldPath } for added, copied, modified and renamed files. */
+function changedFiles(out) {
+  const parts = out.split('\0');
+  const files = [];
+  for (let i = 0; i < parts.length - 1; ) {
+    const status = parts[i];
+    if (status.startsWith('R') || status.startsWith('C')) {
+      files.push({ oldPath: status.startsWith('R') ? parts[i + 1] : null, path: parts[i + 2] });
+      i += 3;
+    } else {
+      if (status !== 'D') files.push({ oldPath: status === 'A' ? null : parts[i + 1], path: parts[i + 1] });
+      i += 2;
+    }
+  }
+  return files;
+}
+
+// ---- --all ----
+
+function scanAll(cwd) {
+  const top = git(cwd, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
+  if (!top) throw new Error(`--all needs a git repo, and ${cwd} is not in one`);
+  const cache = new Map();
+  const names = git(top, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']).split('\0').filter(Boolean);
+  const found = [];
+  let reactFiles = 0;
+  for (const name of [...new Set(names)]) {
+    const abs = join(top, name);
+    if (SKIP_FILE.test(basename(abs)) || !SOURCE_FILE.test(abs) || !existsSync(abs)) continue;
+    const text = readFileSync(abs, 'utf8');
+    if (!isReactTarget(abs, text, () => inReactProject(abs, cache))) continue;
+    reactFiles += 1;
+    for (const v of analyze(text, abs)) found.push({ ...v, file: shown(abs, cwd), folder: dirname(name) });
+  }
+  const files = new Set(found.map((v) => v.file)).size;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  if (found.length === 0) {
+    console.log(`No violations in ${plural(reactFiles, 'React file')}.`);
+    return 0;
+  }
+  const tally = (key) => {
+    const counts = new Map();
+    for (const v of found) counts.set(v[key], (counts.get(v[key]) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  };
+  const table = (rows) => rows.map(([k, n]) => `  ${k.padEnd(28)} ${n}`).join('\n');
+  console.log(found.map(describe).join('\n'));
+  console.log(`\n${plural(found.length, 'violation')} in ${files} of ${plural(reactFiles, 'React file')}.`);
+  console.log(`By kind:\n${table(tally('rule'))}`);
+  console.log(`By folder:\n${table(tally('folder'))}`);
+  console.log(`\n${GUIDANCE}`);
+  return 1;
+}
+
+// ---- --commit-hook ----
+
+/** Split a shell command into simple commands on unquoted ;, &, |, && and ||, and line breaks. Each is a list of words. */
+export function splitCommand(command) {
+  const commands = [];
+  let words = [];
+  let word = null;
+  let quote = null;
+  const endWord = () => {
+    if (word !== null) words.push(word);
+    word = null;
+  };
+  const endCommand = () => {
+    endWord();
+    if (words.length) commands.push(words);
+    words = [];
+  };
+  for (let i = 0; i < command.length; i += 1) {
+    const c = command[i];
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === '\\' && quote === '"' && i + 1 < command.length) word += command[(i += 1)];
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      word ??= '';
+    } else if (c === '\\' && i + 1 < command.length) {
+      word = (word ?? '') + command[(i += 1)];
+    } else if (c === ';' || c === '&' || c === '|' || c === '\n' || c === '(' || c === ')') {
+      endCommand();
+    } else if (c === ' ' || c === '\t') {
+      endWord();
+    } else {
+      word = (word ?? '') + c;
+    }
+  }
+  endCommand();
+  return commands;
+}
+
+// git options that take a separate value, before the subcommand and after `commit`.
+const GIT_VALUE_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env']);
+const COMMIT_VALUE_OPTS = new Set(['-m', '--message', '-F', '--file', '-C', '--reuse-message', '-c', '--reedit-message', '--author', '--date', '--cleanup', '-t', '--template', '--fixup', '--squash', '--trailer', '--pathspec-from-file', '-u', '--untracked-files']);
+const STAGING = new Set(['add', 'rm', 'mv', 'stage', 'restore', 'checkout', 'apply', 'reset', 'stash', 'cherry-pick', 'revert', 'merge', 'pull', 'am']);
+
+/** Read one simple command as git: its working folder and subcommand, or null when it isn't git. */
+function readGit(words, cwd) {
+  let i = 0;
+  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i += 1; // FOO=bar git ...
+  if (i >= words.length || basename(words[i]) !== 'git') return null;
+  let dir = cwd;
+  for (i += 1; i < words.length && words[i].startsWith('-'); i += 1) {
+    if (words[i] === '-C') dir = resolve(dir, words[i + 1] ?? '.');
+    if (GIT_VALUE_OPTS.has(words[i])) i += 1;
+  }
+  return { dir, sub: words[i] ?? '', args: words.slice(i + 1) };
+}
+
+/** Find the `git commit` calls in a command, with the folder each runs in and how it picks its content. */
+export function findCommits(command, cwd) {
+  const commits = [];
+  let dir = cwd;
+  let staged = false; // a command before the commit changed the index or the tree
+  for (const words of splitCommand(command)) {
+    if (words[0] === 'cd') {
+      dir = resolve(dir, words[1] ?? process.env.HOME ?? '/');
+      continue;
+    }
+    const g = readGit(words, dir);
+    if (!g) continue;
+    if (STAGING.has(g.sub)) staged = true;
+    if (g.sub !== 'commit') continue;
+    let all = false;
+    let amend = false;
+    let dryRun = false;
+    let paths = false;
+    for (let i = 0; i < g.args.length; i += 1) {
+      const a = g.args[i];
+      if (a === '--') {
+        paths = paths || i + 1 < g.args.length;
+        break;
+      }
+      if (a === '--all' || a === '--include' || a === '--only') all = true;
+      else if (a === '--amend') amend = true;
+      else if (a === '--dry-run') dryRun = true;
+      else if (COMMIT_VALUE_OPTS.has(a)) i += 1;
+      else if (/^-[A-Za-z]+$/.test(a)) {
+        // Short flags may be bundled (-am msg): -a stages, and m, F, C, c, t take the next word.
+        if (a.includes('a') || a.includes('i') || a.includes('o')) all = true;
+        if (/[mFCct]/.test(a.slice(-1))) i += 1;
+      } else if (!a.startsWith('-')) paths = true;
+    }
+    if (!dryRun) commits.push({ dir: g.dir, worktree: staged || all || paths, amend });
+  }
+  return commits;
+}
+
+/** What one commit would add, as violations. Empty when it runs outside a repo or during a merge. */
+function commitViolations({ dir, worktree, amend }) {
+  if (!existsSync(dir)) return [];
+  const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
+  if (!top) return []; // not a repo: git commit reports that itself
+  for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
+    const path = git(top, ['rev-parse', '--git-path', head]).trim();
+    if (existsSync(resolve(top, path))) return []; // the incoming side is not the agent's change
+  }
+  const head = git(top, ['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true })?.trim() || null;
+  const parent = amend && head ? git(top, ['rev-parse', '--verify', '-q', 'HEAD^'], { allowFail: true })?.trim() || null : head;
+  const base = parent ?? EMPTY_TREE;
+  let files;
+  if (worktree) {
+    files = changedFiles(git(top, ['diff', '--name-status', '-z', '-M', base]));
+    const untracked = git(top, ['ls-files', '-z', '--others', '--exclude-standard']).split('\0').filter(Boolean);
+    files.push(...untracked.map((path) => ({ path, oldPath: null })));
+  } else {
+    files = changedFiles(git(top, ['diff', '--cached', '--name-status', '-z', '-M', base]));
+  }
+  const cache = new Map();
+  const added = [];
+  for (const { path, oldPath } of files) {
+    const abs = join(top, path);
+    if (SKIP_FILE.test(basename(abs)) || !SOURCE_FILE.test(abs)) continue;
+    let after;
+    if (worktree) {
+      if (!existsSync(abs)) continue;
+      after = readFileSync(abs, 'utf8');
+    } else {
+      after = git(top, ['show', `:${path}`]);
+    }
+    if (!isReactTarget(abs, after, () => inReactProject(abs, cache))) continue;
+    const before = parent && oldPath ? git(top, ['show', `${parent}:${oldPath}`]) : null;
+    added.push(...newViolations(shown(abs, dir), before, after));
+  }
+  return added;
+}
+
+/** Check a Bash call. Returns the violations its commits would add; empty when it commits nothing. */
+export function checkCommitInput(input) {
+  if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a JSON object');
+  if (input.tool_name !== 'Bash') return [];
+  const command = input.tool_input?.command;
+  if (typeof command !== 'string') throw new Error('Bash call has no command');
+  if (!/\bgit\b/.test(command) || !/\bcommit\b/.test(command)) return [];
+  const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+  return findCommits(command, cwd).flatMap(commitViolations);
+}
+
 const GUIDANCE = [
   'Fix these before you go on (khubaib:react-practices):',
   '- One React component per file, named after the component. Split the others out.',
@@ -274,6 +498,20 @@ async function main(argv) {
     console.error(`${GUIDANCE}\n${result.violations.map(describe).join('\n')}`);
     return 2;
   }
+  if (argv[0] === '--commit-hook') {
+    let input;
+    try {
+      input = JSON.parse(await readStdin());
+    } catch (error) {
+      throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
+    }
+    const violations = checkCommitInput(input);
+    if (violations.length === 0) return 0;
+    const reason = `This commit adds React practice violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${GUIDANCE}\n${violations.map(describe).join('\n')}`;
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
+    return 0;
+  }
+  if (argv[0] === '--all') return scanAll(process.cwd());
   if (argv[0] === '--files') {
     let found = 0;
     for (const f of argv.slice(1)) {
@@ -288,7 +526,7 @@ async function main(argv) {
     if (found) console.log(GUIDANCE);
     return found ? 1 : 0;
   }
-  console.error('usage: react-practices.mjs --hook | --files <paths...>');
+  console.error('usage: react-practices.mjs --hook | --commit-hook | --all | --files <paths...>');
   return 1;
 }
 
@@ -298,9 +536,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (error) {
-    // Exit 1, not 2: Claude Code shows exit 1 to the user without blocking the edit, while exit 2
-    // would hand a guard failure to Claude as if it were a rule violation.
-    console.error(`khubaib:react-practices: ${error.message}`);
-    process.exitCode = 1;
+    if (process.argv[2] === '--commit-hook') {
+      // Fail closed (Khubaib's call, 2026-12-02): exit 2 blocks the commit and hands the reason to Claude.
+      console.error(`khubaib:react-practices commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.`);
+      process.exitCode = 2;
+    } else {
+      // Exit 1, not 2: Claude Code shows exit 1 to the user without blocking the edit, while exit 2
+      // would hand a guard failure to Claude as if it were a rule violation.
+      console.error(`khubaib:react-practices: ${error.message}`);
+      process.exitCode = 1;
+    }
   }
 }
