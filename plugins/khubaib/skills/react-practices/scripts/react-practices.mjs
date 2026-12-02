@@ -16,7 +16,8 @@
 //                    denies the call if the commit would add a violation, compared with the last
 //                    commit. It fails closed: when the gate itself fails it exits 2, which blocks.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -253,8 +254,8 @@ export function checkHookInput(input) {
 // ---- git ----
 
 /** Run git and return stdout. `allowFail` returns null on a non-zero exit instead of throwing. */
-function git(cwd, args, { allowFail = false } = {}) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+function git(cwd, args, { allowFail = false, env = process.env } = {}) {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024 });
   if (r.error) throw new Error(`could not run git (${r.error.message})`, { cause: r.error });
   if (r.status !== 0) {
     if (allowFail) return null;
@@ -264,22 +265,39 @@ function git(cwd, args, { allowFail = false } = {}) {
 }
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+const REGULAR_FILE = /^100(644|755)$/;
 
-/** Parse `git diff --name-status -z -M` into { path, oldPath } for added, copied, modified and renamed files. */
-function changedFiles(out) {
+/** Parse `git diff --raw -z -M`: one entry per change, with modes, blob ids, status and paths. */
+function rawDiff(out) {
   const parts = out.split('\0');
-  const files = [];
+  const entries = [];
   for (let i = 0; i < parts.length - 1; ) {
-    const status = parts[i];
-    if (status.startsWith('R') || status.startsWith('C')) {
-      files.push({ oldPath: status.startsWith('R') ? parts[i + 1] : null, path: parts[i + 2] });
-      i += 3;
-    } else {
-      if (status !== 'D') files.push({ oldPath: status === 'A' ? null : parts[i + 1], path: parts[i + 1] });
-      i += 2;
-    }
+    const [oldMode, newMode, oldSha, newSha, status] = parts[i].slice(1).split(' ');
+    const two = status.startsWith('R') || status.startsWith('C');
+    entries.push({ oldMode, newMode, oldSha, newSha, status: status[0], oldPath: parts[i + 1], path: two ? parts[i + 2] : parts[i + 1] });
+    i += two ? 3 : 2;
   }
-  return files;
+  return entries;
+}
+
+/** Read many blobs with one `git cat-file --batch`, so a large commit costs one process, not two per file. */
+function readBlobs(top, shas) {
+  const unique = [...new Set(shas)];
+  if (unique.length === 0) return new Map();
+  const r = spawnSync('git', ['-C', top, 'cat-file', '--batch'], { input: `${unique.join('\n')}\n`, maxBuffer: 1024 * 1024 * 1024 });
+  if (r.error || r.status !== 0) throw new Error(`git cat-file --batch failed in ${top}: ${r.error?.message ?? r.stderr.toString().trim()}`);
+  const out = r.stdout;
+  const blobs = new Map();
+  let pos = 0;
+  for (const sha of unique) {
+    const eol = out.indexOf(10, pos);
+    const header = out.toString('utf8', pos, eol).split(' ');
+    if (header[1] === 'missing' || eol === -1) throw new Error(`git cat-file could not find ${sha} in ${top}`);
+    const size = Number(header[2]);
+    blobs.set(sha, out.toString('utf8', eol + 1, eol + 1 + size));
+    pos = eol + 1 + size + 1;
+  }
+  return blobs;
 }
 
 // ---- --all ----
@@ -293,7 +311,8 @@ function scanAll(cwd) {
   let reactFiles = 0;
   for (const name of [...new Set(names)]) {
     const abs = join(top, name);
-    if (SKIP_FILE.test(basename(abs)) || !SOURCE_FILE.test(abs) || !existsSync(abs)) continue;
+    // A submodule or a folder named like a source file is not a file to read.
+    if (SKIP_FILE.test(basename(abs)) || !SOURCE_FILE.test(abs) || !existsSync(abs) || !statSync(abs).isFile()) continue;
     const text = readFileSync(abs, 'utf8');
     if (!isReactTarget(abs, text, () => inReactProject(abs, cache))) continue;
     reactFiles += 1;
@@ -321,14 +340,27 @@ function scanAll(cwd) {
 
 // ---- --commit-hook ----
 
-/** Split a shell command into simple commands on unquoted ;, &, |, && and ||, and line breaks. Each is a list of words. */
+/**
+ * Split a shell command into simple commands, each a list of words. Splits on unquoted ;, &, |, line
+ * breaks and backticks. `(` and `)` become commands of their own, so a caller can scope `cd` to a
+ * subshell. Redirection targets and heredoc bodies are dropped. Throws on a quote that never closes.
+ */
 export function splitCommand(command) {
   const commands = [];
   let words = [];
   let word = null;
   let quote = null;
+  let skipWord = false; // the next word is a redirection target
+  let heredocWord = false; // the next word is a heredoc delimiter
+  let stripTabs = false;
+  const heredocs = [];
   const endWord = () => {
-    if (word !== null) words.push(word);
+    if (word !== null) {
+      if (heredocWord) heredocs.push({ delim: word, strip: stripTabs });
+      else if (!skipWord) words.push(word);
+      heredocWord = false;
+      skipWord = false;
+    }
     word = null;
   };
   const endCommand = () => {
@@ -338,16 +370,49 @@ export function splitCommand(command) {
   };
   for (let i = 0; i < command.length; i += 1) {
     const c = command[i];
+    const next = command[i + 1];
     if (quote) {
       if (c === quote) quote = null;
-      else if (c === '\\' && quote === '"' && i + 1 < command.length) word += command[(i += 1)];
+      else if (c === '\\' && quote === '"' && next !== undefined) word += command[(i += 1)];
       else word += c;
     } else if (c === "'" || c === '"') {
       quote = c;
       word ??= '';
-    } else if (c === '\\' && i + 1 < command.length) {
-      word = (word ?? '') + command[(i += 1)];
-    } else if (c === ';' || c === '&' || c === '|' || c === '\n' || c === '(' || c === ')') {
+    } else if (c === '\\' && next !== undefined) {
+      i += 1;
+      if (next !== '\n') word = (word ?? '') + next; // backslash-newline continues the line
+    } else if (c === '<' || c === '>') {
+      if (word !== null && /^\d+$/.test(word)) word = null; // the 2 in 2>&1 is a file descriptor
+      else endWord();
+      if (c === '<' && next === '<' && command[i + 2] !== '<') {
+        i += 1;
+        stripTabs = command[i + 1] === '-';
+        if (stripTabs) i += 1;
+        heredocWord = true;
+        continue;
+      }
+      while (command[i + 1] === '<' || command[i + 1] === '>' || command[i + 1] === '|') i += 1;
+      if (command[i + 1] === '&') {
+        i += 1;
+        while (/[\d-]/.test(command[i + 1] ?? '')) i += 1;
+        continue;
+      }
+      skipWord = true;
+    } else if (c === '\n') {
+      endCommand();
+      while (heredocs.length) {
+        const { delim, strip } = heredocs.shift();
+        while (i < command.length) {
+          const end = command.indexOf('\n', i + 1);
+          const line = command.slice(i + 1, end === -1 ? command.length : end);
+          i = end === -1 ? command.length : end;
+          if ((strip ? line.replace(/^\t+/, '') : line) === delim) break;
+        }
+      }
+    } else if (c === '`' || c === '(' || c === ')') {
+      endCommand();
+      if (c !== '`') commands.push([c]);
+    } else if (c === ';' || c === '&' || c === '|') {
       endCommand();
     } else if (c === ' ' || c === '\t') {
       endWord();
@@ -355,63 +420,121 @@ export function splitCommand(command) {
       word = (word ?? '') + c;
     }
   }
+  if (quote) throw new Error('the command has a quote that never closes, so the gate cannot read it');
   endCommand();
   return commands;
 }
 
-// git options that take a separate value, before the subcommand and after `commit`.
+// Words that can stand before the real command: shell keywords and wrappers.
+const PREFIX = new Set(['then', 'do', 'else', 'if', 'elif', 'while', 'until', '{', '!', 'time', 'env', 'command', 'builtin', 'exec', 'nohup', 'sudo', 'xargs']);
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+// git options that take a separate value before the subcommand.
 const GIT_VALUE_OPTS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env']);
-const COMMIT_VALUE_OPTS = new Set(['-m', '--message', '-F', '--file', '-C', '--reuse-message', '-c', '--reedit-message', '--author', '--date', '--cleanup', '-t', '--template', '--fixup', '--squash', '--trailer', '--pathspec-from-file', '-u', '--untracked-files']);
-const STAGING = new Set(['add', 'rm', 'mv', 'stage', 'restore', 'checkout', 'apply', 'reset', 'stash', 'cherry-pick', 'revert', 'merge', 'pull', 'am']);
+// Long commit options that take the next word as their value when written without `=`.
+const COMMIT_VALUE_OPTS = new Set(['--message', '--file', '--reuse-message', '--reedit-message', '--author', '--date', '--cleanup', '--template', '--fixup', '--squash', '--trailer', '--pathspec-from-file']);
+// Long commit options whose content comes from the working tree, not only the index.
+const COMMIT_WORKTREE_OPTS = new Set(['--all', '--include', '--only', '--patch', '--interactive', '--pathspec-from-file']);
+const STAGING = new Set(['add', 'rm', 'mv', 'stage', 'restore', 'checkout', 'switch', 'apply', 'reset', 'stash', 'cherry-pick', 'revert', 'merge', 'pull', 'am']);
+
+/** Drop leading assignments, keywords and wrappers (`FOO=1`, `then`, `env -i`, `sudo`). */
+function stripPrefix(words) {
+  let i = 0;
+  for (let wrapper = false; i < words.length; i += 1) {
+    const w = words[i];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || PREFIX.has(w)) wrapper = PREFIX.has(w) || wrapper;
+    else if (wrapper && w.startsWith('-')) continue; // a wrapper's own flags, as in env -i
+    else break;
+  }
+  return words.slice(i);
+}
 
 /** Read one simple command as git: its working folder and subcommand, or null when it isn't git. */
 function readGit(words, cwd) {
-  let i = 0;
-  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i += 1; // FOO=bar git ...
-  if (i >= words.length || basename(words[i]) !== 'git') return null;
+  if (words.length === 0 || basename(words[0]) !== 'git') return null;
   let dir = cwd;
-  for (i += 1; i < words.length && words[i].startsWith('-'); i += 1) {
-    if (words[i] === '-C') dir = resolve(dir, words[i + 1] ?? '.');
-    if (GIT_VALUE_OPTS.has(words[i])) i += 1;
+  let i = 1;
+  for (; i < words.length && words[i].startsWith('-'); i += 1) {
+    const [name, value] = words[i].split(/=(.*)/s);
+    if (name === '-C') dir = resolve(dir, words[i + 1] ?? '.');
+    if (name === '--work-tree') dir = resolve(dir, value ?? words[i + 1] ?? '.');
+    if (GIT_VALUE_OPTS.has(name) && value === undefined) i += 1;
   }
   return { dir, sub: words[i] ?? '', args: words.slice(i + 1) };
+}
+
+/** How a commit's arguments pick its content. */
+function readCommitArgs(args) {
+  let worktree = false;
+  let amend = false;
+  let dryRun = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === '--') {
+      worktree ||= i + 1 < args.length;
+      break;
+    }
+    if (a.startsWith('--')) {
+      const [name, value] = a.split(/=(.*)/s);
+      if (COMMIT_WORKTREE_OPTS.has(name)) worktree = true;
+      if (name === '--amend') amend = true;
+      if (name === '--dry-run') dryRun = true;
+      if (COMMIT_VALUE_OPTS.has(name) && value === undefined) i += 1;
+    } else if (a.startsWith('-') && a.length > 1) {
+      // Bundled short flags, read left to right: a, i, o and p take content from the working tree;
+      // m, F, C, c and t take a value, the rest of the word or the next one; u and S take only an
+      // attached value. Either way the rest of the word is that value, not more flags.
+      for (let j = 1; j < a.length; j += 1) {
+        const f = a[j];
+        if ('aiop'.includes(f)) worktree = true;
+        if ('mFCct'.includes(f)) {
+          if (j === a.length - 1) i += 1;
+          break;
+        }
+        if ('uS'.includes(f)) break;
+      }
+    } else {
+      worktree = true; // a pathspec commits those files from the working tree
+    }
+  }
+  return { worktree, amend, dryRun };
 }
 
 /** Find the `git commit` calls in a command, with the folder each runs in and how it picks its content. */
 export function findCommits(command, cwd) {
   const commits = [];
+  const dirs = [];
   let dir = cwd;
   let staged = false; // a command before the commit changed the index or the tree
-  for (const words of splitCommand(command)) {
+  for (const raw of splitCommand(command)) {
+    if (raw[0] === '(' && raw.length === 1) {
+      dirs.push(dir);
+      continue;
+    }
+    if (raw[0] === ')' && raw.length === 1) {
+      dir = dirs.pop() ?? dir;
+      continue;
+    }
+    const words = stripPrefix(raw);
     if (words[0] === 'cd') {
       dir = resolve(dir, words[1] ?? process.env.HOME ?? '/');
       continue;
     }
+    if (SHELLS.has(basename(words[0] ?? ''))) {
+      const flag = words.findIndex((w, i) => i > 0 && /^-[a-z]*c[a-z]*$/.test(w));
+      if (flag !== -1 && words[flag + 1] !== undefined) {
+        const inner = findCommits(words[flag + 1], dir);
+        commits.push(...inner.map((c) => ({ ...c, worktree: c.worktree || staged })));
+        if (inner.length || /\bgit\b/.test(words[flag + 1])) staged = true;
+      }
+      continue;
+    }
     const g = readGit(words, dir);
     if (!g) continue;
-    if (STAGING.has(g.sub)) staged = true;
-    if (g.sub !== 'commit') continue;
-    let all = false;
-    let amend = false;
-    let dryRun = false;
-    let paths = false;
-    for (let i = 0; i < g.args.length; i += 1) {
-      const a = g.args[i];
-      if (a === '--') {
-        paths = paths || i + 1 < g.args.length;
-        break;
-      }
-      if (a === '--all' || a === '--include' || a === '--only') all = true;
-      else if (a === '--amend') amend = true;
-      else if (a === '--dry-run') dryRun = true;
-      else if (COMMIT_VALUE_OPTS.has(a)) i += 1;
-      else if (/^-[A-Za-z]+$/.test(a)) {
-        // Short flags may be bundled (-am msg): -a stages, and m, F, C, c, t take the next word.
-        if (a.includes('a') || a.includes('i') || a.includes('o')) all = true;
-        if (/[mFCct]/.test(a.slice(-1))) i += 1;
-      } else if (!a.startsWith('-')) paths = true;
+    if (g.sub === 'commit') {
+      const { worktree, amend, dryRun } = readCommitArgs(g.args);
+      if (!dryRun) commits.push({ dir: g.dir, worktree: staged || worktree, amend });
     }
-    if (!dryRun) commits.push({ dir: g.dir, worktree: staged || all || paths, amend });
+    if (STAGING.has(g.sub)) staged = true;
   }
   return commits;
 }
@@ -422,37 +545,42 @@ function commitViolations({ dir, worktree, amend }) {
   const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
   if (!top) return []; // not a repo: git commit reports that itself
   for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
-    const path = git(top, ['rev-parse', '--git-path', head]).trim();
-    if (existsSync(resolve(top, path))) return []; // the incoming side is not the agent's change
+    if (existsSync(resolve(top, git(top, ['rev-parse', '--git-path', head]).trim()))) return []; // the incoming side is not the agent's change
   }
   const head = git(top, ['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true })?.trim() || null;
   const parent = amend && head ? git(top, ['rev-parse', '--verify', '-q', 'HEAD^'], { allowFail: true })?.trim() || null : head;
-  const base = parent ?? EMPTY_TREE;
-  let files;
-  if (worktree) {
-    files = changedFiles(git(top, ['diff', '--name-status', '-z', '-M', base]));
-    const untracked = git(top, ['ls-files', '-z', '--others', '--exclude-standard']).split('\0').filter(Boolean);
-    files.push(...untracked.map((path) => ({ path, oldPath: null })));
-  } else {
-    files = changedFiles(git(top, ['diff', '--cached', '--name-status', '-z', '-M', base]));
-  }
-  const cache = new Map();
-  const added = [];
-  for (const { path, oldPath } of files) {
-    const abs = join(top, path);
-    if (SKIP_FILE.test(basename(abs)) || !SOURCE_FILE.test(abs)) continue;
-    let after;
+  let env = process.env;
+  let scratch = null;
+  try {
     if (worktree) {
-      if (!existsSync(abs)) continue;
-      after = readFileSync(abs, 'utf8');
-    } else {
-      after = git(top, ['show', `:${path}`]);
+      // Stage everything into a throwaway copy of the index, so renames pair up the way they will
+      // once the command stages them. The real index is never touched.
+      scratch = mkdtempSync(join(tmpdir(), 'rp-index-'));
+      const index = join(scratch, 'index');
+      const real = resolve(top, git(top, ['rev-parse', '--git-path', 'index']).trim());
+      if (existsSync(real)) copyFileSync(real, index);
+      env = { ...process.env, GIT_INDEX_FILE: index };
+      git(top, ['add', '-A'], { env });
     }
-    if (!isReactTarget(abs, after, () => inReactProject(abs, cache))) continue;
-    const before = parent && oldPath ? git(top, ['show', `${parent}:${oldPath}`]) : null;
-    added.push(...newViolations(shown(abs, dir), before, after));
+    const entries = rawDiff(git(top, ['diff', '--cached', '--raw', '-z', '-M', parent ?? EMPTY_TREE], { env })).filter(
+      // Skip deletions, unmerged paths, submodules and symlinks: none of them is source to read.
+      (e) => 'ACMRT'.includes(e.status) && REGULAR_FILE.test(e.newMode) && SOURCE_FILE.test(e.path) && !SKIP_FILE.test(basename(e.path)),
+    );
+    const before = (e) => (parent && e.status !== 'A' && e.status !== 'C' && REGULAR_FILE.test(e.oldMode) ? e.oldSha : null);
+    const blobs = readBlobs(top, entries.flatMap((e) => [e.newSha, before(e)].filter(Boolean)));
+    const cache = new Map();
+    const added = [];
+    for (const e of entries) {
+      const abs = join(top, e.path);
+      const after = blobs.get(e.newSha);
+      if (!isReactTarget(abs, after, () => inReactProject(abs, cache))) continue;
+      const old = before(e);
+      added.push(...newViolations(shown(abs, dir), old ? blobs.get(old) : null, after));
+    }
+    return added;
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
-  return added;
 }
 
 /** Check a Bash call. Returns the violations its commits would add; empty when it commits nothing. */

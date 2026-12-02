@@ -522,3 +522,133 @@ test('--all scans tracked and untracked React files, skips ignored ones, and sum
   assert.equal(ok.status, 0);
   assert.match(ok.stdout, /No violations in 1 React file/);
 });
+
+// ---- Review round 1: forms the first gate misread ----
+
+/** A repo with a staged clean change and an unstaged new violation, so only working-tree mode denies. */
+function stagedCleanUnstagedBad() {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN, 'src/b.tsx': CLEAN });
+  write(root, 'src/a.tsx', `${CLEAN}// staged\n`);
+  git(root, 'add', 'src/a.tsx');
+  write(root, 'src/b.tsx', OLD_BAD);
+  return root;
+}
+
+test('gate: an attached flag value never swallows the next flag', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -mtest -a', 'git commit -minit --all', 'git commit -qam x', 'git commit --message=x -a']) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+  const amended = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(amended, 'src/a.tsx', OLD_BAD);
+  git(amended, 'commit', '-qam', 'adds a violation');
+  assert.equal(gate(amended, 'git commit -mbetter --amend').decision, 'deny', '--amend after an attached -m value');
+});
+
+test('gate: letters inside a flag value, -u and -S do not switch to the working tree', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -minit', 'git commit -mupdate', 'git commit -uno -m x', 'git commit -uall -m x', 'git commit -u -m x', 'git commit -Sabc -m x', 'git commit -s -m x', 'git commit -v -m x']) {
+    assert.equal(gate(root, command).decision, 'allow', command);
+  }
+});
+
+test('gate: redirections and heredocs are not paths', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of ['git commit -m x 2>&1', 'git commit -m x >/dev/null', 'git commit -m x > out.log', 'git commit -F - < msg.txt', "git commit -F - <<'EOF'\nFix the card\nEOF", 'git commit -F - <<EOF\ndon\'t do it\nEOF']) {
+    assert.equal(gate(root, command).decision, 'allow', command);
+  }
+});
+
+test('gate: a quote in a heredoc body does not hide a later commit', () => {
+  const root = stagedCleanUnstagedBad();
+  assert.equal(gate(root, "cat > m.txt <<'EOF'\ndon't do it\nEOF\ngit commit -a -F m.txt").decision, 'deny');
+  assert.equal(gate(root, "git commit -F - <<-EOF\n\tit's fine\n\tEOF\ngit commit -am again").decision, 'deny', 'a <<- body ends at a tab-indented delimiter');
+});
+
+test('gate: a quote that never closes blocks, because the command cannot be read', () => {
+  const root = stagedCleanUnstagedBad();
+  const r = gate(root, "git commit -m 'oops");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /quote that never closes/);
+});
+
+test('gate: commits behind shell keywords, prefixes, subshells and sh -c are seen', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [
+    'if true; then git commit -a -m x; fi',
+    'for i in 1; do git commit -a -m x; done',
+    '{ git commit -a -m x; }',
+    '! git commit -a -m x',
+    'env GIT_EDITOR=true git commit -a -m x',
+    'command git commit -a -m x',
+    'time git commit -a -m x',
+    'echo `git commit -a -m x`',
+    'echo $(git commit -a -m x)',
+    'bash -c "git add -A && git commit -m x"',
+    "sh -lc 'git commit -am x'",
+  ]) {
+    assert.equal(gate(root, command).decision, 'deny', command);
+  }
+});
+
+test('gate: a cd inside a subshell stays in the subshell', () => {
+  const root = stagedCleanUnstagedBad();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  assert.equal(gate(root, `(cd "${elsewhere}" && ls) && git commit -a -m x`).decision, 'deny', 'the commit runs in root, not in the subshell folder');
+});
+
+test('gate: --pathspec-from-file, --patch and --work-tree are understood', () => {
+  const root = stagedCleanUnstagedBad();
+  assert.equal(gate(root, 'git commit --pathspec-from-file=p -m x').decision, 'deny');
+  assert.equal(gate(root, 'git commit --pathspec-from-file p -m x').decision, 'deny');
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  assert.equal(gate(elsewhere, `git --work-tree=${root} -C ${root} commit -a -m x`).decision, 'deny');
+});
+
+test('gate: a plain mv picked up by git add -A is a rename, not a new file', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': OLD_BAD });
+  mkdirSync(join(root, 'src/card'));
+  spawnSync('mv', [join(root, 'src/a.tsx'), join(root, 'src/card/a.tsx')]);
+  assert.equal(gate(root, 'git add -A && git commit -m move').decision, 'allow');
+  assert.equal(gate(root, 'git commit -am move').decision, 'allow', '-a leaves the moved file unstaged, so nothing new is committed');
+});
+
+test('gate: the working-tree check leaves the real index alone', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/new.tsx', OLD_BAD);
+  gate(root, 'git add -A && git commit -m x');
+  assert.equal(git(root, 'status', '--porcelain'), '?? src/new.tsx\n', 'new.tsx is still untracked');
+});
+
+test('gate: submodules, symlinks and unmerged files are skipped, not read', () => {
+  const sub = gitRepo({ 'x.txt': 'x\n' });
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  spawnSync('git', ['-C', root, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'src/mod.tsx'], { env: GIT_ENV });
+  symlinkSync('a.tsx', join(root, 'src/link.tsx'));
+  git(root, 'add', '-A');
+  const r = gate(root, 'git commit -m x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.decision, 'allow');
+});
+
+test('gate: a large commit finishes well inside the hook timeout', () => {
+  const files = { 'package.json': REACT_PKG };
+  for (let i = 0; i < 400; i += 1) files[`src/f${i}.tsx`] = OLD_BAD;
+  const root = gitRepo(files);
+  for (let i = 0; i < 400; i += 1) write(root, `src/f${i}.tsx`, `${OLD_BAD}// ${i}\n`);
+  const start = Date.now();
+  const r = gate(root, 'git add -A && git commit -m x');
+  assert.equal(r.decision, 'allow');
+  assert.ok(Date.now() - start < 15000, `took ${Date.now() - start} ms`);
+});
+
+test('--all skips submodules and directories named like source files', () => {
+  const sub = gitRepo({ 'x.txt': 'x\n' });
+  const root = gitRepo({ 'package.json': REACT_PKG, 'a.tsx': CLEAN });
+  spawnSync('git', ['-C', root, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'mod.tsx'], { env: GIT_ENV });
+  mkdirSync(join(root, 'dir.tsx'));
+  writeFileSync(join(root, 'dir.tsx/b.txt'), 'b\n');
+  const run = spawnSync(process.execPath, [script, '--all'], { cwd: root, encoding: 'utf8', env: GIT_ENV });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /No violations in 1 React file/);
+});

@@ -37,5 +37,7 @@ bracket Tailwind values, 43 extra components in a file and 90 hook calls in comp
 6. **Run unit tests only through the project's unit-test command.** In Caseflow a bare test-runner
    command also ran integration tests against a local database and deleted its data.
 
-The commit gate keeps new violations out while this runs: it blocks only what a commit adds, so a
-pure refactor that moves old violations around passes.
+The commit gate keeps new violations out while this runs: it blocks only what a commit adds. A file
+renamed or moved (with `git mv`, or `mv` then `git add -A`) keeps its old violations and passes.
+Moving a line that breaks a rule into a new file counts as new there, so fix that line in the same
+pull request.

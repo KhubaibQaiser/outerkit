@@ -53,7 +53,7 @@ The procedure:
 ### 2. The script
 
 - `--all`: scan every React file under the repo and print violations plus a summary by kind and by folder. Exit 1 if there are any.
-- `--staged`, or the mode the gate uses: for each React file the commit would change, compare the new content with the last committed content and report only the violations the change adds, the same rule `--hook` applies to one edit.
+- `--commit-hook` (named `--staged` in this plan before it was built): for each React file the commit would change, compare the new content with the last committed content and report only the violations the change adds, the same rule `--hook` applies to one edit.
 - Fix the quoted bracket value miss, with a test.
 
 ### 3. The commit gate
