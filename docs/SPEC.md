@@ -111,6 +111,13 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   imports React or Next, and skips tests, `.d.ts` and config files. It compares the file with
   Claude Code's `tool_response.originalFile` and blocks only the violations the call adds, so older
   files stay editable. If the guard itself fails it exits 1, which shows the error without blocking.
+- **React commit gate.** The same script runs as a `PreToolUse` hook on `Bash`, filtered with
+  `if: "Bash(git *)"`. When the command runs `git commit`, it compares what the commit would hold
+  with the last commit (the parent for `--amend`) and denies the call if it adds a violation. A
+  plain commit is judged on the index; one that also stages, uses `-a` or names paths, on the
+  working tree. A merge, cherry-pick or revert in progress passes. It fails closed: the script exits
+  2 on its own errors and the entry sets `onFailure: "block"` (Claude Code 2.1.295 or later).
+  Rulings and the clean-up procedure: `docs/plans/2026-11-30-react-cleanup.md`.
   The skill's two file-layout rules (a folder with an `index.ts` for a unit with more than one
   related file, shared hooks in the `hooks` folder) and its `tailwind-merge` rule are text only;
   the hook does not check them.

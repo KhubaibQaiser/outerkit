@@ -1,6 +1,6 @@
 # React clean-up: take an existing codebase to zero, and keep agents from adding new violations
 
-> **Status: plan only, not implemented.** Written 2026-11-30 and parked for a later session to pick up, after the usage reset on 2026-12-02. Khubaib made every design decision below (the "Decisions" table). Start at "Tasks", Task 1.
+> **Status: built on 2026-12-02, Tasks 1 to 6.** Task 7 (a live run) is open. Khubaib made every design decision below (the "Decisions" table).
 
 **Goal:** `react-practices` already says what the three rules are. It should also say how to clean up a codebase that breaks them, and a guardrail should stop an agent from committing a new violation, so a full scan is only ever needed for old code.
 
@@ -20,7 +20,7 @@
 | 8 | Slash command name (2026-12-02) | **`/khubaib:react-cleanup`.** |
 | 9 | When the gate itself fails (2026-12-02) | **Fail closed:** the commit is blocked. The hook entry sets `"onFailure": "block"` and the script exits 2 on its own errors. |
 
-A consequence of ruling 4, to confirm when building: no baseline file is needed, because the gate compares with the last commit.
+A consequence of ruling 4, confirmed when building: no baseline file is needed, because the gate compares with the last commit.
 
 ## What exists today (checked on main at `60043df`)
 
@@ -100,11 +100,11 @@ Claude Code on the M3 is 2.1.311.
 ## Tasks
 
 - [x] **Task 1: Verify what the hook can see.** Done 2026-12-02, findings below. What a `PreToolUse` hook on `Bash` receives, whether a deny reason reaches the agent, and how `git commit` shows up inside compound commands and `git -C`. Confirm whether plugin hooks also run for subagents. Write the findings into this plan before building.
-- [ ] **Task 2: Script.** Failing tests first in `react-practices.test.mjs`: `--all`, the added-only comparison against the last commit, the quoted bracket value. Then the code.
-- [ ] **Task 3: Gate.** Failing tests first for: a plain commit, `git add` and `git commit` in one command, `commit -a`, `--amend`, a merge in progress, a repo that is not React, a commit that adds nothing new to an old file. Then the hook entry.
-- [ ] **Task 4: Skill text.** The rule lines and the procedure. Keep the skill short: the procedure can sit in a reference file the skill points to.
-- [ ] **Task 5: Slash command.** `/khubaib:react-cleanup` (decision 8).
-- [ ] **Task 6: Docs.** The plugin description, `docs/SPEC.md` if it lists hooks, and an ADR if the gate's fail-open or fail-closed choice needs one.
+- [x] **Task 2: Script.** Failing tests first in `react-practices.test.mjs`: `--all`, the added-only comparison against the last commit, the quoted bracket value. Then the code.
+- [x] **Task 3: Gate.** Failing tests first for: a plain commit, `git add` and `git commit` in one command, `commit -a`, `--amend`, a merge in progress, a repo that is not React, a commit that adds nothing new to an old file. Then the hook entry.
+- [x] **Task 4: Skill text.** The rule lines and the procedure. Keep the skill short: the procedure can sit in a reference file the skill points to.
+- [x] **Task 5: Slash command.** `/khubaib:react-cleanup` (decision 8).
+- [x] **Task 6: Docs.** The plugin description, `docs/SPEC.md` if it lists hooks, and an ADR if the gate's fail-open or fail-closed choice needs one.
 - [ ] **Task 7: Try it** on Caseflow: a commit that adds a bracket value through the shell must be blocked, and a commit that edits an old file without adding anything must pass.
 
 ## Not in scope
