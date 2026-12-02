@@ -68,9 +68,38 @@ Also to settle: skip the check for a merge in progress (the incoming side is not
 
 `plugins/khubaib/commands/react-cleanup.md`: load the skill, run `--all`, show the counts, ask how far to go, then follow the procedure above.
 
+## Task 1 findings (2026-12-02)
+
+Source: the Claude Code hooks reference (https://code.claude.com/docs/en/hooks), plugins reference and
+permission modes page, read through a summarising fetch, so quotes are not checked against the raw page.
+Claude Code on the M3 is 2.1.311.
+
+- **Input.** A `PreToolUse` hook on `Bash` gets `tool_input.command` plus the common fields: `cwd`,
+  `session_id`, `transcript_path`, `permission_mode`, `hook_event_name`, and `agent_id` / `agent_type`
+  when the call comes from a subagent.
+- **Deny reaches the agent.** Either exit 2 with the reason on stderr, or exit 0 with
+  `hookSpecificOutput.permissionDecision: "deny"` and `permissionDecisionReason`. Both are shown to the
+  model, so it can fix and retry. Use the JSON form, like `react-practices.mjs --hook` does today.
+- **Failure fails open by default.** Any other non-zero exit, a crash, bad JSON or a timeout lets the
+  call go ahead. The docs say a policy hook should use exit 2. A hook entry can set
+  `"onFailure": "block"` (Claude Code 2.1.295 or later) to fail closed. Default command timeout: 600 s.
+- **Subagents.** "Hooks from settings files, managed policy settings, and plugins also run inside
+  subagents", so the gate covers them.
+- **Matching `git commit`.** `matcher` matches the tool name only. The handler's `if` field takes one
+  permission rule and matches each subcommand of a compound command, so `Bash(git *)` fires for
+  `git add -A && git commit -m x` and `FOO=1 git commit`. It is "best-effort", and a rule like
+  `Bash(git commit *)` would likely miss `git -C dir commit`. Plan: `if: "Bash(git *)"` to keep the
+  hook cheap, and the script parses the command itself to find `commit` (with `-C`, `-a`, `--amend`)
+  and decides. The script must not rely on `if` for correctness.
+- **Permission modes.** The hook runs before every tool call. Deny rules block in every mode,
+  including `bypassPermissions`. The docs don't say in so many words that a hook's deny blocks in
+  `bypassPermissions` or that `permissions.allow: ["Bash"]` leaves the hook running. Task 7 checks both
+  live.
+- **Still open for Khubaib:** fail open or fail closed (`onFailure: "block"`), and the command name.
+
 ## Tasks
 
-- [ ] **Task 1: Verify what the hook can see.** What a `PreToolUse` hook on `Bash` receives, whether a deny reason reaches the agent, and how `git commit` shows up inside compound commands and `git -C`. Confirm whether plugin hooks also run for subagents. Write the findings into this plan before building.
+- [x] **Task 1: Verify what the hook can see.** Done 2026-12-02, findings below. What a `PreToolUse` hook on `Bash` receives, whether a deny reason reaches the agent, and how `git commit` shows up inside compound commands and `git -C`. Confirm whether plugin hooks also run for subagents. Write the findings into this plan before building.
 - [ ] **Task 2: Script.** Failing tests first in `react-practices.test.mjs`: `--all`, the added-only comparison against the last commit, the quoted bracket value. Then the code.
 - [ ] **Task 3: Gate.** Failing tests first for: a plain commit, `git add` and `git commit` in one command, `commit -a`, `--amend`, a merge in progress, a repo that is not React, a commit that adds nothing new to an old file. Then the hook entry.
 - [ ] **Task 4: Skill text.** The rule lines and the procedure. Keep the skill short: the procedure can sit in a reference file the skill points to.
