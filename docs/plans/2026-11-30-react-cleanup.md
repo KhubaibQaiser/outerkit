@@ -17,7 +17,6 @@
 | 5 | Full scan and clean-up | **A slash command**, and the script gets an `--all` flag. |
 | 6 | Override | **None.** When the gate blocks, the agent fixes it, or stops and asks. Khubaib can commit from his own terminal. |
 | 7 | When | **Plan now, build after the usage reset.** |
-
 | 8 | Slash command name (2026-12-02) | **`/khubaib:react-cleanup`.** |
 | 9 | When the gate itself fails (2026-12-02) | **Fail closed:** the commit is blocked. The hook entry sets `"onFailure": "block"` and the script exits 2 on its own errors. |
 
