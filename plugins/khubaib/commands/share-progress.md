@@ -4,7 +4,7 @@ argument-hint: "[optional focus, for example one agent or one PR]"
 allowed-tools: Read Bash(git status --short) Bash(git log --oneline -20) Bash(gh pr view *) Bash(gh pr checks *)
 disallowed-tools: Edit NotebookEdit Agent SendMessage Workflow
 ---
-Report where this session stands, in a short style: the cap is about 8 prose lines, and short table rows, code blocks and short headings don't count toward it. Change no existing file: do not edit any file, do not start agents, and do not send messages to other agents or sessions. The one exception is the detail file described at the end.
+Report where this session stands, in a short style: the cap is about 12 prose lines (`KHUBAIB_REPLY_CAP`, 8 if unset), and short table rows, code blocks and short headings don't count toward it. Change no existing file: do not edit any file, do not start agents, and do not send messages to other agents or sessions. The one exception is the detail file described at the end.
 
 The only checks you may run are `git status --short`, `git log --oneline -20`, `gh pr view`, `gh pr checks` (never with `--web` or `--watch`), and reading result files. Do not run tests or builds.
 

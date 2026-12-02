@@ -4,6 +4,8 @@
 # Backup folder names are plain timestamps, so ls is safe here.
 # shellcheck disable=SC2016,SC2034,SC2012
 set -euo pipefail
+# home/settings.json sets KHUBAIB_REPLY_CAP for every Claude Code session; the tests expect the default cap.
+unset KHUBAIB_REPLY_CAP
 
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 pass=0
