@@ -106,6 +106,12 @@ Claude Code on the M3 is 2.1.311.
 - [x] **Task 5: Slash command.** `/khubaib:react-cleanup` (decision 8).
 - [x] **Task 6: Docs.** The plugin description, `docs/SPEC.md` if it lists hooks, and an ADR if the gate's fail-open or fail-closed choice needs one.
 - [ ] **Task 7: Try it** on Caseflow: a commit that adds a bracket value through the shell must be blocked, and a commit that edits an old file without adding anything must pass.
+  - 2026-12-02, script level, on a throwaway clone of `agency-landing` (no Caseflow checkout on this
+    Mac): `--all` found 65 violations in 22 of 88 React files. A bracket value added with `perl -pi`
+    and committed with `git add -A && git commit` was denied, naming `testimonial-card.tsx:<line>`.
+    `git commit -am` on a file that already had a violation, adding none, passed.
+  - Still open: a live Claude Code session with the plugin installed, including one with
+    `permissions.allow: ["Bash"]` and one in `bypassPermissions`, to see the deny hold.
 
 ## Not in scope
 
