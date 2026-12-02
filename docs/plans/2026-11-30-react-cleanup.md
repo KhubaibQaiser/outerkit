@@ -18,7 +18,8 @@
 | 6 | Override | **None.** When the gate blocks, the agent fixes it, or stops and asks. Khubaib can commit from his own terminal. |
 | 7 | When | **Plan now, build after the usage reset.** |
 
-Open: the slash command's name. Working name `/khubaib:react-cleanup`.
+| 8 | Slash command name (2026-12-02) | **`/khubaib:react-cleanup`.** |
+| 9 | When the gate itself fails (2026-12-02) | **Fail closed:** the commit is blocked. The hook entry sets `"onFailure": "block"` and the script exits 2 on its own errors. |
 
 A consequence of ruling 4, to confirm when building: no baseline file is needed, because the gate compares with the last commit.
 
@@ -95,7 +96,7 @@ Claude Code on the M3 is 2.1.311.
   including `bypassPermissions`. The docs don't say in so many words that a hook's deny blocks in
   `bypassPermissions` or that `permissions.allow: ["Bash"]` leaves the hook running. Task 7 checks both
   live.
-- **Still open for Khubaib:** fail open or fail closed (`onFailure: "block"`), and the command name.
+- Both open items were ruled on 2026-12-02: decisions 8 and 9 above.
 
 ## Tasks
 
@@ -103,7 +104,7 @@ Claude Code on the M3 is 2.1.311.
 - [ ] **Task 2: Script.** Failing tests first in `react-practices.test.mjs`: `--all`, the added-only comparison against the last commit, the quoted bracket value. Then the code.
 - [ ] **Task 3: Gate.** Failing tests first for: a plain commit, `git add` and `git commit` in one command, `commit -a`, `--amend`, a merge in progress, a repo that is not React, a commit that adds nothing new to an old file. Then the hook entry.
 - [ ] **Task 4: Skill text.** The rule lines and the procedure. Keep the skill short: the procedure can sit in a reference file the skill points to.
-- [ ] **Task 5: Slash command.** Settle the name with Khubaib first.
+- [ ] **Task 5: Slash command.** `/khubaib:react-cleanup` (decision 8).
 - [ ] **Task 6: Docs.** The plugin description, `docs/SPEC.md` if it lists hooks, and an ADR if the gate's fail-open or fail-closed choice needs one.
 - [ ] **Task 7: Try it** on Caseflow: a commit that adds a bracket value through the shell must be blocked, and a commit that edits an old file without adding anything must pass.
 
