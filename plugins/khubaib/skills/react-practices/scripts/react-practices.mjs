@@ -37,6 +37,8 @@ const COMPONENT_DECL = new RegExp(
   'gm',
 );
 // A hook call: useX(...), React.useX(...) or useX<T>(...). A `function useX(` declaration is not a call.
+const INDEX_FILE = /^index\.[jt]sx?$/;
+const EXPORT_STAR = /\bexport\s*\*(?:\s+as\s+\w+)?\s*from\b/g;
 const HOOK_CALL = /(?<![\w.$])(?<!function\s+)(?:React\.)?(use[A-Z]\w*)\s*(?:<[^>()\n]*>)?\s*\(/g;
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
@@ -160,6 +162,11 @@ export function analyze(text, file = '') {
   const violations = [];
   for (const h of arbitraryHits(text)) {
     violations.push({ rule: 'tailwind-arbitrary', key: `tailwind:${h.token}`, token: h.token, line: h.line });
+  }
+  if (INDEX_FILE.test(basename(file))) {
+    for (const m of stripComments(text).matchAll(EXPORT_STAR)) {
+      violations.push({ rule: 'index-export-star', key: 'index-export-star', line: lineOf(text, m.index) });
+    }
   }
   const components = /\.ts$/.test(file) ? [] : componentHits(text);
   if (components.length > 1) {
@@ -796,12 +803,14 @@ const GUIDANCE = [
   'Fix these before you go on (khubaib:react-practices):',
   '- One React component per file, named after the component. Split the others out.',
   '- A component file holds UI only. Move logic and effects into a use-*.ts hook. Plain state (useState, useId, useContext, useRef) can stay, and a component of 40 non-blank lines or fewer may call up to two logic hooks itself.',
+  '- An index.ts exports named symbols only. No `export *`: it hides what ships and defeats tree-shaking.',
   '- Tailwind: native classes and the theme scale only. No arbitrary values such as text-[11px]. Use a scale step or a token. Arbitrary variants such as data-[state=open]: are fine.',
 ].join('\n');
 
 function describe(v) {
   if (v.rule === 'tailwind-arbitrary') return `${v.file}:${v.line} tailwind-arbitrary: ${v.token}`;
   if (v.rule === 'one-component-per-file') return `${v.file}:${v.line} one-component-per-file: ${v.name}`;
+  if (v.rule === 'index-export-star') return `${v.file}:${v.line} index-export-star`;
   return `${v.file}:${v.line} logic-hook-in-component: ${v.name}`;
 }
 

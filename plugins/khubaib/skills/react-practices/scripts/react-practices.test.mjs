@@ -783,3 +783,13 @@ test('gate: cd flags are not folders, and pushd moves like cd', () => {
   const r = gate(root, 'popd && git commit -m x');
   assert.equal(r.status, 2, 'popd goes somewhere the gate cannot know');
 });
+
+test('an index file with export * is a violation, named exports and other files are not', () => {
+  const star = (file, text) => newViolations(file, null, text).filter((v) => v.rule === 'index-export-star').map((v) => v.line);
+  assert.deepEqual(star('card/index.ts', "export { Card } from './card';\nexport * from './types';\n"), [2]);
+  assert.deepEqual(star('card/index.ts', "export * as types from './types';\n"), [1], 'a namespace re-export counts');
+  assert.deepEqual(star('card/index.ts', "export { Card } from './card';\nexport type { Props } from './types';\n"), []);
+  assert.deepEqual(star('card/index.ts', "// export * from './types';\n"), [], 'a comment does not count');
+  assert.deepEqual(star('card/types.ts', "export * from './other';\n"), [], 'only an index file is checked');
+  assert.deepEqual(newViolations('card/index.ts', "export * from './a';\n", "export * from './a';\nexport { B } from './b';\n"), [], 'an old one does not block an edit');
+});
