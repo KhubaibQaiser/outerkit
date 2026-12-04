@@ -21,6 +21,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/reply-length.mjs\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/ask-via-tool.mjs\"",
+            "timeout": 10
           }
         ]
       }

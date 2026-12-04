@@ -1,6 +1,6 @@
 ---
 name: adhd-replies
-description: Short, scannable replies. Applies to every reply to the user, in every project and for every kind of answer. Covers the line cap (12 in this kit), answer first, a visual where it fits, detail in a file, one decision at a time. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
+description: Short, scannable replies. Applies to every reply to the user, in every project and for every kind of answer. Covers the line cap (12 in this kit), answer first, a visual where it fits, detail in a file, and every request for his input asked through the interactive question tool, never in plain text. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
 ---
 
 # adhd-replies
@@ -41,7 +41,19 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
 4. If the reply truly needs more: summary first, detail in a file. Write the full detail to a file
    inside the project's working directory, preferably its `.agent-notes/`, because only a file under
    the working directory exempts a long reply, and link its absolute path in the reply. Nothing is dropped.
-5. Decisions: one question at a time, two or three options, recommendation first with one line of why.
+5. **Anything that needs Khubaib's input is asked through the `AskUserQuestion` tool, never in
+   plain text.** That covers a decision, an approval, a go-ahead, a choice between options, a "want
+   me to…?" offer and a confirmation. It doesn't matter how small the ask is (his call, 2026-12-04).
+   - Ask explicitly: the question names the thing it is about and stands on its own.
+   - Two to four options. Put the recommendation first, mark it "(Recommended)" and give one line of why.
+     The tool adds a free-text field for his own answer.
+   - Batch the open decisions of a turn into one call (up to four questions).
+   - The reply around it reports; it doesn't repeat the question in prose. Don't end a reply with a
+     plain-text question, "your call", "let me know" or "if you want, I can…".
+   - A Stop hook checks this (`scripts/ask-via-tool.mjs`). If the reply asks for input in plain text,
+     it blocks, every time, and shows him a warning naming the rule and the sentence that matched, so
+     a false positive can be tuned in its `RULES`. Claude Code ends a turn after 8 stop-hook blocks in
+     a row. If the hook itself fails, it warns and doesn't block.
 6. Words: small word over big word. No filler, no praise, no restating the question. Short
    sentences. Keep full grammar.
 
@@ -61,9 +73,17 @@ not a reason to hide them. They go in the summary lines.
 > | Lint | pass |
 > | Live run | not done |
 >
-> Run the live check now, or ship as is? I recommend the live check, because the migration can't be undone.
+>
+> Then one `AskUserQuestion` call: "Run the live check before shipping?", with options "Run the live
+> check (Recommended)" (the migration can't be undone) and "Ship as is".
 
 ## Known limits
+
+- The ask check reads the reply's own prose. It skips fenced code, code spans, blockquotes, table
+  rows, link text and text in double quotes, so an ask hidden in one of those isn't caught. A
+  rhetorical question it can't tell apart from a real one may be flagged. That is what the warning is for.
+- It can't tell whether `AskUserQuestion` is available, so in a headless run (`claude -p`, a scheduled
+  task) a reply that asks in plain text is blocked until the 8-block cap ends the turn.
 
 - Prose inside a fenced block is not counted.
 - Short table rows and headings are not counted.

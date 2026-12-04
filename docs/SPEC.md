@@ -128,6 +128,12 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   A reply that links a detail file that exists (outside code spans, inside the input's `cwd` after symlinks; relative paths resolve
   against it) is exempt. It allows the stop when `stop_hook_active` is true, so it retries once and never loops. If its
   input can't be read it exits 1, which shows the error without blocking.
+- **Ask-via-tool hook.** A second `khubaib:adhd-replies` `Stop` hook, after the reply-length one.
+  If the reply asks Khubaib for input in plain text (a question to him, "your call", "let me know",
+  "if you want, I can…"), it blocks and tells Claude to ask through `AskUserQuestion`. It skips code,
+  quotes, tables and link text. Ruled on 2026-12-04: it blocks every time, not once, and each block
+  shows him a warning naming the matched rule and sentence so false positives can be tuned. Claude
+  Code's 8-block cap ends a stuck turn. If the hook fails, it warns and doesn't block.
 - **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
   Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild
   updates them. The repo-scoped token inside a sandbox never has access to this repo.
