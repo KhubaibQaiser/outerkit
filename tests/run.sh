@@ -314,6 +314,29 @@ out=$("$S" doctor 2>&1) || true
 check "no lock yet: a warning naming update" 'echo "$out" | grep -q "warn no outerkit.lock yet"'
 unset PLUGIN_LIST
 
+echo "repo-init opts a shared repo into outerkit"
+fresh
+W="$T/work"; git init -q "$W"
+OPT='{"extraKnownMarketplaces":{"outerkit":{"source":{"source":"github","repo":"KhubaibQaiser/outerkit"}}},"enabledPlugins":{"khubaib@outerkit":true}}'
+"$S" repo-init "$W" >/dev/null
+check "a fresh repo gets exactly the opt-in" '[ "$(jq -S . "$W/.claude/settings.json")" = "$(echo "$OPT" | jq -S .)" ]'
+cp "$W/.claude/settings.json" "$T/once.json"
+"$S" repo-init "$W" >/dev/null
+check "twice gives no diff" 'cmp -s "$T/once.json" "$W/.claude/settings.json"'
+check "--check passes after init" '"$S" repo-init --check "$W" >/dev/null'
+W2="$T/work2"; git init -q "$W2"; mkdir -p "$W2/.claude"
+echo '{"hooks":{"Stop":[]},"enabledPlugins":{"other@market":true}}' >"$W2/.claude/settings.json"
+out=$("$S" repo-init --check "$W2" 2>&1) && code=0 || code=$?
+check "--check fails on a repo without it, naming the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "setup repo-init"'
+"$S" repo-init "$W2" >/dev/null
+check "an existing file keeps its keys and gains the opt-in" 'jq -e ".hooks.Stop == [] and .enabledPlugins[\"other@market\"] == true and .enabledPlugins[\"khubaib@outerkit\"] == true" "$W2/.claude/settings.json" >/dev/null'
+W3="$T/work3"; git init -q "$W3"; mkdir -p "$W3/.claude"; printf '{ broken' >"$W3/.claude/settings.json"
+out=$("$S" repo-init "$W3" 2>&1) && code=0 || code=$?
+check "broken JSON: refused, file untouched" '[ "$code" -ne 0 ] && echo "$out" | grep -q "settings.json is not valid JSON" && [ "$(cat "$W3/.claude/settings.json")" = "{ broken" ]'
+mkdir -p "$T/plain"
+out=$("$S" repo-init "$T/plain" 2>&1) && code=0 || code=$?
+check "not a git repo: refused" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not a git repo"'
+
 echo "managed-install merges into an existing file"
 fresh
 mkdir -p "$M/managed-settings.d"
