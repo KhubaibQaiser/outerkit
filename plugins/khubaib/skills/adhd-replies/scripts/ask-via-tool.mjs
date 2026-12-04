@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// Stop hook: blocks a reply that asks Khubaib for input in plain text, so the ask goes through the
-// AskUserQuestion tool instead (khubaib:adhd-replies rule 5, his call on 2026-12-04).
-// It blocks every time it matches. Claude Code's own cap ends a turn after 8 stop-hook blocks in a row.
-// Each block also shows Khubaib a warning naming the rule and sentence that matched, so false
-// positives can be tuned in RULES below. If the hook itself fails, it warns and doesn't block.
+// Stop hook: sends back a reply that asks Khubaib for input in plain text, so the ask goes through
+// the AskUserQuestion tool instead (khubaib:adhd-replies rule 5; his calls on 2026-12-04).
+// - It sends the reply back every time it matches, as Stop hook feedback. Claude Code ends a turn
+//   after 8 stop-hook continuations in a row.
+// - It warns instead of sending back when the turn already asked through AskUserQuestion, or the run
+//   is headless (no question tool there).
+// - Every match shows Khubaib a warning naming the rule and sentence, so false positives can be tuned
+//   in RULES below. If the hook itself fails, it warns and lets the reply stand.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -11,39 +14,55 @@ const SELF = fileURLToPath(import.meta.url);
 
 // Verbs that open a yes/no proposal when a sentence starts with one and ends with "?": "Close #18?"
 const ACTION_VERBS =
-  'close|merge|ship|deploy|delete|remove|push|post|open|run|start|keep|drop|fix|apply|proceed|continue|go|try|trial|file|create|add|use|switch|move|rename|revert|retry|rerun|publish|install|update|upgrade|commit|park|resume|skip|accept|approve|name|split|wait';
+  'close|merge|ship|deploy|delete|remove|push|post|open|run|start|keep|drop|fix|apply|proceed|continue|go|try|trial|file|create|add|use|switch|move|rename|revert|retry|rerun|publish|install|update|upgrade|commit|park|resume|skip|accept|approve|name|split|wait|want';
 
-// Each rule: an id, a pattern, whether the sentence must end with "?", and whether it must match at
-// the start of the sentence (after a list marker and a "Label:" prefix are removed).
-const RULES = [
-  { id: 'modal-i-we', re: /\b(should|shall|can|may|could) (i|we)\b/i, question: true },
-  { id: 'do-you', re: /\b(do|would|will|did|are) you\b/i, question: true },
-  { id: 'want-me-to', re: /\bwant me to\b/i, question: false },
-  { id: 'is-that-ok', re: /\b(is|are) (that|this|it|these|those) (ok|okay|fine|alright|acceptable)\b|\bwith you\?$/i, question: true },
-  { id: 'sounds-good', re: /^(sounds?|looks?) (good|ok|okay|right|fine)\b/i, question: true, start: true },
-  { id: 'which', re: /^which\b/i, question: true, start: true },
-  { id: 'action-verb-question', re: new RegExp(`^(${ACTION_VERBS})\\b`, 'i'), question: true, start: true },
-  { id: 'or-not', re: /\bor (not|skip it|leave it|later)\?$/i, question: true },
-  {
-    id: 'your-call',
-    re: /(?<!\b(?:per|recorded|recording|following|from|with|as|by|on)\s+)\byour (call|decision|choice|pick)\b(?!\s+(?:was|were|is recorded))/i,
-    question: false,
-  },
-  { id: 'let-me-know', re: /\b(let me know|up to you|say the word|waiting (for|on) your|wait for your|on your (word|yes|go|ok))\b/i, question: false },
-  { id: 'tell-me', re: /\btell me (which|what|if|whether|how|when)\b/i, question: false },
-  { id: 'once-you', re: /\bonce you (pick|decide|choose|confirm|approve|say|reply|answer)\b/i, question: false },
-  { id: 'if-you-want', re: /\bif you(?:'d)? (want|like|prefer|agree|approve|say so)\b/i, question: false },
-  { id: 'imperative-ask', re: /^(please )?(pick|choose|confirm|approve|decide)\b/i, question: false, start: true },
-  // "This needs your approval before I push" asks; "which needs your approval per item" describes a process.
-  { id: 'needs-your', re: /\b(i need|needs?) your (input|ok|okay|approval|decision|call|yes|word|answer|go-ahead)\b.*\b(before|to|so)\b|\bi need your\b/i, question: false },
-  { id: 'should-start', re: /^(should|shall)\b/i, question: true, start: true },
-  { id: 'for-you', re: /\b(decision|decisions|question|questions) for you\b/i, question: false },
+// Question rules apply to a sentence that ends with "?" and isn't answered by the next sentence.
+// `start` rules match the sentence after a list marker and a "Label:" prefix are removed.
+const QUESTION_RULES = [
+  { id: 'modal-i-we', re: /\b(should|shall|can|may|could) (i|we)\b/i },
+  { id: 'should-start', re: /^(should|shall)\b/i, start: true },
+  { id: 'do-you', re: /\b(do|would|will|did|are) you\b/i },
+  { id: 'want-me-to', re: /\bwant me to\b/i },
+  { id: 'is-that-ok', re: /\b(is|are|does) (that|this|it|these|those) (ok|okay|fine|alright|acceptable|right|correct|work|sound|look)\b/i },
+  { id: 'for-you', re: /\b(for|with|to) you$/i },
+  { id: 'sounds-good', re: /^(sounds?|looks?) (good|ok|okay|right|fine)\b/i, start: true },
+  { id: 'short-ask', re: /^(thoughts|ok|okay|ready|good to go|any (preferences?|objections?|thoughts?|questions?|concerns?)|anything else)\b/i, start: true },
+  { id: 'which', re: /^which\b/i, start: true },
+  { id: 'action-verb-question', re: new RegExp(`^(${ACTION_VERBS})\\b`, 'i'), start: true },
+  { id: 'short-choice', re: /^\S+(?: \S+){0,3} or \S+(?: \S+){0,3}$/i, start: true },
+  { id: 'or-not', re: /\bor (not|skip it|leave it|later)$/i },
 ];
 
-/** The reply's own prose lines: no fenced code, blockquotes (quoted words) or table rows. */
-function proseLines(text) {
-  const lines = [];
+// Statement rules apply to any sentence, so they are narrow: each excludes the reporting forms the review found.
+const STATEMENT_RULES = [
+  { id: 'your-call', re: /(?<!\b(?:per|recorded|recording|following|from|with|as|by|on|made|gave|took)\s+)\byour (call|decision|choice|pick)\b(?!\s+(?:of|to|on|in|was|were|stands|is|has|had|from)\b)/i },
+  { id: 'let-me-know', re: /\b(let me know|up to you|say the word|say so)\b/i },
+  { id: 'waiting-for-you', re: /\bwait(?:ing)? (?:for|on) (?:you\b|your (?:pick|answer|call|go|decision|reply|word|ok|okay)\b)/i },
+  { id: 'when-you-are', re: /\bwhen you(?:'re| are)\b/i },
+  { id: 'tell-me', re: /\btell me (which|what|if|whether|how|when)\b/i },
+  { id: 'once-you', re: /\bonce you (pick|decide|choose|confirm|approve|say|reply|answer)\b/i },
+  { id: 'offer-if-you-want', re: /\b(i can|i'll|i could|i will|happy to)\b.*\bif you(?:'d)? (want|like|prefer|agree)\b|\bif you(?:'d)? (want|like|prefer|agree)\b.*\b(i can|i'll|i could|i will)\b/i },
+  { id: 'imperative-ask', re: /^(please )?(pick|choose|confirm|approve|decide)\b/i, start: true },
+  { id: 'needs-your', re: /^(this|that|it) needs your (input|ok|okay|approval|decision|call|yes|word|answer|go-ahead)\b|\bi need your\b/i, start: true },
+  { id: 'for-you-statement', re: /\b(decision|decisions|question|questions) for you\b(?!\s+(?:is|are|was|were) (?:recorded|listed|open|in)\b)/i },
+];
+
+// A label that introduces someone else's words: "The reviewer wrote:", "Error:", "Q:".
+const REPORTED_LABEL = /\b(wrote|said|says|asks|asked|reads|prints|printed|shows|error|warning|output|message|q)$/i;
+// A sentence about an ask already made through the tool.
+const ASK_ALREADY_MADE = /\b(askuserquestion|question tool|the dialog|asked (?:above|you|through|via|in))\b/i;
+// The next sentence keeps a question open when it gives my recommendation or asks again.
+const RECOMMENDATION = /^(i(?:'d| (?:recommend|suggest|lean|would))|my (pick|recommendation|vote)|recommended|recommendation)\b/i;
+
+/** The reply's own prose, as paragraphs of lines: no fenced code, blockquotes or table rows. */
+function paragraphs(text) {
+  const out = [];
+  let current = [];
   let fence = null;
+  const flush = () => {
+    if (current.length) out.push(current);
+    current = [];
+  };
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     const marker = line.match(/^(`{3,}|~{3,})/);
@@ -55,18 +74,19 @@ function proseLines(text) {
       fence = marker[1][0];
       continue;
     }
-    if (!line || line.startsWith('>') || (line.startsWith('|') && line.endsWith('|'))) continue;
-    lines.push(line);
+    if (!line) flush();
+    else if (!line.startsWith('>') && !(line.startsWith('|') && line.endsWith('|'))) current.push(line);
   }
-  return lines;
+  flush();
+  return out;
 }
 
 /** Drop what isn't the reply's own words (code spans, links, quoted text) and markdown markers. */
 function clean(line) {
   return line
-    .replace(/(`+)[^`]*?\1/g, ' ')
-    .replace(/!?\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/"[^"\n]*"|“[^”\n]*”/g, ' ')
+    .replace(/(`+)[^`\n]{0,500}?\1/g, ' ')
+    .replace(/!?\[[^\]\n]{0,300}\]\([^)\n]{0,500}\)/g, ' ')
+    .replace(/"[^"\n]*"|“[^”\n]*”|(?<!\w)'[^'\n]*\s[^'\n]*\s[^'\n]*'(?!\w)/g, ' ') // single quotes only around 3+ words, so "don't" and "spec's" stay
     .replace(/\*\*|__/g, '')
     .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
     .replace(/^#{1,6}\s+/, '')
@@ -74,33 +94,78 @@ function clean(line) {
     .trim();
 }
 
+/** A sentence without wrapping emphasis or brackets, so "(Should I merge it?)" ends in "?". */
+const unwrap = (s) => s.replace(/^[(*_[]+/, '').replace(/[)*_\]]+$/, '').trim();
+
 /** The first sentence that asks for input, with the rule that matched it, or null. */
 export function findPlainAsk(text) {
-  for (const line of proseLines(text)) {
-    for (const sentence of clean(line).split(/(?<=[.?!])\s+(?=\S)/)) {
-      const s = sentence.trim();
-      if (!s) continue;
-      const body = s.replace(/^[^:?]{1,40}:\s+/, ''); // "Decision: close #18?" starts at "close"
-      for (const rule of RULES) {
-        if (rule.question && !s.endsWith('?')) continue;
-        if (rule.start ? rule.re.test(body) : rule.re.test(s)) return { rule: rule.id, sentence: s };
+  const paras = paragraphs(text);
+  for (let p = 0; p < paras.length; p += 1) {
+    const sentences = paras[p].flatMap((line) => clean(line).split(/(?<=[.?!][)*_\]]*)\s+(?=\S)/)).map(unwrap).filter(Boolean);
+    for (let i = 0; i < sentences.length; i += 1) {
+      const s = sentences[i];
+      const label = s.match(/^([^:?]{1,40}):\s+/);
+      if ((label && REPORTED_LABEL.test(label[1].trim())) || ASK_ALREADY_MADE.test(s)) continue;
+      const question = s.endsWith('?');
+      // Rules see the sentence without its "?", so `$` anchors mean the end of the words.
+      const full = question ? s.slice(0, -1) : s;
+      const body = label ? full.slice(label[0].length) : full;
+      const test = (rule) => (rule.start ? rule.re.test(body) : rule.re.test(full));
+      if (question) {
+        const next = sentences[i + 1];
+        const answered = next !== undefined && !next.endsWith('?') && !RECOMMENDATION.test(next);
+        const rule = answered ? null : QUESTION_RULES.find(test) ?? STATEMENT_RULES.find(test);
+        if (rule) return { rule: rule.id, sentence: s };
+      } else {
+        const rule = STATEMENT_RULES.find(test);
+        if (rule) return { rule: rule.id, sentence: s };
       }
     }
   }
   return null;
 }
 
-/** The hook's JSON output for a Stop input, or null to allow the stop silently. */
-export function check(input) {
+/** Whether the current turn (after the last prompt Khubaib typed) already called AskUserQuestion. */
+function askedThisTurn(transcriptPath) {
+  const entries = readFileSync(transcriptPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const { type, message, isMeta } = entries[i];
+    const content = message?.content;
+    if (type === 'assistant' && Array.isArray(content) && content.some((c) => c.type === 'tool_use' && c.name === 'AskUserQuestion')) return true;
+    const typedPrompt = type === 'user' && !isMeta && (typeof content === 'string' || (Array.isArray(content) && !content.some((c) => c.type === 'tool_result')));
+    if (typedPrompt) return false;
+  }
+  return false;
+}
+
+/** The hook's JSON output for a Stop input, or null to let the reply stand silently. */
+export function check(input, env = process.env) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('Stop input is not an object');
   if (typeof input.last_assistant_message !== 'string') throw new Error('Stop input has no last_assistant_message string');
-  const again = input.stop_hook_active === true;
   const hit = findPlainAsk(input.last_assistant_message);
   if (!hit) return null;
+  const matched = `rule "${hit.rule}" matched "${hit.sentence}"`;
+  const tune = `If that is not a request for your input, it is a false positive: tune the rules in ${SELF}.`;
+  if ((env.CLAUDE_CODE_ENTRYPOINT ?? '').startsWith('sdk')) {
+    return { systemMessage: `ask-via-tool guard: ${matched}, but this is a headless run with no question tool, so the reply stands. ${tune}` };
+  }
+  let transcriptNote = '';
+  if (typeof input.transcript_path === 'string' && input.transcript_path) {
+    try {
+      if (askedThisTurn(input.transcript_path)) {
+        return { systemMessage: `ask-via-tool guard: ${matched}, but this turn already asked through AskUserQuestion, so the reply stands. ${tune}` };
+      }
+    } catch (err) {
+      transcriptNote = ` It could not read the transcript to see whether this turn already asked (${err.message}).`;
+    }
+  }
+  const again = input.stop_hook_active === true;
   return {
-    decision: 'block',
-    reason: `This reply asks Khubaib for input in plain text: "${hit.sentence}". Ask through the AskUserQuestion tool instead: one question per decision, your recommendation first and marked "(Recommended)", two to four options. He gets a free-text field with it. Then end the reply without the plain-text question.`,
-    systemMessage: `ask-via-tool guard ${again ? 'blocked again (a repeat block in this turn)' : 'blocked'} a reply: rule "${hit.rule}" matched "${hit.sentence}". If that is not a request for your input, it is a false positive: tune RULES in ${SELF}.`,
+    hookSpecificOutput: {
+      hookEventName: 'Stop',
+      additionalContext: `This reply asks Khubaib for input in plain text: "${hit.sentence}". Ask through the AskUserQuestion tool instead: one question per decision, your recommendation first and marked "(Recommended)", two to four options. He gets a free-text field with it. Then end the reply without the plain-text question.`,
+    },
+    systemMessage: `ask-via-tool guard sent back${again ? ' again (a repeat in this turn)' : ''} a reply: ${matched}.${transcriptNote} ${tune}`,
   };
 }
 
@@ -109,7 +174,7 @@ function main() {
   try {
     out = check(JSON.parse(readFileSync(0, 'utf8')));
   } catch (err) {
-    // A broken check must not trap the agent, but the gap must be visible: warn and allow the stop.
+    // A broken check must not trap the agent, but the gap must be visible: warn and let the reply stand.
     out = { systemMessage: `ask-via-tool guard failed, so this reply was not checked: ${err.message}` };
   }
   if (out) process.stdout.write(JSON.stringify(out));

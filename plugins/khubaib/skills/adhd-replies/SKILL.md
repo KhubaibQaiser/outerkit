@@ -51,9 +51,12 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
    - The reply around it reports; it doesn't repeat the question in prose. Don't end a reply with a
      plain-text question, "your call", "let me know" or "if you want, I can…".
    - A Stop hook checks this (`scripts/ask-via-tool.mjs`). If the reply asks for input in plain text,
-     it blocks, every time, and shows him a warning naming the rule and the sentence that matched, so
-     a false positive can be tuned in its `RULES`. Claude Code ends a turn after 8 stop-hook blocks in
-     a row. If the hook itself fails, it warns and doesn't block.
+     it sends the reply back as Stop hook feedback, every time, and shows him a warning naming the rule
+     and the sentence that matched, so a false positive can be tuned in its rules. Claude Code ends a
+     turn after 8 stop-hook continuations in a row.
+   - It only warns, and lets the reply stand, when the turn already asked through `AskUserQuestion`
+     (read from the transcript) or the run is headless (`CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, as
+     `claude -p` sets), because there is no question tool there. If the hook itself fails, it warns too.
 6. Words: small word over big word. No filler, no praise, no restating the question. Short
    sentences. Keep full grammar.
 
@@ -80,10 +83,13 @@ not a reason to hide them. They go in the summary lines.
 ## Known limits
 
 - The ask check reads the reply's own prose. It skips fenced code, code spans, blockquotes, table
-  rows, link text and text in double quotes, so an ask hidden in one of those isn't caught. A
-  rhetorical question it can't tell apart from a real one may be flagged. That is what the warning is for.
-- It can't tell whether `AskUserQuestion` is available, so in a headless run (`claude -p`, a scheduled
-  task) a reply that asks in plain text is blocked until the 8-block cap ends the turn.
+  rows, link text, double-quoted text and single-quoted text of three words or more, so an ask hidden
+  in one of those isn't caught. A question answered by the next sentence ("Is it ready? Not yet.") is
+  read as rhetorical, unless the next sentence gives a recommendation ("I recommend…").
+- A sentence after a label like "The reviewer wrote:" or "Error:" is read as someone else's words.
+- Headless is detected from `CLAUDE_CODE_ENTRYPOINT`, which the hooks reference doesn't document. A
+  `claude -p` started from inside another session inherits that session's value, so it isn't seen as
+  headless.
 
 - Prose inside a fenced block is not counted.
 - Short table rows and headings are not counted.
