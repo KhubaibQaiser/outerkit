@@ -816,6 +816,24 @@ test('a new barrel index in an app folder is a violation, a package entry is not
   });
   assert.equal(barrel(pkg, 'packages/ui/src/index.ts').length, 0, 'a package main entry is an import path, not a barrel');
   assert.equal(barrel(pkg, 'packages/kit/index.ts').length, 0, 'an exports entry too');
+  const built = tempRepo({
+    'package.json': REACT_PKG,
+    'a/package.json': JSON.stringify({ main: 'dist/index.js', types: 'dist/index.d.ts' }),
+    'a/src/index.ts': "export * from './x';\n",
+    'b/package.json': JSON.stringify({ main: './src' }),
+    'b/src/index.ts': "export * from './x';\n",
+    'c/package.json': JSON.stringify({ main: './src/index' }),
+    'c/src/index.ts': "export * from './x';\n",
+    'd/package.json': JSON.stringify({ exports: { './*': './src/*/index.ts' } }),
+    'd/src/button/index.ts': "export * from './button';\n",
+    'e/package.json': JSON.stringify({ main: 'dist/index.js' }),
+    'e/src/card/index.ts': "export * from './card';\n",
+  });
+  assert.equal(barrel(built, 'a/src/index.ts').length, 0, 'main in dist/ maps to the src/ entry');
+  assert.equal(barrel(built, 'b/src/index.ts').length, 0, 'main naming a folder means its index');
+  assert.equal(barrel(built, 'c/src/index.ts').length, 0, 'main without an extension');
+  assert.equal(barrel(built, 'd/src/button/index.ts').length, 0, 'a wildcard export');
+  assert.equal(barrel(built, 'e/src/card/index.ts').length, 1, 'a nested barrel in that package is still a barrel');
   const old = "export { Card } from './card';\n";
   assert.deepEqual(newViolations('src/card/index.ts', old, `${old}export { B } from './b';\n`).filter((v) => v.rule === 'barrel-index'), [], 'an existing barrel stays editable');
 });

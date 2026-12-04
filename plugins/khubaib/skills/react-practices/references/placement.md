@@ -59,8 +59,7 @@ from an import what it pulls in. Import from the defining file instead.
 - Don't add an `index.ts`, `index.tsx`, `index.js` or `index.jsx` that re-exports a folder. The guard
   blocks a new one. To remove an existing barrel, rewrite its importers to direct imports, then
   delete it.
-- The exception is a package's public entry, the file its `package.json` names in `main`, `module`,
-  `types` or `exports`. That file is the package's import path, and the guard lets it pass.
+- The exception is a package's public entry: the file its `package.json` names in `main`, `module`, `types`, `typings`, `browser` or `exports` (an entry in `dist/`, `lib/` or `build/` maps to `src/`, a folder means its index, and a `*` wildcard matches). That file is the package's import path, and the guard lets it pass.
 - A file loaded with `dynamic()`, `React.lazy` or `import()` is imported only by its loader, so it
   stays out of the eager graph.
 - Skeletons, fallbacks and layout constants that a `loading` or error screen imports stay single

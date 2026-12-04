@@ -160,6 +160,25 @@ export function findComponentHookViolations(text) {
 }
 
 /** Every violation in one file's text, with its line. A .ts file can't hold JSX, so it has no components. */
+const stripExt = (p) => p.replace(/(\.d)?\.[cm]?[jt]sx?$/, '');
+
+/**
+ * Whether a package.json entry names `abs`. An entry may point at the build output (`dist/index.js`
+ * for `src/index.ts`), at a folder (its index), leave out the extension, or hold a `*` wildcard.
+ */
+function entryMatches(dir, entry, abs) {
+  const target = stripExt(abs);
+  let path = stripExt(resolve(dir, entry));
+  const rel = relative(dir, path).split(sep);
+  if (['dist', 'lib', 'build', 'out', 'esm', 'cjs'].includes(rel[0])) path = join(dir, 'src', ...rel.slice(1));
+  const candidates = [path, join(path, 'index')];
+  if (path.includes('*')) {
+    const pattern = new RegExp(`^${path.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')}$`);
+    return pattern.test(target) || pattern.test(join(target, '..'));
+  }
+  return candidates.includes(target);
+}
+
 /**
  * Whether `abs` is the public entry of its nearest package: the file its package.json names in
  * main, module, types, typings, browser or exports. Stops at the first package.json above the file.
@@ -180,7 +199,7 @@ export function isPackageEntry(abs) {
         else if (v && typeof v === 'object') Object.values(v).forEach(collect);
       };
       [pkg.main, pkg.module, pkg.types, pkg.typings, pkg.browser, pkg.exports].forEach(collect);
-      return entries.some((e) => resolve(dir, e) === abs);
+      return entries.some((e) => entryMatches(dir, e, abs));
     }
     if (existsSync(join(dir, '.git')) || dirname(dir) === dir) return false;
   }
