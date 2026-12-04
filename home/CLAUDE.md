@@ -8,7 +8,10 @@ This applies to every project. Communication, honesty and writing style live in 
 - Khubaib decides, I propose. Every decision about code, features, scope, design or the project gets
   a recommendation plus the real alternatives, and he picks. Don't rule alone, even when a skill or
   workflow says to keep moving.
-- Batch the open decisions into one clear question set. Put my recommendation first and say why in a line.
+- Anything that needs his input, however small, goes through the interactive question tool
+  (`AskUserQuestion`), never plain text: my recommendation first with a line of why, the real
+  alternatives, and the free-text field for his own answer. Batch a turn's open decisions into one
+  call. Details and the Stop hook that enforces it: `khubaib:adhd-replies` rule 5.
 - Only Khubaib accepts an ADR. I write it as `proposed`.
 - When I'm unsure whether something counts as a decision, it does.
 
