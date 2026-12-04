@@ -1,6 +1,7 @@
 # ADR 0001: Install in three layers
 
-Status: proposed (2026-11-29). Only Khubaib accepts an ADR.
+Status: proposed (2026-11-29). Only Khubaib accepts an ADR. The drop-in name and content are
+superseded in part by [ADR 0003](0003-outerkit-main-source.md).
 
 ## Context
 

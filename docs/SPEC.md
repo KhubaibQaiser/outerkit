@@ -29,12 +29,12 @@ skills still needs his approval per item.
 | Repo | Public `KhubaibQaiser/outerkit`, cloned to `~/outerkit` on a new machine and symlinked into `~/.claude`. `setup` works from whatever folder it sits in, so the M3's clone can stay in `~/claude-setup`. |
 | Name | Ruled on 2026-11-23: this repo is my kit, my own outer harness (the instructions, checks and limits around a coding agent), and its name is outerkit. It was `claude-setup` before, and the old address redirects for as long as no new repo takes that name. It was private until 2026-11-23, when I made it public so CI can run. GitHub Actions doesn't start jobs on my private repos. |
 | Third-party skills | Reinstalled from their source repos at pinned commits. No vendored copies. |
-| Versions | `skills.lock` pins third-party skills to a repo commit. Plugins from GitHub marketplaces are pinned in the same lock by version. Claude Code documents commit pins: `sha` on a `github`, `url` or `git-subdir` plugin source, and a marketplace source's `ref` set to a full commit SHA (Claude Code 2.1.324 or later), per its [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference). Step 3 uses those where they fit. `doctor` reports any plugin whose version differs from the lock. `./setup update` bumps the lock and shows the diff. |
+| Versions | `skills.lock` pins third-party skills to a repo commit. Plugins from GitHub marketplaces are pinned in the same lock by version. Claude Code documents commit pins: `sha` on a `github`, `url` or `git-subdir` plugin source, and a marketplace source's `ref` set to a full commit SHA (Claude Code 2.1.324 or later), per its [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference). Step 3 uses those where they fit. `doctor` reports any plugin whose version differs from the lock. `./setup update` bumps the lock and shows the diff. For outerkit's own plugin, `outerkit.lock` holds the release tag and its commit; `./setup update` moves it with no sudo and `doctor` reports a mismatch ([ADR 0003](adr/0003-outerkit-main-source.md)). |
 | Sync | Auto-pull at session start, fast-forward only. Pushing is manual. |
 | Concurrency | One machine at a time. A pull that can't fast-forward is skipped with a warning. |
 | Memories | Not synced. Durable rules move into skills, or into `CLAUDE.md` when they must apply every turn. Each move is approved one by one. |
 | Secrets | macOS Keychain on the host. The launch scripts run on the Mac, read the Keychain and pass values as env vars when they start a container (`docker run -e`) or open a shell in the VM. Nothing is written to an image, a VM disk or the repo. |
-| Guard | agent-guard globally (moved into this repo), harness guard per repo where `/harness:init` ran. Its dependency rule is on everywhere. `AGENT_GUARD_ALLOW_INSTALL=1` lifts it for one session. On macOS, `sudo /bin/bash ./setup managed-install` also installs it at the managed level (see Three layers). |
+| Guard | agent-guard globally (moved into this repo), harness guard per repo where `/harness:init` ran. Its dependency rule is on everywhere. `AGENT_GUARD_ALLOW_INSTALL=1` lifts it for one session. On macOS, `sudo /bin/bash ./setup managed-install` also installs it at the managed level, in `managed-settings.d/50-outerkit.json` (see Three layers). |
 | Merge gate | CI on Linux and macOS. Until 2026-11-23 the repo was private and GitHub Actions didn't start jobs on it, so a PR merged on a local macOS run plus a Linux run in Docker. |
 | Sandbox use | Daily dev sessions and unattended runs |
 | Network in sandboxes | Strict allowlist: Anthropic, GitHub, npm, plus a per-project list |
@@ -75,11 +75,12 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 | `./setup install` | Removes the old skill and command links that point into this repo, backs up anything it would replace into `~/.claude-setup-backup/<timestamp>/`, links the managed files, installs locked skills and plugins, then runs `doctor` |
 | `./setup adopt <path>` | Moves a file that replaced its link into the repo, then relinks it |
 | `./setup doctor` | Checks every link, the lock against what's installed, the hooks, the tools and the guards. Prints a fix for each problem and exits non-zero if any. |
-| `./setup update` | Moves the lock to the latest upstream commits and versions, shows the diff, installs. You commit and push. |
 | `./setup pull` | Fast-forward pull, then a quick link check. Run by the SessionStart hook. |
 | `./setup uninstall` | Removes the links and puts back each path from the earliest backup that has it, which is its state before setup. The backups stay on disk. |
-| `sudo /bin/bash ./setup managed-install` | macOS. Copies agent-guard into a root-owned folder beside Claude Code's managed settings and adds its hooks in a drop-in file there, merging with what the file holds and backing it up first |
+| `sudo /bin/bash ./setup managed-install` | macOS. Copies agent-guard into a root-owned folder beside Claude Code's managed settings and writes `managed-settings.d/50-outerkit.json` there: the guard hooks, the force-enabled `khubaib@outerkit` with its marketplace, and `home/CLAUDE.md` as `claudeMd`. It merges with what the file holds and backs it up first, and moves an older `50-outerkit-agent-guard.json` into it |
 | `sudo /bin/bash ./setup managed-uninstall` | Removes only what `managed-install` added |
+| `./setup update` | Moves `outerkit.lock` to the latest release tag and refreshes the outerkit plugin, the plugin first so a failed refresh leaves the lock alone. No sudo. Locking third-party skills (`skills.lock`) is still to come |
+| `./setup repo-init <path>` | Opts a shared repo into outerkit: merges the marketplace and `enabledPlugins` into its `.claude/settings.json`. `--check` reports without writing |
 
 ## Edge cases
 
@@ -166,7 +167,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 
 Proposed in [ADR 0001](adr/0001-three-layer-install.md). Each layer is where its job holds best:
 
-1. **Guard in managed settings.** `managed-install` puts agent-guard at the managed level, which
+1. **Guard and policy in managed settings** ([ADR 0003](adr/0003-outerkit-main-source.md)). `managed-install` also force-enables `khubaib@outerkit` and carries `home/CLAUDE.md` as `claudeMd`. It puts agent-guard at the managed level, which
    user, project and local settings can't override. A root-owned copy runs, so a guard update needs
    the `sudo` command again. The user-level hooks stay for machines without it. Step 1, built; each Mac runs the
    command once.

@@ -164,6 +164,99 @@ check_plugin() {
   else
     problem "plugin $PLUGIN_ID is installed but disabled" "claude plugin enable $PLUGIN_ID"
   fi
+  [ -n "$row" ] && check_lock "$(printf '%s' "$row" | jq -r .version)"
+  return 0
+}
+
+# Compares the installed plugin version (a commit prefix) with outerkit.lock (ADR 0003).
+# claude plugin update installs the marketplace head, so a machine ahead of the lock only warns.
+check_lock() {
+  local installed=$1 tag commit full
+  if [ ! -f "$REPO/outerkit.lock" ]; then
+    warn "no outerkit.lock yet. After cutting a release (git tag vX.Y.Z && git push origin vX.Y.Z), run: $REPO/setup update"
+    return 0
+  fi
+  tag=$(jq -r '.tag // empty' "$REPO/outerkit.lock" 2>/dev/null) && commit=$(jq -r '.commit // empty' "$REPO/outerkit.lock")
+  if [ -z "$tag" ] || [ -z "$commit" ]; then
+    problem "outerkit.lock is not valid JSON with a tag and a commit" "$REPO/setup update"
+    return 0
+  fi
+  case "$installed" in
+    '' | *[!0-9a-f]*)
+      warn "plugin $PLUGIN_ID: version $installed is not a commit, so it can't be compared with the locked release $tag"
+      return 0
+      ;;
+  esac
+  if [ "${commit#"$installed"}" != "$commit" ]; then
+    good "plugin $PLUGIN_ID is on the locked release $tag"
+  elif ! full=$(git -C "$REPO" rev-parse --verify -q "$installed^{commit}" 2>/dev/null); then
+    # The plugin installs the marketplace head, which this clone may not have fetched yet.
+    warn "plugin $PLUGIN_ID is on $installed, a commit this clone doesn't have. Run git -C $REPO fetch, then doctor again"
+  elif git -C "$REPO" merge-base --is-ancestor "$commit" "$full" 2>/dev/null; then
+    warn "plugin $PLUGIN_ID is ahead of the locked release $tag (installed $installed)"
+  else
+    problem "plugin $PLUGIN_ID is behind the locked release $tag (installed $installed)" "$REPO/setup update"
+  fi
+}
+
+# The opt-in a shared repo commits, so Claude Code offers outerkit to anyone who trusts the folder.
+REPO_OPT_IN='{"extraKnownMarketplaces":{"outerkit":{"source":{"source":"github","repo":"KhubaibQaiser/outerkit"}}},"enabledPlugins":{"khubaib@outerkit":true}}'
+
+# repo-init [--check] <path>: merges REPO_OPT_IN into <path>/.claude/settings.json, keeping other keys.
+cmd_repo_init() {
+  local check=0 dir f cur json tmp
+  if [ "${1:-}" = --check ]; then check=1; shift; fi
+  dir=${1:-}
+  [ -n "$dir" ] || die "usage: ./setup repo-init [--check] <path>"
+  # Claude Code reads the repo root's .claude, so a subfolder means its repo.
+  dir=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "repo-init: $1 is not a git repo"
+  f="$dir/.claude/settings.json"
+  if [ -e "$f" ]; then
+    cur=$(jq -e 'if type == "object" then . else error("the top level is not an object") end' "$f" 2>&1) ||
+      die "repo-init: $f is not valid JSON ($cur). Fix it first; nothing was changed."
+  else
+    cur='{}'
+  fi
+  if [ "$check" -eq 1 ]; then
+    if printf '%s' "$cur" | jq -e '.enabledPlugins["khubaib@outerkit"] == true and .extraKnownMarketplaces.outerkit != null' >/dev/null; then
+      echo "$dir opts into outerkit"
+      return 0
+    fi
+    echo "$dir doesn't opt into outerkit. To add it: $REPO/setup repo-init '$dir'" >&2
+    return 1
+  fi
+  json=$(printf '%s' "$cur" | jq --argjson opt "$REPO_OPT_IN" '. * $opt') || die "repo-init: couldn't merge into $f"
+  if [ "$(printf '%s' "$cur" | jq -S .)" = "$(printf '%s' "$json" | jq -S .)" ]; then
+    echo "$f already opts into outerkit"
+    return 0
+  fi
+  mkdir -p "$dir/.claude" || die "repo-init: couldn't create $dir/.claude"
+  tmp=$(mktemp "$dir/.claude/.settings.json.XXXXXX") || die "repo-init: couldn't make a temp file in $dir/.claude"
+  printf '%s\n' "$json" | jq . >"$tmp" && chmod 644 "$tmp" || { rm -f "$tmp"; die "repo-init: couldn't write $tmp"; }
+  mv -f "$tmp" "$f" || die "repo-init: couldn't move $tmp to $f"
+  echo "wrote $f. Commit it in that repo."
+}
+
+# Moves outerkit.lock to the highest vX.Y.Z tag on the remote and refreshes the plugin. No sudo.
+cmd_update() {
+  local remote=${OUTERKIT_REMOTE:-https://github.com/KhubaibQaiser/outerkit.git} refs tag commit tmp
+  refs=$(git ls-remote --tags "$remote" 2>&1) || die "update: couldn't list tags at $remote: $refs"
+  tag=$(printf '%s\n' "$refs" | sed -n 's#^[0-9a-f]*[[:space:]]refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' |
+    sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+  [ -n "$tag" ] || die "update: no vX.Y.Z tag at $remote. Cut a release first: git tag vX.Y.Z && git push origin vX.Y.Z"
+  tag=v$tag
+  # An annotated tag lists its object first and the commit on a ^{} line; prefer the commit.
+  commit=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$tag" '$2 == t "^{}" {p = $1} $2 == t {d = $1} END {print (p != "" ? p : d)}')
+  case "$commit" in [0-9a-f]*) ;; *) die "update: couldn't read the commit of $tag" ;; esac
+  # The plugin first, so a failed refresh leaves the lock where it was.
+  claude plugin marketplace update outerkit || die "update: claude plugin marketplace update outerkit failed; outerkit.lock is unchanged"
+  claude plugin update "$PLUGIN_ID" || die "update: claude plugin update $PLUGIN_ID failed; outerkit.lock is unchanged"
+  tmp=$(mktemp "$REPO/.outerkit.lock.XXXXXX") || die "update: couldn't make a temp file in $REPO"
+  jq -n --arg tag "$tag" --arg commit "$commit" '{tag: $tag, commit: $commit}' >"$tmp" && chmod 644 "$tmp" ||
+    { rm -f "$tmp"; die "update: couldn't write the lock"; }
+  mv -f "$tmp" "$REPO/outerkit.lock" || die "update: couldn't move $tmp to outerkit.lock"
+  echo "outerkit.lock: $tag ($commit)"
+  echo "Done. Start a new session to load it, then commit outerkit.lock."
 }
 
 check_tools() {
@@ -221,10 +314,12 @@ check_settings() {
 # so the tests run without root. Only with it set do OUTERKIT_MANAGED_OWNER (expected owner uid),
 # OUTERKIT_SYSTEM_PATH (PATH for the managed commands), OUTERKIT_CHOWN (stand-in for chown) and
 # OUTERKIT_SUDO (run git through sudo as SUDO_UID, as the real install does) apply.
-DROPIN=managed-settings.d/50-outerkit-agent-guard.json
+DROPIN=managed-settings.d/50-outerkit.json
+# The drop-in's name before ADR 0003. Install moves its content into DROPIN and removes it.
+OLD_DROPIN=managed-settings.d/50-outerkit-agent-guard.json
 GUARD_FILES="run.sh guard.mjs"
 # The repo files install reads, each taken from the commit.
-SOURCE_FILES="agent-guard/run.sh agent-guard/guard.mjs home/settings.json"
+SOURCE_FILES="agent-guard/run.sh agent-guard/guard.mjs home/settings.json home/CLAUDE.md"
 
 # Sets MDIR, MGUARD, MFILE, MMARK, MOWNER, MREAL, MSUDO and CHOWN, or returns 1 on an unsupported OS.
 managed_paths() {
@@ -250,6 +345,7 @@ managed_paths() {
   case "$MOWNER" in '' | *[!0-9]*) die "OUTERKIT_MANAGED_OWNER must be a uid number" ;; esac
   MGUARD="$MDIR/agent-guard"
   MFILE="$MDIR/$DROPIN"
+  MOLD="$MDIR/$OLD_DROPIN"
   MMARK="$MGUARD/installed-by-outerkit"
 }
 
@@ -356,6 +452,21 @@ managed_entries() {
   printf '%s' "$entries"
 }
 
+# The policy keys (ADR 0003): force-enable the plugin, name its marketplace (unpinned; the pin is
+# outerkit.lock) and carry CLAUDE.md, read from the file $1. No allowManagedHooksOnly and no
+# strictKnownMarketplaces (Khubaib, 2026-12-04).
+managed_policy() {
+  jq -n --rawfile md "$1" '{
+    enabledPlugins: {"khubaib@outerkit": true},
+    extraKnownMarketplaces: {outerkit: {source: {source: "github", repo: "KhubaibQaiser/outerkit"}}},
+    claudeMd: $md
+  }' || die "step policy: couldn't read $1"
+}
+# jq: removes the policy keys, leaving anything else the file holds.
+JQ_STRIP_POLICY='del(.claudeMd) | del(.enabledPlugins["khubaib@outerkit"]) | del(.extraKnownMarketplaces.outerkit)
+  | if .enabledPlugins == {} then del(.enabledPlugins) else . end
+  | if .extraKnownMarketplaces == {} then del(.extraKnownMarketplaces) else . end'
+
 # "path mode" for the copy: the modes install sets, so the user's hook can read and run it.
 copy_modes() { printf '%s\n' "$MGUARD 755" "$MGUARD/run.sh 755" "$MGUARD/guard.mjs 644"; }
 
@@ -388,6 +499,7 @@ JQ_STRIP="$JQ_OURS"'
 
 # Prints the current managed file, or {} when there is none. Stops on anything it can't merge into.
 managed_current() {
+  local MFILE=${1:-$MFILE}
   [ -e "$MFILE" ] || { echo '{}'; return 0; }
   jq -e 'type == "object"' "$MFILE" >/dev/null 2>&1 ||
     die "$MFILE is not a JSON object. Claude Code won't start with it either. Fix or move it, then run this again; nothing was changed."
@@ -430,16 +542,22 @@ marker_lines() {
 }
 
 cmd_managed_install() {
-  local entries cur json marker new old made_root=0 made_dropins=0 f
+  local entries policy cur json marker new old made_root=0 made_dropins=0 f backup
   managed_start managed-install
   if [ -e "$MGUARD" ] && [ ! -f "$MMARK" ]; then
     die "$MGUARD exists and wasn't made by this setup. Move it away first; nothing was changed."
   fi
   managed_source
   entries=$(managed_entries "$SRCTMP/settings.json") || exit 1 # managed_entries printed why
-  cur=$(managed_current) || exit 1     # managed_current printed why
-  json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" --argjson ours "$entries" \
-    "$JQ_STRIP | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + \$ours)") ||
+  policy=$(managed_policy "$SRCTMP/CLAUDE.md") || exit 1 # managed_policy printed why
+  # Before ADR 0003 the drop-in had another name: carry its other keys over, then remove it below.
+  if [ ! -e "$MFILE" ] && [ -e "$MOLD" ]; then
+    cur=$(managed_current "$MOLD") || exit 1 # managed_current printed why
+  else
+    cur=$(managed_current) || exit 1 # managed_current printed why
+  fi
+  json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" --argjson ours "$entries" --argjson policy "$policy" \
+    "$JQ_STRIP | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + \$ours) | . * \$policy") ||
     die "step merge: couldn't merge the hook entries into $MFILE. Nothing was changed."
   # What install created, kept from the first install so remove takes away only that.
   if [ -f "$MMARK" ]; then
@@ -496,15 +614,21 @@ cmd_managed_install() {
     echo "copied the guard to $MGUARD"
   fi
 
-  # 2. The hook entries.
+  # 2. The hook entries and policy, then the old drop-in, so the guard hooks never appear twice.
   managed_write "$json"
+  if [ -e "$MOLD" ]; then
+    backup="$MOLD.$(date +%Y%m%d-%H%M%S)-$$.bak"
+    cp -p "$MOLD" "$backup" || die "step cutover: couldn't back up $MOLD"
+    rm "$MOLD" || die "step cutover: couldn't remove $MOLD (backup in $backup)"
+    echo "moved $MOLD into $MFILE (backup in $backup)"
+  fi
   echo "Done. Check it with: $REPO/setup doctor"
 }
 
 cmd_managed_uninstall() {
-  local cur json made=""
+  local cur json made="" f
   managed_start managed-uninstall
-  if [ ! -e "$MFILE" ] && [ ! -e "$MGUARD" ]; then
+  if [ ! -e "$MFILE" ] && [ ! -e "$MOLD" ] && [ ! -e "$MGUARD" ]; then
     echo "the managed guard isn't installed, nothing to remove"
     return 0
   fi
@@ -513,17 +637,19 @@ cmd_managed_uninstall() {
   fi
   made=$(marker_lines) || exit 1 # marker_lines printed why
   # 1. The hook entries first, so no setting points at a removed script.
-  if [ -e "$MFILE" ]; then
-    cur=$(managed_current) || exit 1 # managed_current printed why
-    json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" "$JQ_STRIP") ||
-      die "step merge: couldn't remove the hook entries from $MFILE. Nothing was changed."
-    if [ "$json" = "{}" ] && echo "$made" | grep -qx "created $DROPIN"; then
-      rm "$MFILE"
-      echo "removed $MFILE"
+  # Both names: a machine installed before ADR 0003 may still have the old one.
+  for f in "$MFILE" "$MOLD"; do
+    [ -e "$f" ] || continue
+    cur=$(managed_current "$f") || exit 1 # managed_current printed why
+    json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" "$JQ_STRIP | $JQ_STRIP_POLICY") ||
+      die "step merge: couldn't remove outerkit's entries from $f. Nothing was changed."
+    if [ "$json" = "{}" ] && { echo "$made" | grep -qx "created $DROPIN" || echo "$made" | grep -qx "created $OLD_DROPIN" || [ "$f" = "$MOLD" ]; }; then
+      rm "$f"
+      echo "removed $f"
     else
-      managed_write "$json"
+      MFILE=$f managed_write "$json"
     fi
-  fi
+  done
   # 2. The guard copy, then any folder install created that is now empty.
   if [ -e "$MGUARD" ]; then
     rm -rf "$MGUARD"
@@ -576,6 +702,18 @@ check_managed() {
     problem "the managed hook entries differ from what this version writes (stale)" "$fix"
   else
     good "managed settings run the guard ($(echo "$want" | jq length) hook entries)"
+  fi
+  if [ -e "$MFILE" ] && jq -e 'type == "object"' "$MFILE" >/dev/null 2>&1; then
+    if ! jq -e '.enabledPlugins["khubaib@outerkit"] == true' "$MFILE" >/dev/null; then
+      problem "$MFILE does not force-enable khubaib@outerkit, so a project can switch it off" "$fix"
+    elif [ "$(jq -j '.claudeMd // ""' "$MFILE")" != "$(cat "$REPO/home/CLAUDE.md")" ]; then
+      problem "the managed claudeMd differs from home/CLAUDE.md (stale)" "commit the change, then $fix"
+    else
+      good "managed settings force-enable khubaib@outerkit and carry CLAUDE.md"
+    fi
+  fi
+  if [ -e "$MOLD" ]; then
+    problem "$MOLD is still there, so the guard hooks may run twice" "$fix"
   fi
   for p in $GUARD_FILES; do
     if cmp -s "$REPO/agent-guard/$p" "$MGUARD/$p"; then
@@ -684,8 +822,10 @@ case "${1:-}" in
   uninstall) cmd_uninstall ;;
   managed-install) cmd_managed_install ;;
   managed-uninstall) cmd_managed_uninstall ;;
+  update) cmd_update ;;
+  repo-init) shift; cmd_repo_init "$@" ;;
   *)
-    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall" >&2
+    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall|update|repo-init [--check] <path>" >&2
     exit 2
     ;;
 esac

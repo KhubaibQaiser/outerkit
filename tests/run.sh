@@ -25,7 +25,10 @@ stub_tools() {
   mkdir -p "$1"
   ln -sf "$JQ" "$1/jq"
   ln -sf "$GIT" "$1/git"
-  for t in gh rg gitleaks claude pnpm; do
+  # claude logs its arguments and, for plugin list, prints $PLUGIN_LIST when set.
+  printf '#!/bin/sh\necho "$*" >>"${CLAUDE_LOG:-/dev/null}"\nif [ "$1 $2" = "plugin list" ] && [ -n "${PLUGIN_LIST:-}" ]; then cat "$PLUGIN_LIST"; fi\nexit 0\n' >"$1/claude"
+  chmod +x "$1/claude"
+  for t in gh rg gitleaks pnpm; do
     printf '#!/bin/sh\nexit 0\n' >"$1/$t"
     chmod +x "$1/$t"
   done
@@ -55,7 +58,8 @@ fresh() {
   # The managed install goes to a temp folder, never the system one. The space matches macOS.
   export OUTERKIT_MANAGED_DIR="$T/system dir/ClaudeCode"
   M=$OUTERKIT_MANAGED_DIR
-  MF="$M/managed-settings.d/50-outerkit-agent-guard.json"
+  MF="$M/managed-settings.d/50-outerkit.json"
+  OLDMF="$M/managed-settings.d/50-outerkit-agent-guard.json"
 }
 commit_repo() { git -C "$REPO" -c user.name=test -c user.email=test@example.invalid commit -qam "test" --allow-empty; }
 ours() { jq '[.hooks.PreToolUse[]? | select(any(.hooks[]; .command | contains("agent-guard/run.sh")))] | length' "$MF"; }
@@ -222,6 +226,141 @@ out=$("$S" doctor 2>&1) && code=0 || code=$?
 check "doctor passes" '[ "$code" -eq 0 ]'
 check "doctor says how to install" 'echo "$out" | grep -q "warn not installed. To install: sudo .*setup managed-install"'
 
+echo "managed-install writes the outerkit policy"
+fresh
+printf '%s\n' 'Quote " backslash \\ accent é.' >>"$REPO/home/CLAUDE.md"
+commit_repo
+"$S" managed-install >/dev/null
+check "the drop-in is 50-outerkit.json" '[ -f "$MF" ]'
+check "it force-enables the plugin" 'jq -e ".enabledPlugins[\"khubaib@outerkit\"] == true" "$MF" >/dev/null'
+check "it names the marketplace, unpinned" 'jq -e ".extraKnownMarketplaces.outerkit.source == {\"source\":\"github\",\"repo\":\"KhubaibQaiser/outerkit\"}" "$MF" >/dev/null'
+check "claudeMd is home/CLAUDE.md byte for byte" '[ "$(jq -j .claudeMd "$MF")" = "$(cat "$REPO/home/CLAUDE.md")" ]'
+check "no hook lock and no marketplace lock" 'jq -e "(has(\"allowManagedHooksOnly\") or has(\"strictKnownMarketplaces\")) | not" "$MF" >/dev/null'
+"$S" managed-uninstall >/dev/null
+check "uninstall removes the drop-in" '[ ! -e "$MF" ]'
+
+echo "managed-install cuts over from the old drop-in name"
+fresh
+mkdir -p "$M/managed-settings.d"
+"$S" managed-install >/dev/null
+mv "$MF" "$OLDMF"
+jq '. + {"otherKey": 1} | del(.enabledPlugins, .extraKnownMarketplaces, .claudeMd)' "$OLDMF" >"$T/old.json" && cp "$T/old.json" "$OLDMF"
+"$S" managed-install >/dev/null
+check "the old file is gone" '[ ! -e "$OLDMF" ]'
+check "a backup of the old file exists" '[ -n "$(find "$M/managed-settings.d" -name "50-outerkit-agent-guard.json.*.bak")" ]'
+check "its other keys moved to the new file" 'jq -e ".otherKey == 1" "$MF" >/dev/null'
+check "the guard hooks appear once across the folder" '[ "$(cat "$M"/managed-settings.d/*.json | jq -s "[.[].hooks.PreToolUse[]? | select(any(.hooks[]; .command | contains(\"agent-guard/run.sh\")))] | length")" = 2 ]'
+mv "$MF" "$OLDMF"
+"$S" managed-uninstall >/dev/null
+check "uninstall cleans the old name too" '! jq -e ".enabledPlugins // .hooks // empty" "$OLDMF" >/dev/null 2>&1'
+
+echo "doctor checks the outerkit drop-in"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a fresh install passes" '[ "$code" -eq 0 ] && echo "$out" | grep -q "ok   managed settings force-enable khubaib@outerkit and carry CLAUDE.md"'
+jq '.enabledPlugins["khubaib@outerkit"] = false' "$MF" >"$T/x.json" && cp "$T/x.json" "$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a plugin not force-enabled fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "does not force-enable khubaib@outerkit"'
+"$S" managed-install >/dev/null
+echo "new line" >>"$REPO/home/CLAUDE.md"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a stale claudeMd fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "claudeMd differs from home/CLAUDE.md"'
+git -C "$REPO" checkout -q -- home/CLAUDE.md
+cp "$MF" "$OLDMF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "the old drop-in name fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "50-outerkit-agent-guard.json is still there"'
+rm "$OLDMF"
+printf '{ broken' >"$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "an unparsable drop-in fails with the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not valid settings JSON"'
+
+echo "update moves outerkit.lock to the latest release"
+fresh
+R="$T/remote.git"
+git clone -q --bare "$REPO" "$R"
+c1=$(git -C "$REPO" rev-parse HEAD)
+git -C "$REPO" tag v1.0.0 && commit_repo && git -C "$REPO" tag -a v1.10.0 -m r && commit_repo && git -C "$REPO" tag v1.2.0
+git -C "$REPO" push -q "$R" --tags
+c10=$(git -C "$REPO" rev-parse "v1.10.0^{commit}")
+export CLAUDE_LOG="$T/claude.log"
+OUTERKIT_REMOTE="$R" "$S" update >/dev/null
+check "the lock holds the highest version, not the last one sorted as text" '[ "$(jq -r .tag "$REPO/outerkit.lock")" = v1.10.0 ]'
+check "an annotated tag locks its commit, not the tag object" '[ "$(jq -r .commit "$REPO/outerkit.lock")" = "$c10" ]'
+check "it refreshes the marketplace, then the plugin" '[ "$(cat "$CLAUDE_LOG")" = "$(printf "plugin marketplace update outerkit\nplugin update khubaib@outerkit")" ]'
+cp "$REPO/outerkit.lock" "$T/lock.before"
+E="$T/empty.git"; git init -q --bare "$E"
+out=$(OUTERKIT_REMOTE="$E" "$S" update 2>&1) && code=0 || code=$?
+check "no tags: non-zero, says so, lock untouched" '[ "$code" -ne 0 ] && echo "$out" | grep -q "no vX.Y.Z tag" && cmp -s "$T/lock.before" "$REPO/outerkit.lock"'
+out=$(OUTERKIT_REMOTE="$T/missing.git" "$S" update 2>&1) && code=0 || code=$?
+check "unreachable remote: non-zero, lock untouched" '[ "$code" -ne 0 ] && echo "$out" | grep -q "couldn.t list tags" && cmp -s "$T/lock.before" "$REPO/outerkit.lock"'
+unset CLAUDE_LOG
+
+echo "doctor compares the installed plugin with outerkit.lock"
+row() { printf '[{"id":"khubaib@outerkit","version":"%s","scope":"user","enabled":true}]' "$(echo "$1" | cut -c1-12)" >"$T/list.json"; }
+export PLUGIN_LIST="$T/list.json"
+row "$c10"
+out=$("$S" doctor 2>&1) || true
+check "on the lock: ok" 'echo "$out" | grep -q "ok   plugin khubaib@outerkit is on the locked release v1.10.0"'
+row "$c1"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "behind the lock: FAIL with the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "behind the locked release v1.10.0" && echo "$out" | grep -q "fix: .*setup update"'
+row "$(git -C "$REPO" rev-parse HEAD)"
+out=$("$S" doctor 2>&1) || true
+check "ahead of the lock: a warning" 'echo "$out" | grep -q "warn plugin khubaib@outerkit is ahead of the locked release v1.10.0"'
+rm "$REPO/outerkit.lock"
+out=$("$S" doctor 2>&1) || true
+check "no lock yet: a warning naming update" 'echo "$out" | grep -q "warn no outerkit.lock yet"'
+unset PLUGIN_LIST
+
+echo "repo-init opts a shared repo into outerkit"
+fresh
+W="$T/work"; git init -q "$W"
+OPT='{"extraKnownMarketplaces":{"outerkit":{"source":{"source":"github","repo":"KhubaibQaiser/outerkit"}}},"enabledPlugins":{"khubaib@outerkit":true}}'
+"$S" repo-init "$W" >/dev/null
+check "a fresh repo gets exactly the opt-in" '[ "$(jq -S . "$W/.claude/settings.json")" = "$(echo "$OPT" | jq -S .)" ]'
+cp "$W/.claude/settings.json" "$T/once.json"
+"$S" repo-init "$W" >/dev/null
+check "twice gives no diff" 'cmp -s "$T/once.json" "$W/.claude/settings.json"'
+check "--check passes after init" '"$S" repo-init --check "$W" >/dev/null'
+W2="$T/work2"; git init -q "$W2"; mkdir -p "$W2/.claude"
+echo '{"hooks":{"Stop":[]},"enabledPlugins":{"other@market":true}}' >"$W2/.claude/settings.json"
+out=$("$S" repo-init --check "$W2" 2>&1) && code=0 || code=$?
+check "--check fails on a repo without it, naming the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "setup repo-init"'
+"$S" repo-init "$W2" >/dev/null
+check "an existing file keeps its keys and gains the opt-in" 'jq -e ".hooks.Stop == [] and .enabledPlugins[\"other@market\"] == true and .enabledPlugins[\"khubaib@outerkit\"] == true" "$W2/.claude/settings.json" >/dev/null'
+W3="$T/work3"; git init -q "$W3"; mkdir -p "$W3/.claude"; printf '{ broken' >"$W3/.claude/settings.json"
+out=$("$S" repo-init "$W3" 2>&1) && code=0 || code=$?
+check "broken JSON: refused, file untouched" '[ "$code" -ne 0 ] && echo "$out" | grep -q "settings.json is not valid JSON" && [ "$(cat "$W3/.claude/settings.json")" = "{ broken" ]'
+mkdir -p "$T/plain"
+out=$("$S" repo-init "$T/plain" 2>&1) && code=0 || code=$?
+check "not a git repo: refused" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not a git repo"'
+
+echo "final review fixes"
+fresh
+W="$T/fix"; git init -q "$W"; mkdir -p "$W/.claude" "$W/sub"
+printf '{ "a": ' >"$W/.claude/settings.json"
+out=$("$S" repo-init "$W" 2>&1) || true
+check "repo-init keeps jq's parse error" 'echo "$out" | grep -qi "parse error\|unfinished\|end of file"'
+rm "$W/.claude/settings.json"
+"$S" repo-init "$W/sub" >/dev/null
+check "repo-init on a subfolder writes the repo root's file" '[ -f "$W/.claude/settings.json" ] && [ ! -e "$W/sub/.claude" ]'
+check "repo-init writes mode 644" '[ "$(mode "$W/.claude/settings.json")" = 644 ]'
+R="$T/remote.git"; git clone -q --bare "$REPO" "$R"; git -C "$REPO" tag v1.0.0; git -C "$REPO" push -q "$R" --tags
+printf '#!/bin/sh\nexit 3\n' >"$T/bin/claude"
+out=$(OUTERKIT_REMOTE="$R" "$S" update 2>&1) && code=0 || code=$?
+check "update leaves no lock when the plugin refresh fails" '[ "$code" -ne 0 ] && [ ! -e "$REPO/outerkit.lock" ]'
+stub_tools "$T/bin"
+OUTERKIT_REMOTE="$R" "$S" update >/dev/null
+check "the lock is mode 644" '[ "$(mode "$REPO/outerkit.lock")" = 644 ]'
+printf '[{"id":"khubaib@outerkit","version":"abcdef123456","scope":"user","enabled":true}]' >"$T/list.json"
+out=$(PLUGIN_LIST="$T/list.json" "$S" doctor 2>&1) || true
+check "a commit this clone lacks warns to fetch, not FAIL" 'echo "$out" | grep -q "warn plugin khubaib@outerkit is on .*abcdef123456.* this clone doesn.t have. Run git -C"'
+printf '[{"id":"khubaib@outerkit","version":"1.0.0","scope":"user","enabled":true}]' >"$T/list.json"
+out=$(PLUGIN_LIST="$T/list.json" "$S" doctor 2>&1) || true
+check "a non-hex version warns that it can't compare" 'echo "$out" | grep -q "warn .*version 1.0.0 is not a commit"'
+
 echo "managed-install merges into an existing file"
 fresh
 mkdir -p "$M/managed-settings.d"
@@ -235,7 +374,7 @@ check "other keys stay" '[ "$(jq -r ".permissions.deny[0]" "$MF")" = "Read(./sec
 check "other hooks stay" '[ "$(jq "[.hooks.PreToolUse[].hooks[] | select(.command == \"/usr/bin/true\")] | length" "$MF")" = 1 ] && [ "$(jq ".hooks.Stop | length" "$MF")" = 1 ]'
 check "the guard hooks are added" '[ "$(ours)" = 2 ]'
 check "the old file is backed up" '[ "$(baks)" = 1 ] && cmp -s "$T/original.json" "$(find "$M/managed-settings.d" -name "*.bak")"'
-check "the backup is not a .json file Claude Code would read" '[ -z "$(find "$M/managed-settings.d" -name "*.json" ! -name "50-outerkit-agent-guard.json")" ]'
+check "the backup is not a .json file Claude Code would read" '[ -z "$(find "$M/managed-settings.d" -name "*.json" ! -name "50-outerkit.json")" ]'
 check "managed-settings.json is untouched" '[ "$(cat "$M/managed-settings.json")" = "{\"theme\":\"dark\"}" ]'
 "$S" managed-install >/dev/null
 check "a second install adds no second set" '[ "$(ours)" = 2 ] && [ "$(baks)" = 1 ]'
@@ -383,7 +522,7 @@ chmod +x "$T/rec-chown"
 OUTERKIT_CHOWN="$T/rec-chown" "$S" managed-install >/dev/null
 check "the new folders get it" 'grep -qx "0:0 $M" "$T/chown.log" && grep -qx "0:0 $M/managed-settings.d" "$T/chown.log"'
 check "the guard copy gets it, file by file" 'grep -q "^0:0 $M/.agent-guard.new-[^ /]* .*/run.sh .*/guard.mjs .*/installed-by-outerkit$" "$T/chown.log"'
-check "the drop-in file gets it" 'grep -q "^0:0 $M/managed-settings.d/.50-outerkit-agent-guard.json.tmp-" "$T/chown.log"'
+check "the drop-in file gets it" 'grep -q "^0:0 $M/managed-settings.d/.50-outerkit.json.tmp-" "$T/chown.log"'
 check "never recursively" '! grep -qE -- "(^| )-R( |$)" "$T/chown.log"'
 echo '{}' >"$M/managed-settings.d/10-other.json"
 chmod 600 "$M/managed-settings.d/10-other.json"
