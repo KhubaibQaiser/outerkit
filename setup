@@ -181,13 +181,21 @@ check_lock() {
     problem "outerkit.lock is not valid JSON with a tag and a commit" "$REPO/setup update"
     return 0
   fi
+  case "$installed" in
+    '' | *[!0-9a-f]*)
+      warn "plugin $PLUGIN_ID: version $installed is not a commit, so it can't be compared with the locked release $tag"
+      return 0
+      ;;
+  esac
   if [ "${commit#"$installed"}" != "$commit" ]; then
     good "plugin $PLUGIN_ID is on the locked release $tag"
-  elif full=$(git -C "$REPO" rev-parse --verify -q "$installed^{commit}" 2>/dev/null) &&
-    git -C "$REPO" merge-base --is-ancestor "$commit" "$full" 2>/dev/null; then
+  elif ! full=$(git -C "$REPO" rev-parse --verify -q "$installed^{commit}" 2>/dev/null); then
+    # The plugin installs the marketplace head, which this clone may not have fetched yet.
+    warn "plugin $PLUGIN_ID is on $installed, a commit this clone doesn't have. Run git -C $REPO fetch, then doctor again"
+  elif git -C "$REPO" merge-base --is-ancestor "$commit" "$full" 2>/dev/null; then
     warn "plugin $PLUGIN_ID is ahead of the locked release $tag (installed $installed)"
   else
-    problem "plugin $PLUGIN_ID is behind the locked release $tag, or on a commit this clone doesn't have (installed $installed)" "$REPO/setup update"
+    problem "plugin $PLUGIN_ID is behind the locked release $tag (installed $installed)" "$REPO/setup update"
   fi
 }
 
@@ -200,11 +208,12 @@ cmd_repo_init() {
   if [ "${1:-}" = --check ]; then check=1; shift; fi
   dir=${1:-}
   [ -n "$dir" ] || die "usage: ./setup repo-init [--check] <path>"
-  git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1 || die "repo-init: $dir is not a git repo"
+  # Claude Code reads the repo root's .claude, so a subfolder means its repo.
+  dir=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "repo-init: $1 is not a git repo"
   f="$dir/.claude/settings.json"
   if [ -e "$f" ]; then
-    cur=$(jq -e 'if type == "object" then . else error("not an object") end' "$f" 2>/dev/null) ||
-      die "repo-init: $f is not valid JSON (an object). Fix it first; nothing was changed."
+    cur=$(jq -e 'if type == "object" then . else error("the top level is not an object") end' "$f" 2>&1) ||
+      die "repo-init: $f is not valid JSON ($cur). Fix it first; nothing was changed."
   else
     cur='{}'
   fi
@@ -223,7 +232,7 @@ cmd_repo_init() {
   fi
   mkdir -p "$dir/.claude" || die "repo-init: couldn't create $dir/.claude"
   tmp=$(mktemp "$dir/.claude/.settings.json.XXXXXX") || die "repo-init: couldn't make a temp file in $dir/.claude"
-  printf '%s\n' "$json" | jq . >"$tmp" || { rm -f "$tmp"; die "repo-init: couldn't write $tmp"; }
+  printf '%s\n' "$json" | jq . >"$tmp" && chmod 644 "$tmp" || { rm -f "$tmp"; die "repo-init: couldn't write $tmp"; }
   mv -f "$tmp" "$f" || die "repo-init: couldn't move $tmp to $f"
   echo "wrote $f. Commit it in that repo."
 }
@@ -239,12 +248,14 @@ cmd_update() {
   # An annotated tag lists its object first and the commit on a ^{} line; prefer the commit.
   commit=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$tag" '$2 == t "^{}" {p = $1} $2 == t {d = $1} END {print (p != "" ? p : d)}')
   case "$commit" in [0-9a-f]*) ;; *) die "update: couldn't read the commit of $tag" ;; esac
+  # The plugin first, so a failed refresh leaves the lock where it was.
+  claude plugin marketplace update outerkit || die "update: claude plugin marketplace update outerkit failed; outerkit.lock is unchanged"
+  claude plugin update "$PLUGIN_ID" || die "update: claude plugin update $PLUGIN_ID failed; outerkit.lock is unchanged"
   tmp=$(mktemp "$REPO/.outerkit.lock.XXXXXX") || die "update: couldn't make a temp file in $REPO"
-  jq -n --arg tag "$tag" --arg commit "$commit" '{tag: $tag, commit: $commit}' >"$tmp" || { rm -f "$tmp"; die "update: couldn't write the lock"; }
+  jq -n --arg tag "$tag" --arg commit "$commit" '{tag: $tag, commit: $commit}' >"$tmp" && chmod 644 "$tmp" ||
+    { rm -f "$tmp"; die "update: couldn't write the lock"; }
   mv -f "$tmp" "$REPO/outerkit.lock" || die "update: couldn't move $tmp to outerkit.lock"
   echo "outerkit.lock: $tag ($commit)"
-  claude plugin marketplace update outerkit || die "update: claude plugin marketplace update outerkit failed"
-  claude plugin update "$PLUGIN_ID" || die "update: claude plugin update $PLUGIN_ID failed"
   echo "Done. Start a new session to load it, then commit outerkit.lock."
 }
 

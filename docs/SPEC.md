@@ -75,12 +75,11 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 | `./setup install` | Removes the old skill and command links that point into this repo, backs up anything it would replace into `~/.claude-setup-backup/<timestamp>/`, links the managed files, installs locked skills and plugins, then runs `doctor` |
 | `./setup adopt <path>` | Moves a file that replaced its link into the repo, then relinks it |
 | `./setup doctor` | Checks every link, the lock against what's installed, the hooks, the tools and the guards. Prints a fix for each problem and exits non-zero if any. |
-| `./setup update` | Moves the lock to the latest upstream commits and versions, shows the diff, installs. You commit and push. |
 | `./setup pull` | Fast-forward pull, then a quick link check. Run by the SessionStart hook. |
 | `./setup uninstall` | Removes the links and puts back each path from the earliest backup that has it, which is its state before setup. The backups stay on disk. |
-| `sudo /bin/bash ./setup managed-install` | macOS. Copies agent-guard into a root-owned folder beside Claude Code's managed settings and adds its hooks in a drop-in file there, merging with what the file holds and backing it up first |
+| `sudo /bin/bash ./setup managed-install` | macOS. Copies agent-guard into a root-owned folder beside Claude Code's managed settings and writes `managed-settings.d/50-outerkit.json` there: the guard hooks, the force-enabled `khubaib@outerkit` with its marketplace, and `home/CLAUDE.md` as `claudeMd`. It merges with what the file holds and backs it up first, and moves an older `50-outerkit-agent-guard.json` into it |
 | `sudo /bin/bash ./setup managed-uninstall` | Removes only what `managed-install` added |
-| `./setup update` | Moves `outerkit.lock` to the latest release tag and refreshes the outerkit plugin. No sudo |
+| `./setup update` | Moves `outerkit.lock` to the latest release tag and refreshes the outerkit plugin, the plugin first so a failed refresh leaves the lock alone. No sudo. Locking third-party skills (`skills.lock`) is still to come |
 | `./setup repo-init <path>` | Opts a shared repo into outerkit: merges the marketplace and `enabledPlugins` into its `.claude/settings.json`. `--check` reports without writing |
 
 ## Edge cases

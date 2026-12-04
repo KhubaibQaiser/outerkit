@@ -337,6 +337,30 @@ mkdir -p "$T/plain"
 out=$("$S" repo-init "$T/plain" 2>&1) && code=0 || code=$?
 check "not a git repo: refused" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not a git repo"'
 
+echo "final review fixes"
+fresh
+W="$T/fix"; git init -q "$W"; mkdir -p "$W/.claude" "$W/sub"
+printf '{ "a": ' >"$W/.claude/settings.json"
+out=$("$S" repo-init "$W" 2>&1) || true
+check "repo-init keeps jq's parse error" 'echo "$out" | grep -qi "parse error\|unfinished\|end of file"'
+rm "$W/.claude/settings.json"
+"$S" repo-init "$W/sub" >/dev/null
+check "repo-init on a subfolder writes the repo root's file" '[ -f "$W/.claude/settings.json" ] && [ ! -e "$W/sub/.claude" ]'
+check "repo-init writes mode 644" '[ "$(mode "$W/.claude/settings.json")" = 644 ]'
+R="$T/remote.git"; git clone -q --bare "$REPO" "$R"; git -C "$REPO" tag v1.0.0; git -C "$REPO" push -q "$R" --tags
+printf '#!/bin/sh\nexit 3\n' >"$T/bin/claude"
+out=$(OUTERKIT_REMOTE="$R" "$S" update 2>&1) && code=0 || code=$?
+check "update leaves no lock when the plugin refresh fails" '[ "$code" -ne 0 ] && [ ! -e "$REPO/outerkit.lock" ]'
+stub_tools "$T/bin"
+OUTERKIT_REMOTE="$R" "$S" update >/dev/null
+check "the lock is mode 644" '[ "$(mode "$REPO/outerkit.lock")" = 644 ]'
+printf '[{"id":"khubaib@outerkit","version":"abcdef123456","scope":"user","enabled":true}]' >"$T/list.json"
+out=$(PLUGIN_LIST="$T/list.json" "$S" doctor 2>&1) || true
+check "a commit this clone lacks warns to fetch, not FAIL" 'echo "$out" | grep -q "warn plugin khubaib@outerkit is on .*abcdef123456.* this clone doesn.t have. Run git -C"'
+printf '[{"id":"khubaib@outerkit","version":"1.0.0","scope":"user","enabled":true}]' >"$T/list.json"
+out=$(PLUGIN_LIST="$T/list.json" "$S" doctor 2>&1) || true
+check "a non-hex version warns that it can't compare" 'echo "$out" | grep -q "warn .*version 1.0.0 is not a commit"'
+
 echo "managed-install merges into an existing file"
 fresh
 mkdir -p "$M/managed-settings.d"
