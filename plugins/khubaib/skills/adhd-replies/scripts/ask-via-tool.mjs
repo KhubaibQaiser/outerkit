@@ -23,10 +23,13 @@ const QUESTION_RULES = [
   { id: 'should-start', re: /^(should|shall)\b/i, start: true },
   { id: 'do-you', re: /\b(do|would|will|did|are) you\b/i },
   { id: 'want-me-to', re: /\bwant me to\b/i },
-  { id: 'is-that-ok', re: /\b(is|are|does) (that|this|it|these|those) (ok|okay|fine|alright|acceptable|right|correct|work|sound|look)\b/i },
+  { id: 'is-that-ok', re: /\b(is|are|does) (that|this|it|these|those|the \w+) (ok|okay|fine|alright|acceptable|right|correct|work|sound|look)\b/i },
+  { id: 'what-you-want', re: /\bwhat you (want|wanted|meant|expected|had in mind)\b/i },
+  { id: 'what-should', re: /^(what|how|where|when)\b.*\b(should|would)\b/i, start: true },
+  { id: 'your-thoughts', re: /\byour (thoughts|preference|preferences|view|take|opinion|input)\b/i, strong: true },
   { id: 'for-you', re: /\b(for|with|to) you$/i },
   { id: 'sounds-good', re: /^(sounds?|looks?) (good|ok|okay|right|fine)\b/i, start: true },
-  { id: 'short-ask', re: /^(thoughts|ok|okay|ready|good to go|any (preferences?|objections?|thoughts?|questions?|concerns?)|anything else)\b/i, start: true },
+  { id: 'short-ask', re: /^(thoughts|ok|okay|ready|good to go|any (preferences?|objections?|thoughts?|questions?|concerns?)|anything (else|you))\b/i, start: true, strong: true },
   { id: 'which', re: /^which\b/i, start: true },
   { id: 'action-verb-question', re: new RegExp(`^(${ACTION_VERBS})\\b`, 'i'), start: true },
   { id: 'short-choice', re: /^\S+(?: \S+){0,3} or \S+(?: \S+){0,3}$/i, start: true },
@@ -36,19 +39,21 @@ const QUESTION_RULES = [
 // Statement rules apply to any sentence, so they are narrow: each excludes the reporting forms the review found.
 const STATEMENT_RULES = [
   { id: 'your-call', re: /(?<!\b(?:per|recorded|recording|following|from|with|as|by|on|made|gave|took)\s+)\byour (call|decision|choice|pick)\b(?!\s+(?:of|to|on|in|was|were|stands|is|has|had|from)\b)/i },
-  { id: 'let-me-know', re: /\b(let me know|up to you|say the word|say so)\b/i },
+  { id: 'let-me-know', re: /\b(let me know(?! if (anything|something)\b)|up to you|say the word|say so)\b/i },
   { id: 'waiting-for-you', re: /\bwait(?:ing)? (?:for|on) (?:you\b|your (?:pick|answer|call|go|decision|reply|word|ok|okay)\b)/i },
-  { id: 'when-you-are', re: /\bwhen you(?:'re| are)\b/i },
-  { id: 'tell-me', re: /\btell me (which|what|if|whether|how|when)\b/i },
-  { id: 'once-you', re: /\bonce you (pick|decide|choose|confirm|approve|say|reply|answer)\b/i },
+  { id: 'when-you-are', re: /\bwhen you(?:'re| are)(?: (?:ready|back|done|free|available|happy|set))?[.!]?$/i },
+  { id: 'tell-me', re: /\btell me (which|what|if|whether|how|when)\b(?![^:]*:\s*\S)/i },
+  { id: 'once-you', re: /\b(once|until|after) you (pick|decide|choose|confirm|approve|say|reply|answer)\b/i },
   { id: 'offer-if-you-want', re: /\b(i can|i'll|i could|i will|happy to)\b.*\bif you(?:'d)? (want|like|prefer|agree)\b|\bif you(?:'d)? (want|like|prefer|agree)\b.*\b(i can|i'll|i could|i will)\b/i },
-  { id: 'imperative-ask', re: /^(please )?(pick|choose|confirm|approve|decide)\b/i, start: true },
-  { id: 'needs-your', re: /^(this|that|it) needs your (input|ok|okay|approval|decision|call|yes|word|answer|go-ahead)\b|\bi need your\b/i, start: true },
+  { id: 'imperative-ask', re: /^(please )?((pick|choose) (one|an option|between|which)\b|(confirm|approve|decide)\b.*\b(before|so|whether|which|if|by)\b)/i },
+  { id: 'needs-your', re: /^((this|that|it) needs|need) your (input|ok|okay|approval|decision|call|yes|word|answer|go-ahead)\b|\bi need your\b/i, start: true },
   { id: 'for-you-statement', re: /\b(decision|decisions|question|questions) for you\b(?!\s+(?:is|are|was|were) (?:recorded|listed|open|in)\b)/i },
 ];
 
 // A label that introduces someone else's words: "The reviewer wrote:", "Error:", "Q:".
 const REPORTED_LABEL = /\b(wrote|said|says|asks|asked|reads|prints|printed|shows|error|warning|output|message|q)$/i;
+// A label that marks an ask: "**Question:** merge or hold".
+const ASK_LABEL = /^(question|questions|decision|decisions|choice|your call|ask)$/i;
 // A sentence about an ask already made through the tool.
 const ASK_ALREADY_MADE = /\b(askuserquestion|question tool|the dialog|asked (?:above|you|through|via|in))\b/i;
 // The next sentence keeps a question open when it gives my recommendation or asks again.
@@ -86,7 +91,9 @@ function clean(line) {
   return line
     .replace(/(`+)[^`\n]{0,500}?\1/g, ' ')
     .replace(/!?\[[^\]\n]{0,300}\]\([^)\n]{0,500}\)/g, ' ')
-    .replace(/"[^"\n]*"|“[^”\n]*”|(?<!\w)'[^'\n]*\s[^'\n]*\s[^'\n]*'(?!\w)/g, ' ') // single quotes only around 3+ words, so "don't" and "spec's" stay
+    .replace(/"[^"\n]*"|“[^”\n]*”/g, ' ')
+    // Single quotes only around 3+ words, so "don't" and "spec's" stay. Bounded, so a stray ' is cheap.
+    .replace(/(?<!\w)'([^'\n]{0,300})'(?!\w)/g, (m, inner) => (inner.trim().split(/\s+/).length >= 3 ? ' ' : m))
     .replace(/\*\*|__/g, '')
     .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
     .replace(/^#{1,6}\s+/, '')
@@ -110,11 +117,13 @@ export function findPlainAsk(text) {
       // Rules see the sentence without its "?", so `$` anchors mean the end of the words.
       const full = question ? s.slice(0, -1) : s;
       const body = label ? full.slice(label[0].length) : full;
+      if (label && ASK_LABEL.test(label[1].trim())) return { rule: 'ask-label', sentence: s };
       const test = (rule) => (rule.start ? rule.re.test(body) : rule.re.test(full));
       if (question) {
         const next = sentences[i + 1];
         const answered = next !== undefined && !next.endsWith('?') && !RECOMMENDATION.test(next);
-        const rule = answered ? null : QUESTION_RULES.find(test) ?? STATEMENT_RULES.find(test);
+        // A strong ask ("Thoughts?", "Your preference?") is never read as rhetorical.
+        const rule = (answered ? QUESTION_RULES.filter((r) => r.strong) : [...QUESTION_RULES, ...STATEMENT_RULES]).find(test);
         if (rule) return { rule: rule.id, sentence: s };
       } else {
         const rule = STATEMENT_RULES.find(test);
@@ -129,8 +138,9 @@ export function findPlainAsk(text) {
 function askedThisTurn(transcriptPath) {
   const entries = readFileSync(transcriptPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const { type, message, isMeta } = entries[i];
+    const { type, message, isMeta, isSidechain } = entries[i];
     const content = message?.content;
+    if (isSidechain || (typeof content === 'string' && content.startsWith('[Request interrupted'))) continue;
     if (type === 'assistant' && Array.isArray(content) && content.some((c) => c.type === 'tool_use' && c.name === 'AskUserQuestion')) return true;
     const typedPrompt = type === 'user' && !isMeta && (typeof content === 'string' || (Array.isArray(content) && !content.some((c) => c.type === 'tool_result')));
     if (typedPrompt) return false;
@@ -163,7 +173,7 @@ export function check(input, env = process.env) {
   return {
     hookSpecificOutput: {
       hookEventName: 'Stop',
-      additionalContext: `This reply asks Khubaib for input in plain text: "${hit.sentence}". Ask through the AskUserQuestion tool instead: one question per decision, your recommendation first and marked "(Recommended)", two to four options. He gets a free-text field with it. Then end the reply without the plain-text question.`,
+      additionalContext: `Khubaib's rule: every request for his input goes through the AskUserQuestion tool, one question per decision, with the recommendation first and marked "(Recommended)" and two to four options, and the tool adds a free-text field. This reply asked in plain text: "${hit.sentence}". A reply that follows the rule asks that through the tool and doesn't repeat it in prose.`,
     },
     systemMessage: `ask-via-tool guard sent back${again ? ' again (a repeat in this turn)' : ''} a reply: ${matched}.${transcriptNote} ${tune}`,
   };

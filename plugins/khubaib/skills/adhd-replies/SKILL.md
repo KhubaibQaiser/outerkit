@@ -87,6 +87,8 @@ not a reason to hide them. They go in the summary lines.
   in one of those isn't caught. A question answered by the next sentence ("Is it ready? Not yet.") is
   read as rhetorical, unless the next sentence gives a recommendation ("I recommend…").
 - A sentence after a label like "The reviewer wrote:" or "Error:" is read as someone else's words.
+- A question followed by plain context ("Do you want A? It is cheaper.") reads as self-answered and
+  isn't caught. Short asks such as "Thoughts?" or "Your preference?" are caught either way.
 - Headless is detected from `CLAUDE_CODE_ENTRYPOINT`, which the hooks reference doesn't document. A
   `claude -p` started from inside another session inherits that session's value, so it isn't seen as
   headless.

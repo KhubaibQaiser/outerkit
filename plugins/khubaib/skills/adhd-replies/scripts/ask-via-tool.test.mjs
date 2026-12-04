@@ -44,6 +44,10 @@ const ASKS = [
   'Thoughts on this approach?', 'Would A be better for you?',
   'Waiting for you.', "I'll wait for you.", 'I can also do X. Say so and I will.',
   '(Should I merge it?)', '*Should I merge it?*', 'Should I merge it?)',
+  // Review round 2 (PR 36): asks still missed.
+  '**Question:** merge or hold', 'Pick one: A, B, or C.', 'What should the name be?', 'Thoughts on A versus B? Both work.',
+  "I'll hold until you decide.", 'Is this what you wanted?', 'Is the plan OK?', 'Your thoughts?',
+  "What's your preference here?", "Anything you'd change?", 'Need your decision on the scope.',
 ];
 
 // Replies that report, quote or explain, and ask for nothing.
@@ -92,6 +96,13 @@ const NOT_ASKS = [
   'I asked above; waiting on your pick there.',
   "The tool shows 'Which option do you want?' to the user.",
   'Should we keep it? That was the question in #35, and you said yes.\n\nMerged it.',
+  // Review round 2 (PR 36): reports the first fix round still flagged.
+  'Merged #5. Let me know if anything looks off.',
+  'Pick the failing test and rerun it.',
+  'Choose the smallest fix. I did.',
+  'Confirm the output matches. It does.',
+  "When you're on Node 18 the flag fails; I fixed it.",
+  'Tell me which one broke: the second.',
   '',
 ];
 
@@ -159,6 +170,19 @@ test('hook: a turn that already asked through AskUserQuestion is warned, not sen
   assert.ok(JSON.parse(runEnv({ ...stop(ASK_REPLY), transcript_path: earlier }).stdout).hookSpecificOutput, 'an ask in an earlier turn does not count');
 });
 
+test('hook: an interrupt or a sidechain entry does not reset the turn', () => {
+  const interrupted = transcript([userPrompt('go'), askCall(), toolResult(), { type: 'user', message: { role: 'user', content: '[Request interrupted by user]' } }, { type: 'user', isSidechain: true, message: { role: 'user', content: 'sub task' } }, textReply(ASK_REPLY)]);
+  const out = JSON.parse(runEnv({ ...stop(ASK_REPLY), transcript_path: interrupted }).stdout);
+  assert.equal(out.hookSpecificOutput, undefined);
+  assert.match(out.systemMessage, /already asked/);
+});
+
+test('hook: the feedback states the rule as fact, not as commands', () => {
+  const ctx = JSON.parse(runEnv(stop(ASK_REPLY)).stdout).hookSpecificOutput.additionalContext;
+  assert.match(ctx, /^Khubaib's rule:/);
+  assert.doesNotMatch(ctx, /^Ask |Then end the reply/);
+});
+
 test('hook: an unreadable transcript still sends the reply back and says so', () => {
   const out = JSON.parse(runEnv({ ...stop(ASK_REPLY), transcript_path: '/nonexistent/t.jsonl' }).stdout);
   assert.ok(out.hookSpecificOutput);
@@ -176,7 +200,7 @@ test('hook: a broken input warns clearly and does not send the reply back', () =
 });
 
 test('a long reply is checked quickly, even with pathological brackets', () => {
-  for (const text of ['['.repeat(50000), '[a]('.repeat(12000), `${'word '.repeat(10000)}?`]) {
+  for (const text of ['['.repeat(50000), '[a]('.repeat(12000), `${'word '.repeat(10000)}?`, `'${'w '.repeat(25000)}?`, `'a b c' ${"'x ".repeat(10000)}`]) {
     const start = Date.now();
     findPlainAsk(text);
     assert.ok(Date.now() - start < 300, `${text.slice(0, 8)}… took ${Date.now() - start} ms`);
