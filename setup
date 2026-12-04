@@ -221,10 +221,12 @@ check_settings() {
 # so the tests run without root. Only with it set do OUTERKIT_MANAGED_OWNER (expected owner uid),
 # OUTERKIT_SYSTEM_PATH (PATH for the managed commands), OUTERKIT_CHOWN (stand-in for chown) and
 # OUTERKIT_SUDO (run git through sudo as SUDO_UID, as the real install does) apply.
-DROPIN=managed-settings.d/50-outerkit-agent-guard.json
+DROPIN=managed-settings.d/50-outerkit.json
+# The drop-in's name before ADR 0003. Install moves its content into DROPIN and removes it.
+OLD_DROPIN=managed-settings.d/50-outerkit-agent-guard.json
 GUARD_FILES="run.sh guard.mjs"
 # The repo files install reads, each taken from the commit.
-SOURCE_FILES="agent-guard/run.sh agent-guard/guard.mjs home/settings.json"
+SOURCE_FILES="agent-guard/run.sh agent-guard/guard.mjs home/settings.json home/CLAUDE.md"
 
 # Sets MDIR, MGUARD, MFILE, MMARK, MOWNER, MREAL, MSUDO and CHOWN, or returns 1 on an unsupported OS.
 managed_paths() {
@@ -250,6 +252,7 @@ managed_paths() {
   case "$MOWNER" in '' | *[!0-9]*) die "OUTERKIT_MANAGED_OWNER must be a uid number" ;; esac
   MGUARD="$MDIR/agent-guard"
   MFILE="$MDIR/$DROPIN"
+  MOLD="$MDIR/$OLD_DROPIN"
   MMARK="$MGUARD/installed-by-outerkit"
 }
 
@@ -356,6 +359,21 @@ managed_entries() {
   printf '%s' "$entries"
 }
 
+# The policy keys (ADR 0003): force-enable the plugin, name its marketplace (unpinned; the pin is
+# outerkit.lock) and carry CLAUDE.md, read from the file $1. No allowManagedHooksOnly and no
+# strictKnownMarketplaces (Khubaib, 2026-12-04).
+managed_policy() {
+  jq -n --rawfile md "$1" '{
+    enabledPlugins: {"khubaib@outerkit": true},
+    extraKnownMarketplaces: {outerkit: {source: {source: "github", repo: "KhubaibQaiser/outerkit"}}},
+    claudeMd: $md
+  }' || die "step policy: couldn't read $1"
+}
+# jq: removes the policy keys, leaving anything else the file holds.
+JQ_STRIP_POLICY='del(.claudeMd) | del(.enabledPlugins["khubaib@outerkit"]) | del(.extraKnownMarketplaces.outerkit)
+  | if .enabledPlugins == {} then del(.enabledPlugins) else . end
+  | if .extraKnownMarketplaces == {} then del(.extraKnownMarketplaces) else . end'
+
 # "path mode" for the copy: the modes install sets, so the user's hook can read and run it.
 copy_modes() { printf '%s\n' "$MGUARD 755" "$MGUARD/run.sh 755" "$MGUARD/guard.mjs 644"; }
 
@@ -388,6 +406,7 @@ JQ_STRIP="$JQ_OURS"'
 
 # Prints the current managed file, or {} when there is none. Stops on anything it can't merge into.
 managed_current() {
+  local MFILE=${1:-$MFILE}
   [ -e "$MFILE" ] || { echo '{}'; return 0; }
   jq -e 'type == "object"' "$MFILE" >/dev/null 2>&1 ||
     die "$MFILE is not a JSON object. Claude Code won't start with it either. Fix or move it, then run this again; nothing was changed."
@@ -430,16 +449,22 @@ marker_lines() {
 }
 
 cmd_managed_install() {
-  local entries cur json marker new old made_root=0 made_dropins=0 f
+  local entries policy cur json marker new old made_root=0 made_dropins=0 f backup
   managed_start managed-install
   if [ -e "$MGUARD" ] && [ ! -f "$MMARK" ]; then
     die "$MGUARD exists and wasn't made by this setup. Move it away first; nothing was changed."
   fi
   managed_source
   entries=$(managed_entries "$SRCTMP/settings.json") || exit 1 # managed_entries printed why
-  cur=$(managed_current) || exit 1     # managed_current printed why
-  json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" --argjson ours "$entries" \
-    "$JQ_STRIP | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + \$ours)") ||
+  policy=$(managed_policy "$SRCTMP/CLAUDE.md") || exit 1 # managed_policy printed why
+  # Before ADR 0003 the drop-in had another name: carry its other keys over, then remove it below.
+  if [ ! -e "$MFILE" ] && [ -e "$MOLD" ]; then
+    cur=$(managed_current "$MOLD") || exit 1 # managed_current printed why
+  else
+    cur=$(managed_current) || exit 1 # managed_current printed why
+  fi
+  json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" --argjson ours "$entries" --argjson policy "$policy" \
+    "$JQ_STRIP | .hooks.PreToolUse = ((.hooks.PreToolUse // []) + \$ours) | . * \$policy") ||
     die "step merge: couldn't merge the hook entries into $MFILE. Nothing was changed."
   # What install created, kept from the first install so remove takes away only that.
   if [ -f "$MMARK" ]; then
@@ -496,15 +521,21 @@ cmd_managed_install() {
     echo "copied the guard to $MGUARD"
   fi
 
-  # 2. The hook entries.
+  # 2. The hook entries and policy, then the old drop-in, so the guard hooks never appear twice.
   managed_write "$json"
+  if [ -e "$MOLD" ]; then
+    backup="$MOLD.$(date +%Y%m%d-%H%M%S)-$$.bak"
+    cp -p "$MOLD" "$backup" || die "step cutover: couldn't back up $MOLD"
+    rm "$MOLD" || die "step cutover: couldn't remove $MOLD (backup in $backup)"
+    echo "moved $MOLD into $MFILE (backup in $backup)"
+  fi
   echo "Done. Check it with: $REPO/setup doctor"
 }
 
 cmd_managed_uninstall() {
-  local cur json made=""
+  local cur json made="" f
   managed_start managed-uninstall
-  if [ ! -e "$MFILE" ] && [ ! -e "$MGUARD" ]; then
+  if [ ! -e "$MFILE" ] && [ ! -e "$MOLD" ] && [ ! -e "$MGUARD" ]; then
     echo "the managed guard isn't installed, nothing to remove"
     return 0
   fi
@@ -513,17 +544,19 @@ cmd_managed_uninstall() {
   fi
   made=$(marker_lines) || exit 1 # marker_lines printed why
   # 1. The hook entries first, so no setting points at a removed script.
-  if [ -e "$MFILE" ]; then
-    cur=$(managed_current) || exit 1 # managed_current printed why
-    json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" "$JQ_STRIP") ||
-      die "step merge: couldn't remove the hook entries from $MFILE. Nothing was changed."
-    if [ "$json" = "{}" ] && echo "$made" | grep -qx "created $DROPIN"; then
-      rm "$MFILE"
-      echo "removed $MFILE"
+  # Both names: a machine installed before ADR 0003 may still have the old one.
+  for f in "$MFILE" "$MOLD"; do
+    [ -e "$f" ] || continue
+    cur=$(managed_current "$f") || exit 1 # managed_current printed why
+    json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" "$JQ_STRIP | $JQ_STRIP_POLICY") ||
+      die "step merge: couldn't remove outerkit's entries from $f. Nothing was changed."
+    if [ "$json" = "{}" ] && { echo "$made" | grep -qx "created $DROPIN" || echo "$made" | grep -qx "created $OLD_DROPIN" || [ "$f" = "$MOLD" ]; }; then
+      rm "$f"
+      echo "removed $f"
     else
-      managed_write "$json"
+      MFILE=$f managed_write "$json"
     fi
-  fi
+  done
   # 2. The guard copy, then any folder install created that is now empty.
   if [ -e "$MGUARD" ]; then
     rm -rf "$MGUARD"

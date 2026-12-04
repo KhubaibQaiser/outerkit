@@ -55,7 +55,8 @@ fresh() {
   # The managed install goes to a temp folder, never the system one. The space matches macOS.
   export OUTERKIT_MANAGED_DIR="$T/system dir/ClaudeCode"
   M=$OUTERKIT_MANAGED_DIR
-  MF="$M/managed-settings.d/50-outerkit-agent-guard.json"
+  MF="$M/managed-settings.d/50-outerkit.json"
+  OLDMF="$M/managed-settings.d/50-outerkit-agent-guard.json"
 }
 commit_repo() { git -C "$REPO" -c user.name=test -c user.email=test@example.invalid commit -qam "test" --allow-empty; }
 ours() { jq '[.hooks.PreToolUse[]? | select(any(.hooks[]; .command | contains("agent-guard/run.sh")))] | length' "$MF"; }
@@ -222,6 +223,34 @@ out=$("$S" doctor 2>&1) && code=0 || code=$?
 check "doctor passes" '[ "$code" -eq 0 ]'
 check "doctor says how to install" 'echo "$out" | grep -q "warn not installed. To install: sudo .*setup managed-install"'
 
+echo "managed-install writes the outerkit policy"
+fresh
+printf '%s\n' 'Quote " backslash \\ accent é.' >>"$REPO/home/CLAUDE.md"
+commit_repo
+"$S" managed-install >/dev/null
+check "the drop-in is 50-outerkit.json" '[ -f "$MF" ]'
+check "it force-enables the plugin" 'jq -e ".enabledPlugins[\"khubaib@outerkit\"] == true" "$MF" >/dev/null'
+check "it names the marketplace, unpinned" 'jq -e ".extraKnownMarketplaces.outerkit.source == {\"source\":\"github\",\"repo\":\"KhubaibQaiser/outerkit\"}" "$MF" >/dev/null'
+check "claudeMd is home/CLAUDE.md byte for byte" '[ "$(jq -j .claudeMd "$MF")" = "$(cat "$REPO/home/CLAUDE.md")" ]'
+check "no hook lock and no marketplace lock" 'jq -e "(has(\"allowManagedHooksOnly\") or has(\"strictKnownMarketplaces\")) | not" "$MF" >/dev/null'
+"$S" managed-uninstall >/dev/null
+check "uninstall removes the drop-in" '[ ! -e "$MF" ]'
+
+echo "managed-install cuts over from the old drop-in name"
+fresh
+mkdir -p "$M/managed-settings.d"
+"$S" managed-install >/dev/null
+mv "$MF" "$OLDMF"
+jq '. + {"otherKey": 1} | del(.enabledPlugins, .extraKnownMarketplaces, .claudeMd)' "$OLDMF" >"$T/old.json" && cp "$T/old.json" "$OLDMF"
+"$S" managed-install >/dev/null
+check "the old file is gone" '[ ! -e "$OLDMF" ]'
+check "a backup of the old file exists" '[ -n "$(find "$M/managed-settings.d" -name "50-outerkit-agent-guard.json.*.bak")" ]'
+check "its other keys moved to the new file" 'jq -e ".otherKey == 1" "$MF" >/dev/null'
+check "the guard hooks appear once across the folder" '[ "$(cat "$M"/managed-settings.d/*.json | jq -s "[.[].hooks.PreToolUse[]? | select(any(.hooks[]; .command | contains(\"agent-guard/run.sh\")))] | length")" = 2 ]'
+mv "$MF" "$OLDMF"
+"$S" managed-uninstall >/dev/null
+check "uninstall cleans the old name too" '! jq -e ".enabledPlugins // .hooks // empty" "$OLDMF" >/dev/null 2>&1'
+
 echo "managed-install merges into an existing file"
 fresh
 mkdir -p "$M/managed-settings.d"
@@ -235,7 +264,7 @@ check "other keys stay" '[ "$(jq -r ".permissions.deny[0]" "$MF")" = "Read(./sec
 check "other hooks stay" '[ "$(jq "[.hooks.PreToolUse[].hooks[] | select(.command == \"/usr/bin/true\")] | length" "$MF")" = 1 ] && [ "$(jq ".hooks.Stop | length" "$MF")" = 1 ]'
 check "the guard hooks are added" '[ "$(ours)" = 2 ]'
 check "the old file is backed up" '[ "$(baks)" = 1 ] && cmp -s "$T/original.json" "$(find "$M/managed-settings.d" -name "*.bak")"'
-check "the backup is not a .json file Claude Code would read" '[ -z "$(find "$M/managed-settings.d" -name "*.json" ! -name "50-outerkit-agent-guard.json")" ]'
+check "the backup is not a .json file Claude Code would read" '[ -z "$(find "$M/managed-settings.d" -name "*.json" ! -name "50-outerkit.json")" ]'
 check "managed-settings.json is untouched" '[ "$(cat "$M/managed-settings.json")" = "{\"theme\":\"dark\"}" ]'
 "$S" managed-install >/dev/null
 check "a second install adds no second set" '[ "$(ours)" = 2 ] && [ "$(baks)" = 1 ]'
@@ -383,7 +412,7 @@ chmod +x "$T/rec-chown"
 OUTERKIT_CHOWN="$T/rec-chown" "$S" managed-install >/dev/null
 check "the new folders get it" 'grep -qx "0:0 $M" "$T/chown.log" && grep -qx "0:0 $M/managed-settings.d" "$T/chown.log"'
 check "the guard copy gets it, file by file" 'grep -q "^0:0 $M/.agent-guard.new-[^ /]* .*/run.sh .*/guard.mjs .*/installed-by-outerkit$" "$T/chown.log"'
-check "the drop-in file gets it" 'grep -q "^0:0 $M/managed-settings.d/.50-outerkit-agent-guard.json.tmp-" "$T/chown.log"'
+check "the drop-in file gets it" 'grep -q "^0:0 $M/managed-settings.d/.50-outerkit.json.tmp-" "$T/chown.log"'
 check "never recursively" '! grep -qE -- "(^| )-R( |$)" "$T/chown.log"'
 echo '{}' >"$M/managed-settings.d/10-other.json"
 chmod 600 "$M/managed-settings.d/10-other.json"
