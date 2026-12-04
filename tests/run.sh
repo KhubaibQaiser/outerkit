@@ -25,7 +25,10 @@ stub_tools() {
   mkdir -p "$1"
   ln -sf "$JQ" "$1/jq"
   ln -sf "$GIT" "$1/git"
-  for t in gh rg gitleaks claude pnpm; do
+  # claude logs its arguments and, for plugin list, prints $PLUGIN_LIST when set.
+  printf '#!/bin/sh\necho "$*" >>"${CLAUDE_LOG:-/dev/null}"\nif [ "$1 $2" = "plugin list" ] && [ -n "${PLUGIN_LIST:-}" ]; then cat "$PLUGIN_LIST"; fi\nexit 0\n' >"$1/claude"
+  chmod +x "$1/claude"
+  for t in gh rg gitleaks pnpm; do
     printf '#!/bin/sh\nexit 0\n' >"$1/$t"
     chmod +x "$1/$t"
   done
@@ -272,6 +275,44 @@ rm "$OLDMF"
 printf '{ broken' >"$MF"
 out=$("$S" doctor 2>&1) && code=0 || code=$?
 check "an unparsable drop-in fails with the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not valid settings JSON"'
+
+echo "update moves outerkit.lock to the latest release"
+fresh
+R="$T/remote.git"
+git clone -q --bare "$REPO" "$R"
+c1=$(git -C "$REPO" rev-parse HEAD)
+git -C "$REPO" tag v1.0.0 && commit_repo && git -C "$REPO" tag -a v1.10.0 -m r && commit_repo && git -C "$REPO" tag v1.2.0
+git -C "$REPO" push -q "$R" --tags
+c10=$(git -C "$REPO" rev-parse "v1.10.0^{commit}")
+export CLAUDE_LOG="$T/claude.log"
+OUTERKIT_REMOTE="$R" "$S" update >/dev/null
+check "the lock holds the highest version, not the last one sorted as text" '[ "$(jq -r .tag "$REPO/outerkit.lock")" = v1.10.0 ]'
+check "an annotated tag locks its commit, not the tag object" '[ "$(jq -r .commit "$REPO/outerkit.lock")" = "$c10" ]'
+check "it refreshes the marketplace, then the plugin" '[ "$(cat "$CLAUDE_LOG")" = "$(printf "plugin marketplace update outerkit\nplugin update khubaib@outerkit")" ]'
+cp "$REPO/outerkit.lock" "$T/lock.before"
+E="$T/empty.git"; git init -q --bare "$E"
+out=$(OUTERKIT_REMOTE="$E" "$S" update 2>&1) && code=0 || code=$?
+check "no tags: non-zero, says so, lock untouched" '[ "$code" -ne 0 ] && echo "$out" | grep -q "no vX.Y.Z tag" && cmp -s "$T/lock.before" "$REPO/outerkit.lock"'
+out=$(OUTERKIT_REMOTE="$T/missing.git" "$S" update 2>&1) && code=0 || code=$?
+check "unreachable remote: non-zero, lock untouched" '[ "$code" -ne 0 ] && echo "$out" | grep -q "couldn.t list tags" && cmp -s "$T/lock.before" "$REPO/outerkit.lock"'
+unset CLAUDE_LOG
+
+echo "doctor compares the installed plugin with outerkit.lock"
+row() { printf '[{"id":"khubaib@outerkit","version":"%s","scope":"user","enabled":true}]' "$(echo "$1" | cut -c1-12)" >"$T/list.json"; }
+export PLUGIN_LIST="$T/list.json"
+row "$c10"
+out=$("$S" doctor 2>&1) || true
+check "on the lock: ok" 'echo "$out" | grep -q "ok   plugin khubaib@outerkit is on the locked release v1.10.0"'
+row "$c1"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "behind the lock: FAIL with the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "behind the locked release v1.10.0" && echo "$out" | grep -q "fix: .*setup update"'
+row "$(git -C "$REPO" rev-parse HEAD)"
+out=$("$S" doctor 2>&1) || true
+check "ahead of the lock: a warning" 'echo "$out" | grep -q "warn plugin khubaib@outerkit is ahead of the locked release v1.10.0"'
+rm "$REPO/outerkit.lock"
+out=$("$S" doctor 2>&1) || true
+check "no lock yet: a warning naming update" 'echo "$out" | grep -q "warn no outerkit.lock yet"'
+unset PLUGIN_LIST
 
 echo "managed-install merges into an existing file"
 fresh

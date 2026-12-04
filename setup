@@ -164,6 +164,51 @@ check_plugin() {
   else
     problem "plugin $PLUGIN_ID is installed but disabled" "claude plugin enable $PLUGIN_ID"
   fi
+  [ -n "$row" ] && check_lock "$(printf '%s' "$row" | jq -r .version)"
+  return 0
+}
+
+# Compares the installed plugin version (a commit prefix) with outerkit.lock (ADR 0003).
+# claude plugin update installs the marketplace head, so a machine ahead of the lock only warns.
+check_lock() {
+  local installed=$1 tag commit full
+  if [ ! -f "$REPO/outerkit.lock" ]; then
+    warn "no outerkit.lock yet. After cutting a release (git tag vX.Y.Z && git push origin vX.Y.Z), run: $REPO/setup update"
+    return 0
+  fi
+  tag=$(jq -r '.tag // empty' "$REPO/outerkit.lock" 2>/dev/null) && commit=$(jq -r '.commit // empty' "$REPO/outerkit.lock")
+  if [ -z "$tag" ] || [ -z "$commit" ]; then
+    problem "outerkit.lock is not valid JSON with a tag and a commit" "$REPO/setup update"
+    return 0
+  fi
+  if [ "${commit#"$installed"}" != "$commit" ]; then
+    good "plugin $PLUGIN_ID is on the locked release $tag"
+  elif full=$(git -C "$REPO" rev-parse --verify -q "$installed^{commit}" 2>/dev/null) &&
+    git -C "$REPO" merge-base --is-ancestor "$commit" "$full" 2>/dev/null; then
+    warn "plugin $PLUGIN_ID is ahead of the locked release $tag (installed $installed)"
+  else
+    problem "plugin $PLUGIN_ID is behind the locked release $tag, or on a commit this clone doesn't have (installed $installed)" "$REPO/setup update"
+  fi
+}
+
+# Moves outerkit.lock to the highest vX.Y.Z tag on the remote and refreshes the plugin. No sudo.
+cmd_update() {
+  local remote=${OUTERKIT_REMOTE:-https://github.com/KhubaibQaiser/outerkit.git} refs tag commit tmp
+  refs=$(git ls-remote --tags "$remote" 2>&1) || die "update: couldn't list tags at $remote: $refs"
+  tag=$(printf '%s\n' "$refs" | sed -n 's#^[0-9a-f]*[[:space:]]refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' |
+    sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+  [ -n "$tag" ] || die "update: no vX.Y.Z tag at $remote. Cut a release first: git tag vX.Y.Z && git push origin vX.Y.Z"
+  tag=v$tag
+  # An annotated tag lists its object first and the commit on a ^{} line; prefer the commit.
+  commit=$(printf '%s\n' "$refs" | awk -v t="refs/tags/$tag" '$2 == t "^{}" {p = $1} $2 == t {d = $1} END {print (p != "" ? p : d)}')
+  case "$commit" in [0-9a-f]*) ;; *) die "update: couldn't read the commit of $tag" ;; esac
+  tmp=$(mktemp "$REPO/.outerkit.lock.XXXXXX") || die "update: couldn't make a temp file in $REPO"
+  jq -n --arg tag "$tag" --arg commit "$commit" '{tag: $tag, commit: $commit}' >"$tmp" || { rm -f "$tmp"; die "update: couldn't write the lock"; }
+  mv -f "$tmp" "$REPO/outerkit.lock" || die "update: couldn't move $tmp to outerkit.lock"
+  echo "outerkit.lock: $tag ($commit)"
+  claude plugin marketplace update outerkit || die "update: claude plugin marketplace update outerkit failed"
+  claude plugin update "$PLUGIN_ID" || die "update: claude plugin update $PLUGIN_ID failed"
+  echo "Done. Start a new session to load it, then commit outerkit.lock."
 }
 
 check_tools() {
@@ -729,8 +774,9 @@ case "${1:-}" in
   uninstall) cmd_uninstall ;;
   managed-install) cmd_managed_install ;;
   managed-uninstall) cmd_managed_uninstall ;;
+  update) cmd_update ;;
   *)
-    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall" >&2
+    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall|update" >&2
     exit 2
     ;;
 esac
