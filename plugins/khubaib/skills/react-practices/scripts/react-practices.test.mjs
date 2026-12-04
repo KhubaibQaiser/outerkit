@@ -1,7 +1,7 @@
 // Tests for the React practices guard. Run: node --test plugins/khubaib/skills/react-practices/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -784,12 +784,38 @@ test('gate: cd flags are not folders, and pushd moves like cd', () => {
   assert.equal(r.status, 2, 'popd goes somewhere the gate cannot know');
 });
 
-test('an index file with export * is a violation, named exports and other files are not', () => {
-  const star = (file, text) => newViolations(file, null, text).filter((v) => v.rule === 'index-export-star').map((v) => v.line);
-  assert.deepEqual(star('card/index.ts', "export { Card } from './card';\nexport * from './types';\n"), [2]);
-  assert.deepEqual(star('card/index.ts', "export * as types from './types';\n"), [1], 'a namespace re-export counts');
-  assert.deepEqual(star('card/index.ts', "export { Card } from './card';\nexport type { Props } from './types';\n"), []);
-  assert.deepEqual(star('card/index.ts', "// export * from './types';\n"), [], 'a comment does not count');
-  assert.deepEqual(star('card/types.ts', "export * from './other';\n"), [], 'only an index file is checked');
-  assert.deepEqual(newViolations('card/index.ts', "export * from './a';\n", "export * from './a';\nexport { B } from './b';\n"), [], 'an old one does not block an edit');
+test('a new barrel index in an app folder is a violation, a package entry is not', () => {
+  const barrel = (root, file) => {
+    const text = readFileSync(join(root, file), 'utf8');
+    return checkHookInput(writeCall(root, file, text, null)).violations.filter((v) => v.rule === 'barrel-index');
+  };
+  const app = tempRepo({
+    'package.json': REACT_PKG,
+    'src/card/index.ts': "export { Card } from './card';\n",
+    'src/card/index.tsx': "export * from './card';\n",
+    'src/types/index.ts': "export type * from './a';\n",
+    'src/card/card.tsx': 'export function Card() { return null; }\n',
+  });
+  assert.equal(barrel(app, 'src/card/index.ts').length, 1, 'named re-exports are still a barrel');
+  assert.equal(barrel(app, 'src/card/index.tsx').length, 1);
+  assert.equal(barrel(app, 'src/types/index.ts').length, 1, 'export type * too');
+  assert.equal(barrel(app, 'src/card/card.tsx').length, 0, 'only index files');
+  const route = tempRepo({
+    'package.json': REACT_PKG,
+    'pages/index.tsx': 'export default function Home() { return <main />; }\n',
+    'src/index.tsx': "import { createRoot } from 'react-dom/client';\ncreateRoot(document.body).render(null);\n",
+  });
+  assert.equal(barrel(route, 'pages/index.tsx').length, 0, 'a Pages Router route named index is not a barrel');
+  assert.equal(barrel(route, 'src/index.tsx').length, 0, 'an app entry that re-exports nothing is not a barrel');
+  const pkg = tempRepo({
+    'package.json': REACT_PKG,
+    'packages/ui/package.json': JSON.stringify({ name: '@acme/ui', main: './src/index.ts' }),
+    'packages/ui/src/index.ts': "export * from './button';\n",
+    'packages/kit/package.json': JSON.stringify({ name: '@acme/kit', exports: { '.': { import: './index.ts' } } }),
+    'packages/kit/index.ts': "export * from './a';\n",
+  });
+  assert.equal(barrel(pkg, 'packages/ui/src/index.ts').length, 0, 'a package main entry is an import path, not a barrel');
+  assert.equal(barrel(pkg, 'packages/kit/index.ts').length, 0, 'an exports entry too');
+  const old = "export { Card } from './card';\n";
+  assert.deepEqual(newViolations('src/card/index.ts', old, `${old}export { B } from './b';\n`).filter((v) => v.rule === 'barrel-index'), [], 'an existing barrel stays editable');
 });

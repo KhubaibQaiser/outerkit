@@ -1,8 +1,8 @@
 # Placement, index files and cycles
 
 Detail for rules 4 and 7 to 13 in `SKILL.md`. Apply it when you add, move or split files. These
-rules decide where a file sits. The guard sees one file at a time, so only `export *` in an index is
-checked by it.
+rules decide where a file sits. The guard sees one file at a time, so of these it only blocks a new
+barrel index file.
 
 ## Words
 
@@ -18,17 +18,13 @@ contact-card/
   contact-card.tsx
   use-contact-card.ts
   types.ts
-  index.ts      export { ContactCard } from "./contact-card";
-                export type { ContactCardProps } from "./types";
 ```
 
-- The `index.ts` holds only `export { Name } from "./file"` and `export type { Name } from "./file"`.
-- Code outside the folder imports each symbol from the file that defines it, for example
-  `@/components/contact-card/contact-card`. It does not import the folder's `index.ts`: the index
-  groups the unit and is not an import path. Keep heavy files out of the index too (rule 9).
+- No `index.ts`. Code outside the folder imports each symbol from the file that defines it, for
+  example `@/components/contact-card/contact-card`.
 - A child that is itself several files becomes its own sibling folder, so nesting stays one level.
 - Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`) keep their name
-  and place and are never folded into a unit's index.
+  and place.
 
 ## Placement by usage (rule 7)
 
@@ -52,40 +48,45 @@ or display component is not form-related even when a form uses it.
 - Generic pieces go in `components/form/`, one unit per folder.
 - A form that imports a feature's domain types, copy or server code stays in its feature. The shared
   layer may not import a feature, so moving it would break the layering (rule 11).
-- No `components/form/index.ts` (rule 9).
+- No `components/form/index.ts` (rule 9): import `components/form/date-picker`.
 
-## Index files and tree shaking (rule 9)
+## No barrel files (rules 4 and 9)
 
-A bundler can't drop a re-exported module unless the package declares `sideEffects: false`, so what
-an index re-exports can ship to everyone whose graph still contains the index.
+A bundler can't drop a re-exported module unless the package declares `sideEffects: false`. So what
+a barrel re-exports can ship to every route whose graph still contains it, and a reader can't see
+from an import what it pulls in. Import from the defining file instead.
 
-- No `export *` (the guard flags it in `index.*`). Named exports only, so a reader sees what ships.
-- Export only names another unit imports.
-- A file loaded with `dynamic()`, `React.lazy` or `import()` lives in its loader's folder and is not
-  re-exported by an index. Its loader imports the file directly.
-- When a lazy and an eager file export the same name, the index re-exports the lazy one, or rename
-  the eager one so a wrong re-export can't happen.
+- Don't add an `index.ts`, `index.tsx`, `index.js` or `index.jsx` that re-exports a folder. The guard
+  blocks a new one. To remove an existing barrel, rewrite its importers to direct imports, then
+  delete it.
+- The exception is a package's public entry, the file its `package.json` names in `main`, `module`,
+  `types` or `exports`. That file is the package's import path, and the guard lets it pass.
+- A file loaded with `dynamic()`, `React.lazy` or `import()` is imported only by its loader, so it
+  stays out of the eager graph.
 - Skeletons, fallbacks and layout constants that a `loading` or error screen imports stay single
-  files, so those screens don't pull a client component through an index.
-- Don't re-export a `'use client'`, server-only or heavy module next to light ones.
+  files, so those screens don't pull a client component in with them.
 
-The guard can't see bundle size. When an index or a move could change what a route loads, compare the
-route sizes from the project's build before and after, and say so in the pull request.
-
-## Why direct imports (rule 4)
-
-A barrel that stays in the production graph costs real bundle bytes. In the Caseflow repo on
-2026-12-04, 40 barrels added about 2 kB gzipped per route, and rewriting 103 barrel imports to direct
-imports removed it. That is one repo, so treat it as evidence for the rule, not a law; if a repo
-measures otherwise, say so and ask Khubaib.
+The evidence: removing barrels from a production graph cut the per-route bundle in the Caseflow repo
+(2026-12-04). That is one repo, so treat it as evidence, not a law. When a move could change what a
+route loads, compare the route sizes from the project's build before and after, and say so in the
+pull request.
 
 ## Default exports (rule 13)
 
-Use a named export everywhere. A default export is allowed only where Next.js requires one:
-`page`, `layout`, `loading`, `error`, `not-found`, `forbidden`, `global-error`, `template`, `default`
-and `next.config`. For `next/dynamic` and `React.lazy`, the loader maps the named export, for example
-`lazy(() => import("./chart").then((m) => ({ default: m.Chart })))` or
-`dynamic(() => import("./chart").then((m) => m.Chart))`. The guard doesn't check this rule.
+Use a named export everywhere. A default export is allowed only where a framework or tool requires one:
+
+- Next.js route files: `page`, `layout`, `loading`, `error`, `not-found`, `forbidden`, `unauthorized`,
+  `global-error`, `template` and `default`, and `middleware` where it uses a default
+- Next.js metadata files: `opengraph-image`, `twitter-image`, `icon`, `apple-icon`, `sitemap`,
+  `robots` and `manifest`
+- config files: `next.config`, `tailwind.config`, `postcss.config`, `eslint.config`, `vite.config`,
+  `vitest.config`, `playwright.config`
+- Storybook stories: `export default meta`
+
+Lazy loading maps the named export:
+`dynamic(() => import("./chart").then((m) => m.Chart))` for `next/dynamic`, and
+`lazy(() => import("./chart").then((m) => ({ default: m.Chart })))` for `React.lazy`, which needs a
+module with a default. The guard doesn't check this rule.
 
 ## Import cycles (rule 10)
 
