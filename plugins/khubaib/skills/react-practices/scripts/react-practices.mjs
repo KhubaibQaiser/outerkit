@@ -36,6 +36,10 @@ const COMPONENT_DECL = new RegExp(
   `^(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?(?:function\\s+(${PASCAL})\\s*[<(]|const\\s+(${PASCAL})\\s*(?::[^=\\n]+)?=\\s*(?:memo\\s*(?:<[^>\\n]*>)?\\(|forwardRef\\s*(?:<[^>\\n]*>)?\\(|<[^>\\n]*>\\s*\\(|\\(|function\\b|async\\s*\\(|[a-z_$][\\w$]*\\s*=>))`,
   'gm',
 );
+// An index file that re-exports is a barrel (rule 9), unless a package.json names it as the
+// package's entry. A route or app entry named index that re-exports nothing is not a barrel.
+const INDEX_FILE = /^index\.[jt]sx?$/;
+const RE_EXPORT = /^\s*export\s+(?:type\s+)?(?:\*|\{[^}]*\})\s*(?:as\s+\w+\s*)?from\s*['"]/m;
 // A hook call: useX(...), React.useX(...) or useX<T>(...). A `function useX(` declaration is not a call.
 const HOOK_CALL = /(?<![\w.$])(?<!function\s+)(?:React\.)?(use[A-Z]\w*)\s*(?:<[^>()\n]*>)?\s*\(/g;
 
@@ -155,11 +159,64 @@ export function findComponentHookViolations(text) {
   return hookHits(text).map((h) => h.name);
 }
 
-/** Every violation in one file's text, with its line. A .ts file can't hold JSX, so it has no components. */
-export function analyze(text, file = '') {
+const stripExt = (p) => p.replace(/(\.d)?\.[cm]?[jt]sx?$/, '');
+
+/**
+ * Whether a package.json entry names `abs`. An entry may point at the build output (`dist/index.js`
+ * for `src/index.ts`), at a folder (its index), leave out the extension, or hold a `*` wildcard.
+ */
+function entryMatches(dir, entry, abs) {
+  const target = stripExt(abs);
+  let path = stripExt(resolve(dir, entry));
+  const BUILD = ['dist', 'lib', 'build', 'out', 'esm', 'cjs'];
+  let rel = relative(dir, path).split(sep);
+  if (BUILD.includes(rel[0])) {
+    rel = rel.slice(1);
+    if (['esm', 'cjs', 'types'].includes(rel[0])) rel = rel.slice(1); // dist/esm/index.js, dist/cjs/index.js
+    path = join(dir, 'src', ...rel);
+  }
+  const candidates = [path, join(path, 'index')];
+  if (path.includes('*')) {
+    const pattern = new RegExp(`^${path.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')}$`);
+    return pattern.test(target) || pattern.test(join(target, '..'));
+  }
+  return candidates.includes(target);
+}
+
+/**
+ * Whether `abs` is the public entry of its nearest package: the file its package.json names in
+ * main, module, types, typings, browser or exports. Stops at the first package.json above the file.
+ */
+export function isPackageEntry(abs) {
+  for (let dir = dirname(abs); ; dir = dirname(dir)) {
+    const pkgPath = join(dir, 'package.json');
+    if (existsSync(pkgPath)) {
+      let pkg;
+      try {
+        pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      } catch (error) {
+        throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
+      }
+      const entries = [];
+      const collect = (v) => {
+        if (typeof v === 'string') entries.push(v);
+        else if (v && typeof v === 'object') Object.values(v).forEach(collect);
+      };
+      [pkg.main, pkg.module, pkg.types, pkg.typings, pkg.browser, pkg.exports].forEach(collect);
+      return entries.some((e) => entryMatches(dir, e, abs));
+    }
+    if (existsSync(join(dir, '.git')) || dirname(dir) === dir) return false;
+  }
+}
+
+/** Every violation in one file's text, with its line. `abs`, when known, lets a package entry pass the barrel rule. */
+export function analyze(text, file = '', abs = null) {
   const violations = [];
   for (const h of arbitraryHits(text)) {
     violations.push({ rule: 'tailwind-arbitrary', key: `tailwind:${h.token}`, token: h.token, line: h.line });
+  }
+  if (INDEX_FILE.test(basename(file)) && RE_EXPORT.test(stripComments(text)) && !(abs && isPackageEntry(abs))) {
+    violations.push({ rule: 'barrel-index', key: 'barrel-index', line: 1 });
   }
   const components = /\.ts$/.test(file) ? [] : componentHits(text);
   if (components.length > 1) {
@@ -175,11 +232,11 @@ export function analyze(text, file = '') {
 }
 
 /** Violations in `after` that `before` did not already have. `before` null means a new file. */
-export function newViolations(file, before, after) {
+export function newViolations(file, before, after, abs = null) {
   const counts = new Map();
-  if (before !== null) for (const v of analyze(before, file)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
+  if (before !== null) for (const v of analyze(before, file, abs)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
   const added = [];
-  for (const v of analyze(after, file)) {
+  for (const v of analyze(after, file, abs)) {
     const left = counts.get(v.key) ?? 0;
     if (left > 0) counts.set(v.key, left - 1);
     else added.push({ ...v, file });
@@ -247,7 +304,7 @@ export function checkHookInput(input) {
   }
   const before = response.originalFile;
   if (before !== null && typeof before !== 'string') throw new Error('tool_response.originalFile is neither text nor null');
-  const violations = newViolations(shown(abs, input.cwd ?? process.cwd()), before, after);
+  const violations = newViolations(shown(abs, input.cwd ?? process.cwd()), before, after, abs);
   return { applies: true, violations };
 }
 
@@ -316,7 +373,7 @@ function scanAll(cwd) {
     const text = readFileSync(abs, 'utf8');
     if (!isReactTarget(abs, text, () => inReactProject(abs, cache))) continue;
     reactFiles += 1;
-    for (const v of analyze(text, abs)) found.push({ ...v, file: shown(abs, cwd), folder: dirname(name) });
+    for (const v of analyze(text, abs, abs)) found.push({ ...v, file: shown(abs, cwd), folder: dirname(name) });
   }
   const files = new Set(found.map((v) => v.file)).size;
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -773,7 +830,7 @@ function commitViolations({ dir, worktree, amend }) {
       const after = blobs.get(e.newSha);
       if (!isReactTarget(abs, after, () => inReactProject(abs, cache))) continue;
       const old = before(e);
-      added.push(...newViolations(shown(abs, dir), old ? blobs.get(old) : null, after));
+      added.push(...newViolations(shown(abs, dir), old ? blobs.get(old) : null, after, abs));
     }
     return added;
   } finally {
@@ -796,12 +853,14 @@ const GUIDANCE = [
   'Fix these before you go on (khubaib:react-practices):',
   '- One React component per file, named after the component. Split the others out.',
   '- A component file holds UI only. Move logic and effects into a use-*.ts hook. Plain state (useState, useId, useContext, useRef) can stay, and a component of 40 non-blank lines or fewer may call up to two logic hooks itself.',
+  '- No barrel index files: import each name from the file that defines it, and delete the index. A package\'s public entry (named in its package.json) is the exception.',
   '- Tailwind: native classes and the theme scale only. No arbitrary values such as text-[11px]. Use a scale step or a token. Arbitrary variants such as data-[state=open]: are fine.',
 ].join('\n');
 
 function describe(v) {
   if (v.rule === 'tailwind-arbitrary') return `${v.file}:${v.line} tailwind-arbitrary: ${v.token}`;
   if (v.rule === 'one-component-per-file') return `${v.file}:${v.line} one-component-per-file: ${v.name}`;
+  if (v.rule === 'barrel-index') return `${v.file}:${v.line} barrel-index`;
   return `${v.file}:${v.line} logic-hook-in-component: ${v.name}`;
 }
 
@@ -844,7 +903,7 @@ async function main(argv) {
       const abs = resolve(f);
       const text = readFileSync(abs, 'utf8');
       if (!isReactTarget(abs, text, () => inReactProject(abs))) continue;
-      for (const v of analyze(text, abs)) {
+      for (const v of analyze(text, abs, abs)) {
         found += 1;
         console.log(describe({ ...v, file: shown(abs, process.cwd()) }));
       }

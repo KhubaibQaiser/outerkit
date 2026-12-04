@@ -111,9 +111,13 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   imports React or Next, and skips tests, `.d.ts` and config files. It compares the file with
   Claude Code's `tool_response.originalFile` and blocks only the violations the call adds, so older
   files stay editable. If the guard itself fails it exits 1, which shows the error without blocking.
-  The skill's two file-layout rules (a folder with an `index.ts` for a unit with more than one
+  The skill's two file-layout rules (a folder with no `index.ts` for a unit with more than one
   related file, shared hooks in the `hooks` folder) and its `tailwind-merge` rule are text only;
   the hook does not check them.
+- **Barrel check.** The React structure hook and the commit gate also flag a new `index.ts`,
+  `index.tsx`, `index.js` or `index.jsx` that re-exports, because rule 9 bans barrel files (Khubaib's
+  call, 2026-12-04). A package's public entry passes: the file its `package.json` names in `main`,
+  `module`, `types`, `typings`, `browser` or `exports`, with build-output entries (`dist/`, `lib/`, `build/`, `out/`, `esm/`, `cjs/`, and `dist/esm/` or `dist/cjs/`) mapped to `src/`.
 - **React commit gate.** The same script runs as a `PreToolUse` hook on `Bash`, filtered with
   `if: "Bash(git *)"`. When the command runs `git commit`, it compares what the commit would hold
   with the last commit (the parent for `--amend`) and denies the call if it adds a violation. A

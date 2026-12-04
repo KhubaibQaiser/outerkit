@@ -1,7 +1,7 @@
 // Tests for the React practices guard. Run: node --test plugins/khubaib/skills/react-practices/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -782,4 +782,64 @@ test('gate: cd flags are not folders, and pushd moves like cd', () => {
   }
   const r = gate(root, 'popd && git commit -m x');
   assert.equal(r.status, 2, 'popd goes somewhere the gate cannot know');
+});
+
+test('a new barrel index in an app folder is a violation, a package entry is not', () => {
+  const barrel = (root, file) => {
+    const text = readFileSync(join(root, file), 'utf8');
+    return checkHookInput(writeCall(root, file, text, null)).violations.filter((v) => v.rule === 'barrel-index');
+  };
+  const app = tempRepo({
+    'package.json': REACT_PKG,
+    'src/card/index.ts': "export { Card } from './card';\n",
+    'src/card/index.tsx': "export * from './card';\n",
+    'src/types/index.ts': "export type * from './a';\n",
+    'src/card/card.tsx': 'export function Card() { return null; }\n',
+  });
+  assert.equal(barrel(app, 'src/card/index.ts').length, 1, 'named re-exports are still a barrel');
+  assert.equal(barrel(app, 'src/card/index.tsx').length, 1);
+  assert.equal(barrel(app, 'src/types/index.ts').length, 1, 'export type * too');
+  assert.equal(barrel(app, 'src/card/card.tsx').length, 0, 'only index files');
+  const route = tempRepo({
+    'package.json': REACT_PKG,
+    'pages/index.tsx': 'export default function Home() { return <main />; }\n',
+    'src/index.tsx': "import { createRoot } from 'react-dom/client';\ncreateRoot(document.body).render(null);\n",
+  });
+  assert.equal(barrel(route, 'pages/index.tsx').length, 0, 'a Pages Router route named index is not a barrel');
+  assert.equal(barrel(route, 'src/index.tsx').length, 0, 'an app entry that re-exports nothing is not a barrel');
+  const pkg = tempRepo({
+    'package.json': REACT_PKG,
+    'packages/ui/package.json': JSON.stringify({ name: '@acme/ui', main: './src/index.ts' }),
+    'packages/ui/src/index.ts': "export * from './button';\n",
+    'packages/kit/package.json': JSON.stringify({ name: '@acme/kit', exports: { '.': { import: './index.ts' } } }),
+    'packages/kit/index.ts': "export * from './a';\n",
+  });
+  assert.equal(barrel(pkg, 'packages/ui/src/index.ts').length, 0, 'a package main entry is an import path, not a barrel');
+  assert.equal(barrel(pkg, 'packages/kit/index.ts').length, 0, 'an exports entry too');
+  const built = tempRepo({
+    'package.json': REACT_PKG,
+    'a/package.json': JSON.stringify({ main: 'dist/index.js', types: 'dist/index.d.ts' }),
+    'a/src/index.ts': "export * from './x';\n",
+    'b/package.json': JSON.stringify({ main: './src' }),
+    'b/src/index.ts': "export * from './x';\n",
+    'c/package.json': JSON.stringify({ main: './src/index' }),
+    'c/src/index.ts': "export * from './x';\n",
+    'd/package.json': JSON.stringify({ exports: { './*': './src/*/index.ts' } }),
+    'd/src/button/index.ts': "export * from './button';\n",
+    'e/package.json': JSON.stringify({ main: 'dist/index.js' }),
+    'e/src/card/index.ts': "export * from './card';\n",
+  });
+  assert.equal(barrel(built, 'a/src/index.ts').length, 0, 'main in dist/ maps to the src/ entry');
+  assert.equal(barrel(built, 'b/src/index.ts').length, 0, 'main naming a folder means its index');
+  assert.equal(barrel(built, 'c/src/index.ts').length, 0, 'main without an extension');
+  assert.equal(barrel(built, 'd/src/button/index.ts').length, 0, 'a wildcard export');
+  assert.equal(barrel(built, 'e/src/card/index.ts').length, 1, 'a nested barrel in that package is still a barrel');
+  const dual = tempRepo({
+    'package.json': REACT_PKG,
+    'f/package.json': JSON.stringify({ module: 'dist/esm/index.js', main: 'dist/cjs/index.js' }),
+    'f/src/index.ts': "export * from './x';\n",
+  });
+  assert.equal(barrel(dual, 'f/src/index.ts').length, 0, 'a dual build in dist/esm and dist/cjs maps to src/');
+  const old = "export { Card } from './card';\n";
+  assert.deepEqual(newViolations('src/card/index.ts', old, `${old}export { B } from './b';\n`).filter((v) => v.rule === 'barrel-index'), [], 'an existing barrel stays editable');
 });
