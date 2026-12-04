@@ -834,6 +834,12 @@ test('a new barrel index in an app folder is a violation, a package entry is not
   assert.equal(barrel(built, 'c/src/index.ts').length, 0, 'main without an extension');
   assert.equal(barrel(built, 'd/src/button/index.ts').length, 0, 'a wildcard export');
   assert.equal(barrel(built, 'e/src/card/index.ts').length, 1, 'a nested barrel in that package is still a barrel');
+  const dual = tempRepo({
+    'package.json': REACT_PKG,
+    'f/package.json': JSON.stringify({ module: 'dist/esm/index.js', main: 'dist/cjs/index.js' }),
+    'f/src/index.ts': "export * from './x';\n",
+  });
+  assert.equal(barrel(dual, 'f/src/index.ts').length, 0, 'a dual build in dist/esm and dist/cjs maps to src/');
   const old = "export { Card } from './card';\n";
   assert.deepEqual(newViolations('src/card/index.ts', old, `${old}export { B } from './b';\n`).filter((v) => v.rule === 'barrel-index'), [], 'an existing barrel stays editable');
 });

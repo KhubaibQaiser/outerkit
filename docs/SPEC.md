@@ -117,7 +117,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 - **Barrel check.** The React structure hook and the commit gate also flag a new `index.ts`,
   `index.tsx`, `index.js` or `index.jsx` that re-exports, because rule 9 bans barrel files (Khubaib's
   call, 2026-12-04). A package's public entry passes: the file its `package.json` names in `main`,
-  `module`, `types`, `typings`, `browser` or `exports`, with `dist/`-style entries mapped to `src/`.
+  `module`, `types`, `typings`, `browser` or `exports`, with build-output entries (`dist/`, `lib/`, `build/`, `out/`, `esm/`, `cjs/`, and `dist/esm/` or `dist/cjs/`) mapped to `src/`.
 - **React commit gate.** The same script runs as a `PreToolUse` hook on `Bash`, filtered with
   `if: "Bash(git *)"`. When the command runs `git commit`, it compares what the commit would hold
   with the last commit (the parent for `--amend`) and denies the call if it adds a violation. A

@@ -159,7 +159,6 @@ export function findComponentHookViolations(text) {
   return hookHits(text).map((h) => h.name);
 }
 
-/** Every violation in one file's text, with its line. A .ts file can't hold JSX, so it has no components. */
 const stripExt = (p) => p.replace(/(\.d)?\.[cm]?[jt]sx?$/, '');
 
 /**
@@ -169,8 +168,13 @@ const stripExt = (p) => p.replace(/(\.d)?\.[cm]?[jt]sx?$/, '');
 function entryMatches(dir, entry, abs) {
   const target = stripExt(abs);
   let path = stripExt(resolve(dir, entry));
-  const rel = relative(dir, path).split(sep);
-  if (['dist', 'lib', 'build', 'out', 'esm', 'cjs'].includes(rel[0])) path = join(dir, 'src', ...rel.slice(1));
+  const BUILD = ['dist', 'lib', 'build', 'out', 'esm', 'cjs'];
+  let rel = relative(dir, path).split(sep);
+  if (BUILD.includes(rel[0])) {
+    rel = rel.slice(1);
+    if (['esm', 'cjs', 'types'].includes(rel[0])) rel = rel.slice(1); // dist/esm/index.js, dist/cjs/index.js
+    path = join(dir, 'src', ...rel);
+  }
   const candidates = [path, join(path, 'index')];
   if (path.includes('*')) {
     const pattern = new RegExp(`^${path.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')}$`);
