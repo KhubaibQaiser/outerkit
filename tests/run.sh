@@ -251,6 +251,28 @@ mv "$MF" "$OLDMF"
 "$S" managed-uninstall >/dev/null
 check "uninstall cleans the old name too" '! jq -e ".enabledPlugins // .hooks // empty" "$OLDMF" >/dev/null 2>&1'
 
+echo "doctor checks the outerkit drop-in"
+fresh
+"$S" install >/dev/null
+"$S" managed-install >/dev/null
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a fresh install passes" '[ "$code" -eq 0 ] && echo "$out" | grep -q "ok   managed settings force-enable khubaib@outerkit and carry CLAUDE.md"'
+jq '.enabledPlugins["khubaib@outerkit"] = false' "$MF" >"$T/x.json" && cp "$T/x.json" "$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a plugin not force-enabled fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "does not force-enable khubaib@outerkit"'
+"$S" managed-install >/dev/null
+echo "new line" >>"$REPO/home/CLAUDE.md"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a stale claudeMd fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "claudeMd differs from home/CLAUDE.md"'
+git -C "$REPO" checkout -q -- home/CLAUDE.md
+cp "$MF" "$OLDMF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "the old drop-in name fails" '[ "$code" -ne 0 ] && echo "$out" | grep -q "50-outerkit-agent-guard.json is still there"'
+rm "$OLDMF"
+printf '{ broken' >"$MF"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "an unparsable drop-in fails with the fix" '[ "$code" -ne 0 ] && echo "$out" | grep -q "not valid settings JSON"'
+
 echo "managed-install merges into an existing file"
 fresh
 mkdir -p "$M/managed-settings.d"

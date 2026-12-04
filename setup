@@ -610,6 +610,18 @@ check_managed() {
   else
     good "managed settings run the guard ($(echo "$want" | jq length) hook entries)"
   fi
+  if [ -e "$MFILE" ] && jq -e 'type == "object"' "$MFILE" >/dev/null 2>&1; then
+    if ! jq -e '.enabledPlugins["khubaib@outerkit"] == true' "$MFILE" >/dev/null; then
+      problem "$MFILE does not force-enable khubaib@outerkit, so a project can switch it off" "$fix"
+    elif [ "$(jq -j '.claudeMd // ""' "$MFILE")" != "$(cat "$REPO/home/CLAUDE.md")" ]; then
+      problem "the managed claudeMd differs from home/CLAUDE.md (stale)" "commit the change, then $fix"
+    else
+      good "managed settings force-enable khubaib@outerkit and carry CLAUDE.md"
+    fi
+  fi
+  if [ -e "$MOLD" ]; then
+    problem "$MOLD is still there, so the guard hooks may run twice" "$fix"
+  fi
   for p in $GUARD_FILES; do
     if cmp -s "$REPO/agent-guard/$p" "$MGUARD/$p"; then
       good "managed copy of $p matches the repo"
