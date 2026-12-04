@@ -45,7 +45,7 @@ const STATEMENT_RULES = [
   { id: 'tell-me', re: /\btell me (which|what|if|whether|how|when)\b(?![^:]*:\s*\S)/i },
   { id: 'once-you', re: /\b(once|until|after) you (pick|decide|choose|confirm|approve|say|reply|answer)\b/i },
   { id: 'offer-if-you-want', re: /\b(i can|i'll|i could|i will|happy to)\b.*\bif you(?:'d)? (want|like|prefer|agree)\b|\bif you(?:'d)? (want|like|prefer|agree)\b.*\b(i can|i'll|i could|i will)\b/i },
-  { id: 'imperative-ask', re: /^(please )?((pick|choose) (one|an option|between|which)\b|(confirm|approve|decide)\b.*\b(before|so|whether|which|if|by)\b)/i },
+  { id: 'imperative-ask', re: /^(please )?((pick|choose) (one|an option|between|which)\b|(confirm|approve|decide)\b.*\b(before i|before we|so i|whether|which|if|by)\b)/i },
   { id: 'needs-your', re: /^((this|that|it) needs|need) your (input|ok|okay|approval|decision|call|yes|word|answer|go-ahead)\b|\bi need your\b/i, start: true },
   { id: 'for-you-statement', re: /\b(decision|decisions|question|questions) for you\b(?!\s+(?:is|are|was|were) (?:recorded|listed|open|in)\b)/i },
 ];
@@ -117,11 +117,13 @@ export function findPlainAsk(text) {
       // Rules see the sentence without its "?", so `$` anchors mean the end of the words.
       const full = question ? s.slice(0, -1) : s;
       const body = label ? full.slice(label[0].length) : full;
-      if (label && ASK_LABEL.test(label[1].trim())) return { rule: 'ask-label', sentence: s };
+      // A label marks an ask only when what follows is open: a question, a choice or a bare proposal.
+      const next = sentences[i + 1];
+      const answered = question && next !== undefined && !next.endsWith('?') && !RECOMMENDATION.test(next);
+      const openAfterLabel = (question && !answered) || /\bor\b/i.test(body) || new RegExp(`^(${ACTION_VERBS}|hold)\\b`, 'i').test(body);
+      if (label && ASK_LABEL.test(label[1].trim()) && openAfterLabel) return { rule: 'ask-label', sentence: s };
       const test = (rule) => (rule.start ? rule.re.test(body) : rule.re.test(full));
       if (question) {
-        const next = sentences[i + 1];
-        const answered = next !== undefined && !next.endsWith('?') && !RECOMMENDATION.test(next);
         // A strong ask ("Thoughts?", "Your preference?") is never read as rhetorical.
         const rule = (answered ? QUESTION_RULES.filter((r) => r.strong) : [...QUESTION_RULES, ...STATEMENT_RULES]).find(test);
         if (rule) return { rule: rule.id, sentence: s };
@@ -140,7 +142,8 @@ function askedThisTurn(transcriptPath) {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const { type, message, isMeta, isSidechain } = entries[i];
     const content = message?.content;
-    if (isSidechain || (typeof content === 'string' && content.startsWith('[Request interrupted'))) continue;
+    const firstText = typeof content === 'string' ? content : Array.isArray(content) ? content.find((c) => c.type === 'text')?.text : undefined;
+    if (isSidechain || firstText?.startsWith('[Request interrupted')) continue;
     if (type === 'assistant' && Array.isArray(content) && content.some((c) => c.type === 'tool_use' && c.name === 'AskUserQuestion')) return true;
     const typedPrompt = type === 'user' && !isMeta && (typeof content === 'string' || (Array.isArray(content) && !content.some((c) => c.type === 'tool_result')));
     if (typedPrompt) return false;

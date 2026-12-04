@@ -103,6 +103,13 @@ const NOT_ASKS = [
   'Confirm the output matches. It does.',
   "When you're on Node 18 the flag fails; I fixed it.",
   'Tell me which one broke: the second.',
+  // Narrow check (PR 36): labels and instructions that report.
+  'Decision: used tailwind-merge for class joins.',
+  'Choice: kept the hook in src/hooks.',
+  '**Decision:** shipped as proposed in #12.',
+  'Questions: none open.',
+  'Question: why did CI fail? The cache was stale.',
+  'Confirm the file exists before running the script.',
   '',
 ];
 
@@ -171,7 +178,7 @@ test('hook: a turn that already asked through AskUserQuestion is warned, not sen
 });
 
 test('hook: an interrupt or a sidechain entry does not reset the turn', () => {
-  const interrupted = transcript([userPrompt('go'), askCall(), toolResult(), { type: 'user', message: { role: 'user', content: '[Request interrupted by user]' } }, { type: 'user', isSidechain: true, message: { role: 'user', content: 'sub task' } }, textReply(ASK_REPLY)]);
+  const interrupted = transcript([userPrompt('go'), askCall(), toolResult(), { type: 'user', message: { role: 'user', content: '[Request interrupted by user]' } }, { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } }, { type: 'user', isSidechain: true, message: { role: 'user', content: 'sub task' } }, textReply(ASK_REPLY)]);
   const out = JSON.parse(runEnv({ ...stop(ASK_REPLY), transcript_path: interrupted }).stdout);
   assert.equal(out.hookSpecificOutput, undefined);
   assert.match(out.systemMessage, /already asked/);
