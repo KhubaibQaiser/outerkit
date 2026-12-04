@@ -1,6 +1,6 @@
 # Placement, index files and cycles
 
-Detail for rules 4 and 7 to 12 in `SKILL.md`. Apply it when you add, move or split files. These
+Detail for rules 4 and 7 to 13 in `SKILL.md`. Apply it when you add, move or split files. These
 rules decide where a file sits. The guard sees one file at a time, so only `export *` in an index is
 checked by it.
 
@@ -23,9 +23,9 @@ contact-card/
 ```
 
 - The `index.ts` holds only `export { Name } from "./file"` and `export type { Name } from "./file"`.
-- Code outside the folder imports `@/components/contact-card`. A deep import into the folder is a
-  bug in the importer. Don't fix a pull of heavy code by deep-importing: keep the file out of the
-  index (rule 9).
+- Code outside the folder imports each symbol from the file that defines it, for example
+  `@/components/contact-card/contact-card`. It does not import the folder's `index.ts`: the index
+  groups the unit and is not an import path. Keep heavy files out of the index too (rule 9).
 - A child that is itself several files becomes its own sibling folder, so nesting stays one level.
 - Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`) keep their name
   and place and are never folded into a unit's index.
@@ -57,13 +57,12 @@ or display component is not form-related even when a form uses it.
 ## Index files and tree shaking (rule 9)
 
 A bundler can't drop a re-exported module unless the package declares `sideEffects: false`, so what
-an index re-exports ships to everyone who imports the index.
+an index re-exports can ship to everyone whose graph still contains the index.
 
 - No `export *` (the guard flags it in `index.*`). Named exports only, so a reader sees what ships.
 - Export only names another unit imports.
 - A file loaded with `dynamic()`, `React.lazy` or `import()` lives in its loader's folder and is not
-  re-exported by an index that anything imports statically. If its loader is in another folder, its
-  index may only be imported dynamically or with `import type`.
+  re-exported by an index. Its loader imports the file directly.
 - When a lazy and an eager file export the same name, the index re-exports the lazy one, or rename
   the eager one so a wrong re-export can't happen.
 - Skeletons, fallbacks and layout constants that a `loading` or error screen imports stay single
@@ -72,6 +71,21 @@ an index re-exports ships to everyone who imports the index.
 
 The guard can't see bundle size. When an index or a move could change what a route loads, compare the
 route sizes from the project's build before and after, and say so in the pull request.
+
+## Why direct imports (rule 4)
+
+A barrel that stays in the production graph costs real bundle bytes. In the Caseflow repo on
+2026-12-04, 40 barrels added about 2 kB gzipped per route, and rewriting 103 barrel imports to direct
+imports removed it. That is one repo, so treat it as evidence for the rule, not a law; if a repo
+measures otherwise, say so and ask Khubaib.
+
+## Default exports (rule 13)
+
+Use a named export everywhere. A default export is allowed only where Next.js requires one:
+`page`, `layout`, `loading`, `error`, `not-found`, `forbidden`, `global-error`, `template`, `default`
+and `next.config`. For `next/dynamic` and `React.lazy`, the loader maps the named export, for example
+`lazy(() => import("./chart").then((m) => ({ default: m.Chart })))` or
+`dynamic(() => import("./chart").then((m) => m.Chart))`. The guard doesn't check this rule.
 
 ## Import cycles (rule 10)
 
