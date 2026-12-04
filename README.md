@@ -56,12 +56,51 @@ rename. A clone made under the old name keeps working from its old folder.
 | `./setup uninstall` | Removes the links and puts back each original from the earliest backup that has it |
 | `sudo /bin/bash ./setup managed-install` | Installs the guard at Claude Code's managed level (macOS), see below |
 | `sudo /bin/bash ./setup managed-uninstall` | Removes what `managed-install` added and nothing else |
+| `./setup update` | Moves `outerkit.lock` to the latest release tag and refreshes the outerkit plugin. No sudo |
+| `./setup repo-init [--check] <path>` | Opts a shared repo into outerkit, or with `--check` only reports whether it does |
 
 Edits to linked files change the repo working copy. Commit and push them yourself. An agent gets a
 prompt before it changes `agent-guard/`, `home/settings.json`, a `.claude/settings.json` or
 `.claude/settings.local.json`, or Cursor's `hooks.json`, through the file tools or the common shell
 writers (see [agent-guard/README.md](agent-guard/README.md)). The guard is a seatbelt, not a
 sandbox: a determined command can still get past it.
+
+## Keeping every machine and repo on outerkit
+
+Outerkit is the main source: no repo should be able to weaken it. A repo's `.claude/settings.json`
+outranks your user settings, and only Claude Code's managed settings outrank a repo. So:
+
+1. **Once per Mac:** `sudo /bin/bash ./setup managed-install`. It writes
+   `/Library/Application Support/ClaudeCode/managed-settings.d/50-outerkit.json`, which:
+   - runs agent-guard
+   - force-enables `khubaib@outerkit`, so a repo can't switch it off
+   - carries `home/CLAUDE.md` as managed memory, loaded ahead of any project `CLAUDE.md`
+
+   A repo's `disableAllHooks` can't turn these off. Run it again only when `doctor` says the managed
+   policy is stale, for example after a change to `home/CLAUDE.md` or the guard.
+2. **After each release:** `./setup update`, with no sudo. It moves `outerkit.lock` to the newest
+   `vX.Y.Z` tag and refreshes the plugin. Start a new session to load it, then commit `outerkit.lock`.
+3. **Cutting a release** (by hand): `git tag vX.Y.Z && git push origin vX.Y.Z`, then step 2 on each machine.
+4. **Shared repos:** `./setup repo-init <path>` adds the outerkit marketplace and plugin to that
+   repo's `.claude/settings.json`. Commit the file there, so anyone who opens the repo is offered
+   outerkit. This is the only layer cloud sessions see, because they don't read your Mac's managed
+   settings. `--check <path>` reports without writing.
+
+What `doctor` says about it:
+
+| Line | Fix |
+|---|---|
+| `... does not force-enable khubaib@outerkit` | `sudo /bin/bash ./setup managed-install` |
+| `the managed claudeMd differs from home/CLAUDE.md` | Commit the change, then `sudo /bin/bash ./setup managed-install` |
+| `... 50-outerkit-agent-guard.json is still there` | `sudo /bin/bash ./setup managed-install` (it moves the old file into the new one) |
+| `plugin ... is behind the locked release` | `./setup update` |
+| `plugin ... is ahead of the locked release` (warning) | Nothing: the plugin installs the marketplace head, which can be past the last tag |
+| `no outerkit.lock yet` (warning) | Cut a release, then `./setup update` |
+
+Repo hooks and other plugins keep running beside outerkit's: there is no `allowManagedHooksOnly` and
+no marketplace allowlist (decided 2026-12-04, see [ADR 0003](docs/adr/0003-outerkit-main-source.md)).
+With a Claude Team plan, the same policy can move to server-managed settings, which reach every device
+and cloud session.
 
 ## Managed guard
 
