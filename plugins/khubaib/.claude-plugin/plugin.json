@@ -1,6 +1,6 @@
 {
   "name": "khubaib",
-  "description": "Khubaib's workflow: short replies, React structure checks, PR pipeline, frontend quality bar, ship-readiness audit, a trusted skill inventory with a skill router, and nine commands.",
+  "description": "Khubaib's workflow: scannable replies, React structure checks, PR pipeline, frontend quality bar, ship-readiness audit, a trusted skill inventory with a skill router, and nine commands.",
   "author": {
     "name": "KhubaibQaiser",
     "url": "https://github.com/KhubaibQaiser"

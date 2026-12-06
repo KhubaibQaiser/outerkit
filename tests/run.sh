@@ -4,8 +4,8 @@
 # Backup folder names are plain timestamps, so ls is safe here.
 # shellcheck disable=SC2016,SC2034,SC2012
 set -euo pipefail
-# home/settings.json sets KHUBAIB_REPLY_CAP for every Claude Code session; the tests expect the default cap.
-unset KHUBAIB_REPLY_CAP
+# The Stop hooks leave a headless run (CLAUDE_CODE_ENTRYPOINT=sdk-*) alone, so the tests must not run as one.
+export CLAUDE_CODE_ENTRYPOINT=cli
 
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 pass=0
@@ -742,7 +742,7 @@ check "plugin.json is valid and named khubaib, as in the entry" 'jq -e ".name ==
 check "the entry source folder holds the manifest" '[ -d "$SRC/$(jq -r ".plugins[0].source" "$MK")/.claude-plugin" ]'
 check "hooks.json wraps the events in a hooks key" 'jq -e ".hooks | keys == [\"PostToolUse\", \"PreToolUse\", \"Stop\", \"SubagentStart\", \"UserPromptSubmit\"]" "$PL/hooks/hooks.json" >/dev/null'
 check "hooks.json names exactly six commands, each through the quoted plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\"\${CLAUDE_PLUGIN_ROOT}/skills/.*\.mjs\"")" = 6 ] && [ "$(jq "[.hooks[][].hooks[]] | length" "$PL/hooks/hooks.json")" = 6 ]'
-check "the Stop hooks are reply-length then ask-via-tool, with no matcher" 'jq -e ".hooks.Stop | length == 1 and (.[0] | has(\"matcher\") | not) and ([.[0].hooks[].command | test(\"reply-length\\\\.mjs\") , test(\"ask-via-tool\\\\.mjs\")] | . == [true,false,false,true])" "$PL/hooks/hooks.json" >/dev/null'
+check "the Stop hooks are summary-block then ask-via-tool, with no matcher" 'jq -e ".hooks.Stop | length == 1 and (.[0] | has(\"matcher\") | not) and ([.[0].hooks[].command | test(\"summary-block\\\\.mjs\") , test(\"ask-via-tool\\\\.mjs\")] | . == [true,false,false,true])" "$PL/hooks/hooks.json" >/dev/null'
 check "the React commit gate runs on git commands and blocks when it fails" 'jq -e ".hooks.PreToolUse | length == 1 and .[0].matcher == \"Bash\" and .[0].hooks[0].if == \"Bash(git *)\" and .[0].hooks[0].onFailure == \"block\" and (.[0].hooks[0].command | endswith(\"--commit-hook\"))" "$PL/hooks/hooks.json" >/dev/null'
 check "the router hooks have no matcher and no blocking shape" 'jq -e "[.hooks.UserPromptSubmit, .hooks.SubagentStart] | all(length == 1 and (.[0] | has(\"matcher\") | not) and .[0].hooks[0].type == \"command\")" "$PL/hooks/hooks.json" >/dev/null'
 check "the plugin carries the nine commands and six skills" '[ "$(cd "$PL" && ls commands | tr "\n" " ")" = "audit.md react-cleanup.md share-progress.md ship-pr.md skill-add.md skill-remove.md skills-refresh.md skills.md ui-check.md " ] && [ "$(cd "$PL" && ls skills | tr "\n" " ")" = "adhd-replies fe-quality-bar pr-pipeline react-practices ship-readiness-audit skill-router " ]'
@@ -780,7 +780,7 @@ for how in "via copy/khubaib" "via link"; do
   root="$T/$how"
   export CLAUDE_PLUGIN_ROOT="$root"
   out=$(echo "$stop_in" | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd Stop)") || out=FAILED
-  check "reply-length blocks a long reply via $how" '[ "$(echo "$out" | jq -r .decision 2>/dev/null)" = block ]'
+  check "summary-block sends a long reply back via $how" '[ "$(echo "$out" | jq -r .hookSpecificOutput.hookEventName 2>/dev/null)" = Stop ]'
   mkdir -p "$T/proj-$$"
   echo '{"dependencies":{"react":"1"}}' >"$T/proj-$$/package.json"
   printf 'export function A() { return <p className="w-[1px]" />; }\n' >"$T/proj-$$/a.tsx"

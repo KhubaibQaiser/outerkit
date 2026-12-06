@@ -1,11 +1,11 @@
 ---
 name: adhd-replies
-description: Short, scannable replies. Applies to every reply to the user, in every project and for every kind of answer. Covers the line cap (12 in this kit), answer first, a visual where it fits, detail in a file, and every request for his input asked through the interactive question tool, never in plain text. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
+description: Scannable replies for a reader with ADHD. Applies to every reply to the user, in every project and for every kind of answer. Covers a one-line lead, a full response of any length, a closing "At a glance" block (a short summary plus a visual where one fits) on any reply over 6 prose lines, and every request for his input asked through the interactive question tool, never in plain text. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
 ---
 
 # adhd-replies
 
-Replies to Khubaib are short and easy to scan. Precision still matters: this is not broken grammar.
+Replies to Khubaib are easy to scan and easy to act on. The response is as long as the work needs, and a long one ends with a short summary and, where it fits, a visual he can take in at a glance. Precision still matters: this is not broken grammar.
 
 ## Scope
 
@@ -16,31 +16,38 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
 ## The rules
 
 1. Lead with the answer in one line.
-2. About 12 prose lines at most, the cap this kit sets (8 where `KHUBAIB_REPLY_CAP` is unset). What counts and what doesn't:
-   - Counts: every non-blank line of text, including bullets, numbered lists, blockquotes and
-     HTML lines. A line over 100 characters counts as one line per 100 characters, rounded up.
-   - Doesn't count: fenced code blocks, headings (`#` to `######` then a space) and table rows (a
-     line that starts and ends with `|`) up to 100 characters, and lines that hold only a link or
-     an image up to 200. Longer ones count, as one line per 100 characters. A fence that never
-     closes doesn't exempt what follows: those lines count.
-   - A Stop hook checks this. The cap is `KHUBAIB_REPLY_CAP`: 8 by default, and the kit's
-     `home/settings.json` sets 12. The hook runs after the reply is already shown, so a rewrite
-     arrives after the long reply was displayed.
-   - Over the cap, rewrite once. The hook never blocks twice in a row.
-   - A reply that links a detail file that exists is exempt, so a security finding or a
-     failed-test report with its file never costs a retry. The link is a markdown link to a file
-     path (or a `file:` link), not an http link, other scheme or image, and not inside a code span.
-     A title, an angle-bracket target and `%20` escapes work. A `:line` or `#anchor` suffix is
-     ignored. The file must exist and, after symlinks, sit inside the hook's `cwd`; relative paths
-     resolve against it. With no absolute `cwd` nothing exempts. A missing file doesn't exempt.
-3. Add a visual when it fits, and only then. Pick the one that matches the content:
-   - a table for comparisons and per-item status
-   - a flow or milestone diagram for steps and order
-   - a progress bar or status marks (done, running, blocked) for state
-   - a chart for numbers
-4. If the reply truly needs more: summary first, detail in a file. Write the full detail to a file
-   inside the project's working directory, preferably its `.agent-notes/`, because only a file under
-   the working directory exempts a long reply, and link its absolute path in the reply. Nothing is dropped.
+2. The response after it is as long as the work needs. There is no line cap (his call, 2026-12-06).
+   Put the detail in the order he needs it, with tables and short lists where they help.
+3. **A reply over 6 prose lines ends with an "At a glance" block.** It restates the response and adds
+   nothing new.
+   - The label `**At a glance**` stands on its own line. A heading (`### At a glance`) or
+     `At a glance:` works too.
+   - Under it: up to 3 short lines (what happened, what is risky or open, what comes next), then one
+     visual when one fits (rule 4). No visual is better than a forced one.
+   - What counts as a prose line:
+     - Counts: every non-blank line of text, including bullets, numbered lists, blockquotes and
+       HTML lines. A line over 100 characters counts as one line per 100 characters, rounded up.
+     - Doesn't count: the block's label, fenced code blocks, headings (`#` to `######` then a space)
+       and table rows (a line that starts and ends with `|`) up to 100 characters, and lines that
+       hold only a link or an image up to 200. Longer ones count, as one line per 100 characters. A
+       fence that never closes doesn't exempt what follows: those lines count.
+   - A reply of 6 prose lines or fewer has no block, and neither does one that only asks through
+     `AskUserQuestion`.
+   - A Stop hook checks this (`scripts/summary-block.mjs`). If a longer reply has no block, or a label
+     with nothing under it, the hook sends it back as Stop hook feedback, every time, and shows him a
+     warning naming what was missing, so the rule can be tuned in the script. The send-back asks for the
+     block alone, so the summary arrives as a short message after the response. Claude Code ends a turn
+     after 8 stop-hook continuations in a row. The hook leaves headless runs alone
+     (`CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, as `claude -p` sets). If it fails itself, it warns
+     and lets the reply stand.
+4. **Visuals.** Pick the one that matches the content:
+   - a table for comparisons, per-item status, and options with their trade-offs
+   - an ASCII flow or tree in a code fence for steps and order, structure, and what depends on what
+   - a progress bar or done/running/blocked marks for state, such as `[####----] 4/8`
+   - a Mermaid diagram in a code fence for flows or sequences too wide for ASCII. It shows as plain
+     code where the app doesn't render it, so keep it short enough to read as code too.
+   - a chart for numbers over time or across categories: an inline chart tool where the session has
+     one (the desktop app's visualize widget), otherwise a table
 5. **Anything that needs Khubaib's input is asked through the `AskUserQuestion` tool, never in
    plain text.** That covers a decision, an approval, a go-ahead, a choice between options, a "want
    me to…?" offer and a confirmation. It doesn't matter how small the ask is (his call, 2026-12-04).
@@ -62,26 +69,37 @@ Replies to Khubaib are short and easy to scan. Precision still matters: this is 
 
 ## Never cut
 
-A failed test, a skipped step, a risk, a security finding, or where a number came from. Short is
-not a reason to hide them. They go in the summary lines.
+A failed test, a skipped step, a risk, a security finding, or where a number came from. A long
+response is not a reason to bury them: they go near the top of the body and again in the block.
 
 ## Example
 
-> Fix is in and tests pass (14/14). One risk: the migration is not reversible.
-> Full diff and run log: `<absolute path to file>`
->
-> | Check | Result |
-> |---|---|
-> | Unit | pass |
-> | Lint | pass |
-> | Live run | not done |
->
->
-> Then one `AskUserQuestion` call: "Run the live check before shipping?", with options "Run the live
-> check (Recommended)" (the migration can't be undone) and "Ship as is".
+````markdown
+Fix is in and tests pass (14/14). One risk: the migration is not reversible.
+
+What changed, why, and the run log, in as many lines as the work needs…
+
+**At a glance**
+Fixed and tested. Risk: the migration can't be undone. Next: run the live check.
+
+| Check    | Result  |
+|----------|---------|
+| Unit     | pass    |
+| Lint     | pass    |
+| Live run | not run |
+````
+
+Then one `AskUserQuestion` call: "Run the live check before shipping?", with options "Run the live
+check (Recommended)" (the migration can't be undone) and "Ship as is".
 
 ## Known limits
 
+- The block check reads the label and whether anything follows it. It can't judge whether the summary
+  is accurate or the visual fits. It checks the last message of the turn only, so a long report
+  written before a tool call isn't checked.
+- Prose inside a fenced block is not counted, and neither are short table rows and headings.
+- Mermaid is allowed, but I haven't verified that the desktop app renders it. Where it doesn't, the
+  reader sees the diagram's source.
 - The ask check reads the reply's own prose. It skips fenced code, code spans, blockquotes, table
   rows, link text, double-quoted text and single-quoted text of three words or more, so an ask hidden
   in one of those isn't caught. A question answered by the next sentence ("Is it ready? Not yet.") is
@@ -92,7 +110,3 @@ not a reason to hide them. They go in the summary lines.
 - Headless is detected from `CLAUDE_CODE_ENTRYPOINT`, which the hooks reference doesn't document. A
   `claude -p` started from inside another session inherits that session's value, so it isn't seen as
   headless.
-
-- Prose inside a fenced block is not counted.
-- Short table rows and headings are not counted.
-- Windows drive paths and `file://localhost/` targets are not recognised.

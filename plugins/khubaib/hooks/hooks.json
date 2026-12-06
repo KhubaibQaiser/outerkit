@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/reply-length.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/summary-block.mjs\"",
             "timeout": 10
           },
           {
