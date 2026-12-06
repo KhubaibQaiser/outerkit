@@ -6,4 +6,6 @@ Load the `khubaib:pr-pipeline` skill and take this through it from wherever it c
 
 Target (PR number or branch, empty means the current branch): $ARGUMENTS
 
+Resolve the project's QA level first (`khubaib:pr-pipeline`, section 0) and obey it: review cycles, reviewer models, screenshots, local checks, non-blocker handling and PR grouping. State the level and any overrides in the PR body. If the level file does not parse, stop and tell me.
+
 If I said "ask me first" for this PR earlier, stop before merging and ask.

@@ -17,6 +17,6 @@ jobs:
           node-version: 24
       - run: bash tests/run.sh
       - run: node --test agent-guard/guard.test.mjs
-      - run: node --test plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs
+      - run: node --test plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/pr-pipeline/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs
       - if: runner.os == 'Linux'
         run: shellcheck setup tests/run.sh agent-guard/run.sh
