@@ -131,8 +131,11 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   short lines and a visual where one fits (a table, an ASCII flow or tree, progress marks, Mermaid in
   a code fence, or a chart). It counts the prose lines of `last_assistant_message`, skipping code
   blocks, headings, table rows and link-only lines (a line over 100 characters counts as several),
-  and looks for the label outside a code fence with something under it. A reply with no block, or a
-  label with nothing under it, is sent back as Stop hook feedback asking for the block alone. It
+  and looks for the last label outside a code fence (a heading, bold, italic, a bare line or "At a
+  glance:" all read) with something under it. The block must come last and stay short: a heading after
+  the label, or more than 5 prose lines under it (fences and table rows are free), is wrong too, so a
+  summary placed first is caught. A reply with no block, or a wrong one, is sent back as Stop hook
+  feedback asking for the block alone, with next-step lines as statements. It
   sends back every time, deliberately ignoring `stop_hook_active`, and each send-back shows him a
   warning naming what was missing so the rule can be tuned. Claude Code's 8-continuation cap ends a
   stuck turn. It leaves headless runs alone, and when the hook itself fails it warns and lets the

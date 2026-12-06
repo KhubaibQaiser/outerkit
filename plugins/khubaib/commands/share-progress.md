@@ -1,5 +1,5 @@
 ---
-description: Report progress for this session and every agent it started (changes no existing file, short)
+description: Report progress for this session and every agent it started (changes no file)
 argument-hint: "[optional focus, for example one agent or one PR]"
 allowed-tools: Read Bash(git status --short) Bash(git log --oneline -20) Bash(gh pr view *) Bash(gh pr checks *)
 disallowed-tools: Edit NotebookEdit Agent SendMessage Workflow

@@ -111,8 +111,7 @@ Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-prog
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
-session and each agent it started. It changes no existing file, starts no agent, sends no message,
-and writes at most one new detail file.
+session and each agent it started. It changes no file, starts no agent and sends no message.
 
 ### Skill inventory and router
 

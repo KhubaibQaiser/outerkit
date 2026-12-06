@@ -18,12 +18,17 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
 1. Lead with the answer in one line.
 2. The response after it is as long as the work needs. There is no line cap (his call, 2026-12-06).
    Put the detail in the order he needs it, with tables and short lists where they help.
-3. **A reply over 6 prose lines ends with an "At a glance" block.** It restates the response and adds
-   nothing new.
-   - The label `**At a glance**` stands on its own line. A heading (`### At a glance`) or
-     `At a glance:` works too.
-   - Under it: up to 3 short lines (what happened, what is risky or open, what comes next), then one
-     visual when one fits (rule 4). No visual is better than a forced one.
+3. **A reply over 6 prose lines ends with an "At a glance" block, and the block comes last.** It
+   restates the response and adds nothing new.
+   - The label `**At a glance**` stands on its own line. A heading (`### At a glance`), a bare
+     `At a glance` line, or `At a glance:` followed by the first summary line also work, and so do
+     other emphasis, a trailing full stop, and a list or quote marker in front. A sentence that
+     merely starts with the words ("At a glance, the tests pass.") is not a label.
+   - Under it: up to 3 short lines (what happened, what is risky or open, what comes next), each a
+     statement, because a question goes through `AskUserQuestion`. Then one visual when one fits
+     (rule 4). No visual is better than a forced one.
+   - Nothing follows the block. The hook allows up to 5 prose lines under the label and no heading;
+     fences, table rows and link-only lines under it are free, so a visual never counts against it.
    - What counts as a prose line:
      - Counts: every non-blank line of text, including bullets, numbered lists, blockquotes and
        HTML lines. A line over 100 characters counts as one line per 100 characters, rounded up.
@@ -33,9 +38,10 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
        fence that never closes doesn't exempt what follows: those lines count.
    - A reply of 6 prose lines or fewer has no block, and neither does one that only asks through
      `AskUserQuestion`.
-   - A Stop hook checks this (`scripts/summary-block.mjs`). If a longer reply has no block, or a label
-     with nothing under it, the hook sends it back as Stop hook feedback, every time, and shows him a
-     warning naming what was missing, so the rule can be tuned in the script. The send-back asks for the
+   - A Stop hook checks this (`scripts/summary-block.mjs`). If a longer reply has no block, a label
+     with nothing under it, a heading after the label, or more than 5 prose lines under it (a summary
+     placed first has the body under it), the hook sends it back as Stop hook feedback, every time, and
+     shows him a warning naming what was wrong, so the rule can be tuned in the script. The send-back asks for the
      block alone, so the summary arrives as a short message after the response. Claude Code ends a turn
      after 8 stop-hook continuations in a row. The hook leaves headless runs alone
      (`CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, as `claude -p` sets). If it fails itself, it warns
@@ -74,6 +80,8 @@ response is not a reason to bury them: they go near the top of the body and agai
 
 ## Example
 
+A reply over 6 prose lines, so it ends with the block:
+
 ````markdown
 Fix is in and tests pass (14/14). One risk: the migration is not reversible.
 
@@ -94,9 +102,9 @@ check (Recommended)" (the migration can't be undone) and "Ship as is".
 
 ## Known limits
 
-- The block check reads the label and whether anything follows it. It can't judge whether the summary
-  is accurate or the visual fits. It checks the last message of the turn only, so a long report
-  written before a tool call isn't checked.
+- The block check reads the label, that something follows it, that no heading follows it and that at
+  most 5 prose lines do. It can't judge whether the summary is accurate or the visual fits. It checks
+  the last message of the turn only, so a long report written before a tool call isn't checked.
 - Prose inside a fenced block is not counted, and neither are short table rows and headings.
 - Mermaid is allowed, but I haven't verified that the desktop app renders it. Where it doesn't, the
   reader sees the diagram's source.

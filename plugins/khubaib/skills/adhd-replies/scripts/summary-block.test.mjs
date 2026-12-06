@@ -210,3 +210,85 @@ test('runs from a plain copy of the script, as in the plugin cache', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- Review round 1 (PR 39): the block must be short and come last ----
+
+const askScript = fileURLToPath(new URL('./ask-via-tool.mjs', import.meta.url));
+const runAsk = (payload) => spawnSync(process.execPath, [askScript], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli' } });
+
+test('a summary placed first, with the body after it, is sent back', () => {
+  const r = run(stop(`**At a glance**\nDone.\n\n${lines(16)}`));
+  assert.ok(sentBack(r));
+  assert.match(JSON.parse(r.stdout).systemMessage, /17 prose lines and a block that is too long \(17 prose lines after the label, the most is 5\)/);
+});
+
+test('a heading after the label is sent back, because more body follows the block', () => {
+  const r = run(stop(`${lines(8)}\n**At a glance**\nDone.\n## Details\n${lines(10)}`));
+  assert.match(JSON.parse(r.stdout).systemMessage, /a heading after the label/);
+  assert.ok(sentBack(run(stop(`${lines(8)}\n**At a glance**\n## Next`))));
+});
+
+test('a block takes at most 5 prose lines: 5 passes, 6 is sent back', () => {
+  assert.ok(silent(run(stop(`${lines(8)}\n**At a glance**\n${lines(5)}`))));
+  assert.ok(sentBack(run(stop(`${lines(8)}\n**At a glance**\n${lines(6)}`))));
+});
+
+test('fences, table rows and link-only lines under the label are free, so a visual never trips the check', () => {
+  const diagram = `\`\`\`text\n${lines(30)}\n\`\`\``;
+  const table = ['| a | b |', '|---|---|', ...Array.from({ length: 12 }, () => '| 1 | 2 |')].join('\n');
+  assert.ok(silent(run(stop(`${lines(8)}\n**At a glance**\nDone.\n${diagram}\n${table}\n[the report](notes/report.md)`))));
+});
+
+test('text on the label line counts toward the block, so a long same-line summary is sent back', () => {
+  assert.ok(sentBack(run(stop(`${lines(7)}\n**At a glance:** ${'a'.repeat(900)}`))));
+  assert.ok(silent(run(stop(`${lines(7)}\n**At a glance:** Tests pass.`))));
+});
+
+test('junk under the label is not content: a rule, a bare quote marker', () => {
+  for (const junk of ['---', '***', '> ', '>>']) {
+    const r = run(stop(`${lines(8)}\n**At a glance**\n${junk}`));
+    assert.match(JSON.parse(r.stdout).systemMessage, /8 prose lines and an empty block|prose lines and an empty block/, JSON.stringify(junk));
+  }
+});
+
+test('the label line itself is not counted: 6 prose lines and a bare label pass', () => {
+  assert.ok(silent(run(stop(`${lines(6)}\n**At a glance**`))));
+});
+
+test('every common label form is accepted', () => {
+  const forms = [
+    '**At a glance.**', '### **At a glance**', '*At a glance*', '_At a glance_', 'At a glance', 'At a glance:',
+    '**At  a  glance**', '> **At a glance**', '- **At a glance**', '1. **At a glance**', '- At a glance: Tests pass.', 'AT A GLANCE',
+  ];
+  for (const form of forms) assert.ok(silent(run(stop(`${lines(8)}\n\n${form}\nTests pass.`))), form);
+});
+
+test('lines that only begin with the words are not labels', () => {
+  for (const s of ['At a glance, the tests pass.', 'At a glance this looks fine.', 'At a glanceable table.', 'At a glance. Tests pass.']) {
+    assert.ok(sentBack(run(stop(`${lines(8)}\n${s}`))), s);
+  }
+});
+
+test('CRLF line endings work for the label and the block', () => {
+  assert.ok(silent(run(stop(`${lines(8)}\n\n**At a glance**\nDone.`.replace(/\n/g, '\r\n')))));
+});
+
+test('the follow-up that holds only the block passes, even on a repeat', () => {
+  assert.ok(silent(run(stop('**At a glance**\nFixed and tested. Risk: none open.', { stop_hook_active: true }))));
+});
+
+test('the feedback names the label forms, says the block comes last, and asks for statements', () => {
+  const ctx = JSON.parse(run(stop(lines(9))).stdout).hookSpecificOutput.additionalContext;
+  assert.match(ctx, /the block comes last/);
+  assert.match(ctx, /\*\*At a glance\*\*, ### At a glance or "At a glance:" on its own line/);
+  assert.match(ctx, /each a statement/);
+});
+
+test('with the ask guard on the same reply: a statement next step passes both, a question is caught by the ask guard only', () => {
+  const ok = stop(`${lines(8)}\n**At a glance**\nFixed. Next: run the live check.`);
+  assert.ok(silent(run(ok)));
+  assert.equal(runAsk(ok).stdout, '');
+  const asks = stop(`${lines(8)}\n**At a glance**\nFixed. Next: want me to run the live check?`);
+  assert.ok(silent(run(asks)));
+  assert.ok(JSON.parse(runAsk(asks).stdout).hookSpecificOutput.additionalContext.includes('AskUserQuestion'));
+});
