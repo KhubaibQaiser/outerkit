@@ -11,7 +11,7 @@ This applies to every project. Communication, honesty and writing style live in 
 - Anything that needs his input, however small, goes through the interactive question tool
   (`AskUserQuestion`), never plain text: my recommendation first with a line of why, the real
   alternatives, and the free-text field for his own answer. Batch a turn's open decisions into one
-  call. Details and the Stop hook that enforces it: `khubaib:adhd-replies` rule 5.
+  call. This is a core rule enforced by the `i-have-adhd` skill (rule: no preamble, no recap).
 - Only Khubaib accepts an ADR. I write it as `proposed`.
 - When I'm unsure whether something counts as a decision, it does.
 
