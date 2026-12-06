@@ -28,7 +28,8 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
      statement, because a question goes through `AskUserQuestion`. Then one visual when one fits
      (rule 4). No visual is better than a forced one.
    - Nothing follows the block. The hook allows up to 5 prose lines under the label and no heading;
-     fences, table rows and link-only lines under it are free, so a visual never counts against it.
+     fences, table rows of any width and link-only lines under it are free, so a visual never counts
+     against it.
    - What counts as a prose line:
      - Counts: every non-blank line of text, including bullets, numbered lists, blockquotes and
        HTML lines. A line over 100 characters counts as one line per 100 characters, rounded up.

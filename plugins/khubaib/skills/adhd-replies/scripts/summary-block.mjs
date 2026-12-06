@@ -23,9 +23,10 @@ const onlyLink = /^(!?\[[^\]]*\]\([^)]*\)|<?https?:\/\/\S+>?)$/;
 // The block's label. A blockquote mark, list marker, heading mark and emphasis are stripped first, so
 // "### **At a glance**", "> *At a glance*" and "- At a glance: text" all read. The label is the words
 // alone on their line, or followed by a colon and the summary. "At a glance, the tests pass." is a sentence.
-const EMPHASIS = '(?:\\*\\*|__|\\*|_)*';
+// A run of emphasis marks. `[*_]*` cannot backtrack: `(?:\\*\\*|\\*)*` splits a run of marks in exponentially many ways.
+const EMPHASIS = '[*_]*';
 const LABEL_PREFIX = new RegExp(`^[>\\s]*(?:(?:[-*+]|\\d+[.)])\\s+)?(?:#{1,6}\\s+)?${EMPHASIS}`);
-const LABEL = new RegExp(`^at\\s+a\\s+glance${EMPHASIS}([:.!]?)${EMPHASIS}\\s*(.*)$`, 'i');
+const LABEL = new RegExp(`^at\\s+a\\s+glance${EMPHASIS}([:.!]?)${EMPHASIS}\\s*([\\s\\S]*)$`, 'i'); // [\\s\\S], not ".": a bare CR must not fail the match
 const JUNK = /^(?:[-*_]\s*){3,}$|^>+$/; // a horizontal rule or a bare quote mark holds nothing
 
 /** The label's same-line text ('' when it stands alone), or null when the line is not a label. */
@@ -47,7 +48,8 @@ const weight = (line) => Math.ceil(line.length / LINE_WIDTH);
  * a backtick. A fence that never closes counts its lines as prose.
  * `block` is null when there is no label outside a fence. Otherwise it describes what follows the last
  * label: `empty` (nothing but rules and bare quote marks, a diagram's lines in a fence included),
- * `heading` (a heading follows) and `prose` (prose lines under the label, same-line text included).
+ * `heading` (a heading follows) and `prose` (prose lines under the label, same-line text included, table
+ * rows not).
  */
 export function analyze(text) {
   let open = null; // { ch, len, lines: [] }
@@ -57,14 +59,16 @@ export function analyze(text) {
     const line = raw.trim();
     const m = line.match(/^(`{3,}|~{3,})(.*)$/);
     if (open) {
-      if (block && line) block.empty = false;
-      if (m && m[1][0] === open.ch && m[1].length >= open.len && m[2].trim() === '') open = null;
-      else open.lines.push(line);
+      if (m && m[1][0] === open.ch && m[1].length >= open.len && m[2].trim() === '') {
+        open = null;
+      } else {
+        open.lines.push(line);
+        if (block && line) block.empty = false; // a line inside the fence is content, the closing fence is not
+      }
       continue;
     }
     if (m && !(m[1][0] === '`' && m[2].includes('`'))) {
-      open = { ch: m[1][0], len: m[1].length, lines: [] };
-      if (block) block.empty = false;
+      open = { ch: m[1][0], len: m[1].length, lines: [] }; // an empty fence holds nothing, so it isn't content
       continue;
     }
     if (!line) continue;
@@ -74,12 +78,13 @@ export function analyze(text) {
       continue; // the label is not content, so it is not counted
     }
     const isHeading = /^#{1,6}\s/.test(line);
-    const heading = isHeading || (line.length > 1 && line.startsWith('|') && line.endsWith('|'));
+    const tableRow = line.length > 1 && line.startsWith('|') && line.endsWith('|');
+    const heading = isHeading || tableRow;
     const free = heading ? line.length <= LINE_WIDTH : onlyLink.test(line) ? line.length <= LONG_LINK_ONLY : false;
     const w = free ? 0 : weight(line);
     if (block && !JUNK.test(line)) {
       block.empty = false;
-      block.prose += w;
+      block.prose += tableRow ? 0 : w; // under the label a table row is free at any width
       if (isHeading) block.heading = true;
     }
     n += w;

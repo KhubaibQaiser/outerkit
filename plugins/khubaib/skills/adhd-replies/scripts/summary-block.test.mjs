@@ -1,7 +1,7 @@
 // Tests for the summary-block Stop hook. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -291,4 +291,41 @@ test('with the ask guard on the same reply: a statement next step passes both, a
   const asks = stop(`${lines(8)}\n**At a glance**\nFixed. Next: want me to run the live check?`);
   assert.ok(silent(run(asks)));
   assert.ok(JSON.parse(runAsk(asks).stdout).hookSpecificOutput.additionalContext.includes('AskUserQuestion'));
+});
+
+// ---- Narrow check (PR 39) ----
+
+test('wide table rows under the label are free, at any width', () => {
+  const wide = (cols) => `| ${Array.from({ length: cols }, (_, i) => `column ${i} with some text`).join(' | ')} |`;
+  const rows = [wide(6), wide(6), wide(6), wide(6)].join('\n');
+  assert.ok(wide(6).length > 150);
+  assert.ok(silent(run(stop(`${lines(10)}\n**At a glance**\nDone.\n${rows}`))));
+});
+
+test('an empty code fence under the label is not content', () => {
+  const r = run(stop(`${lines(10)}\n**At a glance**\n\`\`\`\n\`\`\``));
+  assert.match(JSON.parse(r.stdout).systemMessage, /an empty block/);
+  assert.ok(sentBack(run(stop(`${lines(10)}\n**At a glance**\n\`\`\`\n\n\`\`\``))));
+});
+
+test('a long run of emphasis marks with a bare CR in the line does not hang the label check', () => {
+  const started = Date.now();
+  for (const tail of ['x\ry', 'x\u2028y', '']) {
+    run(stop(`${lines(8)}\nAt a glance${'*'.repeat(60)}${tail}`));
+  }
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+test('a Mermaid fence and a legend line under the label pass', () => {
+  assert.ok(silent(run(stop(`${lines(8)}\n**At a glance**\nDone.\n\`\`\`mermaid\nflowchart LR\n  A --> B\n\`\`\`\n*Legend: done, running, next.*`))));
+});
+
+test('the SKILL.md example passes its own rules once its body is long enough to need the block', () => {
+  const skill = readFileSync(fileURLToPath(new URL('../SKILL.md', import.meta.url)), 'utf8');
+  const example = skill.match(/````markdown\n([\s\S]*?)\n````/)?.[1];
+  assert.ok(example, 'the example is still in SKILL.md');
+  const long = example.replace(/^What changed.*$/m, lines(8));
+  assert.ok(long.includes('Line 8 of prose.'));
+  assert.ok(silent(run(stop(long))));
+  assert.ok(sentBack(run(stop(long.replace('**At a glance**', 'Summary')))), 'without the label it needs the block');
 });

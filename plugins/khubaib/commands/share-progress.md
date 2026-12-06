@@ -21,4 +21,4 @@ Shape of the report, in this order:
 
 Evidence rule: in the last column, say either "checked now" with the check you ran, "agent's own report", or "unknown". Never present an agent's claim as verified.
 
-Keep failed tests, skipped steps, risks and security findings in the table. A report over 6 prose lines ends with the "At a glance" block from the `khubaib:adhd-replies` skill: up to 3 short lines and a visual where one fits. The table or the diagram above can be that visual, but still add the label.
+Keep failed tests, skipped steps, risks and security findings in the table. A report over 6 prose lines ends with the "At a glance" block from the `khubaib:adhd-replies` skill: up to 3 short lines and a visual where one fits. Put the label last, with the 1 to 3 lines under it. A table or diagram above the label doesn't count as the block, so repeat the visual under the label if it is the one that fits.
