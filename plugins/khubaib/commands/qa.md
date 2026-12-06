@@ -7,7 +7,7 @@ Show or set the QA level of the project in the current folder. The level lives i
 
 Arguments (may be empty): $ARGUMENTS
 
-Check the arguments before you compose any shell command. Every word must match `^(--)?[a-z0-9][a-z0-9=-]*$`. If one does not, print the usage in the `argument-hint` above, run nothing and write nothing. Write each argument inside single quotes in the command.
+Check the arguments before you compose any shell command. Every word must match `^(--)?[a-z0-9][a-z0-9=-]*$`, and the words that start with `--` may only be the seven knob flags in the `argument-hint` above. `--write`, `--dir` and `--json` are never accepted from the arguments: only you add `--write`, and only in step 3. If a word fails either rule, print the usage in the `argument-hint`, run nothing and write nothing. Write each argument inside single quotes in the command.
 
 **No arguments.** Run this and print its output as it is, with the level and the source (the file, or the default) in the first line:
 

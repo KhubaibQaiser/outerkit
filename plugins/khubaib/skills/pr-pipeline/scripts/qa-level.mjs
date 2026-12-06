@@ -88,6 +88,7 @@ export function parseFile(text, name = FILE) {
     if (data.overrides === null || typeof data.overrides !== 'object' || Array.isArray(data.overrides)) throw new QaError(`${name}: "overrides" must be an object`);
     for (const [knob, raw] of Object.entries(data.overrides)) {
       try {
+        if (KNOBS[knob]?.int && typeof raw !== 'number') throw new QaError(`bad value ${JSON.stringify(raw)} for ${KNOBS[knob].flag}: write a number, not a string`);
         overrides[knob] = checkValue(knob, raw);
       } catch (e) {
         throw new QaError(`${name}: ${e.message}`);
@@ -100,8 +101,11 @@ export function parseFile(text, name = FILE) {
 /** The project root: the git top level of `dir`, or `dir` itself outside a repo. */
 export function projectRoot(dir) {
   const r = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-  // Not a git repo (or no git): the folder itself is the project. Any other result is a real top level.
-  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : dir;
+  if (r.error) throw new QaError(`cannot run git to find the project root (${r.error.message}); pass --dir`);
+  if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
+  // Only "not a git repo" means the folder itself is the project. Any other git failure would hide a real file at the repo root.
+  if (/not a git repository/i.test(r.stderr)) return dir;
+  throw new QaError(`git could not find the project root: ${r.stderr.trim()}; pass --dir`);
 }
 
 /** Resolves the level of the project at `root`: { level, source, file, overrides, knobs }. */

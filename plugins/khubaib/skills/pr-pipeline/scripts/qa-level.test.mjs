@@ -25,6 +25,12 @@ function run(root, ...args) {
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
+// Runs the script from `cwd` with no --dir, so the project root comes from git.
+function runIn(cwd, ...args) {
+  const r = spawnSync('node', [script, ...args], { encoding: 'utf8', cwd });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+}
+
 test('no file resolves to ship, from the default', () => {
   const res = resolve(project());
   assert.equal(res.level, 'ship');
@@ -72,6 +78,27 @@ test('a file that does not parse is an error, not ship', () => {
     assert.equal(r.code, 1, bad);
     assert.match(r.err, /qa-level\.json/, bad);
   }
+});
+
+test('a number written as a string in the file is an error', () => {
+  const root = project(JSON.stringify({ level: 'ship', overrides: { reviews: '2' } }));
+  assert.throws(() => resolve(root), /write a number, not a string/);
+});
+
+test('from a subfolder of a git repo the root file is found', () => {
+  const root = project(JSON.stringify({ level: 'strict' }));
+  assert.equal(spawnSync('git', ['init', '-q', root]).status, 0);
+  const sub = join(root, 'a', 'b');
+  mkdirSync(sub, { recursive: true });
+  const r = runIn(sub);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /QA level: strict \(from \.claude\/qa-level\.json\)/);
+});
+
+test('outside a git repo the current folder is the project', () => {
+  const root = project(JSON.stringify({ level: 'standard' }));
+  assert.match(runIn(root).out, /QA level: standard/);
+  assert.match(runIn(project()).out, /QA level: ship \(default/);
 });
 
 test('parseFile names the file and the bad value', () => {
