@@ -1,10 +1,10 @@
 ---
-description: Report progress for this session and every agent it started (changes no existing file, short)
+description: Report progress for this session and every agent it started (changes no file)
 argument-hint: "[optional focus, for example one agent or one PR]"
 allowed-tools: Read Bash(git status --short) Bash(git log --oneline -20) Bash(gh pr view *) Bash(gh pr checks *)
 disallowed-tools: Edit NotebookEdit Agent SendMessage Workflow
 ---
-Report where this session stands, in a short style: the cap is about 12 prose lines (`KHUBAIB_REPLY_CAP`, 8 if unset), and short table rows, code blocks and short headings don't count toward it. Change no existing file: do not edit any file, do not start agents, and do not send messages to other agents or sessions. The one exception is the detail file described at the end.
+Report where this session stands, in the `khubaib:adhd-replies` style: a one-line lead, then the report below. Change no file: do not edit or write any file, do not start agents, and do not send messages to other agents or sessions.
 
 The only checks you may run are `git status --short`, `git log --oneline -20`, `gh pr view`, `gh pr checks` (never with `--web` or `--watch`), and reading result files. Do not run tests or builds.
 
@@ -21,4 +21,4 @@ Shape of the report, in this order:
 
 Evidence rule: in the last column, say either "checked now" with the check you ran, "agent's own report", or "unknown". Never present an agent's claim as verified.
 
-Keep failed tests, skipped steps, risks and security findings in the table. If the report needs more than the cap allows, write the full detail to exactly one new file with the Write tool, and link its absolute path in the reply. Put it in `.agent-notes/` under the current working directory, and create that folder if it is missing. Use a dated name (for example `progress-<YYYY-MM-DD-HHMM>.md`) and never overwrite an existing file. The file must hold no secrets. Write it only when the report is over the cap; otherwise write nothing.
+Keep failed tests, skipped steps, risks and security findings in the table. A report over 6 prose lines ends with the "At a glance" block from the `khubaib:adhd-replies` skill: up to 3 short lines and a visual where one fits. Put the label last, with the 1 to 3 lines under it. A table or diagram above the label doesn't count as the block, so repeat the visual under the label if it is the one that fits.
