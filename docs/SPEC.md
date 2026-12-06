@@ -59,7 +59,7 @@ Confirmed assumptions:
 |---|---|---|
 | `home/CLAUDE.md` | `~/.claude/CLAUDE.md` | Global rules |
 | `home/settings.json` | `~/.claude/settings.json` | Guard hooks, permissions, plugins, marketplaces, model. `$HOME` appears only in hook commands, which run in a shell. Other fields don't expand variables, so `doctor` fails on `$HOME` anywhere else. |
-| `plugins/khubaib/` | | The `khubaib` plugin: skills, commands, the skill inventory (`skill-inventory.json`) and the reply-length, React and skill router hooks. Installed from this repo's marketplace (`.claude-plugin/marketplace.json`, named `outerkit`), not linked. |
+| `plugins/khubaib/` | | The `khubaib` plugin: skills, commands, the skill inventory (`skill-inventory.json`) and the summary-block, ask-via-tool, React and skill router hooks. Installed from this repo's marketplace (`.claude-plugin/marketplace.json`, named `outerkit`), not linked. |
 | `agent-guard/` | `~/.agent-guard` | Also used by Cursor's hooks |
 | `skills.lock` | | Third-party skills: repo, commit, path |
 | `Brewfile` | | git, gh, jq, ripgrep, gitleaks, nvm, lima. Node 24 comes through nvm. pnpm comes through corepack, at the version each project pins in its `packageManager` field. Ruled on 2026-11-23: no kit-wide pnpm version. |
@@ -125,10 +125,29 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   working tree, staged into a throwaway index so renames pair up. A merge, cherry-pick or revert in progress passes. It fails closed: the script exits
   2 on its own errors and the entry sets `onFailure: "block"` (Claude Code 2.1.295 or later).
   Rulings and the clean-up procedure: `docs/plans/2026-11-30-react-cleanup.md`.
-- **Output formatting.** `i-have-adhd:i-have-adhd` shapes responses to be ADHD-friendly: lead with
-  action, number multi-step work, suppress tangents, give concrete estimates, make wins visible. No
-  preamble, no recap, no pleasantries. Applied as a persistent skill mode until stopped. See the
-  skill's SKILL.md for the 10 rules and exceptions.
+- **Summary block hook.** `khubaib:adhd-replies` registers a `Stop` hook (main session only, not
+  `SubagentStop`). Ruled on 2026-12-06, it replaces the reply-length cap: a reply may be as long as
+  the work needs, and one over 6 prose lines must end with an "At a glance" block, a label, up to 3
+  short lines and a visual where one fits (a table, an ASCII flow or tree, progress marks, Mermaid in
+  a code fence, or a chart). It counts the prose lines of `last_assistant_message`, skipping code
+  blocks, headings, table rows and link-only lines (a line over 100 characters counts as several),
+  and looks for the last label outside a code fence (a heading, bold, italic, a bare line or "At a
+  glance:" all read) with something under it. The block must come last and stay short: a heading after
+  the label, or more than 5 prose lines under it (fences and table rows are free), is wrong too, so a
+  summary placed first is caught. A reply with no block, or a wrong one, is sent back as Stop hook
+  feedback asking for the block alone, with next-step lines as statements. It
+  sends back every time, deliberately ignoring `stop_hook_active`, and each send-back shows him a
+  warning naming what was missing so the rule can be tuned. Claude Code's 8-continuation cap ends a
+  stuck turn. It leaves headless runs alone, and when the hook itself fails it warns and lets the
+  reply stand. There is no `KHUBAIB_REPLY_CAP` any more.
+- **Ask-via-tool hook.** A second `khubaib:adhd-replies` `Stop` hook, after the summary-block one.
+  If the reply asks Khubaib for input in plain text (a question to him, "your call", "let me know",
+  "if you want, I can…"), it sends the reply back as Stop hook feedback telling Claude to ask through
+  `AskUserQuestion`. It skips code, quotes, tables, link text and self-answered questions. Ruled on
+  2026-12-04: it sends back every time, not once, deliberately ignoring `stop_hook_active`, and each
+  match shows him a warning naming the rule and sentence so false positives can be tuned. Claude Code's
+  8-continuation cap ends a stuck turn. It only warns when the turn already used `AskUserQuestion` or
+  the run is headless, and when the hook itself fails.
 - **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
   Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild
   updates them. The repo-scoped token inside a sandbox never has access to this repo.
