@@ -14,7 +14,6 @@
         ]
       }
     ],
-<<<<<<< HEAD
     "Stop": [
       {
         "hooks": [
@@ -31,9 +30,6 @@
         ]
       }
     ],
-=======
-    "Stop": [],
->>>>>>> f667044 (Replace khubaib:adhd-replies with i-have-adhd skill)
     "PostToolUse": [
       {
         "matcher": "Edit|Write",
