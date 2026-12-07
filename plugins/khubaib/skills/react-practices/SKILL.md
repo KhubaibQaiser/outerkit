@@ -1,6 +1,6 @@
 ---
 name: react-practices
-description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, native Tailwind classes only (no arbitrary values), a folder for anything with more than one related file, direct imports from the defining file and no barrel index files, named exports (default only where a framework or tool requires one), placing each file by who imports it, form building blocks in components/form, no import cycles, imports that run downhill, dead exports reported, shared hooks in the hooks folder, and tailwind-merge for joining classes. A guard runs after edits and before an agent's git commit, and applies only to React or Next targets. Also covers cleaning up a codebase that already breaks the rules.
+description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, native Tailwind classes only (no arbitrary values), a folder for anything with more than one related file, direct imports from the defining file and no barrel index files, named exports (default only where a framework or tool requires one), placing each file by who imports it, form building blocks in components/form, no import cycles, imports that run downhill, dead exports reported, shared hooks in the hooks folder, tailwind-merge for joining classes, and one motion engine per platform (Reanimated on native, CSS or the Web Animations API on web, split into .native files). A guard runs after edits and before an agent's git commit, and applies only to React or Next targets. Also covers cleaning up a codebase that already breaks the rules.
 ---
 
 # react-practices
@@ -30,6 +30,7 @@ Otherwise the rules don't apply. Say so and skip them. Test files, `.d.ts` files
 11. **Imports run downhill.** The default chain is `app -> features -> components -> hooks -> lib -> utils`, and nothing imports upward. A repo states its own chain in its docs, and that wins.
 12. **Report dead exports, don't delete them.** An export with no importer outside its own file is listed in the report. Khubaib decides whether it goes.
 13. **No default exports, except where a framework or tool requires one.** Use a named export always. Required defaults include Next's `page`, `layout`, `loading`, `error`, `not-found`, `forbidden`, `unauthorized`, `global-error`, `template` and `default`, its metadata files (`opengraph-image`, `twitter-image`, `icon`, `apple-icon`, `sitemap`, `robots`, `manifest`), `middleware` where it uses one, config files (`next.config`, `tailwind.config`, `postcss.config`, `eslint.config`, `vite.config`, `vitest.config`, `playwright.config`) and Storybook stories (`export default meta`). Lazy loading maps the named export: `dynamic(() => import("./chart").then((m) => m.Chart))`, and `lazy(() => import("./chart").then((m) => ({ default: m.Chart })))`. Detail: [references/placement.md](references/placement.md).
+14. **One motion engine per platform.** Native (iOS and Android) animates with Reanimated. Web animates with the browser's own engine: CSS transitions and animations, or the Web Animations API. Never Reanimated on web. Split by platform at the smallest unit that differs: put the motion in a hook, `use-x.ts` for web and `use-x.native.ts` for native, and keep one component file when the element can be the same. Add `x.native.tsx` only when the element itself must differ. Durations, curves and distances live once in shared code, and both platforms read them. No `Platform.OS` branch for motion. A platform split for generic motion belongs in a shared part, not in a feature folder. Why: `transform` and `opacity` run on the browser's compositor and stay smooth while JavaScript is busy, and web then moves with the same engine as an HTML prototype, so the two can be compared frame for frame.
 
 ## Examples
 
@@ -63,6 +64,15 @@ export function ContactList({ rows }: Props) {
 }
 ```
 
+Motion split (rule 14): one component, two hooks.
+
+```text
+icon-swap/
+  icon-swap.tsx            the element, the same on both platforms
+  use-icon-swap.ts         web: the Web Animations API on the node
+  use-icon-swap.native.ts  native: a Reanimated style
+```
+
 String concatenation (breaks rule 6): `className={"px-4 " + (isActive ? "bg-primary" : "")}` becomes `className={twMerge("px-4", isActive && "bg-primary")}`.
 
 Arbitrary value (breaks rule 3): `text-[11px]` becomes `text-xs`, or the nearest scale step. `gap-[3px]` becomes `gap-0.75`.
@@ -92,7 +102,8 @@ To clean up a codebase that already breaks the rules, follow [references/cleanup
 
 ## Limits
 
-- The guard enforces rules 1 to 3, and the barrel part of rule 9: a new file named `index.ts`, `index.tsx`, `index.js` or `index.jsx` that re-exports (`export … from`) and isn't a package entry. A route or app entry named `index` that re-exports nothing passes, and an existing index stays editable. Rules 4, 5, 7, 8, 10 to 12 and 13 are about where files sit and who imports whom, which a check of one edited file can't see. Rule 6 has no check yet. Follow them by hand.
+- The guard enforces rules 1 to 3, the barrel part of rule 9 and the import part of rule 14 (below): a new file named `index.ts`, `index.tsx`, `index.js` or `index.jsx` that re-exports (`export … from`) and isn't a package entry. A route or app entry named `index` that re-exports nothing passes, and an existing index stays editable. Rules 4, 5, 7, 8, 10 to 12 and 13 are about where files sit and who imports whom, which a check of one edited file can't see. Rule 6 has no check yet. Follow them by hand.
+- Rule 14's check (`reanimated-on-web`): a runtime import of `react-native-reanimated` (`import`, `export … from`, `require()` or `import()`) in a file that is not `.native`, `.ios` or `.android`. `import type` passes. It applies only where the web can load the file: a `package.json` from the file's folder up to the git root depends on `react-native-web`. The files of an Expo app itself (the nearest `package.json` depends on `expo`) are native screens and are not checked, and a native-only project never is. The rest of rule 14 (one component file, shared values, where the split lives) is by hand. It doesn't see Reanimated reached through a wrapper module or another animation library.
 - The commit gate is a best-effort seatbelt for agents, not a git hook: `--no-verify` doesn't skip it, and commits from your own terminal never hit it. It reads the command with a small shell parser. It sees `git commit` in compound commands, after `cd`, `-C` or `--work-tree`, behind `VAR=value`, `env`, `sudo`, `xargs`, `timeout`, `nice`, `then`, `do` or `{`, after `pushd`, inside `$(...)` (also in double quotes), backticks, `<(...)` and `>(...)`, `eval` and `bash -c`. It skips redirections, heredoc bodies, `#` comments and arithmetic. A `case` pattern's `)` inside `$(...)` or `( ... )` ends it early, so what follows can be misread, and an unquoted `(` in a `[[ =~ ]]` regex blocks the commit as unreadable. It doesn't see a commit made by a script, an alias or a function, it ignores `GIT_DIR` and `--git-dir`, and it doesn't gate commits git makes without `git commit` (`git merge` without `--no-commit`, `cherry-pick`, `rebase`). The hook's `if: "Bash(git *)"` filter is best-effort too: whether Claude Code runs the hook for a commit hidden in `bash -c` or `eval` is not verified.
 - A commit it can't place blocks: a quote, bracket or backtick that never closes, or a commit in a folder it can't know (`cd $DIR`, `cd -`, `git -C "$(pwd)"`). Use a literal path, as in `git -C /path/to/repo commit`. A `cd $DIR` with no commit after it is fine.
 - A `git add`, `checkout`, `switch`, `reset` or similar earlier in the same command makes the commit judged on the working tree. `git checkout -b <name>` and `git switch -c <name>` don't, because they change neither the index nor the tree.

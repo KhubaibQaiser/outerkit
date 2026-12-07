@@ -843,3 +843,79 @@ test('a new barrel index in an app folder is a violation, a package entry is not
   const old = "export { Card } from './card';\n";
   assert.deepEqual(newViolations('src/card/index.ts', old, `${old}export { B } from './b';\n`).filter((v) => v.rule === 'barrel-index'), [], 'an existing barrel stays editable');
 });
+
+// Rule 14: Reanimated is for native. In a project that also builds for the web, a file the web
+// can load must not import it.
+const WEB_AND_NATIVE_PKG = JSON.stringify({ dependencies: { react: '19.0.0', 'react-native-web': '0.21.4', 'react-native-reanimated': '4.7.1' } });
+const NATIVE_ONLY_PKG = JSON.stringify({ dependencies: { react: '19.0.0', 'react-native-reanimated': '4.7.1' } });
+const EXPO_PKG = JSON.stringify({ dependencies: { react: '19.0.0', expo: '58.0.0', 'react-native-web': '0.21.4', 'react-native-reanimated': '4.7.1' } });
+const REANIMATED = "import Animated, { withTiming } from 'react-native-reanimated';\nexport const useFade = () => withTiming(1);\n";
+
+function reanimatedHits(files, file) {
+  const root = tempRepo({ '.git/HEAD': 'ref: refs/heads/main\n', ...files });
+  const abs = join(root, file);
+  return newViolations(file, null, readFileSync(abs, 'utf8'), abs).filter((v) => v.rule === 'reanimated-on-web');
+}
+
+test('rule 14: a web-loadable file that imports Reanimated is a violation where the project builds for web', () => {
+  const hits = reanimatedHits({ 'package.json': WEB_AND_NATIVE_PKG, 'src/use-fade.ts': REANIMATED }, 'src/use-fade.ts');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].line, 1);
+});
+
+test('rule 14: the web dependency may sit in a package.json further up (a monorepo root)', () => {
+  const hits = reanimatedHits(
+    { 'package.json': WEB_AND_NATIVE_PKG, 'packages/app/package.json': REACT_PKG, 'packages/app/src/use-fade.ts': REANIMATED },
+    'packages/app/src/use-fade.ts',
+  );
+  assert.equal(hits.length, 1);
+});
+
+test('rule 14: native files may import Reanimated', () => {
+  for (const name of ['src/use-fade.native.ts', 'src/fade.native.tsx', 'src/use-fade.ios.ts', 'src/use-fade.android.ts']) {
+    assert.deepEqual(reanimatedHits({ 'package.json': WEB_AND_NATIVE_PKG, [name]: REANIMATED }, name), [], name);
+  }
+});
+
+test('rule 14: a native-only project is not checked', () => {
+  assert.deepEqual(reanimatedHits({ 'package.json': NATIVE_ONLY_PKG, 'src/use-fade.ts': REANIMATED }, 'src/use-fade.ts'), []);
+});
+
+test('rule 14: the files of an Expo app itself are not checked, shared packages beside it are', () => {
+  const files = {
+    'package.json': '{}',
+    'apps/mobile/package.json': EXPO_PKG,
+    'apps/mobile/app/screen.tsx': REANIMATED,
+    'packages/app/package.json': WEB_AND_NATIVE_PKG,
+    'packages/app/src/use-fade.ts': REANIMATED,
+  };
+  assert.deepEqual(reanimatedHits(files, 'apps/mobile/app/screen.tsx'), []);
+  assert.equal(reanimatedHits(files, 'packages/app/src/use-fade.ts').length, 1);
+});
+
+test('rule 14: type-only imports, comments and other packages pass; require and side-effect imports do not', () => {
+  const pkg = { 'package.json': WEB_AND_NATIVE_PKG };
+  const pass = [
+    "import type { SharedValue } from 'react-native-reanimated';\nexport type V = SharedValue<number>;\n",
+    "// import Animated from 'react-native-reanimated';\nexport const a = 1;\n",
+    "import { x } from 'react-native-reanimated-carousel';\nexport const a = x;\n",
+  ];
+  for (const text of pass) assert.deepEqual(reanimatedHits({ ...pkg, 'src/a.ts': text }, 'src/a.ts'), [], text);
+  const fail = [
+    "const A = require('react-native-reanimated');\nexport const a = A;\n",
+    "import 'react-native-reanimated';\nexport const a = 1;\n",
+    "export { withTiming } from 'react-native-reanimated';\n",
+    "import { type SharedValue, withTiming } from 'react-native-reanimated';\nexport const a = withTiming;\n",
+    "const load = () => import('react-native-reanimated');\nexport const a = load;\n",
+  ];
+  for (const text of fail) assert.equal(reanimatedHits({ ...pkg, 'src/a.ts': text }, 'src/a.ts').length, 1, text);
+});
+
+test('rule 14: an edit to a file that already imported Reanimated does not block, and the hook reports a new one', () => {
+  const root = tempRepo({ '.git/HEAD': 'ref: refs/heads/main\n', 'package.json': WEB_AND_NATIVE_PKG, 'src/use-fade.ts': REANIMATED });
+  const abs = join(root, 'src/use-fade.ts');
+  assert.deepEqual(newViolations('src/use-fade.ts', REANIMATED, `${REANIMATED}export const b = 2;\n`, abs).filter((v) => v.rule === 'reanimated-on-web'), []);
+  const out = runHook({ tool_name: 'Write', cwd: root, tool_input: { file_path: abs, content: REANIMATED }, tool_response: { originalFile: null } });
+  assert.equal(out.status, 2, out.stderr);
+  assert.match(out.stderr, /src\/use-fade\.ts:1 reanimated-on-web/);
+});
