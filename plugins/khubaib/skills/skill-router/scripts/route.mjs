@@ -29,8 +29,9 @@ export function triggerRegex(trigger) {
 export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('hook input is not an object');
   // The tags that still have a skill once the skills not installed here are dropped, in inventory order.
+  // A built-in skill ships inside Claude Code and has no file to find, so it counts as installed.
   const usable = () => {
-    const skills = inv.skills.filter((s) => isInstalled(s.name));
+    const skills = inv.skills.filter((s) => s.builtin || isInstalled(s.name));
     return inv.tags.map((t) => ({ ...t, skills: skills.filter((s) => s.tags.includes(t.tag)).map((s) => s.name) })).filter((t) => t.skills.length > 0);
   };
 

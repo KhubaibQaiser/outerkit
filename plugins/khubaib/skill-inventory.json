@@ -207,9 +207,47 @@
         "screen spec*",
         "handoff doc*"
       ]
+    },
+    {
+      "tag": "api-auth",
+      "about": "Security review of API and sign-in code",
+      "triggers": [
+        "auth",
+        "authenticat*",
+        "authoriz*",
+        "sign-in",
+        "sign in",
+        "signin",
+        "jwt",
+        "oauth",
+        "csrf",
+        "xss",
+        "cors",
+        "api route*",
+        "endpoint*",
+        "password*",
+        "authoris*",
+        "authn",
+        "authz",
+        "rbac",
+        "sso",
+        "saml",
+        "sql injection",
+        "api key*",
+        "rate limit*",
+        "webhook*",
+        "api-route*"
+      ]
     }
   ],
   "skills": [
+    {
+      "name": "security-review",
+      "tags": [
+        "api-auth"
+      ],
+      "builtin": true
+    },
     {
       "name": "khubaib:react-practices",
       "tags": [
