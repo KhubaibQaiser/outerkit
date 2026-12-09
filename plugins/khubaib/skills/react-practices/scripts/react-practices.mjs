@@ -3,7 +3,8 @@
 //
 // It runs only where the rules apply: in a project whose package.json depends on react or next,
 // or on a target file that is React (.tsx or .jsx, or a file that imports react or next).
-// Anywhere else it stays silent.
+// Anywhere else it stays silent. One check is narrower: Reanimated imported by a file the web can load
+// (rule 14) is checked only where a package.json up the tree depends on react-native-web.
 //
 // Modes:
 //   --hook           Claude Code PostToolUse hook for Edit and Write. Reads the tool call on stdin.
@@ -209,7 +210,42 @@ export function isPackageEntry(abs) {
   }
 }
 
-/** Every violation in one file's text, with its line. `abs`, when known, lets a package entry pass the barrel rule. */
+const NATIVE_FILE = /\.(native|ios|android)\.[cm]?[jt]sx?$/;
+// A runtime import of Reanimated: `import`, `export … from`, `require()` or `import()`. `import type` has no runtime effect and passes.
+const REANIMATED_IMPORT =
+  /^[ \t]*(?:import\s+(?!type\b)(?:[^'";]*?\bfrom\s*)?|export\s+(?!type\b)[^'";]*?\bfrom\s*)['"]react-native-reanimated['"]|\b(?:require|import)\s*\(\s*['"]react-native-reanimated['"]/m;
+
+function depsAt(dir) {
+  const pkgPath = join(dir, 'package.json');
+  if (!existsSync(pkgPath)) return null;
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
+  }
+  return { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies };
+}
+
+/**
+ * Whether the web can load `abs`: a package.json from its folder up to the git root depends on
+ * react-native-web. The files of an Expo app itself (the nearest package.json depends on expo) are
+ * native screens and are left alone.
+ */
+export function buildsForWeb(abs) {
+  let nearest = true;
+  for (let dir = dirname(abs); ; dir = dirname(dir)) {
+    const deps = depsAt(dir);
+    if (deps) {
+      if (nearest && deps.expo) return false;
+      nearest = false;
+      if (deps['react-native-web']) return true;
+    }
+    if (existsSync(join(dir, '.git')) || dirname(dir) === dir) return false;
+  }
+}
+
+/** Every violation in one file's text, with its line. `abs`, when known, lets a package entry pass the barrel rule and turns on the Reanimated rule. */
 export function analyze(text, file = '', abs = null) {
   const violations = [];
   for (const h of arbitraryHits(text)) {
@@ -217,6 +253,11 @@ export function analyze(text, file = '', abs = null) {
   }
   if (INDEX_FILE.test(basename(file)) && RE_EXPORT.test(stripComments(text)) && !(abs && isPackageEntry(abs))) {
     violations.push({ rule: 'barrel-index', key: 'barrel-index', line: 1 });
+  }
+  if (abs && !NATIVE_FILE.test(basename(file))) {
+    const bare = stripComments(text);
+    const hit = REANIMATED_IMPORT.exec(bare);
+    if (hit && buildsForWeb(abs)) violations.push({ rule: 'reanimated-on-web', key: 'reanimated-on-web', line: lineOf(bare, hit.index + hit[0].search(/\S/)) });
   }
   const components = /\.ts$/.test(file) ? [] : componentHits(text);
   if (components.length > 1) {
@@ -855,12 +896,14 @@ const GUIDANCE = [
   '- A component file holds UI only. Move logic and effects into a use-*.ts hook. Plain state (useState, useId, useContext, useRef) can stay, and a component of 40 non-blank lines or fewer may call up to two logic hooks itself.',
   '- No barrel index files: import each name from the file that defines it, and delete the index. A package\'s public entry (named in its package.json) is the exception.',
   '- Tailwind: native classes and the theme scale only. No arbitrary values such as text-[11px]. Use a scale step or a token. Arbitrary variants such as data-[state=open]: are fine.',
+  '- Motion: Reanimated is for native. In a project that also builds for the web, import it only in a .native file (use-x.native.ts beside use-x.ts), and give the web file CSS or the Web Animations API.',
 ].join('\n');
 
 function describe(v) {
   if (v.rule === 'tailwind-arbitrary') return `${v.file}:${v.line} tailwind-arbitrary: ${v.token}`;
   if (v.rule === 'one-component-per-file') return `${v.file}:${v.line} one-component-per-file: ${v.name}`;
   if (v.rule === 'barrel-index') return `${v.file}:${v.line} barrel-index`;
+  if (v.rule === 'reanimated-on-web') return `${v.file}:${v.line} reanimated-on-web`;
   return `${v.file}:${v.line} logic-hook-in-component: ${v.name}`;
 }
 
