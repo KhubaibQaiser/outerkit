@@ -141,7 +141,7 @@ their skills, because its hook can't see the brief; it can't ask me, so when uns
 its first line and tells its parent. The hook never blocks: on an error it prints the reason and
 exits 1.
 
-A skill that is not installed and enabled here is never suggested. The router reads that from
+A skill that is not installed and enabled here is never suggested, except one marked built-in, which always counts. The router reads that from
 `claude plugin list --json` once and keeps the answer for a day in the plugin's data folder, so run
 `/khubaib:skills-refresh` after a plugin is installed, enabled, disabled or removed, and after an
 inventory PR merges and the plugin updates. Which plugins are enabled depends on the folder (a plugin installed for one project is on only

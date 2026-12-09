@@ -1015,9 +1015,10 @@ test('security-review is listed built-in under api-auth, whose triggers fire on 
   const inv = loadInventory();
   assert.deepEqual(inv.skills.find((s) => s.name === 'security-review'), { name: 'security-review', tags: ['api-auth'], builtin: true });
   const triggers = inv.tags.find((t) => t.tag === 'api-auth').triggers;
-  assert.deepEqual(triggers, ['auth', 'authenticat*', 'authoriz*', 'sign-in', 'sign in', 'signin', 'jwt', 'oauth', 'csrf', 'xss', 'cors', 'api route*', 'endpoint*', 'password*']);
+  assert.deepEqual(triggers, ['auth', 'authenticat*', 'authoriz*', 'sign-in', 'sign in', 'signin', 'jwt', 'oauth', 'csrf', 'xss', 'cors', 'api route*', 'endpoint*', 'password*', 'authoris*', 'authn', 'authz', 'rbac', 'sso', 'saml', 'sql injection', 'api key*', 'rate limit*', 'webhook*', 'api-route*']);
+  assert.equal(inv.skills[0].name, 'security-review', 'first in priority, so the 5-skill cap never drops it');
   const fires = (text) => triggers.some((g) => triggerRegex(g).test(text));
-  for (const yes of ['Add the sign-in route and its authorization checks', 'review the API route for CSRF', 'implement JWT auth for the mobile app', "the new endpoint returns another coach's data", 'Reset password flow needs a rate limit']) assert.ok(fires(yes), yes);
+  for (const yes of ['Add the sign-in route and its authorization checks', 'review the API route for CSRF', 'implement JWT auth for the mobile app', "the new endpoint returns another coach's data", 'Reset password flow needs a rate limit', 'the authorisation check is missing', 'rotate the API key', 'add rate limiting to the API', 'add a webhook handler', 'RBAC for admins', 'check SSO with Okta', 'sql injection in search', 'the api-route handler returns 500']) assert.ok(fires(yes), yes);
   // Words that mean something else in this owner's prompts: Claude sessions, design and npm tokens, permissions, an author, a plain UI task.
   for (const no of ['Restyle the settings screen and fix the dark mode toggle', 'update the design tokens for spacing', 'this session is slow after the restart', 'the npm publish token expired', 'ask for permission before running it', 'who is the author of this component', 'change the login screen button copy']) assert.ok(!fires(no), no);
 });
@@ -1074,7 +1075,16 @@ test('add --builtin refuses a plugin skill and a skill already listed as a norma
   withWorld({ skills: [] }, (w) => refused(w, ['add', 'sec-review', 'react'], /sec-review is not installed and enabled on this machine/));
   withWorld({}, (w) => {
     refused(w, ['add', 'pack:design', 'react', '--builtin'], /pack:design: a plugin skill cannot be built-in/);
-    refused(w, ['add', 'extra', 'react', '--builtin'], /extra is listed as a normal skill, not a built-in/);
+    refused(w, ['add', 'extra', 'react', '--builtin'], /extra is installed here, so it is not built-in: vet it without --builtin/);
+    refused(w, ['add', 'gone', 'react', '--builtin'], /gone is listed as a normal skill, not a built-in/);
+  });
+});
+
+test('vet and add --builtin refuse a skill that exists on disk, so the vet cannot be skipped by a flag', () => {
+  withWorld({ skills: ['realskill'] }, (w) => {
+    failed(w.cli(['vet', 'realskill', '--builtin']), /realskill is installed here, so it is not built-in: vet it without --builtin/);
+    refused(w, ['add', 'realskill', 'react', '--builtin'], /realskill is installed here, so it is not built-in: vet it without --builtin/);
+    assert.match(w.cli(['vet', 'realskill']).stdout, /^Vet of `realskill`\n\n- Source: a folder in ~\/\.claude\/skills/);
   });
 });
 

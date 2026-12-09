@@ -84,4 +84,6 @@ tells its parent, and does not guess.
   back and a message from another session. The hook can't tell these from a typed prompt.
 - The built-in `web-fetch` subagent runs managed hooks only, so it gets no note.
 - Nothing checks that the agent obeyed the note.
+- A built-in skill counts as installed even when nothing else is, so with only built-ins listed a prompt of
+  `fallbackMinWords` words or more with no tag match still gets the "no tag matched" note.
 - A skill name with capitals, underscores or dots can't be listed: the name pattern refuses it.

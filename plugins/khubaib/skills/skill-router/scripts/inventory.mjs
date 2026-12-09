@@ -327,6 +327,8 @@ export function vet(name, home, plugins, env = process.env, builtin = false) {
   if (!SKILL_NAME.test(name)) throw new Error(`bad skill name ${JSON.stringify(name)}`);
   if (builtin) {
     if (name.includes(':')) throw new Error(`${name}: a plugin skill cannot be built-in`);
+    // A skill with a file here is not built-in, and the flag must not skip its vet.
+    if (skillDir(name, home, plugins)) throw new Error(`${name} is installed here, so it is not built-in: vet it without --builtin`);
     // Nothing to read: it ships inside Claude Code.
     return { skill: name, source: 'built into Claude Code', version: 'none', description: 'none stated', components: [], files: 0, scripts: [], hooks: [], notScanned: ['the skill itself (built into Claude Code, no file to read)'], findings: [], builtin: true };
   }
@@ -570,12 +572,12 @@ function main(argv) {
     process.stdout.write(`Installed check rebuilt: ${Object.keys(plugins).length} enabled plugins (${Object.keys(plugins).sort().join(', ')}).\n`);
   } else if (cmd === 'vet') {
     if (!skill) throw new Error('usage: vet <skill> [--all] [--builtin]');
-    process.stdout.write(formatVet(vet(skill, home, opts.builtin ? {} : installedPlugins(process.env, now).plugins, process.env, opts.builtin), opts.all));
+    process.stdout.write(formatVet(vet(skill, home, installedPlugins(process.env, now).plugins, process.env, opts.builtin), opts.all));
     process.stdout.write('Next: read the SKILL.md itself for instructions that loosen permissions or hide actions. The script cannot judge those.\n');
   } else if (cmd === 'add') {
     if (!skill) throw new Error('usage: add --repo <clone> --out <dir> <skill> <tag> [more tags] [--first] [--builtin]');
     // Vetted before anything is written, so a skill that is not installed here is refused with nothing changed.
-    const report = formatVet(vet(skill, home, opts.builtin ? {} : installedPlugins(process.env, now).plugins, process.env, opts.builtin));
+    const report = formatVet(vet(skill, home, installedPlugins(process.env, now).plugins, process.env, opts.builtin));
     const title = `Add ${skill} to the skill inventory (${tags.join(', ')})`;
     const builtinNote = opts.builtin ? ' It is marked built-in: it ships inside Claude Code, so the router treats it as installed without looking for a file.' : '';
     const body = `Adds \`${skill}\` under ${tags.map((t) => `\`${t}\``).join(', ')}, ${opts.first ? 'first in priority' : 'last in priority'}.${builtinNote}\n\n## Vet\n\n${report}`;

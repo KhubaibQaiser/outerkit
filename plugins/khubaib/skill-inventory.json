@@ -195,11 +195,29 @@
         "cors",
         "api route*",
         "endpoint*",
-        "password*"
+        "password*",
+        "authoris*",
+        "authn",
+        "authz",
+        "rbac",
+        "sso",
+        "saml",
+        "sql injection",
+        "api key*",
+        "rate limit*",
+        "webhook*",
+        "api-route*"
       ]
     }
   ],
   "skills": [
+    {
+      "name": "security-review",
+      "tags": [
+        "api-auth"
+      ],
+      "builtin": true
+    },
     {
       "name": "khubaib:react-practices",
       "tags": [
@@ -314,13 +332,6 @@
       "tags": [
         "lean-code"
       ]
-    },
-    {
-      "name": "security-review",
-      "tags": [
-        "api-auth"
-      ],
-      "builtin": true
     }
   ]
 }
