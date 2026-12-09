@@ -47,8 +47,14 @@ database notes for how its query builder and migration tool map onto these rules
 - Types: `timestamptz`, `numeric` for money, an identity column in place of `serial`, `text`.
 - A table used as a queue: `SELECT ... FOR UPDATE SKIP LOCKED`.
 - Find slow queries with `pg_stat_statements`.
+- Name the columns a query needs, not `SELECT *` (common practice, no manual page behind it).
 - Change a column the running code uses in two deploys: add the new shape, move the code, then
   remove the old one.
+
+## When reviewing
+
+List each finding as `file:line`, the must-have's number and the fix. Ask Khubaib when the fix is a
+decision, and say which must-haves you could not check.
 
 ## Hand-offs
 
