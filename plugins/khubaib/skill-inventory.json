@@ -196,6 +196,17 @@
         "test",
         "tests"
       ]
+    },
+    {
+      "tag": "design-docs",
+      "about": "Writing and checking a per-screen design doc",
+      "triggers": [
+        "design doc*",
+        "design.md",
+        "screen doc*",
+        "screen spec*",
+        "handoff doc*"
+      ]
     }
   ],
   "skills": [
@@ -324,6 +335,12 @@
       "name": "superpowers:verification-before-completion",
       "tags": [
         "coding"
+      ]
+    },
+    {
+      "name": "khubaib:design-doc",
+      "tags": [
+        "design-docs"
       ]
     }
   ]
