@@ -58,7 +58,7 @@ decision, and say which must-haves you could not check.
 
 ## Hand-offs
 
-- API-side rules (authorization, N+1, idempotency, limits): the backend quality bar.
+- API-side rules (authorization, N+1, idempotency, limits): `khubaib:backend-quality-bar`.
 - Data model and scale design: `archladder`.
 - Security review of a finished change: Claude Code's built-in `security-review`.
 - Branch, review and merge: `khubaib:pr-pipeline`.

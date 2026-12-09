@@ -104,14 +104,30 @@ runs twice per call, in parallel.
 
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
-(`adhd-replies`, `react-practices`, `fe-quality-bar`, `postgres-quality-bar`, `pr-pipeline`, `ship-readiness-audit`), the
-commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the React practices and Postgres quality bar
-`PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
+(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `pr-pipeline`, `ship-readiness-audit`), the
+commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the React practices, backend quality bar and
+Postgres quality bar `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
-`khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:postgres-quality-bar`, `khubaib:pr-pipeline`,
+`khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
+`khubaib:postgres-quality-bar`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no file, starts no agent and sends no message.
+
+### Backend quality bar
+
+`khubaib:backend-quality-bar` is a short checklist for server code: eleven must-haves (authorization,
+input validation, parameterised queries, no N+1, pagination, idempotency, transactions, timeouts,
+limits, error handling, logging), each with what it prevents, then the checks for jobs, caching,
+outside calls, scale and edge cases. It names no tool; each project keeps its own stack notes.
+
+Its guard follows the React guard: a `PostToolUse` hook on `Edit` and `Write`, and a commit gate, on
+JavaScript and TypeScript source files. It blocks only what a change adds: SQL text with a value
+interpolated or concatenated in, and a swallowed error (an empty `catch`, one that only returns a
+default, `.catch(() => {})`). A comment saying why (`// allow <rule>: <why>`, or any comment inside
+the `catch`) lets one hit pass. The other must-haves need judgement, so the skill names the test that
+proves each one and the project's CI holds them. The shared hook plumbing is
+`plugins/khubaib/lib/quality-guard.mjs`.
 
 ### Postgres quality bar
 
@@ -126,8 +142,8 @@ or `CHECK` added without `NOT VALID`, or a volatile column default, each on a ta
 create; `timestamp` without time zone, `serial` and `money` as column types; and a new table with no
 `ENABLE ROW LEVEL SECURITY` where the repo's migrations already use row security. A comment saying
 why (`-- allow <rule>: <why>`) lets one statement pass. It treats every `.sql` file as PostgreSQL.
-The other must-haves need judgement. The shared hook plumbing is
-`plugins/khubaib/lib/quality-guard.mjs`.
+The other must-haves need judgement. It shares the hook plumbing in
+`plugins/khubaib/lib/quality-guard.mjs` with the backend guard.
 
 ### Skill inventory and router
 
@@ -224,13 +240,13 @@ start a new session to be sure.
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs
 ```
 
 CI runs them on Linux and macOS, plus shellcheck on Linux. To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status

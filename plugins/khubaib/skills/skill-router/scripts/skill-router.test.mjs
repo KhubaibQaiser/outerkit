@@ -301,16 +301,17 @@ test('the hook runs through a symlinked plugin folder and a symlinked script', (
   });
 });
 
-test('the shipped inventory is valid, has the 14 tags, and names each skill once', () => {
+test('the shipped inventory is valid, has the 15 tags, and names each skill once', () => {
   const inv = loadInventory();
-  assert.deepEqual(inv.tags.map((t) => t.tag), ['ui', 'react', 'review-pr', 'debugging', 'planning', 'system-design', 'database', 'release-check', 'diagram', 'video', 'brag', 'slides', 'reply-style', 'lean-code']);
+  assert.deepEqual(inv.tags.map((t) => t.tag), ['ui', 'react', 'review-pr', 'debugging', 'planning', 'system-design', 'backend', 'database', 'release-check', 'diagram', 'video', 'brag', 'slides', 'reply-style', 'lean-code']);
   // archladder is for system design and scale, so a plain "plan" or "brainstorm" prompt must not load it.
   const triggers = (tag) => inv.tags.find((t) => t.tag === tag).triggers;
   assert.deepEqual(inv.skills.find((s) => s.name === 'archladder').tags, ['system-design']);
   assert.deepEqual(triggers('system-design'), ['system design', 'architect*', 'adr', 'scal*']);
   for (const t of triggers('system-design')) assert.ok(!triggers('planning').includes(t), `${t} left planning`);
-  assert.equal(inv.skills.length, 20);
+  assert.equal(inv.skills.length, 21);
   assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:postgres-quality-bar').tags, ['database']);
+  assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:backend-quality-bar').tags, ['backend']);
   for (const t of inv.tags) assert.ok(inv.skills.some((s) => s.tags.includes(t.tag)), `${t.tag} has a skill`);
   assert.equal(readFileSync(new URL('../../../skill-inventory.json', import.meta.url), 'utf8'), `${JSON.stringify(inv, null, 2)}\n`); // the form the commands write
 });

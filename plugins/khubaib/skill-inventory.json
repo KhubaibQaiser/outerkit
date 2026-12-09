@@ -99,6 +99,28 @@
       ]
     },
     {
+      "tag": "backend",
+      "about": "Server code: APIs, jobs, caching and limits",
+      "triggers": [
+        "backend",
+        "back-end",
+        "api",
+        "apis",
+        "endpoint*",
+        "route handler*",
+        "middleware",
+        "webhook*",
+        "background job*",
+        "queue*",
+        "cron",
+        "rate limit*",
+        "idempoten*",
+        "pagination",
+        "cache*",
+        "caching"
+      ]
+    },
+    {
       "tag": "database",
       "about": "PostgreSQL queries, schema and migrations",
       "triggers": [
@@ -250,6 +272,12 @@
       "name": "archladder",
       "tags": [
         "system-design"
+      ]
+    },
+    {
+      "name": "khubaib:backend-quality-bar",
+      "tags": [
+        "backend"
       ]
     },
     {
