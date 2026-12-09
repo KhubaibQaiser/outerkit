@@ -319,6 +319,12 @@
       "tags": [
         "coding"
       ]
+    },
+    {
+      "name": "superpowers:verification-before-completion",
+      "tags": [
+        "coding"
+      ]
     }
   ]
 }
