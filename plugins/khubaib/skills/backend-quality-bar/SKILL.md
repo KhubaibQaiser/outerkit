@@ -45,6 +45,11 @@ it prevents. Read the project's own backend notes first: they map these rules on
   connections are pooled, and latency, traffic, errors and saturation are measured.
 - **Edge cases.** Empty, maximum, duplicate, concurrent, unauthorised and dependency-down each get a test.
 
+## When reviewing
+
+List each finding as `file:line`, the must-have's number and the fix. Ask Khubaib when the fix is a
+decision, and say which must-haves you could not check.
+
 ## Hand-offs
 
 - Design at scale, tiers and trade-offs: `archladder`.
