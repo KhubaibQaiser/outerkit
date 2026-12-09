@@ -177,6 +177,17 @@
         "bloat*",
         "be lazy"
       ]
+    },
+    {
+      "tag": "design-docs",
+      "about": "Writing and checking a per-screen design doc",
+      "triggers": [
+        "design doc*",
+        "design.md",
+        "screen doc*",
+        "screen spec*",
+        "handoff doc*"
+      ]
     }
   ],
   "skills": [
@@ -293,6 +304,12 @@
       "name": "ponytail:ponytail",
       "tags": [
         "lean-code"
+      ]
+    },
+    {
+      "name": "khubaib:design-doc",
+      "tags": [
+        "design-docs"
       ]
     }
   ]
