@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The skill inventory: load and validate it, check what is installed (cached for a day), vet a
 // skill, and edit the inventory in a clone. Node built-ins only.
-// Usage: inventory.mjs list | refresh | vet <skill> [--all]
-//        inventory.mjs add --repo <clone> --out <dir> <skill> <tag> [more tags] [--first]
+// Usage: inventory.mjs list | refresh | vet <skill> [--all] [--builtin]
+//        inventory.mjs add --repo <clone> --out <dir> <skill> <tag> [more tags] [--first] [--builtin]
 //        inventory.mjs remove --repo <clone> --out <dir> <skill> [tag]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -56,10 +56,13 @@ export function validateInventory(inv) {
   inv.skills.forEach((s, i) => {
     const at = `skill inventory skill ${i + 1}`;
     if (!isObject(s)) throw new Error(`${at} must be an object`);
-    onlyKeys(s, ['name', 'tags'], at);
+    onlyKeys(s, ['name', 'tags', 'builtin'], at);
     if (typeof s.name !== 'string' || !SKILL_NAME.test(s.name)) throw new Error(`${at}: bad skill name ${JSON.stringify(s.name)}`);
     if (names.has(s.name)) throw new Error(`${at}: skill "${s.name}" is listed twice`);
     names.add(s.name);
+    // A skill that ships inside Claude Code has no file to find, so the installed check takes the flag's word for it.
+    if (s.builtin !== undefined && s.builtin !== true) throw new Error(`${at} (${s.name}): builtin must be true when present`);
+    if (s.builtin && s.name.includes(':')) throw new Error(`${at} (${s.name}): a plugin skill cannot be built-in`);
     if (!Array.isArray(s.tags) || s.tags.length === 0) throw new Error(`${at} (${s.name}): tags must be a non-empty array`);
     for (const t of s.tags) {
       if (!tags.has(t)) throw new Error(`${at} (${s.name}): unknown tag ${JSON.stringify(t)}`);
@@ -320,8 +323,13 @@ function pluginComponents(id, env) {
 }
 
 /** Reads the skill's installed files and its plugin's hooks, and reports what to look at. Throws when the skill is not installed. */
-export function vet(name, home, plugins, env = process.env) {
+export function vet(name, home, plugins, env = process.env, builtin = false) {
   if (!SKILL_NAME.test(name)) throw new Error(`bad skill name ${JSON.stringify(name)}`);
+  if (builtin) {
+    if (name.includes(':')) throw new Error(`${name}: a plugin skill cannot be built-in`);
+    // Nothing to read: it ships inside Claude Code.
+    return { skill: name, source: 'built into Claude Code', version: 'none', description: 'none stated', components: [], files: 0, scripts: [], hooks: [], notScanned: ['the skill itself (built into Claude Code, no file to read)'], findings: [], builtin: true };
+  }
   const dir = skillDir(name, home, plugins);
   if (!dir) throw new Error(`${name} is not installed and enabled on this machine, so it cannot be vetted or added. If it was just installed, run /khubaib:skills-refresh first.`);
   const plugin = name.includes(':') ? plugins[name.split(':')[0]] : null;
@@ -445,6 +453,7 @@ export function formatVet(r, all = false) {
     `- Source: ${oneLine(r.source)}`,
     `- Version: ${oneLine(r.version).slice(0, 60)}`,
     `- Description: ${oneLine(r.description)}`,
+    ...(r.builtin ? ['- Built in: it ships inside Claude Code and has no file on disk, so nothing was read. The name is not checked either: confirm it is listed as a skill in a Claude Code session.'] : []),
     ...(r.components.length ? ['- Plugin components, from `claude plugin details`:', ...r.components.map((c) => `  - ${oneLine(c)}`)] : []),
     `- Files read: ${r.files}`,
     `- Not read (${r.notScanned.length})${r.notScanned.length ? `: ${r.notScanned.map(oneLine).join('; ')}` : ''}`,
@@ -477,14 +486,16 @@ function knownTags(inv, tags) {
 }
 
 /** Returns a new inventory with the skill under the tags. New skills go last (lowest priority) unless first. */
-export function addSkill(inv, name, tags, first = false) {
+export function addSkill(inv, name, tags, first = false, builtin = false) {
   if (!SKILL_NAME.test(name)) throw new Error(`bad skill name ${JSON.stringify(name)}`);
+  if (builtin && name.includes(':')) throw new Error(`${name}: a plugin skill cannot be built-in`);
   knownTags(inv, tags);
   const old = inv.skills.find((s) => s.name === name);
+  if (builtin && old && !old.builtin) throw new Error(`${name} is listed as a normal skill, not a built-in`);
   const merged = [...new Set([...(old?.tags ?? []), ...tags])];
   if (old && merged.length === old.tags.length && !first) throw new Error(`${name} is already listed under ${tags.join(', ')}`);
   const rest = inv.skills.filter((s) => s !== old);
-  const entry = { name, tags: merged };
+  const entry = { name, tags: merged, ...(builtin || old?.builtin ? { builtin: true } : {}) };
   let skills;
   if (first) skills = [entry, ...rest];
   else if (old) skills = inv.skills.map((s) => (s === old ? entry : s));
@@ -498,7 +509,7 @@ export function removeSkill(inv, name, tag) {
   if (!old) throw new Error(`${name} is not in the inventory`);
   if (tag !== undefined && !old.tags.includes(tag)) throw new Error(`${name} is not listed under ${JSON.stringify(tag)} (it has: ${old.tags.join(', ')})`);
   const tags = tag === undefined ? [] : old.tags.filter((t) => t !== tag);
-  const skills = tags.length ? inv.skills.map((s) => (s === old ? { name, tags } : s)) : inv.skills.filter((s) => s !== old);
+  const skills = tags.length ? inv.skills.map((s) => (s === old ? { ...old, tags } : s)) : inv.skills.filter((s) => s !== old);
   return { ...inv, skills };
 }
 
@@ -521,7 +532,10 @@ function listText(inv, home, cache, now) {
     out.push(`${t.tag}: ${t.about}`);
     const skills = inv.skills.filter((s) => s.tags.includes(t.tag));
     if (skills.length === 0) out.push('  (no skills)');
-    skills.forEach((s, i) => out.push(`  ${i + 1}. ${s.name}${skillDir(s.name, home, cache.plugins) ? '' : '  [not installed or not enabled here, so never suggested]'}`));
+    skills.forEach((s, i) => {
+      const mark = s.builtin ? '  [built in to Claude Code, not checked]' : skillDir(s.name, home, cache.plugins) ? '' : '  [not installed or not enabled here, so never suggested]';
+      out.push(`  ${i + 1}. ${s.name}${mark}`);
+    });
   }
   out.push(
     '',
@@ -535,7 +549,7 @@ function parse(argv) {
   const opts = { rest: [] };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--repo' || argv[i] === '--out') opts[argv[i].slice(2)] = argv[(i += 1)];
-    else if (argv[i] === '--first' || argv[i] === '--all') opts[argv[i].slice(2)] = true;
+    else if (argv[i] === '--first' || argv[i] === '--all' || argv[i] === '--builtin') opts[argv[i].slice(2)] = true;
     else if (argv[i].startsWith('--')) throw new Error(`unknown option ${argv[i]}`);
     else opts.rest.push(argv[i]);
   }
@@ -555,16 +569,17 @@ function main(argv) {
     const { plugins } = installedPlugins(process.env, now);
     process.stdout.write(`Installed check rebuilt: ${Object.keys(plugins).length} enabled plugins (${Object.keys(plugins).sort().join(', ')}).\n`);
   } else if (cmd === 'vet') {
-    if (!skill) throw new Error('usage: vet <skill> [--all]');
-    process.stdout.write(formatVet(vet(skill, home, installedPlugins(process.env, now).plugins), opts.all));
+    if (!skill) throw new Error('usage: vet <skill> [--all] [--builtin]');
+    process.stdout.write(formatVet(vet(skill, home, opts.builtin ? {} : installedPlugins(process.env, now).plugins, process.env, opts.builtin), opts.all));
     process.stdout.write('Next: read the SKILL.md itself for instructions that loosen permissions or hide actions. The script cannot judge those.\n');
   } else if (cmd === 'add') {
-    if (!skill) throw new Error('usage: add --repo <clone> --out <dir> <skill> <tag> [more tags] [--first]');
+    if (!skill) throw new Error('usage: add --repo <clone> --out <dir> <skill> <tag> [more tags] [--first] [--builtin]');
     // Vetted before anything is written, so a skill that is not installed here is refused with nothing changed.
-    const report = formatVet(vet(skill, home, installedPlugins(process.env, now).plugins));
+    const report = formatVet(vet(skill, home, opts.builtin ? {} : installedPlugins(process.env, now).plugins, process.env, opts.builtin));
     const title = `Add ${skill} to the skill inventory (${tags.join(', ')})`;
-    const body = `Adds \`${skill}\` under ${tags.map((t) => `\`${t}\``).join(', ')}, ${opts.first ? 'first in priority' : 'last in priority'}.\n\n## Vet\n\n${report}`;
-    writeEdit(opts, title, body, (inv) => addSkill(inv, skill, tags, opts.first));
+    const builtinNote = opts.builtin ? ' It is marked built-in: it ships inside Claude Code, so the router treats it as installed without looking for a file.' : '';
+    const body = `Adds \`${skill}\` under ${tags.map((t) => `\`${t}\``).join(', ')}, ${opts.first ? 'first in priority' : 'last in priority'}.${builtinNote}\n\n## Vet\n\n${report}`;
+    writeEdit(opts, title, body, (inv) => addSkill(inv, skill, tags, opts.first, opts.builtin));
   } else if (cmd === 'remove') {
     if (!skill || tags.length > 1) throw new Error('usage: remove --repo <clone> --out <dir> <skill> [tag]');
     const title = tags[0] ? `Remove ${skill} from the ${tags[0]} tag of the skill inventory` : `Remove ${skill} from the skill inventory`;

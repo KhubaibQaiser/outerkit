@@ -177,6 +177,26 @@
         "bloat*",
         "be lazy"
       ]
+    },
+    {
+      "tag": "api-auth",
+      "about": "Security review of API and sign-in code",
+      "triggers": [
+        "auth",
+        "authenticat*",
+        "authoriz*",
+        "sign-in",
+        "sign in",
+        "signin",
+        "jwt",
+        "oauth",
+        "csrf",
+        "xss",
+        "cors",
+        "api route*",
+        "endpoint*",
+        "password*"
+      ]
     }
   ],
   "skills": [
@@ -294,6 +314,13 @@
       "tags": [
         "lean-code"
       ]
+    },
+    {
+      "name": "security-review",
+      "tags": [
+        "api-auth"
+      ],
+      "builtin": true
     }
   ]
 }

@@ -42,6 +42,11 @@ tells its parent, and does not guess.
 - A trigger is a word or phrase. It matches whole words, in any letter case. A `*` at the end also
   matches longer words: `component*` matches `components`.
 - A skill is `name` (a folder in `~/.claude/skills`) or `plugin:skill`.
+- A skill that ships inside Claude Code, such as `security-review`, has no file to find. Mark its entry
+  `"builtin": true` and the installed check takes its word for it. Only a plain name can be built-in.
+  `/khubaib:skill-add <skill> <tag> --builtin` adds one. The vet reads nothing for it and says so, and
+  it doesn't check that the name is real: if Claude Code renames the skill, a subagent's Skill call
+  fails once.
 - `fallbackMinWords`: a prompt with no match gets the "no tag matched" note only when it has at
   least this many words. A bare "yes" or "continue" gets nothing.
 - A broken inventory is an error shown on every prompt, never a silent "no match".
@@ -57,7 +62,8 @@ tells its parent, and does not guess.
 ## What the hook does
 
 - Every matching tag applies. A skill under two matching tags appears once. At most 5 skills are named.
-- A skill that is not installed and enabled is left out. `name` needs `~/.claude/skills/name/SKILL.md`.
+- A skill that is not installed and enabled is left out, except a built-in one, which always counts.
+  `name` needs `~/.claude/skills/name/SKILL.md`.
   `plugin:skill` needs the plugin enabled in `claude plugin list --json` and the skill's `SKILL.md`
   in the plugin's `skills/` folder or a folder its manifest names.
 - That list depends on the folder, so it is asked for in the session's folder, once, and kept for a
