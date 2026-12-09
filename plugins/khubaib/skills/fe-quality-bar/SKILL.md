@@ -53,6 +53,10 @@ exists. Light and dark both work.
 **Responsive.** Check phone and desktop widths. No horizontal scroll.
 
 **Copy.** Use the product's own terminology and voice. Short, specific, no filler.
+An error says what happened, why, and how to fix it. An empty state says what this is, why it is
+empty, and how to start. A button starts with a verb and names the outcome ("Create account", not
+"Submit"). A confirmation names the action and its consequence, and its buttons carry the action
+("Delete files" / "Keep files", not "OK" / "Cancel"). No message reveals whether an account exists.
 
 **Performance.** Respect the project's budgets (bundle size, Lighthouse). Import icons one at a time.
 Lazy-load heavy parts with a placeholder that matches their size.

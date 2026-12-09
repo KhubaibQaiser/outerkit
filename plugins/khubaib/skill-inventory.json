@@ -179,6 +179,36 @@
       ]
     },
     {
+      "tag": "coding",
+      "about": "Writing, fixing and changing code: test first, and verified before it is called done",
+      "triggers": [
+        "implement*",
+        "refactor*",
+        "feature*",
+        "tdd",
+        "add tests",
+        "write tests",
+        "add a test",
+        "write a test",
+        "fix*",
+        "build",
+        "code",
+        "test",
+        "tests"
+      ]
+    },
+    {
+      "tag": "design-docs",
+      "about": "Writing and checking a per-screen design doc",
+      "triggers": [
+        "design doc*",
+        "design.md",
+        "screen doc*",
+        "screen spec*",
+        "handoff doc*"
+      ]
+    },
+    {
       "tag": "api-auth",
       "about": "Security review of API and sign-in code",
       "triggers": [
@@ -331,6 +361,24 @@
       "name": "ponytail:ponytail",
       "tags": [
         "lean-code"
+      ]
+    },
+    {
+      "name": "superpowers:test-driven-development",
+      "tags": [
+        "coding"
+      ]
+    },
+    {
+      "name": "superpowers:verification-before-completion",
+      "tags": [
+        "coding"
+      ]
+    },
+    {
+      "name": "khubaib:design-doc",
+      "tags": [
+        "design-docs"
       ]
     }
   ]
