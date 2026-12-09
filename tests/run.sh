@@ -741,11 +741,11 @@ check "the entry has a category and tags" 'jq -e ".plugins[0] | (.category | typ
 check "plugin.json is valid and named khubaib, as in the entry" 'jq -e ".name == \"khubaib\"" "$PL/.claude-plugin/plugin.json" >/dev/null'
 check "the entry source folder holds the manifest" '[ -d "$SRC/$(jq -r ".plugins[0].source" "$MK")/.claude-plugin" ]'
 check "hooks.json wraps the events in a hooks key" 'jq -e ".hooks | keys == [\"PostToolUse\", \"PreToolUse\", \"Stop\", \"SubagentStart\", \"UserPromptSubmit\"]" "$PL/hooks/hooks.json" >/dev/null'
-check "hooks.json names exactly six commands, each through the quoted plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\"\${CLAUDE_PLUGIN_ROOT}/skills/.*\.mjs\"")" = 6 ] && [ "$(jq "[.hooks[][].hooks[]] | length" "$PL/hooks/hooks.json")" = 6 ]'
+check "hooks.json names exactly eight commands, each through the quoted plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\"\${CLAUDE_PLUGIN_ROOT}/skills/.*\.mjs\"")" = 8 ] && [ "$(jq "[.hooks[][].hooks[]] | length" "$PL/hooks/hooks.json")" = 8 ]'
 check "the Stop hooks are summary-block then ask-via-tool, with no matcher" 'jq -e ".hooks.Stop | length == 1 and (.[0] | has(\"matcher\") | not) and ([.[0].hooks[].command | test(\"summary-block\\\\.mjs\") , test(\"ask-via-tool\\\\.mjs\")] | . == [true,false,false,true])" "$PL/hooks/hooks.json" >/dev/null'
-check "the React commit gate runs on git commands and blocks when it fails" 'jq -e ".hooks.PreToolUse | length == 1 and .[0].matcher == \"Bash\" and .[0].hooks[0].if == \"Bash(git *)\" and .[0].hooks[0].onFailure == \"block\" and (.[0].hooks[0].command | endswith(\"--commit-hook\"))" "$PL/hooks/hooks.json" >/dev/null'
+check "each commit gate runs on git commands and blocks when it fails" 'jq -e ".hooks.PreToolUse | length == 1 and .[0].matcher == \"Bash\" and (.[0].hooks | all(.if == \"Bash(git *)\" and .onFailure == \"block\" and (.command | endswith(\"--commit-hook\"))))" "$PL/hooks/hooks.json" >/dev/null'
 check "the router hooks have no matcher and no blocking shape" 'jq -e "[.hooks.UserPromptSubmit, .hooks.SubagentStart] | all(length == 1 and (.[0] | has(\"matcher\") | not) and .[0].hooks[0].type == \"command\")" "$PL/hooks/hooks.json" >/dev/null'
-check "the plugin carries the nine commands and six skills" '[ "$(cd "$PL" && ls commands | tr "\n" " ")" = "audit.md react-cleanup.md share-progress.md ship-pr.md skill-add.md skill-remove.md skills-refresh.md skills.md ui-check.md " ] && [ "$(cd "$PL" && ls skills | tr "\n" " ")" = "adhd-replies fe-quality-bar pr-pipeline react-practices ship-readiness-audit skill-router " ]'
+check "the plugin carries the nine commands and seven skills" '[ "$(cd "$PL" && ls commands | tr "\n" " ")" = "audit.md react-cleanup.md share-progress.md ship-pr.md skill-add.md skill-remove.md skills-refresh.md skills.md ui-check.md " ] && [ "$(cd "$PL" && ls skills | tr "\n" " ")" = "adhd-replies backend-quality-bar fe-quality-bar pr-pipeline react-practices ship-readiness-audit skill-router " ]'
 check "skill-add and skill-remove check arguments, quote them, ask first and name the clean-up" '( for f in skill-add skill-remove; do c="$PL/commands/$f.md"; grep -q "Check the arguments before you compose any shell command" "$c" && grep -qF "^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?\$" "$c" && grep -q "write each argument inside single quotes" "$c" && grep -q "Stop and ask for an explicit go-ahead" "$c" && grep -q "Without a clear yes, change nothing" "$c" && grep -q "rm -rf -- .<tmp>." "$c" && grep -q "never through a variable or a wildcard" "$c" && grep -q "pushed but no PR was opened" "$c" || { echo "missing in $f"; exit 1; }; done )'
 check "the inventory names only khubaib skills that exist" '( for n in $(jq -r ".skills[].name | select(startswith(\"khubaib:\")) | sub(\"khubaib:\"; \"\")" "$PL/skill-inventory.json"); do [ -f "$PL/skills/$n/SKILL.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "every hook script path names the plugin root and exists" '( for c in $(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -o "CLAUDE_PLUGIN_ROOT}/[^\"]*mjs"); do [ -f "$PL/${c#CLAUDE_PLUGIN_ROOT\}/}" ] || exit 1; done )'
@@ -758,7 +758,7 @@ check "each /khubaib:<name> is a command or a skill" '( for n in $names; do [ -f
 check "each skill folder holds a SKILL.md named like the folder" '( for d in "$PL"/skills/*/; do n=$(basename "$d"); [ "$(sed -n "s/^name: //p" "$d/SKILL.md" | head -1)" = "$n" ] || { echo "bad $n"; exit 1; }; done )'
 check "each command and skill reference to a khubaib skill resolves" '( for n in $(grep -rhoE "khubaib:[a-z-]+" "$PL" | sort -u | sed "s/khubaib://"); do [ -f "$PL/skills/$n/SKILL.md" ] || [ -f "$PL/commands/$n.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "no bare skill or command name in a skill or command (use khubaib:<name>)" '( bare=$(for f in "$PL"/skills/*/SKILL.md "$PL"/commands/*.md; do
-    sed -E "/^name: /d; /^# /d" "$f" | sed -E "s#khubaib:[a-z-]+##g; s#skills/[a-z-]+##g; s#[a-z-]+\.mjs##g" | grep -nwE "adhd-replies|fe-quality-bar|pr-pipeline|react-practices|ship-readiness-audit|share-progress|ship-pr|ui-check|skill-router|skill-add|skill-remove|skills-refresh" | sed "s#^#$f:#"
+    sed -E "/^name: /d; /^# /d" "$f" | sed -E "s#khubaib:[a-z-]+##g; s#skills/[a-z-]+##g; s#[a-z-]+\.mjs##g" | grep -nwE "adhd-replies|backend-quality-bar|fe-quality-bar|pr-pipeline|react-practices|ship-readiness-audit|share-progress|ship-pr|ui-check|skill-router|skill-add|skill-remove|skills-refresh" | sed "s#^#$f:#"
   done); [ -z "$bare" ] || { echo "$bare"; exit 1; } )'
 
 echo "no file still uses an old khubaib- name"
@@ -787,6 +787,10 @@ for how in "via copy/khubaib" "via link"; do
   call=$(jq -n --arg f "$T/proj-$$/a.tsx" --arg c "$T/proj-$$" '{cwd:$c,tool_name:"Write",tool_input:{file_path:$f},tool_response:{originalFile:null}}')
   echo "$call" | PATH="$NODE_BIN:$PATH" sh -c "$(hookcmd PostToolUse)" >/dev/null 2>"$T/rp.err" && code=0 || code=$?
   check "react-practices blocks an arbitrary value via $how" '[ "$code" -eq 2 ] && grep -q "tailwind-arbitrary" "$T/rp.err"'
+  printf 'try { a(); } catch {}\n' >"$T/proj-$$/api.ts"
+  call=$(jq -n --arg f "$T/proj-$$/api.ts" --arg c "$T/proj-$$" '{cwd:$c,tool_name:"Write",tool_input:{file_path:$f},tool_response:{originalFile:null}}')
+  echo "$call" | PATH="$NODE_BIN:$PATH" sh -c "$(jq -r '.hooks.PostToolUse[0].hooks[] | select(.command | contains("backend-quality-bar")) | .command' "$PL/hooks/hooks.json")" >/dev/null 2>"$T/bq.err" && code=0 || code=$?
+  check "backend-quality-bar blocks a swallowed error via $how" '[ "$code" -eq 2 ] && grep -q "swallowed-error" "$T/bq.err"'
   # The router: a stand-in claude lists this copy as the enabled khubaib plugin.
   export CLAUDE_PLUGIN_DATA="$T/data $how"
   mkdir -p "$T/r bin"
