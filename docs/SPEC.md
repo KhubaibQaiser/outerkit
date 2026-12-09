@@ -118,6 +118,12 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   `index.tsx`, `index.js` or `index.jsx` that re-exports, because rule 9 bans barrel files (Khubaib's
   call, 2026-12-04). A package's public entry passes: the file its `package.json` names in `main`,
   `module`, `types`, `typings`, `browser` or `exports`, with build-output entries (`dist/`, `lib/`, `build/`, `out/`, `esm/`, `cjs/`, and `dist/esm/` or `dist/cjs/`) mapped to `src/`.
+- **Backend quality bar guard.** `khubaib:backend-quality-bar` has its own script on the same two
+  hooks (after `Edit` and `Write`, and before an agent's `git commit`). It reads JavaScript and
+  TypeScript source files and blocks only what a change adds: SQL text built from strings, and a
+  swallowed error. A reason comment waives one hit (Khubaib's call, 2026-12-09). The hook plumbing
+  is shared in `plugins/khubaib/lib/quality-guard.mjs`, which reuses the React gate's reader for
+  `git commit` commands.
 - **React commit gate.** The same script runs as a `PreToolUse` hook on `Bash`, filtered with
   `if: "Bash(git *)"`. When the command runs `git commit`, it compares what the commit would hold
   with the last commit (the parent for `--amend`) and denies the call if it adds a violation. A
