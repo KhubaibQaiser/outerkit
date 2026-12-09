@@ -104,12 +104,12 @@ runs twice per call, in parallel.
 
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
-(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `pr-pipeline`, `ship-readiness-audit`), the
+(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `design-doc`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the React practices and backend quality bar
 `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
-`khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`, `khubaib:pr-pipeline`,
+`khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`, `khubaib:design-doc`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no file, starts no agent and sends no message.
 
@@ -137,7 +137,7 @@ a clash. The file changes only through a PR.
 | Command | What it does |
 |---|---|
 | `/khubaib:skills` | Lists the inventory tag by tag and marks skills that are not installed here. Read-only. Claude Code's built-in `/skills` lists every skill a session can use; this one lists only the ones I trust, by tag and priority. |
-| `/khubaib:skill-add <skill> <tag> [more tags] [--first]` | Vets the skill, shows the warnings and asks for a go-ahead, then edits the inventory in a fresh temporary clone and opens a PR. New skills go last unless `--first`. |
+| `/khubaib:skill-add <skill> <tag> [more tags] [--first] [--builtin]` | Vets the skill, shows the warnings and asks for a go-ahead, then edits the inventory in a fresh temporary clone and opens a PR. New skills go last unless `--first`. `--builtin` is for a skill that ships inside Claude Code and has no file, such as `security-review`: nothing is vetted, and the router counts it as installed. |
 | `/khubaib:skill-remove <skill> [tag]` | Asks for a go-ahead, then removes the skill, or one of its tags, the same way. |
 | `/khubaib:skills-refresh` | Clears the one-day cache of the installed check. |
 
@@ -156,7 +156,7 @@ their skills, because its hook can't see the brief; it can't ask me, so when uns
 its first line and tells its parent. The hook never blocks: on an error it prints the reason and
 exits 1.
 
-A skill that is not installed and enabled here is never suggested. The router reads that from
+A skill that is not installed and enabled here is never suggested, except one marked built-in, which always counts. The router reads that from
 `claude plugin list --json` once and keeps the answer for a day in the plugin's data folder, so run
 `/khubaib:skills-refresh` after a plugin is installed, enabled, disabled or removed, and after an
 inventory PR merges and the plugin updates. Which plugins are enabled depends on the folder (a plugin installed for one project is on only
@@ -177,7 +177,13 @@ that run when the skill loads, hooks, and permission or hiding language. The age
 a go-ahead, and the PR body carries the same findings. The report never prints the text of a
 flagged line or of a hook command, only the file, the line number and the kind of flag, because no
 pattern can tell every credential: open the file to read the line. A skill that is not installed here can't be vetted, so
-it is refused.
+it is refused, unless it is marked built-in.
+
+The `api-auth` tag holds `security-review`, the built-in skill, for API and sign-in work. Its trigger
+words are specific on purpose (auth, authenticat*, authoriz*, sign-in, jwt, oauth, csrf, xss, cors,
+endpoint*, password* and a few more), because words such as token, session and login also mean npm
+tokens, Claude sessions and plain screens. A subagent sees only the tag name when it starts, so the
+name carries the scope.
 
 Limits of the vet. It is a word search, so it flags lines to read: it is not proof of harm, and a
 clean result is not proof of safety. It does not follow what a script does when run, reads the plugin's manifest and hooks file only when they are regular files inside the plugin, does

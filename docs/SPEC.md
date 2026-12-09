@@ -201,7 +201,9 @@ Proposed in [ADR 0001](adr/0001-three-layer-install.md). Each layer is where its
    a scripted word search over the skill's files, its plugin's hook commands and the scripts they
    name, plus the agent's read of the `SKILL.md`, then a stop for a go-ahead. Claude Code has no
    content vet of its own; `claude plugin details` supplies the component list. The vet flags lines
-   to read and proves nothing either way.
+   to read and proves nothing either way. A skill that ships inside Claude Code has no file, so an
+   entry may be marked `"builtin": true` (ruled 2026-12-09, for `security-review` under the
+   `api-auth` tag): the installed check counts it as installed, and the vet says nothing was read.
 3. **Per-repo settings for cloud and CI.** Each project commits its own `.claude/` settings and
    hook scripts, since cloud sessions and CI runners don't read `~/.claude`. Not started.
 

@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DAY_MS, FAIL_MS, formatVet, loadInventory } from './inventory.mjs';
+import { DAY_MS, FAIL_MS, formatVet, loadInventory, validateInventory } from './inventory.mjs';
+import { triggerRegex } from './route.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const IN_REPO = join('plugins', 'khubaib', 'skill-inventory.json');
@@ -301,15 +302,21 @@ test('the hook runs through a symlinked plugin folder and a symlinked script', (
   });
 });
 
-test('the shipped inventory is valid, has the 14 tags, and names each skill once', () => {
+test('the shipped inventory is valid, has the 17 tags, and names each skill once', () => {
   const inv = loadInventory();
-  assert.deepEqual(inv.tags.map((t) => t.tag), ['ui', 'react', 'review-pr', 'debugging', 'planning', 'system-design', 'backend', 'release-check', 'diagram', 'video', 'brag', 'slides', 'reply-style', 'lean-code']);
-  // archladder is for system design and scale, so a plain "plan" or "brainstorm" prompt must not load it.
   const triggers = (tag) => inv.tags.find((t) => t.tag === tag).triggers;
+  assert.deepEqual(inv.tags.map((t) => t.tag), ['ui', 'react', 'review-pr', 'debugging', 'planning', 'system-design', 'backend', 'release-check', 'diagram', 'video', 'brag', 'slides', 'reply-style', 'lean-code', 'coding', 'design-docs', 'api-auth']);
+  assert.deepEqual(triggers('design-docs'), ['design doc*', 'design.md', 'screen doc*', 'screen spec*', 'handoff doc*']);
+  assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:design-doc').tags, ['design-docs']);
+  // archladder is for system design and scale, so a plain "plan" or "brainstorm" prompt must not load it.
   assert.deepEqual(inv.skills.find((s) => s.name === 'archladder').tags, ['system-design']);
   assert.deepEqual(triggers('system-design'), ['system design', 'architect*', 'adr', 'scal*']);
   for (const t of triggers('system-design')) assert.ok(!triggers('planning').includes(t), `${t} left planning`);
-  assert.equal(inv.skills.length, 20);
+  assert.equal(inv.skills.length, 24);
+  // The coding tag holds the test-first skill. Its triggers are the broad set the owner chose.
+  assert.deepEqual(inv.skills.find((s) => s.name === 'superpowers:test-driven-development').tags, ['coding']);
+  assert.deepEqual(inv.skills.find((s) => s.name === 'superpowers:verification-before-completion').tags, ['coding']);
+  assert.deepEqual(triggers('coding'), ['implement*', 'refactor*', 'feature*', 'tdd', 'add tests', 'write tests', 'add a test', 'write a test', 'fix*', 'build', 'code', 'test', 'tests']);
   assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:backend-quality-bar').tags, ['backend']);
   for (const t of inv.tags) assert.ok(inv.skills.some((s) => s.tags.includes(t.tag)), `${t.tag} has a skill`);
   assert.equal(readFileSync(new URL('../../../skill-inventory.json', import.meta.url), 'utf8'), `${JSON.stringify(inv, null, 2)}\n`); // the form the commands write
@@ -842,7 +849,7 @@ test('add and remove refuse an inventory with a key they would drop', () => {
     const repo = w.clone();
     const withKey = { ...INV, skills: [{ ...INV.skills[0], why: 'kept by hand' }, ...INV.skills.slice(1)] };
     writeFileSync(join(repo, IN_REPO), JSON.stringify(withKey));
-    failed(edit(w, ['remove', 'bar'], repo).r, /skill 1: unknown key "why" \(allowed: name, tags\)/);
+    failed(edit(w, ['remove', 'bar'], repo).r, /skill 1: unknown key "why" \(allowed: name, tags, builtin\)/);
     failed(edit(w, ['add', 'extra', 'react'], repo).r, /unknown key "why"/);
     assert.equal(readFileSync(join(repo, IN_REPO), 'utf8'), JSON.stringify(withKey));
   });
@@ -1006,5 +1013,103 @@ test('the inventory script runs through a symlink', () => {
     const r = cli(['list'], undefined, join(dir, 'linked plugin', 'skills', 'skill-router', 'scripts', 'inventory.mjs'));
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^ui: UI work/);
+  });
+});
+
+// ---- the api-auth tag and the built-in security-review skill ----------------------------------------
+
+test('security-review is listed built-in under api-auth, whose triggers fire on API and sign-in work and not on plain UI work', () => {
+  const inv = loadInventory();
+  assert.deepEqual(inv.skills.find((s) => s.name === 'security-review'), { name: 'security-review', tags: ['api-auth'], builtin: true });
+  const triggers = inv.tags.find((t) => t.tag === 'api-auth').triggers;
+  assert.deepEqual(triggers, ['auth', 'authenticat*', 'authoriz*', 'sign-in', 'sign in', 'signin', 'jwt', 'oauth', 'csrf', 'xss', 'cors', 'api route*', 'endpoint*', 'password*', 'authoris*', 'authn', 'authz', 'rbac', 'sso', 'saml', 'sql injection', 'api key*', 'rate limit*', 'webhook*', 'api-route*']);
+  assert.equal(inv.skills[0].name, 'security-review', 'first in priority, so the 5-skill cap never drops it');
+  const fires = (text) => triggers.some((g) => triggerRegex(g).test(text));
+  for (const yes of ['Add the sign-in route and its authorization checks', 'review the API route for CSRF', 'implement JWT auth for the mobile app', "the new endpoint returns another coach's data", 'Reset password flow needs a rate limit', 'the authorisation check is missing', 'rotate the API key', 'add rate limiting to the API', 'add a webhook handler', 'RBAC for admins', 'check SSO with Okta', 'sql injection in search', 'the api-route handler returns 500']) assert.ok(fires(yes), yes);
+  // Words that mean something else in this owner's prompts: Claude sessions, design and npm tokens, permissions, an author, a plain UI task.
+  for (const no of ['Restyle the settings screen and fix the dark mode toggle', 'update the design tokens for spacing', 'this session is slow after the restart', 'the npm publish token expired', 'ask for permission before running it', 'who is the author of this component', 'change the login screen button copy']) assert.ok(!fires(no), no);
+});
+
+test('a built-in skill passes validation only as builtin: true on a plain name', () => {
+  const only = (skill) => ({ ...INV, skills: [skill] });
+  assert.doesNotThrow(() => validateInventory(only({ name: 'sec-review', tags: ['react'], builtin: true })));
+  for (const bad of [false, 'yes', 1, null]) {
+    assert.throws(() => validateInventory(only({ name: 'sec-review', tags: ['react'], builtin: bad })), /builtin must be true when present/, String(bad));
+  }
+  assert.throws(() => validateInventory(only({ name: 'pack:design', tags: ['ui'], builtin: true })), /a plugin skill cannot be built-in/);
+});
+
+const BUILTIN_INV = { ...INV, skills: [...INV.skills, { name: 'sec-review', tags: ['react'], builtin: true }] };
+
+test('a built-in skill counts as installed with no file: suggested, given to a subagent and listed', () => {
+  withWorld({ inv: BUILTIN_INV, skills: [], rows: [] }, ({ hook, cli }) => {
+    assert.match(note(hook(prompt('react work'))), /^Skill router \(react\): load first, in order: sec-review\. /);
+    assert.match(note(hook({ hook_event_name: 'SubagentStart' })), /Tags: react: sec-review\.$/);
+    const list = cli(['list']).stdout;
+    assert.match(list, /3\. sec-review {2}\[built in to Claude Code, not checked\]\n/);
+    assert.doesNotMatch(list, /sec-review {2}\[not installed/);
+  });
+});
+
+test('vet --builtin reports that nothing was read, and without the flag a skill with no file is still refused', () => {
+  withWorld({ skills: [] }, (w) => {
+    const r = w.cli(['vet', 'sec-review', '--builtin']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^Vet of `sec-review`\n\n- Source: built into Claude Code\n- Version: none\n/);
+    assert.match(r.stdout, /- Built in: it ships inside Claude Code and has no file on disk, so nothing was read\. The name is not checked either: confirm it is listed as a skill in a Claude Code session\./);
+    assert.match(r.stdout, /- Not read \(1\): the skill itself \(built into Claude Code, no file to read\)/);
+    assert.match(r.stdout, /Limits of this vet/);
+    failed(w.cli(['vet', 'sec-review']), /sec-review is not installed and enabled on this machine/);
+    failed(w.cli(['vet', 'pack:design', '--builtin']), /pack:design: a plugin skill cannot be built-in/);
+  });
+});
+
+test('add --builtin lists the skill with the flag, last in priority, and the PR body says nothing was read', () => {
+  withWorld({ skills: [] }, (w) => {
+    const e = edit(w, ['add', 'sec-review', 'react', '--builtin']);
+    assert.equal(e.r.status, 0, e.r.stderr);
+    assert.deepEqual(e.skills.at(-1), { name: 'sec-review', tags: ['react'], builtin: true });
+    assert.equal(e.text, `${JSON.stringify(JSON.parse(e.text), null, 2)}\n`);
+    assert.equal(e.out('commit-message.txt'), 'Add sec-review to the skill inventory (react)\n');
+    const body = e.out('pr-body.md');
+    assert.match(body, /Adds `sec-review` under `react`, last in priority\. It is marked built-in: it ships inside Claude Code, so the router treats it as installed without looking for a file\./);
+    assert.match(body, /## Vet\n\nVet of `sec-review`\n\n- Source: built into Claude Code/);
+    assert.ok(!body.includes(w.dir) && !body.includes(w.home), 'no local path in the PR body');
+  });
+});
+
+test('add --builtin refuses a plugin skill and a skill already listed as a normal one; without the flag a missing skill is refused', () => {
+  withWorld({ skills: [] }, (w) => refused(w, ['add', 'sec-review', 'react'], /sec-review is not installed and enabled on this machine/));
+  withWorld({}, (w) => {
+    refused(w, ['add', 'pack:design', 'react', '--builtin'], /pack:design: a plugin skill cannot be built-in/);
+    refused(w, ['add', 'extra', 'react', '--builtin'], /extra is installed here, so it is not built-in: vet it without --builtin/);
+    refused(w, ['add', 'gone', 'react', '--builtin'], /gone is listed as a normal skill, not a built-in/);
+  });
+});
+
+test('vet and add --builtin refuse a skill that exists on disk, so the vet cannot be skipped by a flag', () => {
+  withWorld({ skills: ['realskill'] }, (w) => {
+    failed(w.cli(['vet', 'realskill', '--builtin']), /realskill is installed here, so it is not built-in: vet it without --builtin/);
+    refused(w, ['add', 'realskill', 'react', '--builtin'], /realskill is installed here, so it is not built-in: vet it without --builtin/);
+    assert.match(w.cli(['vet', 'realskill']).stdout, /^Vet of `realskill`\n\n- Source: a folder in ~\/\.claude\/skills/);
+  });
+});
+
+test('adding a tag to a built-in skill, and removing one, keep the flag', () => {
+  const inv = { ...INV, skills: [...INV.skills, { name: 'sec-review', tags: ['react', 'debug'], builtin: true }] };
+  const cloneWith = (w) => {
+    const repo = w.clone();
+    writeFileSync(join(repo, IN_REPO), `${JSON.stringify(inv, null, 2)}\n`);
+    return repo;
+  };
+  withWorld({ skills: [] }, (w) => {
+    const e = edit(w, ['add', 'sec-review', 'ui', '--builtin'], cloneWith(w));
+    assert.equal(e.r.status, 0, e.r.stderr);
+    assert.deepEqual(e.skills.at(-1), { name: 'sec-review', tags: ['react', 'debug', 'ui'], builtin: true });
+  });
+  withWorld({ skills: [] }, (w) => {
+    const e = edit(w, ['remove', 'sec-review', 'debug'], cloneWith(w));
+    assert.equal(e.r.status, 0, e.r.stderr);
+    assert.deepEqual(e.skills.at(-1), { name: 'sec-review', tags: ['react'], builtin: true });
   });
 });
