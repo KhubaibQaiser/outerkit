@@ -309,9 +309,10 @@ test('the shipped inventory is valid, has the 14 tags, and names each skill once
   assert.deepEqual(inv.skills.find((s) => s.name === 'archladder').tags, ['system-design']);
   assert.deepEqual(triggers('system-design'), ['system design', 'architect*', 'adr', 'scal*']);
   for (const t of triggers('system-design')) assert.ok(!triggers('planning').includes(t), `${t} left planning`);
-  assert.equal(inv.skills.length, 20);
+  assert.equal(inv.skills.length, 21);
   // The coding tag holds the test-first skill. Its triggers are the broad set the owner chose.
   assert.deepEqual(inv.skills.find((s) => s.name === 'superpowers:test-driven-development').tags, ['coding']);
+  assert.deepEqual(inv.skills.find((s) => s.name === 'superpowers:verification-before-completion').tags, ['coding']);
   assert.deepEqual(triggers('coding'), ['implement*', 'refactor*', 'feature*', 'tdd', 'add tests', 'write tests', 'add a test', 'write a test', 'fix*', 'build', 'code', 'test', 'tests']);
   for (const t of inv.tags) assert.ok(inv.skills.some((s) => s.tags.includes(t.tag)), `${t.tag} has a skill`);
   assert.equal(readFileSync(new URL('../../../skill-inventory.json', import.meta.url), 'utf8'), `${JSON.stringify(inv, null, 2)}\n`); // the form the commands write
