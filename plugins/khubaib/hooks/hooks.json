@@ -10,6 +10,13 @@
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs\" --commit-hook",
             "timeout": 60,
             "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs\" --commit-hook",
+            "timeout": 60,
+            "onFailure": "block"
           }
         ]
       }
@@ -37,6 +44,11 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs\" --hook",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs\" --hook",
             "timeout": 10
           }
         ]
