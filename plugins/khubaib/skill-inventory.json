@@ -121,6 +121,23 @@
       ]
     },
     {
+      "tag": "database",
+      "about": "PostgreSQL queries, schema and migrations",
+      "triggers": [
+        "postgres*",
+        "sql",
+        "database*",
+        "db",
+        "migration*",
+        "query",
+        "queries",
+        "rls",
+        "row-level security",
+        "row level security",
+        "transaction*"
+      ]
+    },
+    {
       "tag": "release-check",
       "about": "Ship-readiness checks before a release",
       "triggers": [
@@ -329,6 +346,12 @@
       "name": "khubaib:backend-quality-bar",
       "tags": [
         "backend"
+      ]
+    },
+    {
+      "name": "khubaib:postgres-quality-bar",
+      "tags": [
+        "database"
       ]
     },
     {

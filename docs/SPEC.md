@@ -124,6 +124,11 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   swallowed error. A reason comment waives one hit (Khubaib's call, 2026-12-09). The hook plumbing
   is shared in `plugins/khubaib/lib/quality-guard.mjs`, which reuses the React gate's reader for
   `git commit` commands.
+- **Postgres quality bar guard.** `khubaib:postgres-quality-bar` has its own script on the same two
+  hooks and the same shared plumbing. It reads `.sql` files and blocks only what a change adds:
+  unsafe migration statements on a table the file did not create, three discouraged column types,
+  and a new table without row security where the repo uses it. A reason comment waives one
+  statement (Khubaib's call, 2026-12-09).
 - **React commit gate.** The same script runs as a `PreToolUse` hook on `Bash`, filtered with
   `if: "Bash(git *)"`. When the command runs `git commit`, it compares what the commit would hold
   with the last commit (the parent for `--amend`) and denies the call if it adds a violation. A

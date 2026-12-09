@@ -55,7 +55,7 @@ decision, and say which must-haves you could not check.
 - Design at scale, tiers and trade-offs: `archladder`.
 - Security review of a finished change: Claude Code's built-in `security-review`.
 - Branch, review and merge: `khubaib:pr-pipeline`.
-- Queries, schema and migrations on PostgreSQL: the Postgres quality bar.
+- Queries, schema and migrations on PostgreSQL: `khubaib:postgres-quality-bar`.
 
 ## How the guard enforces it
 
