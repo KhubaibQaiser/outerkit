@@ -114,6 +114,10 @@ Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-prog
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no file, starts no agent and sends no message.
 
+Every question to the owner comes after a brief file the agent sends first: the problem with
+evidence, the cause in code, the standard fix with a quoted reference or "none found", the exact
+change, and the question with the recommendation first (`khubaib:adhd-replies` rule 5).
+
 ### Backend quality bar
 
 `khubaib:backend-quality-bar` is a short checklist for server code: eleven must-haves (authorization,
