@@ -115,6 +115,20 @@ test('review round 1: a section that starts with n/a or TBD and adds words is st
   }
 });
 
+test('review round 2: content that starts like a filler word is content', () => {
+  for (const content of ['- bullet one\n- bullet two', '- one bullet', 'None of the callers check it. See a.ts:3', 'Todo items vanish on reload', "Na'vi text breaks"]) {
+    const d = dir();
+    const text = GOOD.replace(/## Problem and evidence\n[^\n]*\n/, `## Problem and evidence\n${content}\n`);
+    allowed(run(ask([q(`Go? ${brief(d, text)}`)])));
+  }
+});
+
+test('review round 2: a path in bold or italics, or after an apostrophe, is found', () => {
+  const d = dir();
+  brief(d, GOOD, 'ok.md');
+  for (const question of ['Go? Brief: **ok.md**', 'Go? Brief: _ok.md_', "Don't use ok.md's old version?"]) allowed(run(ask([q(question)], d)));
+});
+
 test('"none found" is a valid standard fix', () => {
   const d = dir();
   const text = GOOD.replace(/## Standard fix and reference\n[^\n]*\n/, '## Standard fix and reference\nNone found after searching the framework docs.\n');

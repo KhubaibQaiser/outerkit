@@ -78,9 +78,10 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
    - Each question names the brief's path, and its first option ends in "(Recommended)".
    - Never assume. When unsure, stop and report in this same format instead of guessing.
    - A `PreToolUse` guard checks this before he sees the dialog (`scripts/ask-evidence.mjs`). It sends
-     the question back when a question names no brief, the brief doesn't exist, a section is missing,
-     empty or only "n/a", or the first option doesn't end in "(Recommended)". If the guard itself fails,
-     it prints one line and lets the question through.
+     the question back when a question names no brief, the brief doesn't exist, a section is missing
+     or empty or a one-line "n/a", "none", "TBD" or "-" (with or without a reason after it), or the
+     first option doesn't end in "(Recommended)". If the guard itself fails, it prints one line and
+     lets the question through.
    - The reply around it reports; it doesn't repeat the question in prose. Don't end a reply with a
      plain-text question, "your call", "let me know" or "if you want, I can…".
    - A Stop hook checks this (`scripts/ask-via-tool.mjs`). If the reply asks for input in plain text,

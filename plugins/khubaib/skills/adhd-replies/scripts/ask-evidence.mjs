@@ -14,11 +14,14 @@ import { pathToFileURL } from 'node:url';
 
 const SECTIONS = ['Problem and evidence', 'Cause in code', 'Standard fix and reference', 'Exact change', 'Question and recommendation'];
 const KEYS = new Set(SECTIONS.map((x) => x.toLowerCase()));
-// "n/a", "none", "TBD" or "-", alone or followed by more words ("n/a - because ...").
-const FILLER = /^(n\/?a|none|tbd|todo|-+)(\W|$)/i;
+// A one-line section that is "n/a", "none", "TBD", "todo" or "-", alone or with a separator and a reason
+// ("n/a - because ...", "TBD: later"). "None of the callers ...", "Todo items ..." and a "- bullet" list
+// are content: the filler word must end the line or be followed by a separator.
+const FILLER = /^(n\/?a|none|tbd|todo|-+)\s*([.,:;\u2013\u2014-].*)?$/i;
 const NONE_FOUND = /^none found\b/i;
-// A .md path: quoted (may hold spaces) or bare, without the quotes, backticks or brackets around it.
-const PATHS = /"([^"\n]+\.md)"|`([^`\n]+\.md)`|'([^'\n]+\.md)'|([^\s`'"()[\]<>]+\.md)\b/g;
+// A .md path: in double quotes or backticks (may hold spaces), or bare, without the quotes, backticks,
+// brackets or bold and italic marks around it. No single-quote form: an apostrophe ("Don't") would open it.
+const PATHS = /"([^"\n]+\.md)"|`([^`\n]+\.md)`|([^\s`'"()[\]<>*]+\.md)(?![A-Za-z0-9])/g;
 const MAX_BYTES = 200_000;
 
 // Bodies of the five required sections. Only those headings start a section, so sub-headings and
@@ -55,7 +58,8 @@ function sectionProblems(path) {
     }
     const content = lines.join('\n').trim();
     // "None found" is a real answer for the standard fix only.
-    const filler = name === 'Standard fix and reference' && NONE_FOUND.test(content) ? false : FILLER.test(content);
+    const fix = name === 'Standard fix and reference';
+    const filler = fix && NONE_FOUND.test(content) ? false : FILLER.test(content) || NONE_FOUND.test(content);
     if (!content || filler) problems.push(`the section "${name}" is empty or says n/a`);
   }
   return problems;
@@ -63,7 +67,7 @@ function sectionProblems(path) {
 
 export function briefProblems(question, cwd) {
   const problems = [];
-  const raws = [...String(question.question ?? '').matchAll(PATHS)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]);
+  const raws = [...String(question.question ?? '').matchAll(PATHS)].map((m) => m[1] ?? m[2] ?? m[3].replace(/^_+/, ''));
   // A question may name other .md files ("Put it in SKILL.md?"): any one valid brief is enough.
   const files = raws.map((r) => briefFile(r, cwd)).filter(Boolean);
   if (raws.length === 0) problems.push('names no brief file (.md)');

@@ -165,7 +165,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   recommendation), and each question names its path. No "n/a". The brief is a file, not reply text,
   because a `PreToolUse` hook cannot see the same turn's reply text (3 of 3 runs of a local probe);
   a file it can read before he sees the dialog. A `PreToolUse` guard on `AskUserQuestion`
-  (`ask-evidence.mjs`) sends back a question whose brief is missing or has an empty or "n/a" section,
+  (`ask-evidence.mjs`) sends back a question whose brief is missing or has an empty or one-line "n/a", "none" or "TBD" section,
   or whose first option isn't "(Recommended)". A fault in the guard lets the question through.
 - **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
   Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild
