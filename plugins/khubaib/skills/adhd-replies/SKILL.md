@@ -66,6 +66,7 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
      to him with `SendUserFile`, so he can read it in the side pane or on his phone while the dialog is
      open. Put it in the project's `.agent-notes/ask-<YYYY-MM-DD>-<topic>.md` (kept out of git as the
      working agreement describes), or in the session's scratchpad when the project isn't a git repo.
+     Where `SendUserFile` isn't available, print the brief's full path in the reply instead.
      It has these five headed sections, each with real content. "n/a" is not allowed:
      1. `## Problem and evidence`: what is wrong or undecided, with the evidence (a log line, a test
         result, a measurement, a quote), not a guess.
@@ -122,8 +123,10 @@ check (Recommended)" (the migration can't be undone) and "Ship as is".
 
 ## Known limits
 
-- The brief guard checks that the brief exists and has the five sections filled. It reads the first
-  `.md` path in each question, and headings inside code blocks don't count. It cannot check that the evidence is true, the cause really
+- The brief guard checks that the brief exists and has the five sections filled. Any `.md` path the
+  question names may be the brief. Only the five section headings start a section, so sub-headings
+  and headings inside code blocks stay inside theirs. It doesn't check where the brief lives, how old
+  it is, or that it was sent. It cannot check that the evidence is true, the cause really
   traced, or the reference real and quoted right. That stays his review.
 - The block check reads the label, that something follows it, that no heading follows it and that at
   most 5 prose lines do. It can't judge whether the summary is accurate or the visual fits. It checks

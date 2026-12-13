@@ -1,7 +1,7 @@
 // Tests for the ask-evidence PreToolUse guard. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -83,6 +83,38 @@ test('a heading-like line inside a code block is not a section', () => {
   allowed(run(ask([q(`Go? ${brief(d, ok, 'ask-ok.md')}`)])));
 });
 
+test('review round 1: another .md named before the brief does not hide it', () => {
+  const d = dir();
+  allowed(run(ask([q(`Put the rule in SKILL.md and README.md? Brief: ${brief(d)}`)])));
+  assert.match(denied(run(ask([q('Put the rule in SKILL.md?')], d))), /"Live check": no brief file found among: SKILL\.md/);
+});
+
+test('review round 1: sub-headings stay inside their section, and a trailing colon or bold heading counts', () => {
+  const d = dir();
+  const text = GOOD.replace('```sql', '### Before\nold line\n### After\n```sql').replace('## Problem and evidence', '## **Problem and evidence:**');
+  allowed(run(ask([q(`Go? ${brief(d, text)}`)])));
+});
+
+test('review round 1: ~ paths, quoted paths with spaces, and a folder named .md', () => {
+  const home = mkdtempSync(join(tmpdir(), 'ask-home-'));
+  brief(home, GOOD, 'b.md');
+  const r = spawnSync(process.execPath, [script], { input: JSON.stringify(ask([q('Go? Brief: ~/b.md')])), encoding: 'utf8', env: { ...process.env, HOME: home } });
+  allowed(r);
+  const d = mkdtempSync(join(tmpdir(), 'ask space '));
+  allowed(run(ask([q(`Go? Brief: "${brief(d)}"`)])));
+  const folder = join(dir(), 'x.md');
+  mkdirSync(folder);
+  assert.match(denied(run(ask([q(`Go? Brief: ${folder}`)]))), /no brief file found/);
+});
+
+test('review round 1: a section that starts with n/a or TBD and adds words is still n/a', () => {
+  for (const filler of ['n/a - because nothing changes', 'TBD: later', 'N/A, see above']) {
+    const d = dir();
+    const text = GOOD.replace(/## Cause in code\n[^\n]*\n/, `## Cause in code\n${filler}\n`);
+    assert.match(denied(run(ask([q(`Go? ${brief(d, text)}`)]))), /"Cause in code" is empty or says n\/a/, filler);
+  }
+});
+
 test('"none found" is a valid standard fix', () => {
   const d = dir();
   const text = GOOD.replace(/## Standard fix and reference\n[^\n]*\n/, '## Standard fix and reference\nNone found after searching the framework docs.\n');
@@ -97,7 +129,7 @@ test('a question that names no brief is sent back', () => {
 
 test('a brief that does not exist is sent back', () => {
   const reason = denied(run(ask([q('Go? Brief: /nowhere/ask-x.md')])));
-  assert.match(reason, /\/nowhere\/ask-x\.md does not exist/);
+  assert.match(reason, /no brief file found among: \/nowhere\/ask-x\.md/);
 });
 
 test('a missing section is named', () => {

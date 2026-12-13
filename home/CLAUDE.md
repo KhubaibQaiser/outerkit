@@ -15,7 +15,8 @@ This applies to every project. Communication, honesty and writing style live in 
 - Every question comes after a brief file I send him first: the problem with evidence, the cause
   traced in code, the standard fix with a quoted official reference or "none found", the exact change
   with sample code, then the question with my recommendation first. I never assume; when unsure I stop
-  and report in that format. Details: `khubaib:adhd-replies` rule 5.
+  and report in that format. A `PreToolUse` guard sends back a question whose brief is missing or
+  incomplete. Details: `khubaib:adhd-replies` rule 5.
 - Only Khubaib accepts an ADR. I write it as `proposed`.
 - When I'm unsure whether something counts as a decision, it does.
 

@@ -7,53 +7,71 @@
 //   "(Recommended)".
 // - A fault in the guard itself (unreadable input) prints one line and exits 1, so the question still
 //   goes through: a guard bug must not stop him from being asked.
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const SECTIONS = ['Problem and evidence', 'Cause in code', 'Standard fix and reference', 'Exact change', 'Question and recommendation'];
-const FILLER = /^(n\/?a|none|tbd|todo|-+)\.?$/i;
+const KEYS = new Set(SECTIONS.map((x) => x.toLowerCase()));
+// "n/a", "none", "TBD" or "-", alone or followed by more words ("n/a - because ...").
+const FILLER = /^(n\/?a|none|tbd|todo|-+)(\W|$)/i;
 const NONE_FOUND = /^none found\b/i;
-// A path ending in .md, without the quotes, backticks or brackets that may wrap it.
-const PATH = /[^\s`'"()[\]<>]+\.md\b/g;
+// A .md path: quoted (may hold spaces) or bare, without the quotes, backticks or brackets around it.
+const PATHS = /"([^"\n]+\.md)"|`([^`\n]+\.md)`|'([^'\n]+\.md)'|([^\s`'"()[\]<>]+\.md)\b/g;
 const MAX_BYTES = 200_000;
 
-// Section bodies keyed by the normalised heading: "## 1. Problem AND evidence" -> "problem and evidence".
+// Bodies of the five required sections. Only those headings start a section, so sub-headings and
+// headings inside code blocks stay part of the section they sit in.
 function sections(text) {
   const found = new Map();
   let current = null;
   let fenced = false;
   for (const line of text.split('\n')) {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const h = fenced ? null : /^#{1,4}\s+(?:\d+[.)]\s*)?(.+?)\s*#*\s*$/.exec(line);
-    if (h) {
-      current = h[1].toLowerCase();
+    const h = fenced ? null : /^#{1,4}\s+(.+)$/.exec(line);
+    const key = h?.[1].replace(/[*_`]/g, '').replace(/^\d+[.)]\s*/, '').replace(/[\s:#]+$/, '').trim().toLowerCase();
+    if (key && KEYS.has(key)) {
+      current = key;
       found.set(current, []);
     } else if (current) found.get(current).push(line);
   }
   return found;
 }
 
+function briefFile(raw, cwd) {
+  const path = raw.startsWith('~/') ? join(homedir(), raw.slice(2)) : isAbsolute(raw) ? raw : resolve(cwd, raw);
+  return existsSync(path) && statSync(path).isFile() ? path : null;
+}
+
+function sectionProblems(path) {
+  const body = sections(readFileSync(path, 'utf8').slice(0, MAX_BYTES));
+  const problems = [];
+  for (const name of SECTIONS) {
+    const lines = body.get(name.toLowerCase());
+    if (!lines) {
+      problems.push(`its brief is missing the section "${name}"`);
+      continue;
+    }
+    const content = lines.join('\n').trim();
+    // "None found" is a real answer for the standard fix only.
+    const filler = name === 'Standard fix and reference' && NONE_FOUND.test(content) ? false : FILLER.test(content);
+    if (!content || filler) problems.push(`the section "${name}" is empty or says n/a`);
+  }
+  return problems;
+}
+
 export function briefProblems(question, cwd) {
   const problems = [];
-  const paths = String(question.question ?? '').match(PATH) ?? [];
-  if (paths.length === 0) problems.push('names no brief file (.md)');
+  const raws = [...String(question.question ?? '').matchAll(PATHS)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]);
+  // A question may name other .md files ("Put it in SKILL.md?"): any one valid brief is enough.
+  const files = raws.map((r) => briefFile(r, cwd)).filter(Boolean);
+  if (raws.length === 0) problems.push('names no brief file (.md)');
+  else if (files.length === 0) problems.push(`no brief file found among: ${raws.join(', ')}`);
   else {
-    const path = isAbsolute(paths[0]) ? paths[0] : resolve(cwd, paths[0]);
-    if (!existsSync(path)) problems.push(`its brief ${paths[0]} does not exist`);
-    else {
-      const body = sections(readFileSync(path, 'utf8').slice(0, MAX_BYTES));
-      for (const name of SECTIONS) {
-        const lines = body.get(name.toLowerCase());
-        if (!lines) {
-          problems.push(`its brief is missing the section "${name}"`);
-          continue;
-        }
-        const content = lines.join('\n').trim();
-        const filler = FILLER.test(content) || (name !== 'Standard fix and reference' && NONE_FOUND.test(content));
-        if (!content || filler) problems.push(`the section "${name}" is empty or says n/a`);
-      }
-    }
+    const results = files.map(sectionProblems);
+    const best = results.find((r) => r.length === 0) ?? results[results.length - 1];
+    problems.push(...best);
   }
   if (!/\(Recommended\)\s*$/.test(question.options?.[0]?.label ?? '')) problems.push('first option does not end in "(Recommended)"');
   return problems;
@@ -71,7 +89,7 @@ export function check(input) {
       permissionDecision: 'deny',
       permissionDecisionReason: [
         "Khubaib's rule (khubaib:adhd-replies rule 5): before asking, write a brief file with five filled sections",
-        `(${SECTIONS.map((s) => `## ${s}`).join(', ')}), send it to him with SendUserFile, name its path in each`,
+        `(${SECTIONS.map((s) => `## ${s}`).join(', ')}), send it to him with SendUserFile (or print its path), name its path in each`,
         'question, and put the recommended option first, ending in "(Recommended)". "n/a" is not allowed. Not asked:',
         ...lines,
       ].join('\n'),
