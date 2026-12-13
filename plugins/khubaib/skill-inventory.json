@@ -277,6 +277,21 @@
         "webhook*",
         "api-route*"
       ]
+    },
+    {
+      "tag": "learn",
+      "about": "Turning a ruling or lesson into a reviewed outerkit change",
+      "triggers": [
+        "from now on",
+        "ruling*",
+        "learning*",
+        "remember this",
+        "going forward",
+        "new rule",
+        "make it a rule",
+        "add a rule",
+        "lesson*"
+      ]
     }
   ],
   "skills": [
@@ -430,6 +445,12 @@
       "name": "khubaib:design-doc",
       "tags": [
         "design-docs"
+      ]
+    },
+    {
+      "name": "khubaib:learn",
+      "tags": [
+        "learn"
       ]
     }
   ]
