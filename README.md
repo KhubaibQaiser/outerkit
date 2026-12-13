@@ -108,10 +108,49 @@ marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries th
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the React practices `PostToolUse` hook, its
 commit gate on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
-`/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
+`/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, `/khubaib:qa`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no file, starts no agent and sends no message.
+
+### QA level
+
+`/khubaib:qa` sets how much QA an agent does in a project: review loops, reviewer models and screenshot
+evidence. The level is stored per project in `.claude/qa-level.json`, a tracked file. A project with no
+file runs at `ship`. `khubaib:pr-pipeline` reads it, and so does every builder or reviewer brief it
+writes, plus `/khubaib:ship-pr` and `/khubaib:audit`.
+
+| Knob (flag) | ship | standard | strict | Values |
+|---|---|---|---|---|
+| reviews (`--reviews`) | 1, fixes not re-reviewed | 2 (one re-check of the fixes) | 3, stops early when clean | whole number 1 to 5 |
+| code reviewer (`--code-reviewer`) | sonnet | sonnet | opus | `sonnet`, `opus` |
+| UI reviewer (`--ui-reviewer`) | opus | opus | opus | `sonnet`, `opus` |
+| screenshots (`--screenshots`) | screens | ui | full | `none`, `screens` (screen PRs only), `ui` (every UI PR), `full` (every UI PR, all states, light and dark) |
+| local checks (`--local-checks`) | narrow, CI is the gate | narrow (touched packages) | full | `narrow`, `full` |
+| non-blockers (`--non-blockers`) | file an issue, then notify | ask before each | ask before each | `file`, `ask` |
+| PR grouping (`--pr-grouping`) | related units may share | one logical unit | one logical unit | `shared`, `single` |
+
+```bash
+/khubaib:qa                                        # print the level, every knob and where it comes from
+/khubaib:qa strict                                 # preview the file, ask, then write it
+/khubaib:qa standard --reviews 3 --screenshots full   # a level plus overrides
+```
+
+An unknown level, knob or value fails with a message and writes nothing. A file that exists but does
+not parse is an error everywhere it is read, never a quiet fall back to `ship`. The command previews
+the change and asks before it writes. Commit the file like any other change.
+
+Whatever the knobs say, these hold: security-shaped findings go to me privately and never into a public
+issue; CI is green before merge and merge needs my word unless the project says otherwise; the PR body
+states the level and any overrides; review findings are shared with me, including the ones not fixed;
+a project's own `AGENTS.md` or `CLAUDE.md` wins where it is stricter than the level.
+
+The same skill carries the working rules: ship first and cost second; run heavy tools (simulator,
+Docker, dev servers) only while a step needs them and clean up after; give me a localhost and a LAN
+link for anything I should review by hand; say when a corner is cut.
+
+The script behind it, `plugins/khubaib/skills/pr-pipeline/scripts/qa-level.mjs`, also prints the
+resolved level as JSON (`--json`).
 
 ### Skill inventory and router
 
@@ -208,13 +247,13 @@ start a new session to be sure.
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/pr-pipeline/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs
 ```
 
 CI runs them on Linux and macOS, plus shellcheck on Linux. To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/pr-pipeline/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status
