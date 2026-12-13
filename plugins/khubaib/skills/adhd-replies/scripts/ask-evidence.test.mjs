@@ -1,0 +1,157 @@
+// Tests for the ask-evidence PreToolUse guard. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { briefProblems } from './ask-evidence.mjs';
+
+const script = fileURLToPath(new URL('./ask-evidence.mjs', import.meta.url));
+const run = (input) => spawnSync(process.execPath, [script], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8' });
+
+const GOOD = `# Brief: run the live check
+
+## Problem and evidence
+The migration drops a column; the dry run printed "1 column dropped".
+
+## Cause in code
+packages/db/migrations/0042.sql:3 drops \`legacy_id\`.
+
+## Standard fix and reference
+Expand and contract: "add the new column, backfill, then drop" (https://example.com/docs).
+
+## Exact change
+\`\`\`sql
+alter table t add column new_id uuid;
+\`\`\`
+
+## Question and recommendation
+Run the live check before shipping? I recommend yes: the drop can't be undone.
+`;
+
+const dir = () => mkdtempSync(join(tmpdir(), 'ask-evidence-'));
+const brief = (d, text = GOOD, name = 'ask-2026-12-13-live.md') => {
+  const p = join(d, name);
+  writeFileSync(p, text);
+  return p;
+};
+const q = (question, first = 'Run it (Recommended)') => ({
+  question,
+  header: 'Live check',
+  multiSelect: false,
+  options: [{ label: first, description: 'why' }, { label: 'Ship as is', description: 'why not' }],
+});
+const ask = (questions, cwd = '/') => ({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', cwd, tool_input: { questions } });
+const denied = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  return out.hookSpecificOutput.permissionDecisionReason;
+};
+const allowed = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+};
+
+test('a question that names a complete brief and recommends its first option passes', () => {
+  const d = dir();
+  allowed(run(ask([q(`Run the live check? Brief: ${brief(d)}`)])));
+});
+
+test('a relative brief path is read from the session folder, and quotes or backticks around it are fine', () => {
+  const d = dir();
+  brief(d);
+  allowed(run(ask([q('Run the live check? Brief: `ask-2026-12-13-live.md`')], d)));
+  allowed(run(ask([q('Run the live check? Brief: "./ask-2026-12-13-live.md".')], d)));
+});
+
+test('headings may carry a number and any case, and the exact change may be only code', () => {
+  const d = dir();
+  const text = GOOD.replace('## Problem and evidence', '## 1. problem AND evidence').replace('### ', '## ');
+  allowed(run(ask([q(`Go? ${brief(d, text)}`)])));
+});
+
+test('a heading-like line inside a code block is not a section', () => {
+  const d = dir();
+  const text = GOOD.replace(/## Cause in code\n[^\n]*\n/, '').replace('alter table t add column new_id uuid;', '# install first\n## Cause in code\nhidden in the code block');
+  assert.match(denied(run(ask([q(`Go? ${brief(d, text)}`)]))), /missing the section "Cause in code"/);
+  const ok = GOOD.replace('alter table t add column new_id uuid;', '# a shell comment\npnpm add zod');
+  allowed(run(ask([q(`Go? ${brief(d, ok, 'ask-ok.md')}`)])));
+});
+
+test('"none found" is a valid standard fix', () => {
+  const d = dir();
+  const text = GOOD.replace(/## Standard fix and reference\n[^\n]*\n/, '## Standard fix and reference\nNone found after searching the framework docs.\n');
+  allowed(run(ask([q(`Go? ${brief(d, text)}`)])));
+});
+
+test('a question that names no brief is sent back', () => {
+  const reason = denied(run(ask([q('Run the live check?')])));
+  assert.match(reason, /"Live check": names no brief file/);
+  assert.match(reason, /khubaib:adhd-replies rule 5/);
+});
+
+test('a brief that does not exist is sent back', () => {
+  const reason = denied(run(ask([q('Go? Brief: /nowhere/ask-x.md')])));
+  assert.match(reason, /\/nowhere\/ask-x\.md does not exist/);
+});
+
+test('a missing section is named', () => {
+  const d = dir();
+  const text = GOOD.replace(/## Cause in code\n[^\n]*\n/, '');
+  const reason = denied(run(ask([q(`Go? ${brief(d, text)}`)])));
+  assert.match(reason, /missing the section "Cause in code"/);
+});
+
+test('an empty section, or one that only says n/a, none or TBD, is named', () => {
+  for (const filler of ['', 'n/a', 'N/A.', 'none', 'TBD', '-', 'na']) {
+    const d = dir();
+    const text = GOOD.replace(/## Exact change\n```sql\n[^`]*```\n/, `## Exact change\n${filler}\n`);
+    const reason = denied(run(ask([q(`Go? ${brief(d, text)}`)])));
+    assert.match(reason, /the section "Exact change" is empty or says n\/a/, filler);
+  }
+});
+
+test('"none found" counts only for the standard fix', () => {
+  const d = dir();
+  const text = GOOD.replace(/## Cause in code\n[^\n]*\n/, '## Cause in code\nNone found.\n');
+  assert.match(denied(run(ask([q(`Go? ${brief(d, text)}`)]))), /"Cause in code" is empty or says n\/a/);
+});
+
+test('a first option without "(Recommended)" is sent back', () => {
+  const d = dir();
+  const reason = denied(run(ask([q(`Go? ${brief(d)}`, 'Run it')])));
+  assert.match(reason, /first option does not end in "\(Recommended\)"/);
+});
+
+test('every question is checked, and each problem names its question', () => {
+  const d = dir();
+  const good = q(`Go? ${brief(d)}`);
+  const bad = { ...q('Name it?'), header: 'Name' };
+  const reason = denied(run(ask([good, bad])));
+  assert.match(reason, /"Name": names no brief file/);
+  assert.doesNotMatch(reason, /"Live check"/);
+});
+
+test('briefProblems lists every problem of one question', () => {
+  const problems = briefProblems(q('Go?', 'Run it'), '/');
+  assert.deepEqual(problems, ['names no brief file (.md)', 'first option does not end in "(Recommended)"']);
+});
+
+test('other tools and other events pass silently', () => {
+  allowed(run({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }));
+  allowed(run({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [q('Go?')] } }));
+});
+
+test('unreadable input is a guard fault: one line, exit 1, and the question is not blocked', () => {
+  for (const input of ['not json', JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: {} })]) {
+    const r = run(input);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /^ask-evidence: .+\n$/);
+  }
+});

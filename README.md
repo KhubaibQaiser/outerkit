@@ -105,7 +105,7 @@ runs twice per call, in parallel.
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
 (`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `design-doc`, `pr-pipeline`, `ship-readiness-audit`), the
-commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the React practices, backend quality bar and
+commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
 Postgres quality bar `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
@@ -116,7 +116,8 @@ session and each agent it started. It changes no file, starts no agent and sends
 
 Every question to the owner comes after a brief file the agent sends first: the problem with
 evidence, the cause in code, the standard fix with a quoted reference or "none found", the exact
-change, and the question with the recommendation first (`khubaib:adhd-replies` rule 5).
+change, and the question with the recommendation first (`khubaib:adhd-replies` rule 5). A `PreToolUse`
+guard sends back a question whose brief is missing or incomplete, before the owner sees it.
 
 ### Backend quality bar
 

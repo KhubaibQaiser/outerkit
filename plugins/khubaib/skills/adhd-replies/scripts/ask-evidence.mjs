@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+// PreToolUse guard on AskUserQuestion: sends back a question whose brief file is missing or incomplete
+// (khubaib:adhd-replies rule 5; his ruling of 2026-12-13). It runs before he sees the dialog, which a
+// Stop hook cannot. It checks the brief's shape only, never whether its content is true.
+// - Each question must name a brief file (.md) that exists, with the five sections filled ("n/a" is not
+//   allowed; "none found" is allowed for the standard fix), and its first option must end in
+//   "(Recommended)".
+// - A fault in the guard itself (unreadable input) prints one line and exits 1, so the question still
+//   goes through: a guard bug must not stop him from being asked.
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const SECTIONS = ['Problem and evidence', 'Cause in code', 'Standard fix and reference', 'Exact change', 'Question and recommendation'];
+const FILLER = /^(n\/?a|none|tbd|todo|-+)\.?$/i;
+const NONE_FOUND = /^none found\b/i;
+// A path ending in .md, without the quotes, backticks or brackets that may wrap it.
+const PATH = /[^\s`'"()[\]<>]+\.md\b/g;
+const MAX_BYTES = 200_000;
+
+// Section bodies keyed by the normalised heading: "## 1. Problem AND evidence" -> "problem and evidence".
+function sections(text) {
+  const found = new Map();
+  let current = null;
+  let fenced = false;
+  for (const line of text.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const h = fenced ? null : /^#{1,4}\s+(?:\d+[.)]\s*)?(.+?)\s*#*\s*$/.exec(line);
+    if (h) {
+      current = h[1].toLowerCase();
+      found.set(current, []);
+    } else if (current) found.get(current).push(line);
+  }
+  return found;
+}
+
+export function briefProblems(question, cwd) {
+  const problems = [];
+  const paths = String(question.question ?? '').match(PATH) ?? [];
+  if (paths.length === 0) problems.push('names no brief file (.md)');
+  else {
+    const path = isAbsolute(paths[0]) ? paths[0] : resolve(cwd, paths[0]);
+    if (!existsSync(path)) problems.push(`its brief ${paths[0]} does not exist`);
+    else {
+      const body = sections(readFileSync(path, 'utf8').slice(0, MAX_BYTES));
+      for (const name of SECTIONS) {
+        const lines = body.get(name.toLowerCase());
+        if (!lines) {
+          problems.push(`its brief is missing the section "${name}"`);
+          continue;
+        }
+        const content = lines.join('\n').trim();
+        const filler = FILLER.test(content) || (name !== 'Standard fix and reference' && NONE_FOUND.test(content));
+        if (!content || filler) problems.push(`the section "${name}" is empty or says n/a`);
+      }
+    }
+  }
+  if (!/\(Recommended\)\s*$/.test(question.options?.[0]?.label ?? '')) problems.push('first option does not end in "(Recommended)"');
+  return problems;
+}
+
+export function check(input) {
+  if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'AskUserQuestion') return null;
+  const questions = input.tool_input?.questions;
+  if (!Array.isArray(questions) || questions.length === 0) throw new Error('AskUserQuestion input has no questions array');
+  const lines = questions.flatMap((q) => briefProblems(q, input.cwd ?? process.cwd()).map((p) => `- "${q.header ?? q.question}": ${p}`));
+  if (lines.length === 0) return null;
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: [
+        "Khubaib's rule (khubaib:adhd-replies rule 5): before asking, write a brief file with five filled sections",
+        `(${SECTIONS.map((s) => `## ${s}`).join(', ')}), send it to him with SendUserFile, name its path in each`,
+        'question, and put the recommended option first, ending in "(Recommended)". "n/a" is not allowed. Not asked:',
+        ...lines,
+      ].join('\n'),
+    },
+  };
+}
+
+function main() {
+  let out;
+  try {
+    out = check(JSON.parse(readFileSync(0, 'utf8')));
+  } catch (err) {
+    process.stderr.write(`ask-evidence: guard could not check this question, so it goes through unchecked: ${err.message}\n`);
+    process.exit(1);
+  }
+  if (out) process.stdout.write(JSON.stringify(out));
+}
+
+// Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main();

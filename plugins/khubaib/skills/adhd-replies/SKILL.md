@@ -76,6 +76,10 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
      5. `## Question and recommendation`: the question, with the recommendation first and why.
    - Each question names the brief's path, and its first option ends in "(Recommended)".
    - Never assume. When unsure, stop and report in this same format instead of guessing.
+   - A `PreToolUse` guard checks this before he sees the dialog (`scripts/ask-evidence.mjs`). It sends
+     the question back when a question names no brief, the brief doesn't exist, a section is missing,
+     empty or only "n/a", or the first option doesn't end in "(Recommended)". If the guard itself fails,
+     it prints one line and lets the question through.
    - The reply around it reports; it doesn't repeat the question in prose. Don't end a reply with a
      plain-text question, "your call", "let me know" or "if you want, I can…".
    - A Stop hook checks this (`scripts/ask-via-tool.mjs`). If the reply asks for input in plain text,
@@ -118,8 +122,8 @@ check (Recommended)" (the migration can't be undone) and "Ship as is".
 
 ## Known limits
 
-- The brief rule is text only until its guard ships. Even then, a script can check that the brief
-  exists and has the five sections filled. It cannot check that the evidence is true, the cause really
+- The brief guard checks that the brief exists and has the five sections filled. It reads the first
+  `.md` path in each question, and headings inside code blocks don't count. It cannot check that the evidence is true, the cause really
   traced, or the reference real and quoted right. That stays his review.
 - The block check reads the label, that something follows it, that no heading follows it and that at
   most 5 prose lines do. It can't judge whether the summary is accurate or the visual fits. It checks
