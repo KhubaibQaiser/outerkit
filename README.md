@@ -104,13 +104,13 @@ runs twice per call, in parallel.
 
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
-(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `design-doc`, `pr-pipeline`, `ship-readiness-audit`), the
+(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the React practices, backend quality bar and
 Postgres quality bar `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
-`khubaib:postgres-quality-bar`, `khubaib:design-doc`, `khubaib:pr-pipeline`,
+`khubaib:postgres-quality-bar`, `khubaib:design-doc`, `khubaib:learn`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no file, starts no agent and sends no message.
 
@@ -210,6 +210,14 @@ text, skips binary files, files over 1 MB, links and
 
 A plugin can't deliver `CLAUDE.md`, so it keeps its symlink install from `./setup install`. The
 guard hooks stay in `home/settings.json` and in the managed install.
+
+### Learning a ruling
+
+`/khubaib:learn <ruling>` turns a ruling or lesson into a pull request on this repo. It finds the skill
+the rule belongs in (or proposes a new one), drafts the text in that skill's style, adds or extends a
+guard where a hook can check it, and asks before changing anything. The `learn` router tag suggests it
+when a prompt says "from now on", "new rule", "remember this" and similar. Only the owner's own words in
+chat count as a ruling, and he merges the PR.
 
 ### Switching over from the linked skills
 
