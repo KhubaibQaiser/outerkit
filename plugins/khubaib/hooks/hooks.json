@@ -26,6 +26,16 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/ask-evidence.mjs\"",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Stop": [
