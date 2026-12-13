@@ -159,6 +159,12 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   match shows him a warning naming the rule and sentence so false positives can be tuned. Claude Code's
   8-continuation cap ends a stuck turn. It only warns when the turn already used `AskUserQuestion` or
   the run is headless, and when the hook itself fails.
+- **Brief before every question.** Ruled on 2026-12-13 (`khubaib:adhd-replies` rule 5): before any
+  `AskUserQuestion`, the agent sends a brief file with five filled sections (problem and evidence,
+  cause in code, standard fix and reference or "none found", exact change, question and
+  recommendation), and each question names its path. No "n/a". The brief is a file, not reply text,
+  because a `PreToolUse` hook cannot see the same turn's reply text (3 of 3 runs of a local probe);
+  a file it can read before he sees the dialog. Text only until the guard PR ships.
 - **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
   Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild
   updates them. The repo-scoped token inside a sandbox never has access to this repo.

@@ -62,6 +62,20 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
    - Two to four options. Put the recommendation first, mark it "(Recommended)" and give one line of why.
      The tool adds a free-text field for his own answer.
    - Batch the open decisions of a turn into one call (up to four questions).
+   - **A brief comes first** (his ruling, 2026-12-13). Before asking, write a brief file and send it
+     to him with `SendUserFile`, so he can read it in the side pane or on his phone while the dialog is
+     open. Put it in the project's `.agent-notes/ask-<YYYY-MM-DD>-<topic>.md` (kept out of git as the
+     working agreement describes), or in the session's scratchpad when the project isn't a git repo.
+     It has these five headed sections, each with real content. "n/a" is not allowed:
+     1. `## Problem and evidence`: what is wrong or undecided, with the evidence (a log line, a test
+        result, a measurement, a quote), not a guess.
+     2. `## Cause in code`: the cause traced to `file:line`, or where in the code the decision lands.
+     3. `## Standard fix and reference`: the standard fix with a quoted official reference and its
+        link, or a plain "none found" after looking.
+     4. `## Exact change`: the exact change, with sample code or the exact text.
+     5. `## Question and recommendation`: the question, with the recommendation first and why.
+   - Each question names the brief's path, and its first option ends in "(Recommended)".
+   - Never assume. When unsure, stop and report in this same format instead of guessing.
    - The reply around it reports; it doesn't repeat the question in prose. Don't end a reply with a
      plain-text question, "your call", "let me know" or "if you want, I can…".
    - A Stop hook checks this (`scripts/ask-via-tool.mjs`). If the reply asks for input in plain text,
@@ -98,11 +112,15 @@ Fixed and tested. Risk: the migration can't be undone. Next: run the live check.
 | Live run | not run |
 ````
 
-Then one `AskUserQuestion` call: "Run the live check before shipping?", with options "Run the live
+Then a brief file sent with `SendUserFile`, and one `AskUserQuestion` call: "Run the live check before
+shipping? Brief: .agent-notes/ask-2026-12-13-live-check.md", with options "Run the live
 check (Recommended)" (the migration can't be undone) and "Ship as is".
 
 ## Known limits
 
+- The brief rule is text only until its guard ships. Even then, a script can check that the brief
+  exists and has the five sections filled. It cannot check that the evidence is true, the cause really
+  traced, or the reference real and quoted right. That stays his review.
 - The block check reads the label, that something follows it, that no heading follows it and that at
   most 5 prose lines do. It can't judge whether the summary is accurate or the visual fits. It checks
   the last message of the turn only, so a long report written before a tool call isn't checked.

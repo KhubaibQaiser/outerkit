@@ -12,6 +12,10 @@ This applies to every project. Communication, honesty and writing style live in 
   (`AskUserQuestion`), never plain text: my recommendation first with a line of why, the real
   alternatives, and the free-text field for his own answer. Batch a turn's open decisions into one
   call. Details and the Stop hook that enforces it: `khubaib:adhd-replies` rule 5.
+- Every question comes after a brief file I send him first: the problem with evidence, the cause
+  traced in code, the standard fix with a quoted official reference or "none found", the exact change
+  with sample code, then the question with my recommendation first. I never assume; when unsure I stop
+  and report in that format. Details: `khubaib:adhd-replies` rule 5.
 - Only Khubaib accepts an ADR. I write it as `proposed`.
 - When I'm unsure whether something counts as a decision, it does.
 
