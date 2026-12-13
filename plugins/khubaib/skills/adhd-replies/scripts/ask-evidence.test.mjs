@@ -129,6 +129,28 @@ test('review round 2: a path in bold or italics, or after an apostrophe, is foun
   for (const question of ['Go? Brief: **ok.md**', 'Go? Brief: _ok.md_', "Don't use ok.md's old version?"]) allowed(run(ask([q(question)], d)));
 });
 
+test('review round 3: filler words glued to text, and multi-line sections, are content', () => {
+  for (const content of ['None-of-the-callers use it', 'todo-list items remain', 'TBD.md covers it', '- -1 retries', 'n/a\n- real bullet']) {
+    const d = dir();
+    const text = GOOD.replace(/## Problem and evidence\n[^\n]*\n/, `## Problem and evidence\n${content}\n`);
+    allowed(run(ask([q(`Go? ${brief(d, text)}`)])));
+  }
+});
+
+test('review round 3: a filler written as a bullet is still filler', () => {
+  for (const filler of ['- n/a', '- none', '* TBD', '- n/a - nothing to say']) {
+    const d = dir();
+    const text = GOOD.replace(/## Cause in code\n[^\n]*\n/, `## Cause in code\n${filler}\n`);
+    assert.match(denied(run(ask([q(`Go? ${brief(d, text)}`)]))), /"Cause in code" is empty or says n\/a/, filler);
+  }
+});
+
+test('review round 3: a brief whose name starts with an underscore is found', () => {
+  const d = dir();
+  brief(d, GOOD, '_draft.md');
+  allowed(run(ask([q('Go? Brief: _draft.md')], d)));
+});
+
 test('"none found" is a valid standard fix', () => {
   const d = dir();
   const text = GOOD.replace(/## Standard fix and reference\n[^\n]*\n/, '## Standard fix and reference\nNone found after searching the framework docs.\n');
