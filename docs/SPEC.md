@@ -29,8 +29,8 @@ skills still needs his approval per item.
 | Repo | Public `KhubaibQaiser/outerkit`, cloned to `~/outerkit` on a new machine and symlinked into `~/.claude`. `setup` works from whatever folder it sits in, so the M3's clone can stay in `~/claude-setup`. |
 | Name | Ruled on 2026-11-23: this repo is my kit, my own outer harness (the instructions, checks and limits around a coding agent), and its name is outerkit. It was `claude-setup` before, and the old address redirects for as long as no new repo takes that name. It was private until 2026-11-23, when I made it public so CI can run. GitHub Actions doesn't start jobs on my private repos. |
 | Third-party skills | Reinstalled from their source repos at pinned commits. No vendored copies. |
-| Versions | `skills.lock` pins third-party skills to a repo commit. Plugins from GitHub marketplaces are pinned in the same lock by version. Claude Code documents commit pins: `sha` on a `github`, `url` or `git-subdir` plugin source, and a marketplace source's `ref` set to a full commit SHA (Claude Code 2.1.324 or later), per its [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference). Step 3 uses those where they fit. `doctor` reports any plugin whose version differs from the lock. `./setup update` bumps the lock and shows the diff. |
-| Sync | Auto-pull at session start, fast-forward only. Pushing is manual. |
+| Versions | `skills.lock` pins third-party skills to a repo commit. Plugins from GitHub marketplaces are pinned in the same lock by version. Claude Code documents commit pins: `sha` on a `github`, `url` or `git-subdir` plugin source, and a marketplace source's `ref` set to a full commit SHA (Claude Code 2.1.324 or later), per its [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference). Step 3 uses those where they fit. `doctor` reports any plugin whose version differs from the lock. |
+| Sync | Manual (ruled 2026-12-13). The plugin updates from GitHub with `claude plugin update khubaib@outerkit`. The linked `home/` files change only when I run `git pull` in the clone. Pushing is manual. |
 | Concurrency | One machine at a time. A pull that can't fast-forward is skipped with a warning. |
 | Memories | Not synced. Durable rules move into skills, or into `CLAUDE.md` when they must apply every turn. Each move is approved one by one. |
 | Secrets | macOS Keychain on the host. The launch scripts run on the Mac, read the Keychain and pass values as env vars when they start a container (`docker run -e`) or open a shell in the VM. Nothing is written to an image, a VM disk or the repo. |
@@ -75,8 +75,6 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 | `./setup install` | Removes the old skill and command links that point into this repo, backs up anything it would replace into `~/.claude-setup-backup/<timestamp>/`, links the managed files, installs locked skills and plugins, then runs `doctor` |
 | `./setup adopt <path>` | Moves a file that replaced its link into the repo, then relinks it |
 | `./setup doctor` | Checks every link, the lock against what's installed, the hooks, the tools and the guards. Prints a fix for each problem and exits non-zero if any. |
-| `./setup update` | Moves the lock to the latest upstream commits and versions, shows the diff, installs. You commit and push. |
-| `./setup pull` | Fast-forward pull, then a quick link check. Run by the SessionStart hook. |
 | `./setup uninstall` | Removes the links and puts back each path from the earliest backup that has it, which is its state before setup. The backups stay on disk. |
 | `sudo /bin/bash ./setup managed-install` | macOS. Copies agent-guard into a root-owned folder beside Claude Code's managed settings and adds its hooks in a drop-in file there, merging with what the file holds and backing it up first |
 | `sudo /bin/bash ./setup managed-uninstall` | Removes only what `managed-install` added |
@@ -86,17 +84,17 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 - **Different username or folder.** Every path is `$HOME`-based. Memories aren't synced, so their
   path-keyed folders don't matter.
 - **A link replaced by a real file.** An app or tool may rewrite `settings.json` in place of the
-  link, for example when `/config` saves. `./setup pull` (every session start) and `doctor` detect
-  it and show the diff against the repo. `./setup adopt <path>` moves the file into the repo and
+  link, for example when `/config` saves. `doctor` detects it and shows the diff against the repo. `./setup adopt <path>` moves the file into the repo and
   relinks it.
 - **Existing files on install.** Backed up, never deleted. A second install backs up again.
 - **The old name.** The backup folder is still `~/.claude-setup-backup`. `uninstall` restores from
   it, so renaming it would strand the backups made before the rename.
 - **Third-party skills already installed by hand.** Replaced by the locked version, with a backup.
   The duplicate `ponytail` skill folder is removed because the plugin provides it.
-- **Auto-pull.** Fast-forward only. It skips with a warning when offline, when there are local
-  changes or unpushed commits, or when it can't fast-forward. It never merges. A pull failure never
-  blocks the session.
+- **Sync is manual.** Ruled 2026-12-13: there is no auto-pull and no `./setup pull` or
+  `./setup update`. A merged change to `home/CLAUDE.md` or `home/settings.json` reaches a Mac only
+  after `git pull` in its clone. Use `git pull --ff-only`, so a local edit to a linked file is never
+  overwritten: git refuses instead.
 - **Hook changes.** Claude Code watches its settings files and applies most edits, hooks and
   permissions included, to the running session ([settings docs](https://code.claude.com/docs/en/settings)).
   Not yet checked: whether the watcher follows the symlinked `~/.claude/settings.json`.
@@ -167,8 +165,8 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   a file it can read before he sees the dialog. A `PreToolUse` guard on `AskUserQuestion`
   (`ask-evidence.mjs`) sends back a question whose brief is missing or has an empty or one-line "n/a", "none" or "TBD" section,
   or whose first option isn't "(Recommended)". A fault in the guard lets the question through.
-- **Trust.** Auto-pull runs code from this repo at every session start, so only I push to it.
-  Sandboxes don't auto-pull. They get the setup when the image or VM is built, and a rebuild
+- **Trust.** Every session runs this repo's hooks and settings once they are pulled or updated, so
+  only I push to it. Sandboxes don't pull. They get the setup when the image or VM is built, and a rebuild
   updates them. The repo-scoped token inside a sandbox never has access to this repo.
 - **Leaks.** A gitleaks pre-commit hook and a CI scan. `.gitignore` covers the never-list above.
 - **Two guards.** `doctor` checks agent-guard and the harness guard don't double-prompt or conflict.
@@ -226,8 +224,8 @@ Each step is one small PR, reviewed by a fresh agent and merged with a merge com
 
 1. This spec
 2. `install`, links, Brewfile, `doctor`, `uninstall`
-3. `skills.lock` and `update`
-4. Auto-pull hook and gitleaks
+3. `skills.lock` and `update` (not built)
+4. Gitleaks (the auto-pull hook was dropped on 2026-12-13: sync is manual)
 5. Memory rules into skills, with per-item approval
 6. Dev container
 7. Lima VM
