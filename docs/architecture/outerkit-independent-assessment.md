@@ -60,8 +60,8 @@ smaller design:
    SDK **[V, S26]**, so that variable very likely has such a value there **[I, not tested, U1]**.
    If so, no adapter fixes it and a small change to that rule does **[R]**. A rival cause is that
    the plugin does not load at all under T3 Code. The first step of the milestone tests both.
-   (Section 23.1: the owner has since seen the plugin load there. The entrypoint value is still
-   untested.)
+   (Sections 23.1 and 23.10: the owner has since seen the plugin load there, and the entrypoint
+   value is `t3-code`, which does not start with `sdk`. The inference in this point was wrong.)
 4. **A rule that must hold everywhere belongs outside every tool.** Codex's docs say tool hooks
    are a guardrail and not a complete boundary **[V, S22]**. Claude Code's and Cursor's docs say the
    same of their command rules and run modes **[V\*, S11, S24]**. Git hooks and CI hold in every tool,
@@ -1360,3 +1360,44 @@ D11 changes: PR #41 is no longer "decide on its own". It is D14.
 - The loss of notes on worktree cleanup was not reproduced.
 - The Claude Code facts marked V\* came from a research agent's reading of the hooks and
   worktrees pages. Part of the hooks page reached it only as a summary.
+
+### 23.10 The T3 Code entrypoint, checked by the owner
+
+Khubaib ran the check in a T3 Code agent on 2026-12-17 and reported: "`CLAUDE_CODE_ENTRYPOINT` is
+`t3-code`".
+
+| Earlier text | Correction |
+|---|---|
+| Executive verdict, point 3, and E7: the variable "very likely" starts with `sdk` in T3 Code, so the two reply hooks step aside there **[I]** | Wrong. The value is `t3-code`. Both hooks test for a value that starts with `sdk` (`summary-block.mjs:106`, `ask-via-tool.mjs:162`), so neither steps aside in T3 Code **[V for the code, owner's check for the value]** |
+| U1 | Settled for the plugin loading and for the entrypoint. Still not observed directly: each hook firing in a T3 Code thread. A reply sent back there would show it |
+| Order of work, item 3 (23.7) | The entrypoint rule needs no fix. The item shrinks to the send-back cap (C6) and one observation of a send-back in T3 Code |
+| Milestone criterion A2 (section 20) | Still worth running as written. It is now expected to pass without a code change |
+| 23.4, third objection to PR #41's plan (a headless test on the `sdk` prefix) | Withdrawn. That test treats a T3 Code thread as a normal session, which is right |
+
+The owner's pain "it is missing in T3 Code" (answer 9) now has no confirmed cause in outerkit.
+What he saw may have been one thread, one T3 Code instance with its own config folder (C10), or
+a Codex thread, where outerkit is not installed at all. That is unknown **[U]**.
+
+### 23.11 Delivery mode: the design interview
+
+Held on 2026-12-17 in three rounds. The design is in its own document, `docs/delivery-mode.md`, on
+branch `docs/delivery-mode`, as a separate docs PR. Decisions D14 and D15 of 23.8 are answered by
+it. D16 stays open.
+
+| # | Ruling | Khubaib's words |
+|---|---|---|
+| M1 | In the fast modes, open questions are asked in one dialog at the end of each slice. The agent does not decide for him | "Batch at slice end" |
+| M2 | A mode holds for the session, is not stored in the project, and is asked at session start | "Per session" |
+| M3 | Four presets plus per-knob overrides: `critical`, `standard`, `poc`, `sprint` | "A but use poc instead of trial for naming" |
+| M4 | The knob table holds as starting values | "Approve as start (Recommended)" |
+| M5 | A decision that blocks the rest of a slice is asked at once, alone | "Ask that one now (Recommended)" |
+| M6 | A mode sets the model tier and effort of subagents and advises on the main session, with his approval where possible | "Option A, but with human approval (if possible)." |
+| M7 | In `sprint`, scope is cut first, from a cut list he approved with the plan | "Cut scope first (Recommended)" |
+| M8 | Built in two steps: the mode first, the checks second | "A: two steps (Recommended)" |
+| M9 | The design doc is a new docs PR from `main` | "New docs PR from main (Recommended)" |
+| M10 | The command is `/khubaib:mode` | "/khubaib:mode (Recommended)" |
+
+Two of my recommendations were not taken: decide and log (he chose batching, so every decision
+stays his), and a project default with a branch override (he kept the mode per session). The table
+of 23.4 is replaced by the one in the design doc, where `trial` is `poc` and three knobs are
+added (mockup, findings outside the task, local checks).
