@@ -1174,7 +1174,7 @@ Effect on this report:
 - **It supports alternative C** (section 7). The largest multi-tool lifecycle project uses the
   same hook shape this report recommends: Claude Code's contract as the normal form and a thin
   adapter per tool.
-- **It corrects point 5 of the executive verdict** and the matching line in section 14. A
+- **It corrects point 5 of the executive verdict** and evidence row E28 in section 4. A
   reference project does test on real tools. The three-tier test design in section 14 stays, and
   now has a working example to read.
 - **It does not change the verdict.** That structure is carried by a team. The owner's rule of one
