@@ -3,6 +3,9 @@
 Status: assessment only, written 2026-12-16. Nothing here is decided. Only Khubaib accepts a
 decision or an ADR. No source file was changed to produce this report.
 
+Updated 2026-12-17 with section 23, after Khubaib's follow-up. Where section 23 differs from an
+earlier section, section 23 holds. The earlier text is kept as written so the change is visible.
+
 | Item | Value |
 |---|---|
 | Proposal reviewed | "OuterKit: Architecture Recommendations & Independent Critical Assessment Brief", prepared 2026-12-16, sha256 `6f9071ca796ed30067f6f048236872ad8ad8b5e8853270f764b733b00ab357a8` |
@@ -57,6 +60,8 @@ smaller design:
    SDK **[V, S26]**, so that variable very likely has such a value there **[I, not tested, U1]**.
    If so, no adapter fixes it and a small change to that rule does **[R]**. A rival cause is that
    the plugin does not load at all under T3 Code. The first step of the milestone tests both.
+   (Section 23.1: the owner has since seen the plugin load there. The entrypoint value is still
+   untested.)
 4. **A rule that must hold everywhere belongs outside every tool.** Codex's docs say tool hooks
    are a guardrail and not a complete boundary **[V, S22]**. Claude Code's and Cursor's docs say the
    same of their command rules and run modes **[V\*, S11, S24]**. Git hooks and CI hold in every tool,
@@ -64,7 +69,8 @@ smaller design:
 5. **No reference project proves multi-tool enforcement on a real tool.** In the files read, none
    starts a real tool in its tests **[V\*]**, and I infer there is none elsewhere **[I]**. Spec
    Kit has 41 adapters and 117 committers in 90 days. It shipped a hook mapping that claimed a
-   feature the tool drops **[V\*, S27]**.
+   feature the tool drops **[V\*, S27]**. (Section 23.2 corrects this point: AWS AI-DLC, which
+   this report missed, has live runs per tool.)
 
 What to build instead is in section 18: one shared hook core with three thin wire formats, a git
 and CI backstop for the gates, a small decision log, a live check command, and a release step
@@ -1133,3 +1139,224 @@ Switching, kept distinct:
 | Provider, inside one harness | Where the model is served | Same as a model switch |
 | Harness, inside one T3 Code thread | Everything agent-side. T3 Code copies a budgeted slice of history. The new harness loads its own rules, skills and hooks | Be installed in both harnesses. State that a hook kept inside one harness's transcript does not carry over |
 | Tool, for a new task | The whole environment | Be installed there. Moving a running task is a non-goal |
+
+---
+
+## 23. Addendum, 2026-12-17: the owner's follow-up
+
+Khubaib read the report and raised 14 points, asked for one new skill, and asked for an order of
+work that shows results early. This section records what changed. Labels are as in the header.
+Checks in this section were made on 2026-12-16 and 2026-12-17.
+
+### 23.1 Corrections from the owner
+
+| Earlier text | Correction | Effect |
+|---|---|---|
+| Answer 9 in section 2: outerkit is missing in T3 Code's Claude threads | Khubaib checked a T3 Code Claude thread. He saw a command he added to the plugin, and "At a glance" at the end of a reply | The plugin loads there. That half of U1 is settled. The rival cause in the executive verdict (the plugin not loading) is ruled out |
+| U1 as a whole | Still open: the value of `CLAUDE_CODE_ENTRYPOINT` in that thread, and whether the two reply hooks enforce. A model that has read the skill text writes the block without any hook **[I]** | Step 1 of the milestone shrinks to reading that one value and which hooks fire |
+| C9 in section 8.2 names T3 Code | The concern is general. Claude Code, Codex and Cursor all run work in git worktrees. This assessment ran in one | See 23.5 |
+
+### 23.2 A reference project this report missed
+
+`awslabs/aidlc-workflows` (AWS AI-DLC) should have been in section 21. Version 2.12.0, MIT-0,
+6,591 stars, at least 100 contributors **[V, GitHub API and README]**.
+
+| What it is | Evidence |
+|---|---|
+| One harness-neutral `core/`, one thin `harness/<name>/` folder per tool, generated output per tool. Seven tools: Claude Code, Kiro, Codex CLI, Cursor, OpenCode, GitHub Copilot | V, README and porting guide |
+| Core hooks take Claude Code's hook input as the normal form. Each other tool gets one adapter that converts its input. Where a tool can't block, the hook is left out and the gap is documented | V, porting guide, step 2 |
+| Live runs per tool, switched on by an environment variable with the tool installed and signed in, and skipped in the normal test tier | V for the test README and file names. Not run |
+| A minimum version per tool in its README table | V |
+| 5 phases, 33 stages, 11 workflow profiles, 14 agents, an audit trail, a learning loop | V, guides |
+
+Effect on this report:
+
+- **It supports alternative C** (section 7). The largest multi-tool lifecycle project uses the
+  same hook shape this report recommends: Claude Code's contract as the normal form and a thin
+  adapter per tool.
+- **It corrects point 5 of the executive verdict** and the matching line in section 14. A
+  reference project does test on real tools. The three-tier test design in section 14 stays, and
+  now has a working example to read.
+- **It does not change the verdict.** That structure is carried by a team. The owner's rule of one
+  maintainer and no runtime dependencies still points to the small design.
+
+### 23.3 Lifecycle methods compared
+
+Star counts from the GitHub API on 2026-12-16. Behaviour from each README **[V]**. None was run.
+
+| Project | Stars | Depth adapts by | Who chooses |
+|---|---|---|---|
+| obra/superpowers | 339,108 | Small changes get a short design doc. Build mode is thorough or cheap | Skills trigger by situation. The person approves the design and the plan |
+| github/spec-kit | 155,856 | Three separate entry processes, not mandatory phases. Presets | The person, by command |
+| Fission-AI/OpenSpec | 77,220 | No phase gates. A default and an expanded command set | The person |
+| bmad-code-org/BMAD-METHOD | 56,855 | Small changes go to one build step. Larger work grows into specs and tickets | The person |
+| EveryInc/compound-engineering-plugin | 26,471 | One fixed loop: brainstorm, plan, work, write down the learning | The person |
+| awslabs/aidlc-workflows | 6,591 | 11 profiles. Each is a stage route plus depth, test strategy and a review ceiling | The person, or it proposes and the person confirms |
+
+Findings:
+
+1. In all six the person sets the depth. None lets the agent pick a lighter process on its own.
+2. There are two dials: which steps run, and how deep each step goes.
+3. Superpowers is already installed on the owner's Mac, and the skill inventory names five of its
+   skills. With `khubaib:pr-pipeline` that makes two lifecycles loaded at once **[V]**. Whether
+   their overlap causes friction is not measured **[U]**.
+4. Only AI-DLC has many named profiles.
+5. "ADLC" has no standard. Vendors use the term with 5 to 8 differing phases, mostly for building
+   agents and not for building software with agents **[search summaries, not read in full]**. The
+   best documented method for the second is AI-DLC.
+6. Superpowers, Compound Engineering and wshobson/agents each keep one small manifest folder per
+   tool at the repo root and install through each tool's own plugin marketplace **[V for the
+   folders and install commands, U for their contents]**. Item 4 of the order below starts by
+   reading how superpowers does it, because that plugin is already on his machine.
+
+### 23.4 The owner's requirement for delivery speed, and a changed disposition
+
+Asked what to do with PR #41 (QA levels), Khubaib answered on 2026-12-17:
+
+> QA levels sound very specific to testing only. one of the problem that i want to solve is the
+> time it takes to develop and ship a feature. for critical features its okay to take time and do
+> more reasoning and in depth QA and evidences (e.g. pictures at different viewports, themes,
+> motion tracking etc.) but this comes at the cost of slow shipping speed. but for a task like POC
+> or a testing a new feature that needs faster development so that it can be tested quickly that
+> may not need that level of reasoning and QA. similarly for something like a hackathon (or lets
+> say i get an assessment to submit for a job interview within a specified time frame e.g. 24/48H
+> that needs much faster development, if i keep using high reasoning and QA then it will become
+> difficult to ship in time. so for features that are time sensitive i need a way to fine tune the
+> shipment speed but with minimal compromise (only where can) on the quality and evidences
+
+This changes the disposition of "Adaptive workflows" in section 5.1 from "Reject as new machinery"
+to **"Modify: a small delivery mode that the owner sets"** **[R]**. What stays rejected is the
+proposal's form: six profiles the agent classifies against and a twelve-stage lifecycle text.
+
+What the requirement means for PR #41:
+
+- Its 2026-12-13 spec covers review rounds, reviewer model and UI evidence. It does not cover the
+  other things that set shipping time **[V, `docs/qa-levels.md` on `feature/qa-level`]**.
+- Its first commit had wider knobs (`localChecks`, `nonBlockers`, `prGrouping`, `screenshots`,
+  `reviews`). The 2026-12-13 spec removed them as "not part of the alignment" **[V]**. They are
+  close to what he now asks for.
+- Three points of the 2026-12-13 plan clash with other findings whatever the shape becomes: a
+  question at every session start (each question now needs a brief), a headless test on the `sdk`
+  entrypoint prefix (very likely true of T3 Code), and reviewer models named for one vendor.
+
+Where shipping time goes today is not measured **[U]**. The rules that add steps are known **[V,
+`home/CLAUDE.md`, `pr-pipeline`, `adhd-replies`, `fe-quality-bar`]**: a brief before every
+question and a wait for the answer, one task per PR, a fresh review per PR, tests first, a mockup
+before visual code, docs in every PR, and a wait for CI after merge. Two data points from this
+follow-up: the two question dialogs waited 26 and 15 minutes for an answer.
+
+**Proposal, not ruled. Every cell needs his ruling in a design interview.** A delivery mode is a
+named preset over knobs that already exist as rules.
+
+| Knob | critical | standard | trial (a proof of concept, a feature test) | sprint (a deadline: hackathon, timed assessment) |
+|---|---|---|---|---|
+| Decisions | Ask each | Ask each | Decide and log. Ask only what can't be undone or changes scope | Same as trial, with the log reviewed at checkpoints |
+| Plan | Design doc and plan | Plan | Short plan | Plan against the time left, with a cut list |
+| PR size | One task per PR | One task per PR | One PR per slice | One PR per slice |
+| Tests | Test first, everywhere | Test first | Tests for logic that can break | Tests for core flows and for what a reviewer will run |
+| Code review | Up to 3 rounds, strong reviewer | 2 rounds | 1 round at the end | 1 round per slice |
+| UI evidence | Every state, viewport and theme, motion strips | Main state, each viewport, both themes | None, and the PR says so | Main state per screen, one pass for viewports and themes at the end |
+| Docs | Per PR, with ADRs | Per PR | At the end | README kept current, the rest at the end |
+| Question brief | Full | Two sizes | Short | Short |
+
+Held in every mode, because they cost little time or guard against harm: the safety guard, the
+secrets rules, private handling of security findings, the quality guards on edit and commit (about
+35 ms each, E29), existing tests passing and CI green before merge, and no claim without a check.
+
+One more rule makes "minimal compromise" real: **a mode defers, it does not drop.** Everything a
+mode skips is listed in the PR body under "Skipped in <mode>". A later hardening pass can run the
+skipped reviews, tests and evidence on that list.
+
+Open design points for the interview: the number and names of modes, whether a mode is stored per
+project, per branch or per session (a timed assessment spans sessions, a critical feature is one
+branch), how a deadline is given, and what a mode may do about model and effort. The main
+session's model and effort are set in the app. Whether a hook can change them is not verified
+**[U]**.
+
+Measure before tuning: the decision log of section 11.2 should record a time per step, so that the
+knobs are set from where the time goes and not from a guess.
+
+### 23.5 Short answers to the other points
+
+| Point | Answer |
+|---|---|
+| Install per tool | Yes, once per tool on each machine. One `setup install` should detect the tools and do all of them. T3 Code needs nothing of its own. Codex inside T3 Code is untested (U2) |
+| Files and worktrees (C9, and the notes rule) | `.agent-notes/` is kept out of git by the repo's exclude file, which all worktrees share, so each worktree has its own untracked copy **[V]**. Claude Code removes a clean worktree and does not count ignored files as changes **[V\*, Claude Code docs, worktrees page]**, so a note written there goes with it **[I, not reproduced]**. The general rule: what must hold in every checkout is tracked or installed at user level, machine state lives at user level, and notes have one home per repo (ruling F2 below) |
+| Folder layout across tools | One source, linked or declared per tool. The projects in 23.3 point to a manifest folder per tool at the repo root. A `core/` plus `harness/<name>/` plus generated output, as in AI-DLC, pays off at more tools than the three in scope |
+| Supported versions | Today one row is honest: Claude Code, needs 2.1.295 or later, verified on 2.1.345. T3 Code 0.1.16: the plugin loads, hooks unverified. Codex, Cursor and Grok Build: not supported yet. A `docs/support.md` table with a "last verified" date per tool is item 6 below |
+| Learning | `khubaib:learn` turns a ruling into a PR. Missing: counts from the decision log to choose what to fix, a test case per new rule, and a size budget so rules are pruned. AI-DLC's and Compound Engineering's loops are the references to read |
+| "A send-back" (section 12.1) | A Stop hook rejects a finished reply and returns it to the model with the reason. The model writes again. The cost is one more model turn |
+| T2 and NVIDIA SkillSpector | Yes. Issue #31 already proposes it. Apache-2.0, v2.14.0 of 2026-12-15, a static mode that needs no key **[V, repo and README]**. It needs Python 3.12 or 3.13, or Docker, so it stays optional with today's vet as the fallback. It covers third-party skills only. Not run |
+| Where the router runs | On `UserPromptSubmit` and `SubagentStart` (`hooks.json:79-100`). It invokes nothing. It adds one line that names skills, and the model loads them. Codex has both events. Cursor can't add context at prompt time. `TaskCreated` fires for the task list and can only block, so it does not fit **[V\*, summary of the hooks page]**. `PreToolUse` on the `Agent` tool carries the subagent's real brief, which `SubagentStart` does not **[V\*]**. That is the better place to match a subagent's skills. Untested |
+| Keeping up with fast change | A tested version per tool, a live check at release that fails when a tool changes, and a doctor warning when the installed tool is newer than the last verified version |
+
+Live evidence for the router's precision problem: the follow-up message itself drew 9 tags and a
+note to load five UI skills. It asked for no UI work.
+
+### 23.6 Rulings and requests of 2026-12-17
+
+| # | Question | Khubaib's answer |
+|---|---|---|
+| F1 | Order of work | "Friction first (Recommended)" |
+| F2 | Where agent notes live when work runs in a worktree | "Main checkout, shared (Recommended)" |
+| F3 | PR #41 | No option chosen. First: "need more research into AWS AI-DLC with profiles and stages what are they. and also look for similar more starred AI-DLC/ADLC before taking any decision". After the research: the requirement quoted in 23.4 |
+| F4 | A new skill (his request) | "a skill/command to analyze a project structure and folder hierarchy and suggest best folder/file hierarchy", also used to define his own standard layout for frontend (React, Next.js, React Native), backend (Node.js, Python) and database projects |
+| F5 | Planning (his request) | The highest impact, quickest tasks come first, and the order is confirmed with him |
+
+F2 as rule text for `home/CLAUDE.md`, to go in its own PR: notes go in the main checkout's
+`.agent-notes/` (the first path `git worktree list` prints), also when the work runs in a
+worktree, so that a note outlives the worktree.
+
+### 23.7 Order of work (F1)
+
+This replaces the phase order of section 16 and the step order of section 20. The acceptance
+criteria of section 20 stay with the items they belong to. Sizes are estimates. One item is one
+small PR unless noted.
+
+| Wave | # | Item | What the owner sees | Size |
+|---|---|---|---|---|
+| 1 | 1 | Router: score matches and cap the tags | Fewer wrong skill notes on every prompt | small |
+| 1 | 2 | Two sizes of brief | A short brief for fact and preference questions | small |
+| 1 | 3 | T3 Code: read the entrypoint value, fix the reply hooks' rule, add a send-back cap | Reply and question rules enforced in T3 Code, and no loop | small |
+| 1 | 4 | Rules file and skills in Codex and Cursor, text only, no hooks | His rules and skills appear in both | small |
+| 1 | 5 | One notes home per repo (F2) | Notes survive worktree cleanup | tiny |
+| 1 | 6 | `docs/support.md` with tested versions | A clear support statement | tiny |
+| 2 | 7 | Project structure skill and command (F4) | A report with recommended moves, against his standard per stack | medium, needs an interview per stack |
+| 2 | 8 | Decision log with proof of skill loading and a time per step | He can see what fired and where time goes | medium |
+| 2 | 9 | `setup doctor --live claude` | One command says verified or failed | medium |
+| 2 | 10 | A version and an approved release step | Releases he approves | medium |
+| 2 | 11 | SkillSpector in `skill-add` (issue #31) | A stronger vet | small |
+| 2 | 12 | Delivery mode (23.4), reworking PR #41 | One command sets how fast and how deep work runs | medium to large, design interview first |
+| 3 | 13 | Git hook and CI backstop | Gates bind every tool and hand-made commits | medium, ADR first |
+| 3 | 14 | Codex hooks, then Cursor and Grok Build hooks | Guard and gates in both | medium each, live tests first |
+| 3 | 15 | Learning loop from log counts | Rules chosen by evidence | small |
+| 3 | 16 | A page that shows the log | The simple UI he asked for | medium |
+
+Notes on the order:
+
+- Wave 1 needs no architecture ruling except item 4, which touches D1 and D2 and moves the text
+  half of the Codex work ahead of section 16's phase 3.
+- Item 12 may deserve an earlier place. It is the owner's newest and most direct request, and its
+  first step is an interview, not code. That is decision D14.
+- The structure skill starts from `khubaib:react-practices` for React, which already holds
+  placement rules.
+
+### 23.8 Decisions added to section 19
+
+| # | Decision | Recommendation | Alternatives |
+|---|---|---|---|
+| D14 | The shape of the delivery mode, and what happens to PR #41 | Rework PR #41 into the delivery mode of 23.4 after a design interview. Keep its resolver, tests and command | Finish PR #41 as a QA-only level and add the speed knobs later. Trial AI-DLC on one task first |
+| D15 | Where item 12 sits in the order | Start its interview during wave 1 and build it at the head of wave 2, because the interview costs no build time | Keep it at item 12 |
+| D16 | How outerkit reaches Codex and Cursor in item 4 | Decide after reading how superpowers packages for both, which is already installed | Links made by `setup`, as in section 18 |
+
+D11 changes: PR #41 is no longer "decide on its own". It is D14.
+
+### 23.9 What this addendum did not check
+
+- No tool named in 23.2 or 23.3 was installed or run.
+- The AI-DLC method paper and its specification PDF were not read.
+- The contents of the per-tool manifest folders in superpowers and the other projects were not
+  read.
+- The loss of notes on worktree cleanup was not reproduced.
+- The Claude Code facts marked V\* came from a research agent's reading of the hooks and
+  worktrees pages. Part of the hooks page reached it only as a summary.
