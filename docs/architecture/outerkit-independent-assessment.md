@@ -1401,3 +1401,48 @@ Two of my recommendations were not taken: decide and log (he chose batching, so 
 stays his), and a project default with a branch override (he kept the mode per session). The table
 of 23.4 is replaced by the one in the design doc, where `trial` is `poc` and three knobs are
 added (mockup, findings outside the task, local checks).
+
+### 23.12 Review by another provider
+
+Khubaib added a requirement on 2026-12-17:
+
+> the reviewer must be from different provider, for any phase (planning, plan, implementation,
+> code etc.) if lets say a work has been done by lets say anthropic agents then review should be
+> done by openai agents, and vice versa.
+
+It was not planned anywhere before **[V]**. The proposal's section 7.4 asks for reviewer
+independence and says nothing of a second provider. `khubaib:pr-pipeline` section 5 uses a fresh
+reviewer of the same provider, and this report accepted that as it stands (section 5.1,
+"Independent review"). That disposition changes to **"Modify: the reviewer comes from the other
+provider"**.
+
+| # | Ruling | Khubaib's words |
+|---|---|---|
+| X1 | The other provider's review replaces the same-provider review | "Replace it. Fallback to same provider if other provider not available for any reason" |
+| X2 | When the other provider can't run, a fresh same-provider reviewer runs and the PR is marked "not cross-reviewed" | "Fall back and mark (Recommended)" |
+| X3 | Phases reviewed per mode: critical reviews the design doc, the plan and each PR. Standard and sprint review the plan and each PR. Poc reviews code once at the end | "The proposed table (Recommended)" |
+| X4 | Run by outerkit's own runner, after a throwaway spike with OpenAI's Codex plugin for Claude Code on two or three real PRs | "Own runner, spike first (Recommended)" |
+| B1 | Step 1 of the delivery mode starts from new PRs off `main`. PR #41 is closed with a link once the first PR merges | "New PRs from main (Recommended)" |
+
+Facts behind the design, read on 2026-12-17 and not run:
+
+- `openai/codex-plugin-cc` gives Claude Code a read-only Codex review (`/codex:review`,
+  `/codex:adversarial-review`). Apache-2.0, 35,969 stars, last pushed 2026-07-08. It needs the
+  Codex CLI and a ChatGPT subscription or API key **[V, README and GitHub API]**.
+- The Codex CLI is not installed on the owner's Mac **[V]**.
+- No measurement shows that a reviewer from another provider finds more than a fresh one from the
+  same provider **[U]**. The spike is the first evidence.
+- When one provider's usage runs out and work moves to the other, the required reviewer is the
+  one that ran out. The fallback will be the common case then **[I]**.
+
+| X5 | Code goes to the other provider only from a repo he has allowed, asked once per repo | "Opt-in per repo (Recommended)" |
+
+Khubaib approved the design doc on 2026-12-17 as the design to plan from ("Approve
+(Recommended)"). It is PR #56, a draft docs PR. Two fresh reviewers read it first.
+
+Limit to note: the first build covers Claude Code building and Codex reviewing. The other
+direction needs outerkit inside Codex (item 14 of 23.7), so "and vice versa" is not met until then.
+
+The design is in `docs/delivery-mode.md`, section "Review by another provider". It adds one item
+to the order of work in 23.7: the spike, which depends on nothing else, and the runner in step 2
+of the delivery mode. D11 and D14 are closed by B1 and by the design doc.
