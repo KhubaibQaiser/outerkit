@@ -1422,6 +1422,7 @@ provider"**.
 | X2 | When the other provider can't run, a fresh same-provider reviewer runs and the PR is marked "not cross-reviewed" | "Fall back and mark (Recommended)" |
 | X3 | Phases reviewed per mode: critical reviews the design doc, the plan and each PR. Standard and sprint review the plan and each PR. Poc reviews code once at the end | "The proposed table (Recommended)" |
 | X4 | Run by outerkit's own runner, after a throwaway spike with OpenAI's Codex plugin for Claude Code on two or three real PRs | "Own runner, spike first (Recommended)" |
+| X5 | Code goes to the other provider only from a repo he has allowed, asked once per repo | "Opt-in per repo (Recommended)" |
 | B1 | Step 1 of the delivery mode starts from new PRs off `main`. PR #41 is closed with a link once the first PR merges | "New PRs from main (Recommended)" |
 
 Facts behind the design, read on 2026-12-17 and not run:
@@ -1434,8 +1435,6 @@ Facts behind the design, read on 2026-12-17 and not run:
   same provider **[U]**. The spike is the first evidence.
 - When one provider's usage runs out and work moves to the other, the required reviewer is the
   one that ran out. The fallback will be the common case then **[I]**.
-
-| X5 | Code goes to the other provider only from a repo he has allowed, asked once per repo | "Opt-in per repo (Recommended)" |
 
 Khubaib approved the design doc on 2026-12-17 as the design to plan from ("Approve
 (Recommended)"). It is PR #56, a draft docs PR. Two fresh reviewers read it first.
