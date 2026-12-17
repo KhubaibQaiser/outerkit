@@ -134,4 +134,26 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | `fe-quality-bar` | Baseline | "Baseline (Recommended)" |
 | `react-practices` and its gate | Personal | "Personal (Recommended)" |
 | `adhd-replies` and its three hooks | Split: the reply format and `summary-block.mjs` are personal. Asking through the question tool (`ask-via-tool.mjs`) with an evidence brief (`ask-evidence.mjs`) is baseline | "Split it (Recommended)" |
-| `home/CLAUDE.md` working agreement | not yet asked | |
+| `home/CLAUDE.md` working agreement | Split by section, table below | "it now into its own like categories. What should go in the baseline, what should go in the personal baseline." |
+
+The working agreement, by section. Proposed by this review at his request and accepted by him on
+2026-12-17 ("Accept this split (Recommended)"). The file itself is split in M2b.
+
+| Section | Marking | Note |
+|---|---|---|
+| Who decides | Baseline | His name becomes "the user" |
+| Respect the mode he sets | Baseline | |
+| Evidence before claims | Baseline | |
+| Rulings go into the repo the same turn | Baseline | |
+| Scope | Baseline | |
+| Findings outside the current work become GitHub issues | Baseline rule, personal setting | The tracker (GitHub) is his choice |
+| Cost | Personal | "Subagents default to Sonnet" is his budget choice |
+| Usage limits: ask at 80%, park on his word | Baseline rule, personal setting | The 80% and 90% figures are his |
+| Secrets | Baseline | |
+| Pass context between agents through files | Baseline | |
+| Errors: fail fast, never swallow | Baseline | |
+
+Open point from these markings, for the M2b and delivery mode designs: `pr-pipeline` is personal,
+and the delivery mode design changes sections 2 to 5 of that skill per mode. A baseline user then
+has modes with no PR workflow underneath, unless a baseline one is written. Not decided.
+

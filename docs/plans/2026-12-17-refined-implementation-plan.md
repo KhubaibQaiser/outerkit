@@ -292,7 +292,8 @@ A row in `docs/support.md` says which of these stands behind it.
 | O3a | Behaviour when unknown: act as attended | Answered 2026-12-17 |
 | O15 | Product direction: record now, build after the base | Answered 2026-12-17 |
 | O10 | Retention | Before L1 |
-| O12, O13, O14 | User-level preferences and personal skills | O13 before M2b. O12 and O14 with the product goal |
+| O13 | Baseline or personal, marked part by part | Answered 2026-12-17 |
+| O12, O14 | User-level preferences and personal skills | With the product goal |
 | O5 | Router set size and the scored candidate | Before W1-1a |
 | O4, O6, O7 | The cap, an old store file, when the mode is asked | Before M3 |
 | G2, G3 | Router route, packaging | M4 |
