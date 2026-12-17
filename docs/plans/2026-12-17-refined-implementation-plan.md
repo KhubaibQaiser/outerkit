@@ -22,6 +22,9 @@ tools, friction beside (Recommended)".
 | A new step M2b, rules text and skills in all four | The draft plan's W1-4, widened to OpenCode and moved up. It is links and a doctor row per target, no hooks. Still behind gate G3 (packaging). It is also where a user's own skills reach the other three tools, so it links from one source folder and copies nothing (architecture 4.12) |
 | M6 moves up to follow M2b | Hooks tool by tool: Codex, then Grok Build, then OpenCode. The git and CI backstop follows Codex, as he ruled in D3 |
 
+M2b, as he ruled in O12 on 2026-12-17: it links from two source folders, baseline and personal,
+following the table of O13 in the decision log. Nothing else of a personal layer is built there.
+
 The order he ruled: M1 (foundations), M2 (baseline), M2b (text in all four), M6 (hooks per tool),
 with M3 (delivery mode and the cap) and the friction fixes in a lane beside them, then M4, M5,
 M7. Sections 2 and 3 below keep their milestone numbers and are read in this order.
@@ -293,7 +296,8 @@ A row in `docs/support.md` says which of these stands behind it.
 | O15 | Product direction: record now, build after the base | Answered 2026-12-17 |
 | O10 | Retention: log 5 MB with one old file, session files 30 days | Answered 2026-12-17 |
 | O13 | Baseline or personal, marked part by part | Answered 2026-12-17 |
-| O12, O14 | User-level preferences and personal skills | With the product goal |
+| O12 | The personal layer: two source folders in M2b, no more | Answered 2026-12-17 |
+| O14 | A user-local router list | With the product goal |
 | O5 | Router: scored match first, 120 prompts, half held out | Answered 2026-12-17 |
 | O4 | The cap: once per hook per turn, no state file | Answered 2026-12-17 |
 | O6 | An old store file: read as not set, ask again | Answered 2026-12-17 |
