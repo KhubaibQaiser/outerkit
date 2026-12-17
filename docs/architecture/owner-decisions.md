@@ -82,7 +82,6 @@ decision.
 
 | # | Decision | Recommendation | Alternatives | Why it matters | Asked |
 |---|---|---|---|---|---|
-| O11 | Supported systems and minimum versions | macOS and Linux. Claude Code 2.1.345, the version this review tested on. Other tools "not supported yet" | A lower floor of 2.1.295, where `onFailure` starts | A floor nobody tested is a guess | not yet |
 | O12 | User-level preferences and personal skills: act now, or keep with the product goal he ruled "After it works for me" | No new machinery now. The user-level layer already exists in Claude Code. Linking it into the other three tools is the plan's M2b | Build a separate personal layer now | Today outerkit and his personal layer are one thing. Splitting them matters when a second person installs it | not yet |
 | O14 | Personal skills the router should name without a PR to outerkit | Later: one optional user-local list read beside the tracked inventory | Keep every routed skill in the tracked inventory | The inventory changes only through a PR today, which fits one owner and not a teammate's private skills | not yet |
 
@@ -115,6 +114,7 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 | 2026-12-17 | O8 | What a gate's own fault (a crash, not a finding) does once gates also run on his hand-made commits. Options offered: agents blocked and he is warned, or block in both | "Agents blocked, you warned (Recommended)" | None given. The recommendation's reason: his requirement R4, visibility over blanket fail-closed. A real finding still blocks in both, and CI runs the same check on the PR |
 | 2026-12-17 | O9 | What counts as `verified` in the support table, and whether it gains two columns. Options offered: a dated live result plus "strength" and "last seen firing", or the four states alone | "Live result, two columns (Recommended)" | None given. The recommendation's reason: his requirement R5, proof and not config. A vendor page alone gives `configured`. Both columns are filled by `doctor --live` |
 | 2026-12-17 | O10 | Retention of the decision log and the per-session state files. Options offered: 5 MB log with one old file and 30 days, 20 MB and 90 days, no pruning | "5 MB log, 30 days (Recommended)" | None given. The recommendation's reason: enough to debug a recent problem, small enough to forget about. Checked when writing, no background job. `setup uninstall` removes the folder |
+| 2026-12-17 | O11 | Supported systems and minimum versions. Options offered: the tested floor of Claude Code 2.1.345, or a lower floor of 2.1.295 | "Tested floor: 2.1.345 (Recommended)" | None given. The recommendation's reason: support what was tested. macOS and Linux. Codex, Grok Build and OpenCode read "not supported yet" until each has its own live result |
 
 ## 5. Baseline or personal (O13)
 

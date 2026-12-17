@@ -300,7 +300,8 @@ A row in `docs/support.md` says which of these stands behind it.
 | O7 | The mode is asked before the first change | Answered 2026-12-17 |
 | G2, G3 | Router route, packaging | M4 |
 | O9 | Evidence bar: a dated live result, plus strength and last seen firing | Answered 2026-12-17 |
-| O11, G5 | Versions, PR #38 | M5 |
+| O11 | Floor: macOS and Linux, Claude Code 2.1.345 | Answered 2026-12-17 |
+| G5 | PR #38 | M5 |
 | O8 | A gate's own fault: agents blocked, he is warned, CI decides | Answered 2026-12-17 |
 | G8 | "Ask first" in Codex | M6 |
 | G6 | Each ADR | In its PR |
