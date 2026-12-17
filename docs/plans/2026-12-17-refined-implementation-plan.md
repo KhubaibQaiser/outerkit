@@ -38,7 +38,7 @@ APIs his install uses, and whether T3 Code loads a user's OpenCode plugins at al
 | `lib/host.mjs` in Batch 2 | The host edge for one tool is the second PR. New hooks are written on it | V2 |
 | "Nobody to ask" is an entrypoint that starts with `sdk` | One `attended()` function: outerkit's own signal first, the `sdk` prefix as a weaker second, otherwise `unknown`. Decided by him as O3 | V3 |
 | Task 0.2, the session id check, gates everything | Done by this review on Claude Code 2.1.345. Kept as a fixture, not a gate | V4 |
-| Send-back cap with a counter file per hook | The stateless form, unless he prefers three (O4) | V5 |
+| Send-back cap with a counter file per hook | The stateless form, as he ruled in O4 | V5 |
 | Router: labelled set, then a model call | Labelled set, then a scored word match measured on it, then gate G2 with three sets of numbers | V6, V20 |
 | Store files with no version, an unreadable file stops the session | `v: 1`, an older file reads as "not set", old files pruned | V7 |
 | T3 Code: "note any send-back seen" | A T3 Code baseline read from the log, as its own milestone | V1, V12 |
@@ -181,7 +181,7 @@ Work items, as in the draft plan, with these changes:
 | DM-1 | None |
 | DM-2 | `tiers.json` holds only the provider that is read. The command's pre-approved shell pattern names the one script by its full path. Every mode change is logged |
 | DM-3 | Written on `host.read` and `host.reply`. Row 4 uses `attended()`, and `unknown` is asked like an attended session (O3a). An older or unknown store file gives the "not set" row with the reason (O6). The live check sets outerkit's variable for the headless row and uses `--include-hook-events`. The PR states the mode line's byte count. When the question is asked follows O7 |
-| W1-3 | Per O4. Recommended: no state file. A hook sends back once per turn and, when `stop_hook_active` is true, lets the reply stand with a `systemMessage` that names the rule still broken |
+| W1-3 | As ruled in O4, 2026-12-17: no state file. A hook sends back once per turn and, when `stop_hook_active` is true, lets the reply stand with a `systemMessage` that names the rule still broken |
 | DM-4 | None. The PR body says what step 1 cannot enforce: that the owner and not the agent set the mode, and that a mode was followed |
 
 Acceptance, added to the draft plan's own:
@@ -295,7 +295,8 @@ A row in `docs/support.md` says which of these stands behind it.
 | O13 | Baseline or personal, marked part by part | Answered 2026-12-17 |
 | O12, O14 | User-level preferences and personal skills | With the product goal |
 | O5 | Router set size and the scored candidate | Before W1-1a |
-| O4, O6, O7 | The cap, an old store file, when the mode is asked | Before M3 |
+| O4 | The cap: once per hook per turn, no state file | Answered 2026-12-17 |
+| O6, O7 | An old store file, when the mode is asked | Before M3 |
 | G2, G3 | Router route, packaging | M4 |
 | O9, O11, G5 | Evidence bar, versions, PR #38 | M5 |
 | O8, G8 | What blocks his own commits, "ask first" in Codex | M6 |
