@@ -313,8 +313,12 @@ Until step 2 nothing checks that list, and the support table says so.
 
 Fields: `ts`, `tool`, `event`, `hook`, `decision`, `rule`, `sessionId`, `promptId`, `agentId`,
 `model` when the input has it, `attended` and `attendedSource` where the decision used them,
-`outerkitVersion`. Rotation by size, at 5 MB, one old file kept.
-A failed write prints one line and never changes a guard's answer. The file is evidence for
+`launcher` (which program started the tool; Claude Code only, ruled 2026-12-17) and `toolVersion`
+where a hook can learn it. `outerkitVersion` is added in M5, when the plugin gets a version.
+Rotation by size, at 5 MB, one old file kept.
+A failed write returns `false` and prints nothing, because on an edit check or a commit gate
+stderr is what the model reads; `setup doctor` reports a log that can't be written. It never
+changes a guard's answer. The file is evidence for
 debugging and not an audit record: any process running as him can write to it.
 
 States, as he ruled (D13), with two columns added (V16):
