@@ -126,7 +126,7 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | Safety guard (`agent-guard`) | Baseline | "Baseline (Recommended)" |
 | `pr-pipeline` | Personal | "Personal" |
 | `skill-router` | Baseline | "Baseline (Recommended)" |
-| `ship-readiness-audit` | not yet asked | |
+| `ship-readiness-audit` | Baseline | "Baseline (Recommended)" |
 | `learn` | not yet asked | |
 | `design-doc` | not yet asked | |
 | `backend-quality-bar` and its gate | not yet asked | |
