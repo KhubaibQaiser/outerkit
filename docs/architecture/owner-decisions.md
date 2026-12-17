@@ -1,0 +1,101 @@
+# Outerkit: owner decisions
+
+Status: a log, started 2026-12-17. A decision is marked approved only when Khubaib has confirmed
+it, with his words and the date. Everything under "Unresolved" is a proposal.
+
+Sources: the assessment (`docs/architecture/outerkit-independent-assessment.md`, draft PR #54),
+the delivery mode design (`docs/delivery-mode.md`, draft PR #56), the draft plan
+(`docs/plans/2026-12-17-implementation-plan.md`, draft PR #57), and the
+[verification report](architecture-verification-report.md) for finding numbers.
+
+## 1. Confirmed requirements
+
+Stated by Khubaib in the brief for this evaluation, 2026-12-17.
+
+| # | Requirement |
+|---|---|
+| R1 | A consistent AI-native engineering workflow across the tools he works in. Not a new agent or IDE |
+| R2 | A task stays in the tool it started in |
+| R3 | The workflow holds when the model or agent changes inside a session, as far as the tool allows |
+| R4 | Enforce where possible, report the limit everywhere else. Visibility over blanket fail-closed |
+| R5 | Proof that it works, not config that exists |
+| R6 | The core depends on no single vendor |
+| R7 | Cost-conscious: deterministic first, small context, model calls only when justified |
+| R8 | MCP first-class and optional |
+
+## 2. Decisions already made
+
+Each was answered by him through the question tool. This log quotes the record. It does not
+re-ask them.
+
+### From the assessment interview, 2026-12-16
+
+| Topic | His answer | Record |
+|---|---|---|
+| Tools for real work in the next three months | Claude Code, T3 Code, Codex, Cursor. OpenCode not added | Assessment section 2, answer 1 |
+| Agent under T3 Code | "Both, I switch" | answer 2 |
+| Layers that must hold in every tool | Safety guard, quality gates, rules text and skills, reply and question rules, "Skill router (enhanced)" | answer 5 |
+| Where a tool can't enforce a rule | "Strictest available, shown" | answer 10 |
+| Gates bind hand-made commits | "Yes, git hooks and CI" | answer 11 |
+| Must never break | Safety guard. Install, backup, uninstall. Ask and reply rules. Quality gates | answer 19 |
+| Product goal | "After it works for me" | answer 16 |
+
+### From the follow-up and the delivery mode design, 2026-12-17
+
+| Topic | His answer | Record |
+|---|---|---|
+| Order of work | "Friction first (Recommended)" | Assessment 23.6, F1 |
+| Notes home | "Main checkout, shared (Recommended)" | F2 |
+| Delivery mode: 17 rulings | As listed in the design's "Rulings" table | `docs/delivery-mode.md` |
+
+### From the plan session, 2026-12-17
+
+| # | Decision | His answer | Note from this review |
+|---|---|---|---|
+| P1 | What the plan covers | "All of it" | |
+| P2 | OpenAI reviewer for this build | "No openai review for this one. Use fallback method" | |
+| P3 | OpenAI reviewer model, for later | "gpt-6.3-astra, high (Recommended)" | |
+| P4 | Gated items | "Rule on the gates now" | |
+| P5 | Who merges | "You merge, PRs stacked (Recommended)" | Read as "Khubaib merges". The wording is ambiguous (V24) |
+| D1 | Core direction | "Small design but with a path for new providers integration easily e.g. gemini etc. in future" | The refined architecture keeps it |
+| D2 | T3 Code adapter, OpenCode | "Skip both (Recommended)" | Open again as O1, because the brief records a different scope |
+| D3 | Order after the friction fixes | "Codex hooks first" | Kept |
+| D4 | Gates bind hand-made commits | "Yes, with an ADR (Recommended)" | Kept |
+| D5 | "Ask first" in Codex | "Codex's own prompt" | No hook can make Codex ask (V11). Gate G8 re-opens it |
+| D6 | Decision log | "Yes, as specified (Recommended)" | Kept. O2 asks only about when |
+| D7 | Where release live checks run | "GitHub, behind approval (Recommended)" | Kept |
+| D8 | Router | "Model-ranked router". When it calls a model: "Decide after research" | Kept. O5 adds a measured candidate to that research |
+| D9 | Brief sizes | "Two sizes (Recommended)" | Kept |
+| D10 | Dev container, Lima VM, `skills.lock`, `setup update` | "Park all four (Recommended)" | Kept |
+| D11 | Open PRs | "Fold #38 into the plan" | Kept |
+| D12 | MCP server, OpenTelemetry export | "Both out for now (Recommended)" | Kept, confirmed by the docs |
+| D13 | Status states | "Four states (Recommended)" | Kept. O9 asks about two added columns |
+| D16 | Packaging for Codex and Cursor | "Research first (Recommended)" | Kept |
+
+## 3. Unresolved decisions
+
+In the order they will be asked, one at a time. The recommendation is this review's and is not a
+decision.
+
+| # | Decision | Recommendation | Alternatives | Why it matters | Asked |
+|---|---|---|---|---|---|
+| O1 | Which tools are in the first integrations. The brief records an "Option B" of Claude Code, Codex, OpenCode and T3 Code. No record of it exists in the repo or the notes. D2 skips OpenCode and a T3 Code adapter, and his earlier answer named Cursor, not OpenCode | Keep D2: Claude Code now, with T3 Code's Claude threads as a place it must work. Codex next. Grok Build (Cursor) after. OpenCode deferred | Add OpenCode to the first integrations. Or the brief's list exactly, which also moves Cursor out | It sets how much adapter work exists. OpenCode needs a JavaScript plugin, not a hook file | 2026-12-17, waiting |
+| O2 | Put a minimal decision log and the host edge ahead of the delivery mode hook: two small PRs before his "friction first" order continues | Yes | Keep the draft order, and baseline T3 Code by hand | Nothing shows today whether a hook fires, and the build runs in T3 Code | not yet |
+| O3 | How "nobody to ask" is decided | One function. Outerkit's own launchers set an explicit variable. The `sdk` prefix stays as a second signal | Keep the prefix alone | The variable is undocumented and a headless child inherits its parent's value (live-tested) | not yet |
+| O4 | The cap on reply send-backs | One per hook per turn, no state file | Three per turn with a counter file (the draft plan). Or none: rely on Claude Code's own cap of 8 | Claude Code already stops at 8, so the counter guards tools that are not in the first build | not yet |
+| O5 | The router's path to gate G2 | Measure a scored word match on the labelled set first, and grow the set to 120 with a held-out half | Go straight to the model route with 60 prompts | A model call per prompt measured 2.7 s and about 45,000 tokens | not yet |
+| O6 | What an old or unknown store file does | Read as "not set", say why, ask again | Stop the session until he fixes it (the draft plan) | Knob values are starting values and will change | not yet |
+| O7 | When the mode question is asked | At the first action that changes something | At the first prompt of every session (the draft plan, from ruling 2) | A read-only question should not cost a dialog | not yet |
+| O8 | A gate's own fault, once gates bind his own commits | Agents: block, as today. His own commits: warn and let CI decide | Block in both | His stated preference is visibility over blanket fail-closed | not yet |
+| O9 | Evidence for `verified`, and two added columns | A dated live result only. Add "strength" and "last seen firing" | The four states alone | "Works, but weaker here" has no place in four states | not yet |
+| O10 | Retention | Log: 5 MB, one old file kept. Session files: 30 days | Other sizes. No pruning | Nothing deletes these files today | not yet |
+| O11 | Supported systems and minimum versions | macOS and Linux. Claude Code 2.1.345, the version this review tested on. Other tools "not supported yet" | A lower floor of 2.1.295, where `onFailure` starts | A floor nobody tested is a guess | not yet |
+
+Gates the draft plan already holds, unchanged: G2 (router route), G3 (packaging), G5 (PR #38),
+G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
+
+## 4. Decision history
+
+| Date | # | Decision | His words | Rationale he gave |
+|---|---|---|---|---|
+| | | No decision of this log has been answered yet | | |
