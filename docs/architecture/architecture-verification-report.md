@@ -23,7 +23,10 @@ overwritten.
 The direction is sound: keep today's Node hook scripts as the core, add thin per-tool formats, no
 framework. The draft plan is not ready to build as written. It has no blocker that needs a
 redesign. It has seven corrections that are cheap now and costly after the code exists
-(findings V1 to V7), and one scope question only Khubaib can settle (V8).
+(findings V1 to V7), and one scope question only Khubaib can settle (V8). He settled it on
+2026-12-17: Claude Code, Codex, OpenCode and Cursor are all in, as top priority, because T3 Code
+runs them. That moves the multi-tool work ahead of where the draft plan has it and makes V1
+and V2 more pressing, not less.
 
 ## 2. Scope and method
 
@@ -82,7 +85,7 @@ Severity describes the practical failure, not the size of the fix.
 | V5 | F. Enforcement | The send-back cap (W1-3) adds a state file per hook per session to stop a loop. Claude Code already ends the turn after 8 send-backs in a row | Partially confirmed. The loop risk is real only in tools that are out of the first build | Docs: hooks page, cap of 8, changeable by `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, since 2.1.143. Cursor's imported `stop` hooks have no limit. Codex documents none | Medium (unneeded state and code now) | Use the stateless form the plan itself names (one send-back per hook per turn, read from `stop_hook_active`), or keep three with the state file. His call | Yes |
 | V6 | I. Routing | D8 chose a model-ranked router. The only working route is a command hook that starts a second headless Claude. Measured: 2.7 s and about 45,000 tokens of context per call on his setup. A prompt-type hook cannot add context. `--bare` made no model call on a plan sign-in | Confirmed | Section 5 row L8. Docs: hooks page, prompt hook response is `{ok, reason, impossible}`. Plan lines 836-838 | High (cost and latency on every prompt, if called every time) | Measure a scored word match on the same labelled set before G2, so G2 compares three routers. Fix a recursion guard and a cascade ("only when unsure") into W1-1b | Yes, at G2 |
 | V7 | G. State | Store files carry no version. `getSession` throws on an unknown knob or value, and the mode line then tells the agent to stop. The knob values are declared starting values, so they will change, and every older session file would then stop its session. Nothing ever deletes a session or counter file | Confirmed | Plan lines 463-465, 535, 698. Design ruling 4 | Medium | A `v` field. An unknown version or knob reads as "not set, ask again" and says why. Prune files older than 30 days when a mode is set. Folder mode `0700` | Yes, for the fallback behaviour |
-| V8 | B. Scope | The brief says an earlier "Option B" covered Claude Code, Codex, OpenCode and T3 Code, and that D2 skips T3 Code and OpenCode | Not confirmed as recorded. No "Option B" exists in the repo, the three PRs or either session's notes. The recorded answers are: tools in use are Claude Code, T3 Code, Codex and Cursor, "OpenCode not added" (assessment answer 1), and D2 "Skip both" | Search of the repo, PR bodies and comments, and both notes folders. Assessment section 2 | High until settled | Ask Khubaib. See [owner decisions](owner-decisions.md), O1 | Yes |
+| V8 | B. Scope | The brief says an earlier "Option B" covered Claude Code, Codex, OpenCode and T3 Code, and that D2 skips T3 Code and OpenCode | Not confirmed as recorded. No "Option B" exists in the repo, the three PRs or either session's notes. The recorded answers are: tools in use are Claude Code, T3 Code, Codex and Cursor, "OpenCode not added" (assessment answer 1), and D2 "Skip both" | Search of the repo, PR bodies and comments, and both notes folders. Assessment section 2 | High until settled | Asked and answered on 2026-12-17: all of the listed tools, as top priority. See [owner decisions](owner-decisions.md), O1 | Answered |
 | V9 | B. Scope | D2 does not drop T3 Code as a place to work. It drops a T3 Code adapter. T3 Code has no rules, skills, hooks or plugins of its own to adapt to | Confirmed | Docs: T3 Code source. It passes its own hooks, an MCP server and a `plugins` option to the Agent SDK | Low | Say it in `docs/support.md` as "supported through the harness under it" | No |
 | V10 | B. Scope | T3 Code has more surface than the assessment found: a settings file with `mcpServers` and `disabledSkills`, per-instance `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, and a headless CLI (`t3 thread … --wait --json`) | Newly discovered | Docs: T3 Code source at `e2f49af` and v0.1.16 | Medium | A T3 Code live check may be scriptable, which the assessment ruled out. `disabledSkills` and a per-instance config folder are two more ways outerkit can be absent there | No |
 | V11 | B. Scope | D5 chose "Codex's own prompt" for "ask first". No supported way exists for a hook to make Codex ask. A `PreToolUse` answer of `ask` fails and the tool still runs. `PermissionRequest` fires only when Codex would prompt anyway. `.rules` can prompt on fixed patterns and is labelled experimental | Confirmed | Docs: Codex hooks and rules pages | Medium (a ruling that cannot be built as worded) | Gate G8 already re-opens it. Bring these facts to it. The honest choices are deny, or a fixed `.rules` list | Yes, at G8 |
@@ -209,12 +212,12 @@ that day is given.
 | The router's path to G2 | V6, V20 |
 | What an unreadable store does | V7 |
 | When the mode question is asked | V14 |
-| OpenCode in or out | V8 |
+| The order of tools against the friction fixes | V8, now O2 |
 | "Codex's own prompt" | V11, at G8 |
 
 | Defer, safely | Until |
 |---|---|
-| Codex, Grok Build and OpenCode hooks | The first tool is proven end to end with the log and a live check |
+| Hooks in each further tool | A live baseline of that tool under T3 Code exists. Rules text and skills go first, since they are links |
 | `doctor --live`, versions, the approved release | After the minimal log exists |
 | The cross-provider review runner | Its spike, as ruled |
 | The learning loop and the log page | The log has data |

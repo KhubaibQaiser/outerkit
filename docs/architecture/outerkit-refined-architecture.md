@@ -45,8 +45,9 @@ its Codex threads.
 flowchart TB
   subgraph hosts["Harnesses (each fires its own hook events)"]
     CC["Claude Code<br/>also under T3 Code and the Agent SDK"]
-    CX["Codex (later)"]
-    GB["Grok Build (later)"]
+    CX["Codex"]
+    GB["Grok Build, was Cursor"]
+    OC["OpenCode<br/>through a small JavaScript plugin"]
   end
 
   subgraph edge["Host edge: lib/host.mjs"]
@@ -79,6 +80,7 @@ flowchart TB
   CC --> READ
   CX -.-> READ
   GB -.-> READ
+  OC -.-> READ
   READ --> core
   ATT --> RULES
   ATT --> MODE
@@ -143,7 +145,7 @@ attended(env, event)       -> true | false
 | Owns | Turning one tool's hook input into a plain object, and a decision into that tool's answer |
 | Must not own | Any rule. Any state. Any install step. A registry or plugin loader |
 | Smallest version | One tool, `claude`. About 80 lines. The existing scripts keep their logic and stop naming Claude Code's field names themselves |
-| Waits | The `codex` and `grok` entries, each with fixtures recorded from the real tool |
+| Waits | The `codex`, `grok` and `opencode` entries, each with fixtures recorded from the real tool. OpenCode has no command hooks, so its entry is fed by a small JavaScript plugin that turns OpenCode's event into the same plain object and runs the same Node scripts. No rule moves into that plugin |
 | Simpler alternative | No host file until the second tool. Rejected: Batch 1 adds three hooks. Writing them on the edge costs nothing extra now and saves a retrofit (V2) |
 | Worth it because | Adding a tool becomes one entry and its fixtures, which is D1 in his words |
 
@@ -344,7 +346,8 @@ For Claude Code. "Live" is this review's probe, "Docs" the vendor page.
 Honest fallback wherever no event exists: outerkit does not assume continuity. A missing store
 entry always reads "not set".
 
-For Codex and Grok Build every cell is unverified until those tools are added. Known from their
+For Codex, Grok Build and OpenCode every cell is unverified until a live baseline is run. Whether
+any of them runs a user's hooks or plugins when T3 Code drives it is not documented. Known from their
 docs: Codex puts the model in hook input, documents no cap on `Stop` continuations and says
 nothing on the session id after a resume. Grok Build cannot add context at prompt time, so there
 the mode would be told once at session start.
@@ -367,13 +370,13 @@ into a date or a "never".
 
 | In the first build | Later, on evidence or a ruling |
 |---|---|
-| Host edge for one tool, the `caps` table, `attended` | Codex and Grok Build entries |
+| Host edge for one tool, the `caps` table, `attended` | |
 | Minimal log and the "last seen firing" doctor rows | `doctor --live`, the `Skill` hook, a time per step |
 | State folder with versions and pruning | Consent store for the second-vendor review |
 | Delivery mode step 1 | Step 2: checks, the review runner after its spike |
 | Friction fixes: two brief sizes, the cap, one notes home, the router's labelled set | The router's next form, after gate G2 |
 | `docs/support.md` | Versions and the approved release |
-| | Git hook and CI backstop, the log page, the learning loop |
+| A live baseline of Codex, Grok Build and OpenCode under T3 Code, then rules text and skills in each, then hooks tool by tool (O1) | Git hook and CI backstop, the log page, the learning loop |
 
 ## 8. The brief's principles, each answered
 
@@ -399,9 +402,10 @@ into a date or a "never".
 | A declarative manifest of workflow, policy and capability | Reject. Three tools do not need a language |
 | Host edge only when the second tool arrives | Reject. Three new hooks are written first (V2) |
 | Log only in Batch 2 | Reject. It is the cheapest proof there is, and T3 Code needs it now (V1) |
-| OpenCode in the first build | Not recommended. It needs a JavaScript plugin in one of two incompatible APIs, and he does not use it. His call (O1) |
+| OpenCode in the first build | In, by his answer to O1 on 2026-12-17. It costs a JavaScript plugin in one of two incompatible plugin APIs. Its rules text and skills are nearly free: OpenCode reads `CLAUDE.md` as a fallback and skills from `.claude/skills` and `.agents/skills` (docs, not run) |
 | A model call on every prompt for the router | Not recommended. 2.7 s and about 45,000 tokens each. His call at G2 (O5) |
 
 ## 10. Open owner decisions
 
-Listed with recommendations in [owner decisions](owner-decisions.md): O1 to O11.
+Listed with recommendations in [owner decisions](owner-decisions.md): O2 to O11. O1 (host scope) was
+answered on 2026-12-17: all four harnesses, as top priority.

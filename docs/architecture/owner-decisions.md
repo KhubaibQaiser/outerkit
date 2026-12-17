@@ -58,8 +58,8 @@ re-ask them.
 | P4 | Gated items | "Rule on the gates now" | |
 | P5 | Who merges | "You merge, PRs stacked (Recommended)" | Read as "Khubaib merges". The wording is ambiguous (V24) |
 | D1 | Core direction | "Small design but with a path for new providers integration easily e.g. gemini etc. in future" | The refined architecture keeps it |
-| D2 | T3 Code adapter, OpenCode | "Skip both (Recommended)" | Open again as O1, because the brief records a different scope |
-| D3 | Order after the friction fixes | "Codex hooks first" | Kept |
+| D2 | T3 Code adapter, OpenCode | "Skip both (Recommended)" | Replaced for OpenCode by his answer to O1 on 2026-12-17. Still true that T3 Code itself needs no adapter |
+| D3 | Order after the friction fixes | "Codex hooks first" | Kept among the tools. Whether the tools now come before the friction fixes is O2 |
 | D4 | Gates bind hand-made commits | "Yes, with an ADR (Recommended)" | Kept |
 | D5 | "Ask first" in Codex | "Codex's own prompt" | No hook can make Codex ask (V11). Gate G8 re-opens it |
 | D6 | Decision log | "Yes, as specified (Recommended)" | Kept. O2 asks only about when |
@@ -79,8 +79,7 @@ decision.
 
 | # | Decision | Recommendation | Alternatives | Why it matters | Asked |
 |---|---|---|---|---|---|
-| O1 | Which tools are in the first integrations. The brief records an "Option B" of Claude Code, Codex, OpenCode and T3 Code. No record of it exists in the repo or the notes. D2 skips OpenCode and a T3 Code adapter, and his earlier answer named Cursor, not OpenCode | Keep D2: Claude Code now, with T3 Code's Claude threads as a place it must work. Codex next. Grok Build (Cursor) after. OpenCode deferred | Add OpenCode to the first integrations. Or the brief's list exactly, which also moves Cursor out | It sets how much adapter work exists. OpenCode needs a JavaScript plugin, not a hook file | 2026-12-17, waiting |
-| O2 | Put a minimal decision log and the host edge ahead of the delivery mode hook: two small PRs before his "friction first" order continues | Yes | Keep the draft order, and baseline T3 Code by hand | Nothing shows today whether a hook fires, and the build runs in T3 Code | not yet |
+| O2 | The order, now that all four harnesses are top priority (O1). His earlier ruling was "Friction first" | Foundations first (host edge, minimal log), then a live baseline of each harness under T3 Code, then rules text and skills in all four, then hooks tool by tool. Delivery mode step 1 and the friction fixes run beside it in their own lane | Tools strictly first, friction fixes after. Or friction first as ruled, tools after | O1 and "friction first" pull against each other, and only he can rank them | next |
 | O3 | How "nobody to ask" is decided | One function. Outerkit's own launchers set an explicit variable. The `sdk` prefix stays as a second signal | Keep the prefix alone | The variable is undocumented and a headless child inherits its parent's value (live-tested) | not yet |
 | O4 | The cap on reply send-backs | One per hook per turn, no state file | Three per turn with a counter file (the draft plan). Or none: rely on Claude Code's own cap of 8 | Claude Code already stops at 8, so the counter guards tools that are not in the first build | not yet |
 | O5 | The router's path to gate G2 | Measure a scored word match on the labelled set first, and grow the set to 120 with a held-out half | Go straight to the model route with 60 prompts | A model call per prompt measured 2.7 s and about 45,000 tokens | not yet |
@@ -91,6 +90,10 @@ decision.
 | O10 | Retention | Log: 5 MB, one old file kept. Session files: 30 days | Other sizes. No pruning | Nothing deletes these files today | not yet |
 | O11 | Supported systems and minimum versions | macOS and Linux. Claude Code 2.1.345, the version this review tested on. Other tools "not supported yet" | A lower floor of 2.1.295, where `onFailure` starts | A floor nobody tested is a guess | not yet |
 
+O1 was answered on 2026-12-17 and is in the history below. This review's reading of "all of the
+listed", which is his to correct: Claude Code, Codex, OpenCode and Cursor (now Grok Build), each also
+when T3 Code runs it. His answer went against this review's recommendation (keep D2).
+
 Gates the draft plan already holds, unchanged: G2 (router route), G3 (packaging), G5 (PR #38),
 G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 
@@ -98,4 +101,4 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 
 | Date | # | Decision | His words | Rationale he gave |
 |---|---|---|---|---|
-| | | No decision of this log has been answered yet | | |
+| 2026-12-17 | O1 | Which tools are in the first integrations. Asked because the brief's "Option B" (Claude Code, Codex, OpenCode, T3 Code) has no record, and D2 skipped OpenCode. Options offered: keep D2, D2 plus OpenCode, the brief's Option B | "All of the listed and its the top priority to support them as early as possible because the immediate use is t3 code which is an orchestrator snd uses these tools under the hood so support for all the listed is top priority" | T3 Code is his immediate place of work, and it runs these tools underneath |

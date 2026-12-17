@@ -9,6 +9,27 @@ Why each change: the [verification report](../architecture/architecture-verifica
 findings V1 to V30. The target: the [refined architecture](../architecture/outerkit-refined-architecture.md).
 Open decisions O1 to O11: [owner decisions](../architecture/owner-decisions.md).
 
+## 0. Update after his answer to O1, 2026-12-17
+
+Khubaib ruled that Claude Code, Codex, OpenCode and Cursor (now Grok Build) are all in, as top
+priority, because T3 Code is his immediate place of work and runs them underneath. This changes
+the order below in three ways. How it ranks against his earlier "friction first" ruling is
+decision O2 and is not assumed.
+
+| Change | Detail |
+|---|---|
+| M2 widens | The T3 Code baseline covers every harness he runs there, not only Claude threads: does the tool load a user's rules text, skills and hooks when T3 Code drives it |
+| A new step M2b, rules text and skills in all four | The draft plan's W1-4, widened to OpenCode and moved up. It is links and a doctor row per target, no hooks. Still behind gate G3 (packaging) |
+| M6 moves up to follow M2b | Hooks tool by tool: Codex, then Grok Build, then OpenCode. The git and CI backstop follows Codex, as he ruled in D3 |
+
+Proposed order, for O2: M0, M1 (foundations), M2 (baseline), M2b (text in all four), M6 (hooks
+per tool), with M3 (delivery mode and the cap) and the friction fixes in a lane beside them, then
+M4, M5, M7.
+
+OpenCode's hook step, added to M6: a small JavaScript plugin that turns OpenCode's event into the
+host edge's plain object and runs the same Node scripts. Before any code: which of its two plugin
+APIs his install uses, and whether T3 Code loads a user's OpenCode plugins at all.
+
 ## 1. What changes against the draft plan
 
 | Draft plan | Refined | Finding |
@@ -62,10 +83,10 @@ number.
 | Goal | The two decisions that shape everything after are his, in writing |
 | Non-goals | Any code |
 | Prerequisites | This evaluation |
-| Work items | Ask O1 (host scope) and O2 (the log and host edge first). Amend the draft plan with the corrections of section 1 that need no ruling. One fresh review of the amended parts |
-| Acceptance | O1 and O2 are recorded in `owner-decisions.md` with his words and the date. The amended plan has a new hash in its handoff brief |
+| Work items | O1 is answered. Ask O2 (the order). Amend the draft plan with the corrections of section 1 that need no ruling. One fresh review of the amended parts |
+| Acceptance | O2 is recorded in `owner-decisions.md` with his words and the date. The amended plan has a new hash in its handoff brief |
 | Risks and fallback | He keeps the draft order: then L1 and H1 stay in Batch 2 and the T3 Code baseline is done by hand, as the assessment's criteria A1 to A3 describe |
-| Owner decisions | O1, O2 |
+| Owner decisions | O2 |
 | Deferred | O3 to O11, each asked when its milestone is next |
 
 ### M1. Foundations: state, host edge, minimal log
@@ -214,7 +235,7 @@ Order as he ruled (D3): Codex hooks, then the git and CI backstop, then Grok Bui
 | G8 | D5 chose "Codex's own prompt". No hook can make Codex ask. The choices to bring him: deny with a reason, or a fixed `.rules` list, which is experimental |
 | Acceptance | Every behaviour row for Codex in `docs/support.md` has a state, a strength and a source. No row reads `verified` without a dated live result. Where Codex is weaker, the row names the fallback |
 | Degraded behaviour | A test per weakened decision: `reply` reports `weakened`, the log has it, and the support table shows it |
-| OpenCode | Only if O1 adds it. It is a different kind of work: a JavaScript plugin that starts the Node scripts, in one of two incompatible plugin APIs |
+| OpenCode | In, by O1. A different kind of work: a JavaScript plugin that starts the Node scripts, in one of two incompatible plugin APIs. See section 0 |
 | Owner decisions | O1, O8, G8, ADR 0007, ADR 0010 |
 
 ### M7. The rest
@@ -250,8 +271,8 @@ A row in `docs/support.md` says which of these stands behind it.
 
 | Gate | Question | When |
 |---|---|---|
-| O1 | Host scope | M0 |
-| O2 | Log and host edge first | M0 |
+| O1 | Host scope | Answered 2026-12-17 |
+| O2 | The order: tools against friction fixes, with the log and host edge first | M0 |
 | O3, O10 | Attended check, retention | Before H1 and L1 |
 | O5 | Router set size and the scored candidate | Before W1-1a |
 | O4, O6, O7 | The cap, an old store file, when the mode is asked | Before M3 |
@@ -268,5 +289,4 @@ A row in `docs/support.md` says which of these stands behind it.
 | A capability schema, a manifest language | Three tools fit in a table |
 | Outerkit's own task or install ids | The host's ids are enough |
 | Windows | A stated non-goal |
-| OpenCode | Not in use, and a different kind of adapter (unless O1 says otherwise) |
 | A database or locks for state | Small JSON files and a rename are enough |
