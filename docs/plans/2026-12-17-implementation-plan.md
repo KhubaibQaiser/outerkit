@@ -126,7 +126,7 @@ All from Khubaib, through the question tool unless noted, in his words.
 | D2 | T3 Code adapter, OpenCode | "Skip both (Recommended)" | Changed by O1: OpenCode is in. No T3 Code adapter is built: T3 Code runs the tools, and outerkit lives in each tool |
 | D3 | Order after the friction fixes | "Codex hooks first" | Yes, inside the order of O2 |
 | D4 | Gates bind hand-made commits | "Yes, with an ADR (Recommended)" | Yes, refined by O8 |
-| D5 | "Ask first" in Codex | "Codex's own prompt" | Cannot be built as worded: no hook can make Codex ask (V11). Gate G8 |
+| D5 | "Ask first" in Codex | "Codex's own prompt" | Cannot be built as worded: no hook can make Codex ask (V11). Ruled at gate G8: deny, never `ask` |
 | D6 | Decision log | "Yes, as specified (Recommended)" | Yes. A minimal form moves to the third PR (V1) |
 | D7 | Where release live checks run | "GitHub, behind approval (Recommended)" | Yes |
 | D8 | Router | "Model-ranked router". When it calls a model: "Decide after research" | Open at gate G2, after O5's measurement |
@@ -349,7 +349,7 @@ first task must find out.
 | M3 | Delivery mode step 1 (DM-1 to DM-4) and the send-back cap (W1-3) | Planned | F1 for DM-2. F1, H1 and L1 for DM-3 and W1-3 |
 | M4 | Model call research (R-2), then the router's next form (W1-1b) | Planned, W1-1b in outline | G2 |
 | M2b | Rules text and skills in Claude Code, Codex, Grok Build and OpenCode, from a baseline and a personal source folder | Outline | G3, after R-1 |
-| M6 | Hooks per tool: Codex, then the git and CI backstop, then Grok Build, then OpenCode | Outline | G8, ADR 0007, a contract test per tool from recorded inputs |
+| M6 | Hooks per tool: Codex, then the git and CI backstop, then Grok Build, then OpenCode | Outline | ADR 0007, a contract test per tool from recorded inputs. G8 is ruled |
 | M2c | Project setup and guided flow (PD1 to PD15) | Design interview first | M1, M2, M2b merged |
 | M5 | `setup doctor --live`, version and approved release, the rest of the log | Outline | G5 |
 | M7 | Delivery mode step 2, SkillSpector (issue #31), project structure skill, learning loop, log page | Not planned | step 1 in use, G7, data in the log |
@@ -365,7 +365,7 @@ first task must find out.
 | G5 | Closed, "Both hold (Recommended)", 2026-12-17. Two commands share the name. D10 parks the third-party one (`skills.lock` and its update). PR #38's `./setup update`, which refreshes outerkit's own plugin and writes `outerkit.lock`, stays folded in (D11) and M5 reuses it | |
 | G6 | Each ADR: accept or change. Only he accepts an ADR | In each ADR's PR |
 | G7 | His standard layout per stack | Before the project structure skill |
-| G8 | D5 chose Codex's own prompt. No hook can make Codex ask. The choices: deny with a reason, or a fixed `.rules` list, which is experimental | Before Codex hooks in M6 |
+| G8 | Closed 2026-12-17. His words: "Codex: use its native approval prompt when an action already requires permission. Codex hooks: use deny for enforceable blocking; don't simulate ask using an unsupported hook response." Then, for outerkit's own "ask" cases: "Deny unless Codex asks (Recommended)". So: outerkit never returns `ask` to Codex, and a test proves it. A hard block is a deny. An "ask" case is a deny with the reason, unless the hook can prove Codex's own approval prompt will show for that action, in which case it stays silent. Whether hook input shows Codex's approval setting is not known and is checked in M6 before it is relied on; until then every "ask" case is denied. No `.rules` list. Vendor facts read 2026-12-17, the hooks page partly through a summary | |
 | G9 | Closed, "Split it (Recommended)", 2026-12-17. `pr-pipeline` is split in M2b: the baseline skill keeps sections 2 to 5 with the mode's knobs, and sections 1, 6 and 7 with his wording go to the personal file. No rule changes meaning | |
 
 ### ADR numbers
@@ -739,7 +739,7 @@ the same four prompts, the same note.
   from, every knob with its value and note, `(override)` marks, the deadline and plan file when
   set, `Main session: <ADVICE for the mode>`, then `Held in every mode:` and the `HELD` lines.
 
-**Call.** `--deadline` and `--plan-file` are accepted only with `sprint`. With another mode they
+**Confirmed 2026-12-17, "Sprint only, else an error (Recommended)".** `--deadline` and `--plan-file` are accepted only with `sprint`. With another mode they
 fail. `--plan-file` is the plan that holds the cut list (design, "Deadlines").
 
 - [ ] **Step 1: failing tests.**
@@ -1142,10 +1142,15 @@ Base: `main`. First in lane C, in Round 1.
   `plugins/khubaib/skills/adhd-replies/SKILL.md` (rule 5), `README.md`, `docs/SPEC.md`
 - Create: `docs/adr/0005-two-sizes-of-brief.md` (`proposed`)
 
-**Call, the short brief's shape.** Nothing written fixes it, so this is the proposal:
+**Ruled 2026-12-17, the short brief's shape.** His words: "Option 1 with Context, examples,
+question and recommendations and why". Option 1 was two sections with the two send-back checks.
+The writer reads his answer as three sections, and that reading is his to correct:
 
-- A short brief has two sections, `## Context` and `## Question and recommendation`, both filled
-  under the existing filler rule.
+- A short brief has three sections, `## Context`, `## Examples` and
+  `## Question and recommendation`, all filled under the existing filler rule. `## Examples`
+  holds at least one concrete case of what the question is about. The last section says which
+  option is recommended and why; a script can check that it is filled, not that the reason is
+  good.
 - It is for a question of fact or preference: a name, a wording, an order, which of two ready
   options.
 - The guard can't judge meaning. It sends a short brief back in two certain cases: the brief or
@@ -1156,7 +1161,7 @@ Base: `main`. First in lane C, in Round 1.
 - A brief with all five sections is a full brief, as today.
 
 **Interfaces, produced:**
-- `SHORT_SECTIONS = ['Context', 'Question and recommendation']`
+- `SHORT_SECTIONS = ['Context', 'Examples', 'Question and recommendation']`
 - `briefSize(text: string): 'full' | 'short' | null`. Four sections belong to the full brief
   alone: "Problem and evidence", "Cause in code", "Standard fix and reference" and "Exact
   change". `full` when any of the four is present. `short` when `## Context` is present and none
@@ -1170,7 +1175,7 @@ Base: `main`. First in lane C, in Round 1.
 
 This task is merged at checkpoint 1, before H1 moves `ask-evidence.mjs` onto the host edge.
 
-- [ ] **Step 1: failing tests.** A short brief with both sections filled and a fact question
+- [ ] **Step 1: failing tests.** A short brief with all three sections filled and a fact question
       passes. A short brief with a `file:line` reference in the brief is sent back, and so is one
       where the reference is in the question. A short brief with a code fence is sent back. A
       short brief with `## Context` saying `n/a` is sent back. A short brief that mentions
@@ -1333,7 +1338,7 @@ Order: Codex, then the git and CI backstop (D3), then Grok Build, then OpenCode.
 | | |
 |---|---|
 | Before any code for a tool | A contract test for that tool, written from hook inputs recorded from a real run of it and scrubbed. For Codex also the live tests the assessment lists (U2 to U5, U11), whether `session_id` survives a resume, and whether hooks run under `codex exec` |
-| Codex | A `codex` entry in `lib/host.mjs`. Its hook input already uses Claude's field names (its hooks page, read by the reviewer on 2026-12-17), so the entry is mostly its `caps`. `PreToolUse` can deny and cannot ask, so `reply` writes a deny and reports `weakened`. How plugin hooks are installed and trusted is re-read in R-1 and is part of G3's answer. G8 decides what "ask first" becomes. ADR 0010 |
+| Codex | A `codex` entry in `lib/host.mjs`. Its hook input already uses Claude's field names (its hooks page, read by the reviewer on 2026-12-17), so the entry is mostly its `caps`. `PreToolUse` can deny and cannot ask, so `reply` writes a deny and reports `weakened`. How plugin hooks are installed and trusted is re-read in R-1 and is part of G3's answer. "Ask first" becomes a deny with the reason, unless the hook can prove Codex's own prompt will show (G8, ruled). ADR 0010 |
 | Backstop | A git hook and a CI check run the same gates on commits made by hand (D4, ADR 0007). A real finding blocks in both. A gate's own fault blocks an agent and warns him, and CI decides (O8). PR #38's `repo-init` is folded in (D11) |
 | Grok Build | It reads Claude's hook files and plugins and sends its own camelCase field names (its hooks page, read by the reviewer on 2026-12-17), so the same command line runs under two tools: `read` throws on a shape that is not the named tool's, and a `grok` entry maps the names. Its prompt hook can only block, and imported stop hooks have no loop limit, so the cap of W1-3 is what protects there. First task: record what it really sends, and whether it has a per-turn id for the marker |
 | OpenCode | No command hooks. A small JavaScript plugin turns OpenCode's event into the host edge's plain object and runs the same Node scripts. No rule moves into that plugin. First task: which of its two plugin APIs his install uses, and whether T3 Code loads a user's OpenCode plugins at all |
