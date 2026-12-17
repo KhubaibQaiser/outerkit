@@ -133,5 +133,5 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | `postgres-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
 | `fe-quality-bar` | Baseline | "Baseline (Recommended)" |
 | `react-practices` and its gate | Personal | "Personal (Recommended)" |
-| `adhd-replies` and its three hooks | not yet asked | |
+| `adhd-replies` and its three hooks | Split: the reply format and `summary-block.mjs` are personal. Asking through the question tool (`ask-via-tool.mjs`) with an evidence brief (`ask-evidence.mjs`) is baseline | "Split it (Recommended)" |
 | `home/CLAUDE.md` working agreement | not yet asked | |
