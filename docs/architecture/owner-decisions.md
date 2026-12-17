@@ -82,7 +82,6 @@ decision.
 
 | # | Decision | Recommendation | Alternatives | Why it matters | Asked |
 |---|---|---|---|---|---|
-| O9 | Evidence for `verified`, and two added columns | A dated live result only. Add "strength" and "last seen firing" | The four states alone | "Works, but weaker here" has no place in four states | not yet |
 | O10 | Retention | Log: 5 MB, one old file kept. Session files: 30 days | Other sizes. No pruning | Nothing deletes these files today | not yet |
 | O11 | Supported systems and minimum versions | macOS and Linux. Claude Code 2.1.345, the version this review tested on. Other tools "not supported yet" | A lower floor of 2.1.295, where `onFailure` starts | A floor nobody tested is a guess | not yet |
 | O12 | User-level preferences and personal skills: act now, or keep with the product goal he ruled "After it works for me" | No new machinery now. The user-level layer already exists in Claude Code. Linking it into the other three tools is the plan's M2b | Build a separate personal layer now | Today outerkit and his personal layer are one thing. Splitting them matters when a second person installs it | not yet |
@@ -115,6 +114,7 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 | 2026-12-17 | O6 | What an old, unknown or unreadable mode store file does. Options offered: read as not set and ask again, or stop the session until fixed | "Read as not set, ask again (Recommended)" | None given. The recommendation's reason: no mode is guessed because the agent asks, and an upgrade does not block open sessions. The reason is shown once and logged, and the bad file is kept aside |
 | 2026-12-17 | O7 | When the delivery mode question is asked. Options offered: before the first change, or at the first prompt of every session | "Before the first change (Recommended)" | None given. The recommendation's reason: reading and answering need no mode, so a read-only session costs no dialog. It refines the wording of his ruling 2 and does not change what a mode does |
 | 2026-12-17 | O8 | What a gate's own fault (a crash, not a finding) does once gates also run on his hand-made commits. Options offered: agents blocked and he is warned, or block in both | "Agents blocked, you warned (Recommended)" | None given. The recommendation's reason: his requirement R4, visibility over blanket fail-closed. A real finding still blocks in both, and CI runs the same check on the PR |
+| 2026-12-17 | O9 | What counts as `verified` in the support table, and whether it gains two columns. Options offered: a dated live result plus "strength" and "last seen firing", or the four states alone | "Live result, two columns (Recommended)" | None given. The recommendation's reason: his requirement R5, proof and not config. A vendor page alone gives `configured`. Both columns are filled by `doctor --live` |
 
 ## 5. Baseline or personal (O13)
 
