@@ -297,7 +297,7 @@ A row in `docs/support.md` says which of these stands behind it.
 | O10 | Retention: log 5 MB with one old file, session files 30 days | Answered 2026-12-17 |
 | O13 | Baseline or personal, marked part by part | Answered 2026-12-17 |
 | O12 | The personal layer: two source folders in M2b, no more | Answered 2026-12-17 |
-| O14 | A user-local router list | With the product goal |
+| O14 | A list outside the tracked inventory: designed in M2c | Answered 2026-12-17 |
 | O5 | Router: scored match first, 120 prompts, half held out | Answered 2026-12-17 |
 | O4 | The cap: once per hook per turn, no state file | Answered 2026-12-17 |
 | O6 | An old store file: read as not set, ask again | Answered 2026-12-17 |

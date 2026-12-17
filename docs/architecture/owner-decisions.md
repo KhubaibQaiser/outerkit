@@ -72,17 +72,15 @@ re-ask them.
 | D10 | Dev container, Lima VM, `skills.lock`, `setup update` | "Park all four (Recommended)" | Kept |
 | D11 | Open PRs | "Fold #38 into the plan" | Kept |
 | D12 | MCP server, OpenTelemetry export | "Both out for now (Recommended)" | Kept, confirmed by the docs |
-| D13 | Status states | "Four states (Recommended)" | Kept. O9 asks about two added columns |
+| D13 | Status states | "Four states (Recommended)" | Kept. O9 adds two columns |
 | D16 | Packaging for Codex and Cursor | "Research first (Recommended)" | Kept |
 
 ## 3. Unresolved decisions
 
-In the order they will be asked, one at a time. The recommendation is this review's and is not a
-decision.
-
-| # | Decision | Recommendation | Alternatives | Why it matters | Asked |
-|---|---|---|---|---|---|
-| O14 | Personal skills the router should name without a PR to outerkit | Later: one optional user-local list read beside the tracked inventory | Keep every routed skill in the tracked inventory | The inventory changes only through a PR today, which fits one owner and not a teammate's private skills | not yet |
+None is left from this review's list. O1 to O15 were answered on 2026-12-17 and are in the
+history below. Still his to decide later: the draft plan's gates G2, G3, G5, G6, G7 and G8, the
+four points listed as open in `product-direction.md`, and the open point under the table of
+section 5.
 
 O1, O2 and O3 were answered on 2026-12-17 and are in the history below. O3 goes one step past
 this review's recommendation: it adds the state `unknown`. What a hook does in that state is O3a, answered the same day: it acts as attended. O2 refines his earlier
@@ -115,6 +113,7 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 | 2026-12-17 | O10 | Retention of the decision log and the per-session state files. Options offered: 5 MB log with one old file and 30 days, 20 MB and 90 days, no pruning | "5 MB log, 30 days (Recommended)" | None given. The recommendation's reason: enough to debug a recent problem, small enough to forget about. Checked when writing, no background job. `setup uninstall` removes the folder |
 | 2026-12-17 | O11 | Supported systems and minimum versions. Options offered: the tested floor of Claude Code 2.1.345, or a lower floor of 2.1.295 | "Tested floor: 2.1.345 (Recommended)" | None given. The recommendation's reason: support what was tested. macOS and Linux. Codex, Grok Build and OpenCode read "not supported yet" until each has its own live result |
 | 2026-12-17 | O12 | When code follows the baseline or personal line of O13. Options offered: two source folders in M2b and no more, one source until M2c, the full personal layer now | "Two folders in M2b, no more (Recommended)" | None given. The recommendation's reason: M2b already moves where rules text and skills are linked from. No registry, resolver or profile is built; those wait for the M2c design |
+| 2026-12-17 | O14 | When a list of routed skills outside the tracked inventory is added. Options offered: design it in M2c, a user-local list now in M2b, the tracked list only for good | "Design it in M2c (Recommended)" | None given. The recommendation's reason: a user-local list and a per-project list are one mechanism at two levels, designed once with PD6. Until then the tracked list is the only source |
 
 ## 5. Baseline or personal (O13)
 
