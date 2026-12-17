@@ -300,7 +300,8 @@ A row in `docs/support.md` says which of these stands behind it.
 | O7 | The mode is asked before the first change | Answered 2026-12-17 |
 | G2, G3 | Router route, packaging | M4 |
 | O9, O11, G5 | Evidence bar, versions, PR #38 | M5 |
-| O8, G8 | What blocks his own commits, "ask first" in Codex | M6 |
+| O8 | A gate's own fault: agents blocked, he is warned, CI decides | Answered 2026-12-17 |
+| G8 | "Ask first" in Codex | M6 |
 | G6 | Each ADR | In its PR |
 
 ## 7. Deferred, with the reason

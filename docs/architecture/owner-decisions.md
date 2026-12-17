@@ -82,7 +82,6 @@ decision.
 
 | # | Decision | Recommendation | Alternatives | Why it matters | Asked |
 |---|---|---|---|---|---|
-| O8 | A gate's own fault, once gates bind his own commits | Agents: block, as today. His own commits: warn and let CI decide | Block in both | His stated preference is visibility over blanket fail-closed | not yet |
 | O9 | Evidence for `verified`, and two added columns | A dated live result only. Add "strength" and "last seen firing" | The four states alone | "Works, but weaker here" has no place in four states | not yet |
 | O10 | Retention | Log: 5 MB, one old file kept. Session files: 30 days | Other sizes. No pruning | Nothing deletes these files today | not yet |
 | O11 | Supported systems and minimum versions | macOS and Linux. Claude Code 2.1.345, the version this review tested on. Other tools "not supported yet" | A lower floor of 2.1.295, where `onFailure` starts | A floor nobody tested is a guess | not yet |
@@ -115,6 +114,7 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 | 2026-12-17 | O5 | The router's path to gate G2. Options offered: a scored word match first on 120 labelled prompts with half held out, or the model route now on 60 prompts | "Scored match first, 120 prompts (Recommended)" | None given. The recommendation's reason: a model call per prompt measured 2.7 s and about 45,000 tokens, so the no-model fix is measured first. G2 still decides whether D8 stands |
 | 2026-12-17 | O6 | What an old, unknown or unreadable mode store file does. Options offered: read as not set and ask again, or stop the session until fixed | "Read as not set, ask again (Recommended)" | None given. The recommendation's reason: no mode is guessed because the agent asks, and an upgrade does not block open sessions. The reason is shown once and logged, and the bad file is kept aside |
 | 2026-12-17 | O7 | When the delivery mode question is asked. Options offered: before the first change, or at the first prompt of every session | "Before the first change (Recommended)" | None given. The recommendation's reason: reading and answering need no mode, so a read-only session costs no dialog. It refines the wording of his ruling 2 and does not change what a mode does |
+| 2026-12-17 | O8 | What a gate's own fault (a crash, not a finding) does once gates also run on his hand-made commits. Options offered: agents blocked and he is warned, or block in both | "Agents blocked, you warned (Recommended)" | None given. The recommendation's reason: his requirement R4, visibility over blanket fail-closed. A real finding still blocks in both, and CI runs the same check on the PR |
 
 ## 5. Baseline or personal (O13)
 
