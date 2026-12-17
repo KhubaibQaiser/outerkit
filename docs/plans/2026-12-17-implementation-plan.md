@@ -42,7 +42,7 @@ Read a file on another branch with `git show origin/<branch>:<path>`.
 - Commit as `khubaibqaiser`, no `Co-Authored-By` trailer, no PR footer. Never push to `main`,
   force-push or skip hooks. Khubaib merges.
 - No secrets in code, logs, commits, PR text or notes.
-- Do not touch `/Users/khubaib-work/claude-setup` beyond `git fetch`, `git worktree add` and
+- Do not touch `<main checkout>` beyond `git fetch`, `git worktree add` and
   writing notes in its git-ignored `.agent-notes/` folder. Its `main` is behind and
   `home/settings.json` there has his uncommitted edits. Do not touch his live `~/.claude`,
   `~/.codex` or `~/.t3` settings.
@@ -132,11 +132,14 @@ the most code:
 
 ### Working folders
 
-- Each builder gets its own worktree: `git -C /Users/khubaib-work/claude-setup worktree add
-  /Users/khubaib-work/Documents/khubaib-personal/outerkit-wt/<slug> -b <branch> <base>`, after
+- `<main checkout>` is the repo's main checkout, the first path `git worktree list` prints.
+  `<worktrees folder>` is where this repo's worktrees are kept. The handoff brief gives both
+  paths. They are not written here because this repo is public.
+- Each builder gets its own worktree: `git -C <main checkout> worktree add
+  <worktrees folder>/<slug> -b <branch> <base>`, after
   `git fetch origin`. `<base>` is the branch named in the task, as `origin/<branch>`.
 - Notes go in the main checkout's notes folder (ruling F2):
-  `/Users/khubaib-work/claude-setup/.agent-notes/`. It is git-ignored. Check with
+  `<main checkout>/.agent-notes/`. It is git-ignored. Check with
   `git check-ignore` before the first write.
 - The coordinator keeps one state note there, `state-implementation-2026-12-17.md`, and updates
   it at every PR state change: task, branch, PR number, review round, CI, waiting on. A session
@@ -206,7 +209,7 @@ it waits for checkpoint 1.
 |---|---|
 | Before the build | Review this plan. Mark PR #56 ready and merge it, so lane A starts from `main` |
 | At each checkpoint | Merge the green PRs bottom-up |
-| After merges | `claude plugin update khubaib@outerkit`. Rule text in `home/` reaches his sessions only when the main checkout `/Users/khubaib-work/claude-setup` is pulled, which is his call |
+| After merges | `claude plugin update khubaib@outerkit`. Rule text in `home/` reaches his sessions only when the main checkout `<main checkout>` is pulled, which is his call |
 | After DM-1 merges | Close PR #41 with a link to it |
 | Any time | The cross-provider spike of ruling 16. It needs `codex` on his PATH and his sign-in. A `codex` binary already sits inside `ChatGPT.app` (0.178.0-alpha.5), not on PATH and not run |
 
@@ -278,7 +281,7 @@ Every ADR is written as `proposed`.
 ### Task 0: Preflight and the session id check
 
 Coordinator only. No PR. Results go in
-`/Users/khubaib-work/claude-setup/.agent-notes/finding-preflight-2026-12-17.md`.
+`<main checkout>/.agent-notes/finding-preflight-2026-12-17.md`.
 
 **0.1 Preflight in the T3 Code thread**
 
@@ -288,7 +291,7 @@ Coordinator only. No PR. Results go in
 - [ ] The router note is in context for this prompt (it starts `Skill router`).
 - [ ] The Agent tool exists and accepts `model: sonnet`. Start one subagent that replies "ok".
       If the tool has no model option, stop and ask.
-- [ ] `git -C /Users/khubaib-work/claude-setup fetch origin` works, and `gh auth status` is fine.
+- [ ] `git -C <main checkout> fetch origin` works, and `gh auth status` is fine.
 - [ ] Record the Claude Code version (`claude --version`).
 
 Not checked here: whether the two reply hooks fire in T3 Code. Note any send-back seen during the
@@ -811,7 +814,7 @@ One builder, one PR each, in this order.
 ### R-1: packaging research (for gate G3)
 
 No PR. Read only. Output:
-`/Users/khubaib-work/claude-setup/.agent-notes/finding-packaging-2026-12-17.md`, then a brief and
+`<main checkout>/.agent-notes/finding-packaging-2026-12-17.md`, then a brief and
 one question to Khubaib.
 
 - [ ] Read how the installed superpowers plugin packages for Codex and Cursor: its per-tool
@@ -827,7 +830,7 @@ one question to Khubaib.
 ### R-2: how a hook calls a model (for gate G2)
 
 No PR. Needs W1-1a's set. Output:
-`/Users/khubaib-work/claude-setup/.agent-notes/finding-router-model-call-2026-12-17.md`, then a
+`<main checkout>/.agent-notes/finding-router-model-call-2026-12-17.md`, then a
 brief and the questions of G2.
 
 - [ ] List the routes that exist today, from the Claude Code hooks page: a hook type that runs a
