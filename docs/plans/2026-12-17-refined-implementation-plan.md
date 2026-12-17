@@ -294,7 +294,7 @@ A row in `docs/support.md` says which of these stands behind it.
 | O10 | Retention | Before L1 |
 | O13 | Baseline or personal, marked part by part | Answered 2026-12-17 |
 | O12, O14 | User-level preferences and personal skills | With the product goal |
-| O5 | Router set size and the scored candidate | Before W1-1a |
+| O5 | Router: scored match first, 120 prompts, half held out | Answered 2026-12-17 |
 | O4 | The cap: once per hook per turn, no state file | Answered 2026-12-17 |
 | O6, O7 | An old store file, when the mode is asked | Before M3 |
 | G2, G3 | Router route, packaging | M4 |
