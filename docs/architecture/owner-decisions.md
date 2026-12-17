@@ -82,7 +82,6 @@ decision.
 
 | # | Decision | Recommendation | Alternatives | Why it matters | Asked |
 |---|---|---|---|---|---|
-| O6 | What an old or unknown store file does | Read as "not set", say why, ask again | Stop the session until he fixes it (the draft plan) | Knob values are starting values and will change | not yet |
 | O7 | When the mode question is asked | At the first action that changes something | At the first prompt of every session (the draft plan, from ruling 2) | A read-only question should not cost a dialog | not yet |
 | O8 | A gate's own fault, once gates bind his own commits | Agents: block, as today. His own commits: warn and let CI decide | Block in both | His stated preference is visibility over blanket fail-closed | not yet |
 | O9 | Evidence for `verified`, and two added columns | A dated live result only. Add "strength" and "last seen firing" | The four states alone | "Works, but weaker here" has no place in four states | not yet |
@@ -115,6 +114,7 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 | 2026-12-17 | O13 | Whether to mark each skill and guard baseline or personal now. Options offered: a table now from this review's marking, a table now marked by him part by part, leave unmarked | "Table now, I mark each" | None given. The table is section 5. Docs only, no code changes |
 | 2026-12-17 | O4 | The cap on reply send-backs. Options offered: once per hook per turn with no state file, three per turn with a counter file, no cap of outerkit's own | "Once per hook per turn (Recommended)" | None given. The recommendation's reason: `stop_hook_active` already tells a hook it has sent the reply back this turn, so no counter file is needed. A reply still wrong after one fix goes through and is logged |
 | 2026-12-17 | O5 | The router's path to gate G2. Options offered: a scored word match first on 120 labelled prompts with half held out, or the model route now on 60 prompts | "Scored match first, 120 prompts (Recommended)" | None given. The recommendation's reason: a model call per prompt measured 2.7 s and about 45,000 tokens, so the no-model fix is measured first. G2 still decides whether D8 stands |
+| 2026-12-17 | O6 | What an old, unknown or unreadable mode store file does. Options offered: read as not set and ask again, or stop the session until fixed | "Read as not set, ask again (Recommended)" | None given. The recommendation's reason: no mode is guessed because the agent asks, and an upgrade does not block open sessions. The reason is shown once and logged, and the bad file is kept aside |
 
 ## 5. Baseline or personal (O13)
 

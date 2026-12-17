@@ -296,7 +296,8 @@ A row in `docs/support.md` says which of these stands behind it.
 | O12, O14 | User-level preferences and personal skills | With the product goal |
 | O5 | Router: scored match first, 120 prompts, half held out | Answered 2026-12-17 |
 | O4 | The cap: once per hook per turn, no state file | Answered 2026-12-17 |
-| O6, O7 | An old store file, when the mode is asked | Before M3 |
+| O6 | An old store file: read as not set, ask again | Answered 2026-12-17 |
+| O7 | When the mode is asked | Before M3 |
 | G2, G3 | Router route, packaging | M4 |
 | O9, O11, G5 | Evidence bar, versions, PR #38 | M5 |
 | O8, G8 | What blocks his own commits, "ask first" in Codex | M6 |
