@@ -112,7 +112,7 @@ Acceptance:
 | M1-a | Nothing that must never break broke | All 463 existing tests pass unchanged on Linux and macOS, plus the new ones |
 | M1-b | The edge has a contract test | For `claude`: every field `read` returns and every decision kind `reply` writes, against one hook input per event recorded from a real run |
 | M1-c | No script outside `lib/host.mjs` reads `CLAUDE_CODE_ENTRYPOINT` | A test greps for it |
-| M1-d | Attended detection follows O3 | Fixtures: the signal set gives unattended with source `outerkit_signal`, whatever the entrypoint. An `sdk` entrypoint alone gives unattended with `sdk_prefix_fallback`. A desktop or `t3-code` entrypoint alone gives `unknown`. The source is in the log line and in `setup doctor` |
+| M1-d | Attended detection follows O3 | Fixtures: the signal set gives unattended with source `outerkit_signal`, whatever the entrypoint. An `sdk` entrypoint alone gives unattended with `sdk_prefix_fallback`. A desktop or `t3-code` entrypoint alone gives `unknown`, and the hooks then act as attended. The source is in the log line and in `setup doctor` |
 | M1-e | The log holds no content | After a run with a known prompt and command, a test finds neither string in the file |
 | M1-f | A failed log write changes no answer | A read-only log folder: the guard's decision is the same and one line goes to stderr |
 | M1-g | Uninstall is clean | The shell suite: after `setup uninstall` the state folder is gone |
@@ -122,7 +122,7 @@ Acceptance:
 |---|---|
 | Tests and evidence | Fixtures on every PR. One headless run with `--include-hook-events`, reported in the PR body |
 | Risks and fallback | The refactor of H1 touches a never-break script. Fallback: H1 covers only the new hooks, and the existing scripts move one per PR later |
-| Owner decisions | O3a (what a hook does when the state is unknown), O10 (log and state retention). O3 is decided |
+| Owner decisions | O10 (log and state retention). O3 and O3a are decided |
 | Deferred | The hook on the `Skill` tool, a time per step, `doctor --live` |
 
 ### M1, parallel lane: friction fixes that need no foundation
@@ -165,7 +165,7 @@ Work items, as in the draft plan, with these changes:
 |---|---|
 | DM-1 | None |
 | DM-2 | `tiers.json` holds only the provider that is read. The command's pre-approved shell pattern names the one script by its full path. Every mode change is logged |
-| DM-3 | Written on `host.read` and `host.reply`. Row 4 uses `attended()`, and the row for `unknown` follows O3a. An older or unknown store file gives the "not set" row with the reason (O6). The live check sets outerkit's variable for the headless row and uses `--include-hook-events`. The PR states the mode line's byte count. When the question is asked follows O7 |
+| DM-3 | Written on `host.read` and `host.reply`. Row 4 uses `attended()`, and `unknown` is asked like an attended session (O3a). An older or unknown store file gives the "not set" row with the reason (O6). The live check sets outerkit's variable for the headless row and uses `--include-hook-events`. The PR states the mode line's byte count. When the question is asked follows O7 |
 | W1-3 | Per O4. Recommended: no state file. A hook sends back once per turn and, when `stop_hook_active` is true, lets the reply stand with a `systemMessage` that names the rule still broken |
 | DM-4 | None. The PR body says what step 1 cannot enforce: that the owner and not the agent set the mode, and that a mode was followed |
 
@@ -274,7 +274,8 @@ A row in `docs/support.md` says which of these stands behind it.
 | O1 | Host scope | Answered 2026-12-17 |
 | O2 | The order | Answered 2026-12-17 |
 | O3 | Attended detection | Answered 2026-12-17 |
-| O3a, O10 | Behaviour when unknown, retention | Before H1 and L1 |
+| O3a | Behaviour when unknown: act as attended | Answered 2026-12-17 |
+| O10 | Retention | Before L1 |
 | O12, O13, O14 | User-level preferences and personal skills | O13 before M2b. O12 and O14 with the product goal |
 | O5 | Router set size and the scored candidate | Before W1-1a |
 | O4, O6, O7 | The cap, an old store file, when the mode is asked | Before M3 |

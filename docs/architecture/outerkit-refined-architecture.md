@@ -135,7 +135,7 @@ Attended detection, as Khubaib decided it (O3, 2026-12-17):
 |---|---|
 | 1. Outerkit's signal | One environment variable, named in `lib/host.mjs` and nowhere else. When it is set, it decides, in every tool. Source: `outerkit_signal` |
 | 2. The host's own hint | Only in the `claude` entry: an entrypoint that starts with `sdk` reads as unattended. Source: `sdk_prefix_fallback`. Other tools have no such hint and skip this step |
-| 3. Neither | `unknown`. Never assumed attended. What a hook then does is decision O3a |
+| 3. Neither | `unknown`. Never reported as attended. Hooks then act as attended (O3a, 2026-12-17), and the log and `setup doctor` show the source as `unknown` |
 
 Who sets the signal: only outerkit's own launchers, and only to "unattended": `doctor --live`,
 the release workflow, the router's second Claude, the review runner. A child process inherits it,
