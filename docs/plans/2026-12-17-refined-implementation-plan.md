@@ -59,6 +59,7 @@ M1  foundations:  F1 state  ->  H1 host edge  ->  L1 minimal log
     in parallel, independent of M0 except where noted:
                   W1-1a  W1-2  W1-5  W1-6  D10  ADR-0004  R-1
 M2  T3 Code baseline, read from the log; fix what it shows
+M2c project setup and guided flow (O15): design interview only, after M2b
 M3  delivery mode step 1 and the cap:  DM-1 -> DM-2 -> DM-3 -> DM-4,  W1-3
 M4  gates G2 and G3:  W1-1b,  W1-4
 M5  proof at release:  doctor --live,  version and approved release
@@ -150,6 +151,20 @@ none was wanted, and the tags drawn by the three known bad cases.
 | Risks and fallback | Hooks do not fire: fix the cause if it is outerkit's (Node lookup is one small PR). If it is T3 Code's, the row reads `unsupported` with the reason, and the build's coordinator moves to a Claude Code session |
 | Owner decisions | None, unless the cause is T3 Code's |
 | Deferred | Codex threads in T3 Code, until Codex is added |
+
+### M2c. Project setup and guided flow (O15): design interview first
+
+Added on 2026-12-17 from his product direction (`docs/architecture/product-direction.md`). It
+follows M2b. The order of M1 to M7 is unchanged.
+
+| | |
+|---|---|
+| Goal | Requirements PD1 to PD15: per-project setup with a confirmed profile, per-project skill suggestions, two mock levels, QA scored against acceptance criteria, one guided flow |
+| Non-goals | Any code before the design is approved. A marketplace |
+| Prerequisites | M1, M2 and M2b merged. O12, O13 and O14 answered |
+| Work items | One design interview with him, then a design doc as `proposed`, then its own plan |
+| Acceptance | A design doc he approved, and a plan with acceptance criteria per requirement |
+| Owner decisions | The four points listed as open in the product direction file |
 
 ### M3. Delivery mode step 1, and the cap
 
@@ -275,6 +290,7 @@ A row in `docs/support.md` says which of these stands behind it.
 | O2 | The order | Answered 2026-12-17 |
 | O3 | Attended detection | Answered 2026-12-17 |
 | O3a | Behaviour when unknown: act as attended | Answered 2026-12-17 |
+| O15 | Product direction: record now, build after the base | Answered 2026-12-17 |
 | O10 | Retention | Before L1 |
 | O12, O13, O14 | User-level preferences and personal skills | O13 before M2b. O12 and O14 with the product goal |
 | O5 | Router set size and the scored candidate | Before W1-1a |

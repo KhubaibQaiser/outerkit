@@ -109,7 +109,7 @@ alternative, and why it earns its place.
 |---|---|
 | Owns | The working agreement (`home/CLAUDE.md`), the skills, and the delivery mode's knob table in code |
 | Problem | One place to change a rule |
-| Must not own | A workflow language, a schema, stage or profile definitions |
+| Must not own | A workflow language or a schema. Stage and profile definitions are not owned today. His product direction of 2026-12-17 (O15, `product-direction.md`) asks for a project profile and a staged flow, so this line is reopened in that milestone's design interview |
 | Smallest version | Today's files, plus the knob table in `lib/mode.mjs` as the only copy. Skills name knobs and never repeat values |
 | Waits | Checking that a mode was followed (delivery mode step 2) |
 | Simpler alternative | Text only, no knob table in code. Rejected by his ruling 8: a summarised session loses it and subagents never hear it |
@@ -362,6 +362,10 @@ short `PATH` does not silently lose every hook (V12). Counts in tests are derive
 Khubaib asked on 2026-12-17 whether outerkit should separate its baseline from a user's own
 preferences and skills, a project's, a team's and third-party ones. Verdict: the need is real for
 a second user and mostly met already for the first. No new subsystem is justified now.
+
+Superseded in part on 2026-12-17 (O15): he then stated a product direction with per-project setup
+and per-project skill suggestions (`product-direction.md`). "Nothing new now" still holds for the
+base milestones. It no longer describes where the product is going.
 
 What exists today:
 

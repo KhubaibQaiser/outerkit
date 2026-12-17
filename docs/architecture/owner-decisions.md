@@ -23,6 +23,9 @@ Stated by Khubaib in the brief for this evaluation, 2026-12-17.
 | R7 | Cost-conscious: deterministic first, small context, model calls only when justified |
 | R8 | MCP first-class and optional |
 
+Stated by him on 2026-12-17 as the product direction (O15): requirements PD1 to PD15 in
+`product-direction.md`. Recorded, not designed. They are built after the base, as milestone M2c.
+
 ## 2. Decisions already made
 
 Each was answered by him through the question tool. This log quotes the record. It does not
@@ -111,3 +114,4 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 | 2026-12-17 | O2 | The order of work, since O1 and the earlier "Friction first" ruling pull against each other. Options offered: foundations then tools with friction beside, tools strictly first, friction first as ruled | "Foundations, tools, friction beside (Recommended)" | None given. The recommendation's reason: the host file and the log are what every tool needs first, and the friction fixes touch different files |
 | 2026-12-17 | O3 | How "nobody to ask" is detected. Stated by him in his follow-up review, not through the question tool | "Explicit OuterKit signal plus SDK-prefix fallback." The explicit signal wins. The `sdk` prefix is a weaker second signal. With neither, the state stays unknown "rather than silently assuming the session is attended". The contract stays provider-agnostic, with the host's own detail in its adapter | "OuterKit should have deterministic session information for sessions it launches while retaining compatibility with sessions started through other entry points. It should not depend exclusively on undocumented or inherited host environment variables." |
 | 2026-12-17 | O3a | What a hook does when the attended state is `unknown`, which under O3 is every session he opens himself. Options offered: act as attended, act as unattended, add an attended signal | "Act as attended (Recommended)" | None given. The recommendation's reason: it keeps today's behaviour in his daily sessions, and the source is still shown as `unknown` |
+| 2026-12-17 | O15 | How his product direction (per-project setup, per-project skill suggestions, design, plan, build, scored QA as one guided flow) goes into the plan. Options offered: record now and build after the base, record now and build before tool hooks, future work only | "Record now, build after base (Recommended)" | None given. The recommendation's reason: every step of the flow needs the base. Recorded in `product-direction.md` as PD1 to PD15, and as milestone M2c. An earlier "Future work only" answer was an accidental click, withdrawn by him |
