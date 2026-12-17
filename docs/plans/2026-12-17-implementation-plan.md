@@ -13,8 +13,16 @@ rewrite". The first version of this file (commit `e2f4b0a`) is replaced by this 
 **Reviewed by:** one fresh Opus reviewer (Anthropic), 2026-12-17, on his word, at commit
 `2a29ce3`. Not cross-reviewed (ruling P2). It found 3 must-fix, 10 should-fix and 12 lesser
 points, and 5 direction challenges. All 25 points are addressed in this text. Two went to him as
-decisions (the host edge's scope, and the reading of O4). The corrected text has not been
-reviewed again. PR #57's body lists every finding and what was done.
+decisions (the host edge's scope, and the reading of O4). PR #57's body lists every finding and
+what was done.
+
+**Reviewed a second time by:** another fresh Opus reviewer, 2026-12-17, on his word ("Full Opus
+review again"), at commit `dfc8f0f`, after his rulings of that day. It found 24 of the 25 first
+points closed and one closed with a new slip, and 2 must-fix, 12 should-fix and 6 lesser points
+of its own, with 3 direction challenges. All 20 are addressed in this text. Four went to him as
+decisions (which providers T3 Code marks, how a doctor result reaches the support table, the
+unplaced parts of `pr-pipeline`, and one field left as a call). These last fixes have not been
+reviewed by anyone who did not write them.
 
 **Goal:** Build the three small foundations every hook stands on, prove outerkit under T3 Code,
 bring its rules, skills and hooks to Claude Code, Codex, Grok Build and OpenCode, and ship
@@ -182,18 +190,39 @@ shape the most code:
   or OpenCode reads `configured`, never `verified`, even after its contract test passes and a
   real thread has written a log row. The log's date still fills the row's "last seen firing"
   column. The row moves to `verified` only on a `setup doctor --live` result for that tool, in
-  M5. The writer had proposed that a dated log row counts; he chose the stricter rule.
+  M5. The writer had proposed that a dated log row counts; he chose the stricter rule. This is
+  the rule for a provider started directly. The next ruling is the one exception.
 - **Ruled 2026-12-17, "Log line, read by doctor (Recommended)" (proof under T3 Code).** His
   words: T3 Code is "an orchestration platform that provides a way to switch and use different
   configured providers", and "main tool the outerkit need to support is t3 code with cross
   provider support". So T3 Code is not a row in the support table. It is a "started by" column
   on each provider's row, with two values: `T3 Code` and `directly`.
   - Started by T3 Code: the row reads `verified` when `setup doctor` itself finds that hook's log
-    line for that provider with `launcher: 't3-code'`, and prints its date. Nobody marks it by
-    hand. With no such line in the log's 30 days (O10) the row reads `configured`.
+    line for that provider with `launcher: 't3-code'`, dated within the last 30 days. Nobody
+    marks it by hand. With no such line the row reads `configured`. The 30 days are doctor's own
+    filter (`lastSeen` with `since`): the log itself is cut by size, 5 MB and one old file (O10),
+    so on a busy machine a line can leave the log sooner.
   - Started directly: the strict rule above holds.
   - This softens the strict rule for runs under T3 Code only, because no command is known that
     drives a T3 Code thread.
+  - **Ruled 2026-12-17, "Claude only for now".** The second review read T3 Code's source
+    (pingdotgg/t3code at `727ae1b`): only its Claude driver marks the process, with
+    `CLAUDE_CODE_ENTRYPOINT: "t3-code"`. Its Codex driver adds no mark, and the Grok Build and
+    OpenCode paths were not read. So `launcher` exists for Claude Code alone. A Codex, Grok Build
+    or OpenCode row started by T3 Code reads `configured`, and the table says why. He was offered
+    one variable set on each T3 Code provider instance (`OUTERKIT_LAUNCHER=t3-code`) and chose
+    not to add it now; the README lists it as future work. Known limit: a
+    `CLAUDE_CODE_ENTRYPOINT` in his Claude settings `env` replaces `t3-code` (same source), and
+    then doctor finds no line.
+  - **Ruled 2026-12-17, "Doctor prints the row, PR commits it (Recommended)".**
+    `setup doctor --support-row` prints the row ready for `docs/support.md`, with the evidence
+    text `setup doctor, <date>`. It is pasted in a docs PR. The table's first line says it is a
+    dated record of his machine.
+- **One rule for `verified`, used by W1-6, L1 and M6.** Claude Code started directly: a
+  commanded run that captures hook events (a headless run today, `setup doctor --live` from M5).
+  Claude Code started by T3 Code: a row printed by `setup doctor --support-row`. Codex, Grok
+  Build or OpenCode started directly: `setup doctor --live` only, so not before M5. Codex, Grok
+  Build or OpenCode started by T3 Code: not reachable today, `configured`.
 
 ---
 
@@ -249,7 +278,12 @@ shape the most code:
   the change.
 - `tests/run.sh` lines 744 to 749 pin the hook and command counts by hand. DM-2 replaces them
   with one list of expected names in the test, so a later hook or command changes one line
-  (V22). Only lane B edits them.
+  (V22). Only lane B edits them. The list holds each hook's script path, matched as a substring
+  of the command, never the whole command string: H1 adds `--tool claude` to every command in
+  the same round, and a whole-string list would leave `main` red whichever PR merged second.
+- `tests/run.sh` follows the rule of the shared docs: a PR adds its checks in its own block and
+  changes no other block. In round 2 that is DM-2 (the pins), W1-6 (its own check) and H1 (no
+  change to an existing expected value).
 - Shared docs (`README.md`, `docs/SPEC.md`): each PR edits only its own section. A conflict is
   resolved by keeping both sides.
 
@@ -310,6 +344,8 @@ Why these edges:
 - L1 needs F1's state folder and H1's plain object. He ruled the full refactor before the log
   (2026-12-17, after the review offered the log first).
 - ADR-0004 records the host edge contract, so it is written after H1's first commit fixes it.
+- In round 4, a fix M2 shows that touches `summary-block.mjs` or `ask-via-tool.mjs` waits for
+  W1-3, which lane B builds on the same two files.
 - DM-2 needs F1 and DM-1, so it starts after checkpoint 1.
 - DM-3 and W1-3 are hooks: they need H1 and L1, so they start after checkpoint 2.
 - W1-2 and W1-3 both edit rule 5 of `adhd-replies/SKILL.md`. W1-2 is merged at checkpoint 1,
@@ -366,7 +402,7 @@ first task must find out.
 | G6 | Each ADR: accept or change. Only he accepts an ADR | In each ADR's PR |
 | G7 | His standard layout per stack | Before the project structure skill |
 | G8 | Closed 2026-12-17. His words: "Codex: use its native approval prompt when an action already requires permission. Codex hooks: use deny for enforceable blocking; don't simulate ask using an unsupported hook response." Then, for outerkit's own "ask" cases: "Deny unless Codex asks (Recommended)". So: outerkit never returns `ask` to Codex, and a test proves it. A hard block is a deny. An "ask" case is a deny with the reason, unless the hook can prove Codex's own approval prompt will show for that action, in which case it stays silent. Whether hook input shows Codex's approval setting is not known and is checked in M6 before it is relied on; until then every "ask" case is denied. No `.rules` list. Vendor facts read 2026-12-17, the hooks page partly through a summary | |
-| G9 | Closed, "Split it (Recommended)", 2026-12-17. `pr-pipeline` is split in M2b: the baseline skill keeps sections 2 to 5 with the mode's knobs, and sections 1, 6 and 7 with his wording go to the personal file. No rule changes meaning | |
+| G9 | Closed, "Split it (Recommended)", 2026-12-17. `pr-pipeline` is split in M2b: the baseline skill keeps sections 2 to 5 with the mode's knobs, and sections 1, 6 and 7 with his wording go to the personal file. No rule changes meaning. Follow-up ruled the same day, "All of it baseline (Recommended)": the four delivery mode additions of DM-4 ("Delivery mode", "Decisions in a batch mode", "Deadlines", the two "Setting a mode" rules) and the existing "Common traps" section go to the baseline skill. The personal file keeps exactly sections 1, 6 and 7 | |
 
 ### ADR numbers
 
@@ -417,6 +453,9 @@ The first version's session id check is not repeated. The evaluation ran it live
 - `stateDir(env = process.env): string`. `env.OUTERKIT_STATE_DIR`, else
   `join(env.XDG_STATE_HOME, 'outerkit')`, else `join(homedir(), '.local', 'state', 'outerkit')`.
   Folders are created with mode `0700`. It throws when the answer is `/` or the home folder.
+  It throws on a relative `OUTERKIT_STATE_DIR`, which would make one state folder per project.
+  An empty or relative `XDG_STATE_HOME` is treated as not set, as the XDG Base Directory
+  Specification requires (read by the second reviewer, 2026-12-17). A test covers each.
   When it creates the folder, or finds it empty, it writes an empty marker file
   `.outerkit-state` in it.
 - `setup uninstall` removes the state folder only when it holds that marker, and never `/` or
@@ -503,7 +542,8 @@ reply(tool, event, decision) -> { stdout, stderr, exitCode, weakened? }
 caps[tool]                   -> { ask, rejectEdit, promptContext, sendBack, sendBackCap, source }
 attended(tool, env, event)   -> { state: 'attended' | 'unattended' | 'unknown',
                                   source: 'outerkit_signal' | 'sdk_prefix_fallback' | 'unknown' }
-toolFromArgs(argv)           -> string
+toolFromArgs(argv)           -> { tool: string, rest: string[] }
+launcher(tool, env)          -> string | undefined
 ```
 
 - **The shapes come from the code, not from this list.** Step 1 below builds a table of every
@@ -513,8 +553,9 @@ toolFromArgs(argv)           -> string
   (`quality-guard.mjs:189-190`, `react-practices.mjs:883-884`). A reply hook sends a model text
   and a separate user notice (`summary-block.mjs:120-126`). A reply hook can send a notice alone
   (`ask-via-tool.mjs:163`, `:169`). The ask guard denies with a JSON answer on stdout, and a
-  commit gate denies with stderr and exit 2: two deny shapes on one event, so a `deny` carries
-  which of the two it is.
+  commit gate denies the same way: a JSON `permissionDecision: deny` on stdout and exit 0
+  (`quality-guard.mjs:194-198`, `react-practices.mjs:886-895`). So there is one deny shape.
+  Stderr with exit 2 on a commit gate is its fault path only.
 - **Faults keep today's three behaviours.** An edit check: stderr and exit 1. A commit gate:
   stderr and exit 2 (`quality-guard.mjs:221-236`, `react-practices.mjs:919-933`). A reply hook:
   a notice and exit 0 (`summary-block.mjs:134-135`). The `fault` decision says which.
@@ -522,8 +563,22 @@ toolFromArgs(argv)           -> string
   for input that is not JSON. It throws with a clear message when the input's field names are
   not the named tool's (for example `hookEventName` given to `claude`). A missing optional field
   is `undefined`, never a default.
-- `toolFromArgs` reads `--tool <name>` from the command line. With no `--tool` it returns
-  `claude`, with a one-line comment saying why (see the call in Part 1).
+- `toolFromArgs` reads `--tool <name>` from the command line and returns the tool and the
+  arguments that are left. With no `--tool` the tool is `claude`, with a one-line comment saying
+  why (see the call in Part 1).
+  - Where the flag goes: right after the script path, before any mode flag, as in
+    `node "<root>/.../react-practices.mjs" --tool claude --commit-hook`. At the end it would
+    break the existing check `endswith("--commit-hook")` (`tests/run.sh:746`), which is an
+    expected value this task may not change.
+  - `quality-guard.mjs` and `react-practices.mjs` choose their mode by `argv[0]` and their fault
+    path by `process.argv[2] === '--commit-hook'` (`quality-guard.mjs:188, 194, 227`,
+    `react-practices.mjs:874, 886, 924`). Both move to `rest[0]`, so a command with or without
+    `--tool` behaves the same. A test runs each mode both ways.
+- `launcher(tool, env)` says which program started the tool. For `claude` it is the entrypoint
+  (`t3-code`, `claude-desktop`, `sdk-cli`, `cli`) when it is lower-case letters, digits and
+  hyphens, else `undefined`. Every other tool gives `undefined` (ruled "Claude only for now").
+  L1 logs it. It is the only way a script learns the entrypoint, since no script may read
+  `CLAUDE_CODE_ENTRYPOINT` itself.
 - `reply` writes exactly what each script writes today for that case, so no output changes.
   `weakened` is set when `caps[tool]` cannot do the decision's kind and a weaker one was
   written. For `claude` nothing is weakened.
@@ -555,10 +610,13 @@ scrub.
   - `attended`: the signal set gives `unattended` and `outerkit_signal` whatever the
     entrypoint. An `sdk-cli` entrypoint alone gives `unattended` and `sdk_prefix_fallback`. A
     `claude-desktop` or `t3-code` entrypoint alone gives `unknown`.
-  - A grep test: no file under `plugins/khubaib`, other than `lib/host.mjs`, the fixtures and
-    files ending in `.test.mjs`, contains `CLAUDE_CODE_ENTRYPOINT`, `tool_input`,
-    `hook_event_name`, `last_assistant_message`, `stop_hook_active`, `transcript_path` or
-    `tool_name`.
+  - A grep test: no `.mjs` file under `plugins/khubaib`, other than `lib/host.mjs` and files
+    ending in `.test.mjs`, contains `CLAUDE_CODE_ENTRYPOINT`, `tool_input`, `hook_event_name`,
+    `last_assistant_message`, `stop_hook_active`, `transcript_path`, `tool_name`, `prompt_id`,
+    `session_id` or `agent_id`. It covers code only: `adhd-replies/SKILL.md` names
+    `CLAUDE_CODE_ENTRYPOINT` three times as documentation (lines 48, 92, 145) and stays as it is.
+  - `launcher('claude', env)` returns `t3-code` for that entrypoint, and `undefined` for a value
+    with a slash and for any other tool.
   - An unknown tool throws naming `claude`. Input with `hookEventName` given to `claude` throws
     with a message that names the mismatch.
   - Every value in `caps.claude` has a non-empty `source`.
@@ -579,7 +637,9 @@ scrub.
       receives: `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_CHILD_SESSION`, `AI_AGENT`. The
       reviewer saw them in a tool's environment. They are undocumented. Report the result in
       the PR body. Using one as a third hint would be a question for him, since O3 says detection
-      must not rest only on undocumented variables.
+      must not rest only on undocumented variables. In the same run, record whether a hook
+      process can learn Claude Code's version, from its input or its environment. L1 logs
+      `toolVersion` only if it can. Report which in the PR body.
 - [ ] **Step 7:** commit, push, open the PR.
 
 **If a script can't be kept output-identical:** stop and ask, with the row of the table that
@@ -611,18 +671,24 @@ Base: H1's branch.
   holds a `/` or a space.
 - Fields: `ts`, `tool`, `event`, `hook`, `decision`, `rule`, `sessionId`, `promptId`,
   `agentId`, `model` when the input has it, `attended` and `attendedSource` where the decision
-  used them, `outerkitVersion`, `launcher` and `toolVersion`. `launcher` is the entrypoint the
-  host edge read (`t3-code`, `claude-desktop`, `sdk-cli`, `cli`), and `append` drops a value that
-  is not lower-case letters, digits and hyphens. `toolVersion` is written only where the host edge
-  can read the tool's version; whether each tool gives it to a hook is checked in H1 for Claude
-  Code and in M6 for the others, and where it can't be read `doctor` prints "version not
-  recorded" beside the date. Both fields are needed by his ruling on proof under T3 Code. `append` drops every key not in this list, so a caller can't
-  log content by mistake.
-- `lastSeen(env): Record<hook, string>`. Reads both files and returns the latest `ts` per hook.
+  used them, `launcher` and `toolVersion`. `launcher` is what H1's `launcher(tool, env)` returned, and
+  `append` drops a value that is not lower-case letters, digits and hyphens. `toolVersion` is
+  written only if H1's step 6 found that a hook can learn the tool's version; where it can't,
+  `doctor` prints "version not recorded" beside the date. Both fields are needed by his ruling
+  on proof under T3 Code. `append` drops every key not in this list, so a caller can't log
+  content by mistake.
+- **Call, his to correct.** The first review's field list had `outerkitVersion`. The plugin has
+  no version yet (`plugin.json` has no `version`; M5 adds one), so the field is left out until
+  M5 and added there.
+- `lastSeen(env, filter?: { tool?, launcher?, since?: Date }): Record<hook, string>`. Reads both
+  files and returns the latest `ts` per hook among the lines that match the filter.
 - `setup doctor` prints one row per hook: its name and "last seen firing" as a date or `never`.
   It prints a second line per hook and tool for lines with `launcher: 't3-code'`: the latest
-  date, or `never`. That line is the proof `docs/support.md` cites for a row started by T3 Code.
-  `lastSeen` takes an optional filter `{ tool?, launcher? }` for it.
+  date within the last 30 days (`since` is now minus 30 days), or `never`.
+- `setup doctor --support-row` prints, for each hook with such a line, one row in the column
+  order of `docs/support.md`: tool, `T3 Code`, tool version or "version not recorded",
+  `verified`, strength, the date, and the evidence text `setup doctor, <date>`. It prints
+  nothing else, so it can be pasted (ruled 2026-12-17).
 
 **First step, before any code:** read how `agent-guard/` is installed and run. It is installed
 apart from the plugin. Find out whether it can import `lib/log.mjs` or needs its own copy of
@@ -642,6 +708,9 @@ follow-up PR and this one covers the plugin's hooks only.
   - `lastSeen` returns the newest `ts` per hook across both files.
   - `lastSeen` with `{ tool: 'codex', launcher: 't3-code' }` counts only lines that match both.
     A `launcher` holding a `/` or a space is dropped by `append`.
+  - `lastSeen` with `since`: a line 29 days old counts and a line 31 days old does not.
+  - `setup doctor --support-row` prints one row per hook that has a `t3-code` line inside 30
+    days, with the evidence text, and nothing when there is none.
   - In `tests/run.sh`: `setup doctor` prints a "last seen firing" row for each plugin hook.
 - [ ] **Step 2:** run. Expected: FAIL.
 - [ ] **Step 3:** implement. Write the ADR: fields, what is never logged, retention, and that the
@@ -825,9 +894,10 @@ Base: `main` after checkpoint 1 (it needs F1 and DM-1).
   a command body, not in that line). If it does, use
   `Bash(node "${CLAUDE_PLUGIN_ROOT}/lib/mode.mjs" *)`. If it does not, the command carries no
   pre-approval, the permission prompt appears once, and the PR body says so.
-- `tests/run.sh`: the two count pins become one list of expected hook commands and one list of
-  expected command files in the test, each checked against `hooks.json` and the `commands`
-  folder (V22).
+- `tests/run.sh`: the two count pins become one list of expected hook script paths and one list
+  of expected command files in the test, each checked against `hooks.json` and the `commands`
+  folder (V22). A script path is matched as a substring of the command, so the `--tool claude`
+  that H1 adds in the same round passes whichever PR merges first.
 
 - [ ] **Step 1: failing tests.**
   - `getSession` is `{ state: null }` with no file. `setSession` then `getSession` round-trips,
@@ -911,14 +981,16 @@ Base: `main` after checkpoint 2 (it needs H1, L1 and DM-2).
   A hook input with no usable `sessionId` is a fault of the hook, not a store problem: one line
   on stderr and exit 1, and the prompt goes ahead.
 - Each run calls `append` once with `hook: 'mode'`, `decision: 'context'` or `'allow'`, the row
-  number as `rule` (`row-2` to `row-5`), and `attended` and `attendedSource` when row 3 or row 5
+  number as `rule` (`row-1` to `row-5`), and `attended` and `attendedSource` when row 3 or row 5
   was decided by them. When `getSession` set a file aside, one more line is written with
   `decision: 'store-set-aside'` and `rule` set to the reason code (`parse`, `version` or
   `knob`), never the file's path (O6: "shown once and logged"). `mode.mjs` logs one line when a
   mode is set, with the mode's name as `rule` and no arguments.
 - `mode-question-brief.md`: the fixed brief, in the short shape of W1-2, which is merged by
-  now. Its `## Context` lists the four modes and what each is for, and its
-  `## Question and recommendation` says where the knob values come from. It holds no `file:line`
+  now. Its `## Context` lists the four modes and what each is for, its `## Examples` gives
+  one line per mode on a piece of work it fits, and its `## Question and recommendation` says
+  where the knob values come from. All three sections are needed: W1-2's short brief has three
+  since his ruling. It holds no `file:line`
   reference and no code fence, so the guard accepts it as a short brief. A mode is a preference,
   which is what the short brief is for.
 - `hooks.json`: append `{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/mode-hook.mjs\" --tool claude", "timeout": 5 }`
@@ -1166,10 +1238,10 @@ The writer reads his answer as three sections, and that reading is his to correc
   alone: "Problem and evidence", "Cause in code", "Standard fix and reference" and "Exact
   change". `full` when any of the four is present. `short` when `## Context` is present and none
   of the four are. Otherwise `null`.
-- `sections(text)` today recognises only the five full headings (`KEYS`). It must also recognise
-  `Context`.
+- `sections(text)` today recognises only the five full headings (`KEYS`,
+  `ask-evidence.mjs:15-16`). It must also recognise `Context` and `Examples`.
 - `briefProblems(question, cwd)` keeps its signature. For a short brief it returns the section
-  problems of the two short sections, plus `a short brief can't carry a code decision (found
+  problems of the three short sections, plus `a short brief can't carry a code decision (found
   <what>): write the full brief` when one of the two certain cases holds.
 - The deny text names both sizes.
 
@@ -1207,11 +1279,11 @@ commit has fixed the host edge contract it records.
   live result. Then one table, a row per behaviour per tool and per launcher: tool, started by
   (`T3 Code` or `directly`), tool version, state, strength, last seen firing, evidence, source.
   - State is one of the four of D13: `verified`, `configured`, `unsupported`, `failed`.
-  - `verified` needs a dated live result on a named tool version (O9). Started directly, that
-    is a commanded run: a headless run with hook events today, `setup doctor --live` from M5.
-    Started by T3 Code, it is the hook's own log line with `launcher: 't3-code'`, found and dated
-    by `setup doctor` (both ruled 2026-12-17). A vendor page alone, or a log read by a person,
-    gives `configured`.
+  - `verified` needs a dated live result on a named tool version (O9), by the one rule in
+    Part 1 ("One rule for `verified`"). A vendor page alone, or a log read by a person, gives
+    `configured`.
+  - The file's first line says the table is a dated record of what was run on the maintainer's
+    machine, and that `setup doctor` shows the state of the reader's own.
   - Strength is `blocks`, `feedback`, `advisory` or `none`. A rule that exists only as text is
     `advisory` in every tool.
   - Evidence names its kind: a fixture from a recorded input, a contract test, a headless run
@@ -1221,9 +1293,14 @@ commit has fixed the host edge contract it records.
   `configured`, until `setup doctor` finds a `t3-code` line after M2). Codex, Grok
   Build and OpenCode: not supported yet, each with what its vendor pages say it could do, marked
   documentation only.
-- Modify: `README.md` (one link).
-- [ ] Add a check to `tests/run.sh`: a row that reads `verified` has a date, a tool version,
-      and an evidence kind other than documentation only. Run it, open the PR.
+- Modify: `README.md` (one link, and one future work line: a variable set on each T3 Code
+  provider instance, so that Codex, Grok Build and OpenCode can be marked as started by T3 Code;
+  offered on 2026-12-17 and not taken now).
+- [ ] Add a check to `tests/run.sh`: a row that reads `verified` has a date, a tool version
+      (or "version not recorded"), and an evidence kind other than documentation only. A
+      `verified` row started by `T3 Code` must be a Claude Code row whose evidence starts with
+      `setup doctor, `. A `verified` row for Codex, Grok Build or OpenCode must have the evidence
+      `setup doctor --live`. Run it with one failing sample of each, open the PR.
 
 **ADR-0004, the architecture.**
 - Create: `docs/adr/0004-shared-hook-core.md`, `proposed`. It records D1 in his words, the three
@@ -1327,9 +1404,9 @@ find out.
 | Fixed | No hooks in this item. Two source folders, baseline and personal, following his table in section 5 of the decision log (O12, O13). Links, no generated copies. Every target is backed up before it is replaced and removed by `setup uninstall`. A `doctor` row per target. ADR 0011 |
 | Not built here | A registry, a precedence resolver, a per-project profile, a list of routed skills outside the tracked inventory. Those are M2c's design (O12, O14) |
 | Known limit | Grok Build keeps user rules in its app, not in a file. Its row reads `unsupported` with the reason |
-| Gates | G3 (packaging). G9 is ruled: `pr-pipeline` is split here, sections 2 to 5 to the baseline skill with the knob pointers DM-4 added, sections 1, 6 and 7 to the personal file, no rule changing meaning |
+| Gates | G3 (packaging). G9 is ruled: `pr-pipeline` is split here, sections 2 to 5 to the baseline skill with the knob pointers DM-4 added, sections 1, 6 and 7 to the personal file, no rule changing meaning. DM-4's four delivery mode additions and "Common traps" are baseline too (ruled) |
 | First task | Split `home/CLAUDE.md` by his section table without changing a rule's meaning, and state the byte counts |
-| Evidence | Per tool: the link resolves (`configured`), then one thread under T3 Code in which the tool lists a skill, dated. Loading rules text and skills writes no log line, so `setup doctor` can't find it: these rows read `configured` with the date and "seen by hand", and move to `verified` only when a hook of that tool logs under T3 Code (M6) |
+| Evidence | Per tool: the link resolves (`configured`), then one thread under T3 Code in which the tool lists a skill, dated. Loading rules text and skills writes no log line, so `setup doctor` can't find it: these rows read `configured` with the date and "seen by hand", and move to `verified` only by the one rule in Part 1, which today is reachable for Claude Code alone |
 
 ### M6: hooks per tool
 
@@ -1337,12 +1414,12 @@ Order: Codex, then the git and CI backstop (D3), then Grok Build, then OpenCode.
 
 | | |
 |---|---|
-| Before any code for a tool | A contract test for that tool, written from hook inputs recorded from a real run of it and scrubbed. For Codex also the live tests the assessment lists (U2 to U5, U11), whether `session_id` survives a resume, and whether hooks run under `codex exec` |
-| Codex | A `codex` entry in `lib/host.mjs`. Its hook input already uses Claude's field names (its hooks page, read by the reviewer on 2026-12-17), so the entry is mostly its `caps`. `PreToolUse` can deny and cannot ask, so `reply` writes a deny and reports `weakened`. How plugin hooks are installed and trusted is re-read in R-1 and is part of G3's answer. "Ask first" becomes a deny with the reason, unless the hook can prove Codex's own prompt will show (G8, ruled). ADR 0010 |
+| Before any code for a tool | A contract test for that tool, written from hook inputs recorded from a real run of it and scrubbed. For Codex also the live tests the assessment lists (U2 to U5, U11), whether `session_id` survives a resume, and whether hooks run under `codex app-server`, which is how T3 Code starts Codex (T3 Code source, `codexLaunchArgs.ts` at `727ae1b`, read by the second reviewer). Fixtures are recorded from that path. `codex exec` is checked second |
+| Codex | A `codex` entry in `lib/host.mjs`. Its hook input already uses Claude's field names (its hooks page, read by the reviewer on 2026-12-17), so the entry is its `caps` and one mapping: Codex's per-turn id is `turn_id`, with no `prompt_id` (its hooks page, read 2026-12-17), and the entry maps it to `promptId`, or W1-3's marker never works there. The same page lists `permission_mode` on `PreToolUse` and `Stop`: the first thing to check for G8's open point, whether a hook can see Codex's approval setting. It is not known that it maps to the approval policy. Codex asks for a new trust review when a plugin update changes a bundled script (same page), so each outerkit release needs one manual step in Codex: `doctor` reads a hook that is present but not trusted as `configured`, and M5's release notes say so. `PreToolUse` can deny and cannot ask, so `reply` writes a deny and reports `weakened`. How plugin hooks are installed and trusted is re-read in R-1 and is part of G3's answer. "Ask first" becomes a deny with the reason, unless the hook can prove Codex's own prompt will show (G8, ruled). ADR 0010 |
 | Backstop | A git hook and a CI check run the same gates on commits made by hand (D4, ADR 0007). A real finding blocks in both. A gate's own fault blocks an agent and warns him, and CI decides (O8). PR #38's `repo-init` is folded in (D11) |
 | Grok Build | It reads Claude's hook files and plugins and sends its own camelCase field names (its hooks page, read by the reviewer on 2026-12-17), so the same command line runs under two tools: `read` throws on a shape that is not the named tool's, and a `grok` entry maps the names. Its prompt hook can only block, and imported stop hooks have no loop limit, so the cap of W1-3 is what protects there. First task: record what it really sends, and whether it has a per-turn id for the marker |
-| OpenCode | No command hooks. A small JavaScript plugin turns OpenCode's event into the host edge's plain object and runs the same Node scripts. No rule moves into that plugin. First task: which of its two plugin APIs his install uses, and whether T3 Code loads a user's OpenCode plugins at all |
-| Acceptance | Every behaviour row for the tool in `docs/support.md` has a state, a strength and a source. No row reads `verified` without a dated `setup doctor --live` result, so in M6 these rows read `configured` with a "last seen firing" date (ruled 2026-12-17). Where the tool is weaker, the row names the fallback, and a test per weakened decision shows `weakened` in `reply`, in the log and in the table |
+| OpenCode | No command hooks. A small JavaScript plugin turns OpenCode's event into the host edge's plain object and runs the same Node scripts. No rule moves into that plugin. First task: which of its two plugin APIs his install uses, and whether a user's OpenCode plugin loads in the server T3 Code starts through OpenCode's SDK (T3 Code source, `provider-opencode`, seen in search by the second reviewer), not only in its terminal app |
+| Acceptance | Every behaviour row for the tool in `docs/support.md` has a state, a strength and a source. `verified` follows the one rule in Part 1: for Codex, Grok Build and OpenCode that is `setup doctor --live` only, so in M6 their rows read `configured` with a "last seen firing" date, started directly or by T3 Code (ruled 2026-12-17). Where the tool is weaker, the row names the fallback, and a test per weakened decision shows `weakened` in `reply`, in the log and in the table |
 
 ### M2c: project setup and guided flow
 
@@ -1424,6 +1501,14 @@ Not checked:
   his Mac.
 - Sizes, durations and token costs are not estimated. The repo's pace so far was 39 merged PRs
   in 25 days.
-- The reviewer verified nothing about T3 Code, OpenCode's plugin events or Grok Build's stop
-  hooks, and did not read the assessment report or PR #38.
-- The fixes made after the review have not been reviewed by anyone who did not write them.
+- The first reviewer verified nothing about T3 Code, OpenCode's plugin events or Grok Build's
+  stop hooks, and did not read the assessment report or PR #38.
+- The second reviewer read T3 Code's source for its Claude and Codex drivers only, at `727ae1b`.
+  Not read: its Grok Build, Cursor and OpenCode paths. No live T3 Code thread was run.
+- Whether a `Stop` send-back that uses `additionalContext` with no `decision: block` continues
+  the turn. The existing tests encode it; no reviewer checked it against the hooks page.
+- Whether Codex's `permission_mode` reflects its approval policy (G8's open point).
+- Whether a hook process can learn Claude Code's version. H1's step 6 records it.
+- Grok Build's and OpenCode's hook pages were not read again by the second reviewer.
+- The fixes made after the second review have not been reviewed by anyone who did not write
+  them.
