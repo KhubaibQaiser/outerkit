@@ -129,7 +129,7 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | `ship-readiness-audit` | Baseline | "Baseline (Recommended)" |
 | `learn` | Baseline | "Baseline (Recommended)" |
 | `design-doc` | Baseline | "Baseline (Recommended)" |
-| `backend-quality-bar` and its gate | not yet asked | |
+| `backend-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
 | `postgres-quality-bar` and its gate | not yet asked | |
 | `fe-quality-bar` | not yet asked | |
 | `react-practices` and its gate | not yet asked | |
