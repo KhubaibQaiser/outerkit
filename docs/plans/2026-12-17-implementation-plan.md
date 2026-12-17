@@ -309,7 +309,7 @@ and D10, and R-1.
 
 | When | Step |
 |---|---|
-| Before the build | Review this plan. Mark PR #56 ready and merge it, so lane B starts from `main`. PR #58 holds the decisions this plan follows. Gates G5 and G9 need no research and are asked at this review (P4) |
+| Before the build | Review this plan. Mark PR #56 ready and merge it, so lane B starts from `main`. PR #58 holds the decisions this plan follows. Gate G5 needs no research and is asked at this review (P4). G9 is ruled |
 | At checkpoint 1 | Merge or park PR #42. It edits the React check that H1 moves |
 | At each checkpoint | Merge the green PRs bottom-up |
 | After merges | `claude plugin update khubaib@outerkit`. Rule text in `home/` reaches his sessions only when the main checkout is pulled, which is his call |
@@ -352,7 +352,7 @@ first task must find out.
 | G6 | Each ADR: accept or change. Only he accepts an ADR | In each ADR's PR |
 | G7 | His standard layout per stack | Before the project structure skill |
 | G8 | D5 chose Codex's own prompt. No hook can make Codex ask. The choices: deny with a reason, or a fixed `.rules` list, which is experimental | Before Codex hooks in M6 |
-| G9 | `pr-pipeline` is marked personal (O13) and the delivery mode edits its steps. Does a baseline PR workflow get written | At his review of this plan (P4) |
+| G9 | Closed, "Split it (Recommended)", 2026-12-17. `pr-pipeline` is split in M2b: the baseline skill keeps sections 2 to 5 with the mode's knobs, and sections 1, 6 and 7 with his wording go to the personal file. No rule changes meaning | |
 
 ### ADR numbers
 
@@ -1043,7 +1043,8 @@ Waits for checkpoint 3. Base: `main` once DM-1 to DM-3, W1-2 and W1-3 are merged
   `plugins/khubaib/.claude-plugin/plugin.json` (description).
 
 Note for the builder: he marked `pr-pipeline` and the "Cost" section personal (O13). This task
-edits them where they are. Where they move is M2b's question (gate G9), not this task's.
+edits them where they are. M2b splits `pr-pipeline` afterwards (gate G9, ruled), so this task
+keeps its knob pointers inside sections 2 to 5.
 
 - [ ] **Step 1: failing checks in `tests/run.sh`.** No skill file holds a copy of the knob table:
       none of them contains the phrases `Batch at slice end`, `Only logic that can break` or
@@ -1292,7 +1293,7 @@ find out.
 | Fixed | No hooks in this item. Two source folders, baseline and personal, following his table in section 5 of the decision log (O12, O13). Links, no generated copies. Every target is backed up before it is replaced and removed by `setup uninstall`. A `doctor` row per target. ADR 0011 |
 | Not built here | A registry, a precedence resolver, a per-project profile, a list of routed skills outside the tracked inventory. Those are M2c's design (O12, O14) |
 | Known limit | Grok Build keeps user rules in its app, not in a file. Its row reads `unsupported` with the reason |
-| Gates | G3 (packaging). G9 is asked at his review of this plan: `pr-pipeline` is personal and the delivery mode edits its steps |
+| Gates | G3 (packaging). G9 is ruled: `pr-pipeline` is split here, sections 2 to 5 to the baseline skill with the knob pointers DM-4 added, sections 1, 6 and 7 to the personal file, no rule changing meaning |
 | First task | Split `home/CLAUDE.md` by his section table without changing a rule's meaning, and state the byte counts |
 | Evidence | Per tool: the link resolves (`configured`), then one thread under T3 Code in which the tool lists a skill, dated (`verified`) |
 
