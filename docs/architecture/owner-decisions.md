@@ -1,0 +1,181 @@
+# Outerkit: owner decisions
+
+Status: a log, started 2026-12-17. A decision is marked approved only when Khubaib has confirmed
+it, with his words and the date. Everything under "Unresolved" is a proposal.
+
+Sources: the assessment (`docs/architecture/outerkit-independent-assessment.md`, draft PR #54),
+the delivery mode design (`docs/delivery-mode.md`, draft PR #56), the draft plan
+(`docs/plans/2026-12-17-implementation-plan.md`, draft PR #57), and the
+[verification report](architecture-verification-report.md) for finding numbers.
+
+## 1. Confirmed requirements
+
+Stated by Khubaib in the brief for this evaluation, 2026-12-17.
+
+| # | Requirement |
+|---|---|
+| R1 | A consistent AI-native engineering workflow across the tools he works in. Not a new agent or IDE |
+| R2 | A task stays in the tool it started in |
+| R3 | The workflow holds when the model or agent changes inside a session, as far as the tool allows |
+| R4 | Enforce where possible, report the limit everywhere else. Visibility over blanket fail-closed |
+| R5 | Proof that it works, not config that exists |
+| R6 | The core depends on no single vendor |
+| R7 | Cost-conscious: deterministic first, small context, model calls only when justified |
+| R8 | MCP first-class and optional |
+
+Stated by him on 2026-12-17 as the product direction (O15): requirements PD1 to PD15 in
+`product-direction.md`. Recorded, not designed. They are built after the base, as milestone M2c.
+
+## 2. Decisions already made
+
+Each was answered by him through the question tool. This log quotes the record. It does not
+re-ask them.
+
+### From the assessment interview, 2026-12-16
+
+| Topic | His answer | Record |
+|---|---|---|
+| Tools for real work in the next three months | Claude Code, T3 Code, Codex, Cursor. OpenCode not added | Assessment section 2, answer 1 |
+| Agent under T3 Code | "Both, I switch" | answer 2 |
+| Layers that must hold in every tool | Safety guard, quality gates, rules text and skills, reply and question rules, "Skill router (enhanced)" | answer 5 |
+| Where a tool can't enforce a rule | "Strictest available, shown" | answer 10 |
+| Gates bind hand-made commits | "Yes, git hooks and CI" | answer 11 |
+| Must never break | Safety guard. Install, backup, uninstall. Ask and reply rules. Quality gates | answer 19 |
+| Product goal | "After it works for me" | answer 16 |
+
+### From the follow-up and the delivery mode design, 2026-12-17
+
+| Topic | His answer | Record |
+|---|---|---|
+| Order of work | "Friction first (Recommended)" | Assessment 23.6, F1 |
+| Notes home | "Main checkout, shared (Recommended)" | F2 |
+| Delivery mode: 17 rulings | As listed in the design's "Rulings" table | `docs/delivery-mode.md` |
+
+### From the plan session, 2026-12-17
+
+| # | Decision | His answer | Note from this review |
+|---|---|---|---|
+| P1 | What the plan covers | "All of it" | |
+| P2 | OpenAI reviewer for this build | "No openai review for this one. Use fallback method" | |
+| P3 | OpenAI reviewer model, for later | "gpt-6.3-astra, high (Recommended)" | |
+| P4 | Gated items | "Rule on the gates now" | |
+| P5 | Who merges | "You merge, PRs stacked (Recommended)" | Read as "Khubaib merges". The wording is ambiguous (V24) |
+| D1 | Core direction | "Small design but with a path for new providers integration easily e.g. gemini etc. in future" | The refined architecture keeps it |
+| D2 | T3 Code adapter, OpenCode | "Skip both (Recommended)" | Replaced for OpenCode by his answer to O1 on 2026-12-17. Still true that T3 Code itself needs no adapter |
+| D3 | Order after the friction fixes | "Codex hooks first" | Kept among the tools. By O2 the tools no longer wait for the friction fixes |
+| D4 | Gates bind hand-made commits | "Yes, with an ADR (Recommended)" | Kept |
+| D5 | "Ask first" in Codex | "Codex's own prompt" | No hook can make Codex ask (V11). Gate G8 re-opens it |
+| D6 | Decision log | "Yes, as specified (Recommended)" | Kept. O2 asks only about when |
+| D7 | Where release live checks run | "GitHub, behind approval (Recommended)" | Kept |
+| D8 | Router | "Model-ranked router". When it calls a model: "Decide after research" | Kept. O5 adds a measured candidate to that research |
+| D9 | Brief sizes | "Two sizes (Recommended)" | Kept |
+| D10 | Dev container, Lima VM, `skills.lock`, `setup update` | "Park all four (Recommended)" | Kept |
+| D11 | Open PRs | "Fold #38 into the plan" | Kept |
+| D12 | MCP server, OpenTelemetry export | "Both out for now (Recommended)" | Kept, confirmed by the docs |
+| D13 | Status states | "Four states (Recommended)" | Kept. O9 adds two columns |
+| D16 | Packaging for Codex and Cursor | "Research first (Recommended)" | Kept |
+
+## 3. Unresolved decisions
+
+None is left from this review's list. O1 to O15 were answered on 2026-12-17 and are in the
+history below. Still his to decide later: the draft plan's gates G2, G3, G5, G6, G7 and G8, the
+four points listed as open in `product-direction.md`, and the open point under the table of
+section 5.
+
+O1, O2 and O3 were answered on 2026-12-17 and are in the history below. O3 goes one step past
+this review's recommendation: it adds the state `unknown`. What a hook does in that state is O3a, answered the same day: it acts as attended. O2 refines his earlier
+"Friction first" ruling (assessment 23.6, F1): the friction fixes keep their place in time and
+share it with the tool work.
+
+On O1: This review's reading of "all of the
+listed", which is his to correct: Claude Code, Codex, OpenCode and Cursor (now Grok Build), each also
+when T3 Code runs it. His answer went against this review's recommendation (keep D2).
+
+Gates the draft plan already holds, unchanged: G2 (router route), G3 (packaging), G5 (PR #38),
+G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
+
+## 4. Decision history
+
+| Date | # | Decision | His words | Rationale he gave |
+|---|---|---|---|---|
+| 2026-12-17 | O1 | Which tools are in the first integrations. Asked because the brief's "Option B" (Claude Code, Codex, OpenCode, T3 Code) has no record, and D2 skipped OpenCode. Options offered: keep D2, D2 plus OpenCode, the brief's Option B | "All of the listed and its the top priority to support them as early as possible because the immediate use is t3 code which is an orchestrator snd uses these tools under the hood so support for all the listed is top priority" | T3 Code is his immediate place of work, and it runs these tools underneath |
+| 2026-12-17 | O2 | The order of work, since O1 and the earlier "Friction first" ruling pull against each other. Options offered: foundations then tools with friction beside, tools strictly first, friction first as ruled | "Foundations, tools, friction beside (Recommended)" | None given. The recommendation's reason: the host file and the log are what every tool needs first, and the friction fixes touch different files |
+| 2026-12-17 | O3 | How "nobody to ask" is detected. Stated by him in his follow-up review, not through the question tool | "Explicit OuterKit signal plus SDK-prefix fallback." The explicit signal wins. The `sdk` prefix is a weaker second signal. With neither, the state stays unknown "rather than silently assuming the session is attended". The contract stays provider-agnostic, with the host's own detail in its adapter | "OuterKit should have deterministic session information for sessions it launches while retaining compatibility with sessions started through other entry points. It should not depend exclusively on undocumented or inherited host environment variables." |
+| 2026-12-17 | O3a | What a hook does when the attended state is `unknown`, which under O3 is every session he opens himself. Options offered: act as attended, act as unattended, add an attended signal | "Act as attended (Recommended)" | None given. The recommendation's reason: it keeps today's behaviour in his daily sessions, and the source is still shown as `unknown` |
+| 2026-12-17 | O15 | How his product direction (per-project setup, per-project skill suggestions, design, plan, build, scored QA as one guided flow) goes into the plan. Options offered: record now and build after the base, record now and build before tool hooks, future work only | "Record now, build after base (Recommended)" | None given. The recommendation's reason: every step of the flow needs the base. Recorded in `product-direction.md` as PD1 to PD15, and as milestone M2c. An earlier "Future work only" answer was an accidental click, withdrawn by him |
+| 2026-12-17 | O13 | Whether to mark each skill and guard baseline or personal now. Options offered: a table now from this review's marking, a table now marked by him part by part, leave unmarked | "Table now, I mark each" | None given. The table is section 5. Docs only, no code changes |
+| 2026-12-17 | O4 | The cap on reply send-backs. Options offered: once per hook per turn with no state file, three per turn with a counter file, no cap of outerkit's own | "Once per hook per turn (Recommended)" | None given. The recommendation's reason: `stop_hook_active` already tells a hook it has sent the reply back this turn, so no counter file is needed. A reply still wrong after one fix goes through and is logged |
+| 2026-12-17 | O5 | The router's path to gate G2. Options offered: a scored word match first on 120 labelled prompts with half held out, or the model route now on 60 prompts | "Scored match first, 120 prompts (Recommended)" | None given. The recommendation's reason: a model call per prompt measured 2.7 s and about 45,000 tokens, so the no-model fix is measured first. G2 still decides whether D8 stands |
+| 2026-12-17 | O6 | What an old, unknown or unreadable mode store file does. Options offered: read as not set and ask again, or stop the session until fixed | "Read as not set, ask again (Recommended)" | None given. The recommendation's reason: no mode is guessed because the agent asks, and an upgrade does not block open sessions. The reason is shown once and logged, and the bad file is kept aside |
+| 2026-12-17 | O7 | When the delivery mode question is asked. Options offered: before the first change, or at the first prompt of every session | "Before the first change (Recommended)" | None given. The recommendation's reason: reading and answering need no mode, so a read-only session costs no dialog. It refines the wording of his ruling 2 and does not change what a mode does |
+| 2026-12-17 | O8 | What a gate's own fault (a crash, not a finding) does once gates also run on his hand-made commits. Options offered: agents blocked and he is warned, or block in both | "Agents blocked, you warned (Recommended)" | None given. The recommendation's reason: his requirement R4, visibility over blanket fail-closed. A real finding still blocks in both, and CI runs the same check on the PR |
+| 2026-12-17 | O9 | What counts as `verified` in the support table, and whether it gains two columns. Options offered: a dated live result plus "strength" and "last seen firing", or the four states alone | "Live result, two columns (Recommended)" | None given. The recommendation's reason: his requirement R5, proof and not config. A vendor page alone gives `configured`. Both columns are filled by `doctor --live` |
+| 2026-12-17 | O10 | Retention of the decision log and the per-session state files. Options offered: 5 MB log with one old file and 30 days, 20 MB and 90 days, no pruning | "5 MB log, 30 days (Recommended)" | None given. The recommendation's reason: enough to debug a recent problem, small enough to forget about. Checked when writing, no background job. `setup uninstall` removes the folder |
+| 2026-12-17 | O11 | Supported systems and minimum versions. Options offered: the tested floor of Claude Code 2.1.345, or a lower floor of 2.1.295 | "Tested floor: 2.1.345 (Recommended)" | None given. The recommendation's reason: support what was tested. macOS and Linux. Codex, Grok Build and OpenCode read "not supported yet" until each has its own live result |
+| 2026-12-17 | O12 | When code follows the baseline or personal line of O13. Options offered: two source folders in M2b and no more, one source until M2c, the full personal layer now | "Two folders in M2b, no more (Recommended)" | None given. The recommendation's reason: M2b already moves where rules text and skills are linked from. No registry, resolver or profile is built; those wait for the M2c design |
+| 2026-12-17 | O14 | When a list of routed skills outside the tracked inventory is added. Options offered: design it in M2c, a user-local list now in M2b, the tracked list only for good | "Design it in M2c (Recommended)" | None given. The recommendation's reason: a user-local list and a per-project list are one mechanism at two levels, designed once with PD6. Until then the tracked list is the only source |
+| 2026-12-17 | Amend | Who amends the draft plan on PR #57. Asked by the plan session, which reported his answer to this one. Options it offered: the plan session amends, the evaluation session amends, hold until he reads PR #58 | "Evaluation session amends" | None given |
+| 2026-12-17 | Amend scope | The scope of that amend, asked here. Options offered: a targeted amend, a full rewrite, a pointer only | "Full rewrite" | None given |
+| 2026-12-17 | Plan review | Whether the rewritten plan gets a fresh review. Options offered: one Sonnet reviewer, none, one Opus reviewer | "one opus reviewer with mandate to go all in. be brutal and honest and no hallucination keeping feedback grounded and logical and feel free to challenge direction or suggestion if it has better alternative (quote the alternates with citation from the sources) from modern (as ai world is ever changing) well agreed upon standards and articles/github/official sources etc." | In his answer |
+| 2026-12-17 | H1 scope | How the plan handles the host edge, after the review found its contract could not write today's output and that it missed one hook script. Options offered: the log first and a small edge, or the full refactor now with the contract corrected | "Full refactor now, corrected" | None given. It went against this review's recommendation |
+| 2026-12-17 | O4, reading | The review found that the tool's field cannot tell the two reply checks apart, so "once per hook per turn" as built was one per turn for all. Asked again with examples. Options offered: one per check with a small marker per turn, or one in total with no file | "One per check (Recommended)" | None given. This supersedes "no state file" in O4's first answer |
+| 2026-12-17 | G9 | `pr-pipeline` is personal (O13) and the delivery mode, which is baseline, changes sections 2 to 5 of it. Options offered: split it, leave it personal, move it all to baseline, write a new generic baseline workflow | "Split it (Recommended)" | None given. The baseline skill keeps sections 2 to 5 (scope, test first, open the PR, independent review) with the mode's knobs. Sections 1, 6 and 7 (branch, merge, clean up) and his wording go to the personal file. No rule changes meaning. Done in M2b; DM-4 edits the file where it is today |
+| 2026-12-17 | G5 | D10 parks `setup update`; D11 folds in PR #38, which adds a `./setup update`. Checked in code: two commands share the name. The parked one moves `skills.lock` for third-party skills and is not built. PR #38's refreshes outerkit's own plugin and writes `outerkit.lock`. Options offered: both hold, both hold and name the later command now, D10 wins and both are parked | "Both hold (Recommended)" | None given. D10 parks the third-party part only (`skills.lock` and its update). PR #38's `./setup update` and `outerkit.lock` stay folded in and M5 reuses them. No code changes. The later command's name is not decided |
+| 2026-12-17 | G4, state folder | The plan's call, not yet his ruling: where saved state lives. Today the router's cache needs Claude Code's plugin data folder (`inventory.mjs:93`), which the other tools do not have. Options offered: a tool-neutral folder at the XDG path, `~/.outerkit`, Claude Code's plugin folder | "~/.local/state/outerkit (Recommended)" | None given. Order: `$OUTERKIT_STATE_DIR`, then `$XDG_STATE_HOME/outerkit`, then `~/.local/state/outerkit` |
+| 2026-12-17 | G4, signal form | O3 ruled that outerkit's own signal is read first; its form was the plan's call. Options offered: a one-way variable, a two-valued variable, one-way plus `CI=true` | "One-way variable (Recommended)" | None given. `OUTERKIT_UNATTENDED=1`, set only by outerkit's own launchers. No "attended" value. `CI` is not read |
+| 2026-12-17 | G4, tool flag | How one hook script knows which tool started it. Options offered: a `--tool` flag with default `claude`, a required flag, detection from the input's shape | "--tool flag, default claude (Recommended)" | None given. A mismatch between the named tool and the input throws |
+| 2026-12-17 | G4, provider path | What D1's "path for new providers" is in code. Options offered: three small tables and a recipe, the same with the upgrade condition recorded, run-time adapters now | "Tables and a recipe (Recommended)" | None given. A new tool or provider is a pull request: one entry in `lib/host.mjs`, one in `lib/tiers.json`, fixtures and a support row. Nothing loads code at run time |
+| 2026-12-17 | G4, proof before `doctor --live` | O2 builds hooks per tool (M6) before `setup doctor --live` exists (M5), and O9 allows `verified` only on a live result. Options offered: a dated log row from a real thread counts, strict, move the live check forward into M6 | "Strict: wait for doctor --live" | He chose against the recommendation. Rows for Codex, Grok Build and OpenCode read `configured` until `doctor --live` gives a result in M5. The log's date fills "last seen firing" meanwhile |
+| 2026-12-17 | Proof under T3 Code | Asked first as "how far does strict reach"; he answered: "Not sure what it means. T3 code is not quite a coding tool like claude code or codex or antigravity. Its an orchestration platform that provides a way to switch and use different configured providers and orchestrator agents. Main tool the outerkit need to support is t3 code with cross provider support for outerkit. So plan accordingly." Asked again with an example. Options offered: the hook's log line read by `setup doctor`, strict everywhere, marked by hand | "Log line, read by doctor (Recommended)" | T3 Code is a "started by" column on each provider's row, not a row. Started by T3 Code: `verified` when `setup doctor` finds the hook's own log line with launcher `t3-code`, inside the log's 30 days. Started directly: the strict rule holds. The log gains `launcher` and `toolVersion`. Skill and rules rows of M2b write no log line, so they read `configured` with "seen by hand" until a hook of that tool logs under T3 Code |
+| 2026-12-17 | G8 | D5 chose Codex's own prompt where Claude Code would ask. Codex's hooks page, read today (partly through a summary), says `permissionDecision: "ask"` is parsed but not supported and the tool call continues; deny and exit code 2 work. Its Rules page says `.rules` can prompt and "Rules are experimental and may change." Options offered: deny with a reason, deny plus a `.rules` list, allow with a warning | His own answer: "Codex: use its native approval prompt when an action already requires permission. Codex hooks: use deny for enforceable blocking; don't simulate ask using an unsupported hook response." | Outerkit never returns `ask` to Codex. Hard blocks are a deny. No `.rules` list |
+| 2026-12-17 | G8, ask cases | His G8 answer left outerkit's own "ask" cases open (example: `git push origin main` with Codex approvals off). Options offered: deny unless Codex is known to ask, always deny, leave it to Codex | "Deny unless Codex asks (Recommended)" | Denied with the reason by default. The hook stays silent only where it can prove Codex's own prompt will show. Whether hook input shows Codex's approval setting is unknown; checked in M6, and until then every such case is denied |
+| 2026-12-17 | Second plan review | The 25 review fixes and today's rulings were read by nobody but the writer. Options offered: one scoped Sonnet reviewer, a full Opus review again, no second review | "Full Opus review again" | He chose against the recommendation. Same mandate as the first. Run after the last plan-changing ruling of this interview |
+| 2026-12-17 | Deadline flags | The design uses `--deadline` and `--plan-file` only with `sprint` and does not say what another mode does with them. Options offered: `sprint` only and an error otherwise, a deadline in any mode, accept and warn | "Sprint only, else an error (Recommended)" | None given |
+| 2026-12-17 | Short brief | The short brief's shape was the plan's proposal. Options offered: two sections with two send-back checks, three sections with `Options`, two sections and no checks | His own answer: "Option 1 with Context, examples, question and recommendations and why" | The writer's reading, his to correct: three sections, `Context`, `Examples`, `Question and recommendation`, the last one saying which option and why; the two send-back checks of option 1 stay. The first attempt at this question used a brief in the short shape and the brief guard refused it, correctly |
+| 2026-12-17 | M2c points, timing | Five points are open that wait on no research: the four in `product-direction.md` ("Open before design") and G7 (his standard layout per stack). Options offered: at the M2c design interview, two now and three at M2c, all five now | "At the M2c design interview (Recommended)" | None given. Nothing changes in the plan. Still open and not askable yet: G2 (after the router measurement), G3 (after the packaging research), G6 (in each ADR's PR) |
+| 2026-12-17 | Second review, result | The second Opus review (note `review-2026-12-17-plan-rereview-opus.md`, plan commit `dfc8f0f`): not safe to build from as written; 2 must-fix, 12 should-fix, 6 consider, 3 direction challenges; 24 of the first 25 closed. All 20 addressed in the plan. Four went to him, below | | |
+| 2026-12-17 | Launcher mark | The review read T3 Code's source (pingdotgg/t3code at `727ae1b`): only its Claude driver sets `CLAUDE_CODE_ENTRYPOINT: "t3-code"`, so no other provider's hook can log "started by T3 Code". Options offered: one variable set on each T3 Code provider instance, Claude only for now, detect the parent process | "Claude only for now" | He chose against the recommendation. Rows for Codex, Grok Build and OpenCode started by T3 Code read `configured`, and the table says why. The per-instance variable is future work in the README |
+| 2026-12-17 | Doctor result to the table | `setup doctor` prints on his machine and `docs/support.md` is committed; nothing carried one to the other (S12). Options offered: doctor prints the row and a PR commits it, the table never says `verified`, a command rewrites the table | "Doctor prints the row, PR commits it (Recommended)" | None given. `setup doctor --support-row`; evidence text `setup doctor, <date>`; a test rejects a `verified` T3 Code row without it |
+| 2026-12-17 | G9, unplaced parts | The split placed sections 1 to 7 only (S8). Unplaced: DM-4's four delivery mode additions and "Common traps". Options offered: all of it baseline, traps personal, traps in both | "All of it baseline (Recommended)" | None given. The personal file keeps exactly sections 1, 6 and 7 |
+
+## 5. Baseline or personal (O13)
+
+Marked by him, one part at a time. Baseline is what anyone installing outerkit gets. Personal is
+his own preference, opt-in for anyone else. Docs only: no gate or skill changes with this table.
+
+| Part | His marking | His words |
+|---|---|---|
+| Safety guard (`agent-guard`) | Baseline | "Baseline (Recommended)" |
+| `pr-pipeline` | Personal | "Personal" |
+| `skill-router` | Baseline | "Baseline (Recommended)" |
+| `ship-readiness-audit` | Baseline | "Baseline (Recommended)" |
+| `learn` | Baseline | "Baseline (Recommended)" |
+| `design-doc` | Baseline | "Baseline (Recommended)" |
+| `backend-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
+| `postgres-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
+| `fe-quality-bar` | Baseline | "Baseline (Recommended)" |
+| `react-practices` and its gate | Personal | "Personal (Recommended)" |
+| `adhd-replies` and its three hooks | Split: the reply format and `summary-block.mjs` are personal. Asking through the question tool (`ask-via-tool.mjs`) with an evidence brief (`ask-evidence.mjs`) is baseline | "Split it (Recommended)" |
+| `home/CLAUDE.md` working agreement | Split by section, table below | "it now into its own like categories. What should go in the baseline, what should go in the personal baseline." |
+
+The working agreement, by section. Proposed by this review at his request and accepted by him on
+2026-12-17 ("Accept this split (Recommended)"). The file itself is split in M2b.
+
+| Section | Marking | Note |
+|---|---|---|
+| Who decides | Baseline | His name becomes "the user" |
+| Respect the mode he sets | Baseline | |
+| Evidence before claims | Baseline | |
+| Rulings go into the repo the same turn | Baseline | |
+| Scope | Baseline | |
+| Findings outside the current work become GitHub issues | Baseline rule, personal setting | The tracker (GitHub) is his choice |
+| Cost | Personal | "Subagents default to Sonnet" is his budget choice |
+| Usage limits: ask at 80%, park on his word | Baseline rule, personal setting | The 80% and 90% figures are his |
+| Secrets | Baseline | |
+| Pass context between agents through files | Baseline | |
+| Errors: fail fast, never swallow | Baseline | |
+
+Ruled 2026-12-17 (G9, "Split it (Recommended)"): `pr-pipeline` is split in M2b. The baseline skill
+keeps sections 2 to 5, which the delivery mode's knobs govern. Sections 1, 6 and 7 and his own
+wording go to the personal file. The row above reads "Personal" for that personal part.
+
