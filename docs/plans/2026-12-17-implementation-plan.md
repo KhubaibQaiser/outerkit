@@ -10,8 +10,11 @@ Khubaib's rulings O1 to O15. Not started. Khubaib reviews it before the build.
 **Rewritten by:** the evaluation session, on his ruling "Evaluation session amends", scope "Full
 rewrite". The first version of this file (commit `e2f4b0a`) is replaced by this text.
 
-**Reviewed by:** nobody yet. The first version had a fresh same-provider review. This rewrite has
-had none, and its writer also wrote the evaluation it follows. A fresh review is his call.
+**Reviewed by:** one fresh Opus reviewer (Anthropic), 2026-12-17, on his word, at commit
+`2a29ce3`. Not cross-reviewed (ruling P2). It found 3 must-fix, 10 should-fix and 12 lesser
+points, and 5 direction challenges. All 25 points are addressed in this text. Two went to him as
+decisions (the host edge's scope, and the reading of O4). The corrected text has not been
+reviewed again. PR #57's body lists every finding and what was done.
 
 **Goal:** Build the three small foundations every hook stands on, prove outerkit under T3 Code,
 bring its rules, skills and hooks to Claude Code, Codex, Grok Build and OpenCode, and ship
@@ -44,19 +47,28 @@ Read a file on another branch with `git show origin/<branch>:<path>`.
 
 - Node built-ins only. No new dependencies. Each script keeps the real-path entry check the
   existing scripts use.
-- A guard blocks only what is certain. A fault inside a guard prints one line, exits 1 and lets
-  the action through. Commit gates fail closed for agents.
+- A guard blocks only what is certain. Each existing script keeps the fault behaviour it has
+  today: an edit check prints one line and exits 1, a reply hook shows a notice and lets the
+  reply stand, a commit gate fails closed for agents. New hooks print one line, exit 1 and let
+  the action through.
 - Fail fast: a flag or a config value that can't be read is an error with a message, never a
   silent default. One exception, ruled in O6: a saved delivery mode that is old, unknown or
   unreadable reads as "not set", says why, and the mode is asked again. That is a recovery path
   chosen on purpose, and the code comment at that spot says so.
-- No script outside `plugins/khubaib/lib/host.mjs` names a tool's own field names or reads
-  `CLAUDE_CODE_ENTRYPOINT`. New hooks are written on the host edge from their first line.
-- Every plugin hook calls the log's `append` once with its decision. A failed log write prints
-  one line and never changes a hook's answer.
+- After H1, no script outside `plugins/khubaib/lib/host.mjs` names a tool's own field names or
+  reads `CLAUDE_CODE_ENTRYPOINT`. That covers all six hook scripts, `react-practices.mjs`
+  included. New hooks are written on the host edge from their first line.
+- After L1, every plugin hook calls the log's `append` once with its decision, and once with
+  `error` in each fault path. A failed log write changes nothing a hook writes: not its stdout,
+  not its stderr, not its exit code. `setup doctor` reports a log folder that can't be written.
 - The log and the state files hold no prompt text, no command text, no file contents and no
   path from a secrets file.
 - Tests first. A task's first step is its failing test.
+- Run both suites as `env -u AGENT_GUARD_ALLOW_INSTALL bash tests/run.sh` and the same prefix
+  for `node --test`. With that variable set, two safety guard tests fail (open issue #55), which
+  would look like a red `main`.
+- Test counts are stated at a task's base commit, not as a fixed number. At `main` on
+  2026-12-17 they were 250 and 213.
 - No vendor model name outside `plugins/khubaib/lib/tiers.json`.
 - Commit as `khubaibqaiser`, no `Co-Authored-By` trailer, no PR footer. Never push to `main`,
   force-push or skip hooks. Khubaib merges.
@@ -76,8 +88,9 @@ Read a file on another branch with `git show origin/<branch>:<path>`.
 Failure modes most likely to bite. Each has its test in the named task.
 
 1. H1 moves field names out of scripts that must never break (the reply hooks, the ask guard,
-   the commit gates). A changed decision is a regression. Guard: all 463 existing tests pass
-   unchanged, and H1 has a fallback scope. Test in H1.
+   the commit gates, the React check). A changed decision is a regression. Guard: every
+   existing test passes with no expected value changed, and every output shape is listed in a
+   table before a script moves. Test in H1.
 2. `${CLAUDE_SESSION_ID}` reaches `/khubaib:mode` unexpanded. The command must refuse and write
    no file named after it. Test in DM-2.
 3. A headless child started inside a desktop session inherits the desktop entrypoint, so the
@@ -85,8 +98,8 @@ Failure modes most likely to bite. Each has its test in the named task.
    DM-3.
 4. A saved mode from an older outerkit stops nothing and guesses nothing: it reads as not set
    and the question is asked. Test in DM-2 and DM-3.
-5. A reply hook sends the same reply back again and again. One send-back per hook per turn,
-   from the field the tool already sends. Test in W1-3.
+5. A reply hook sends the same reply back again and again. One send-back per check per turn,
+   kept in a small marker per turn. Test in W1-3.
 6. A `sprint` deadline passes while a session is open. The mode line must say it passed and the
    next session must not reuse it. Test in DM-1 and DM-3.
 7. A short brief is used for a code decision. The guard sends it back when the brief or the
@@ -132,7 +145,7 @@ All from Khubaib, through the question tool unless noted, in his words.
 | O2 | The order of work | "Foundations, tools, friction beside (Recommended)" |
 | O3 | How "nobody to ask" is detected | "Explicit OuterKit signal plus SDK-prefix fallback." With neither, the state stays unknown. Stated in his written review, not through the question tool |
 | O3a | What a hook does when the state is unknown | "Act as attended (Recommended)" |
-| O4 | The cap on reply send-backs | "Once per hook per turn (Recommended)". No state file |
+| O4 | The cap on reply send-backs | "Once per hook per turn (Recommended)". Asked again after the review, because the tool's field cannot tell the two checks apart: "One per check (Recommended)". So each check keeps one small marker per turn |
 | O5 | The router's path to gate G2 | "Scored match first, 120 prompts (Recommended)" |
 | O6 | An old, unknown or unreadable saved mode | "Read as not set, ask again (Recommended)" |
 | O7 | When the mode question is asked | "Before the first change (Recommended)" |
@@ -159,6 +172,11 @@ shape the most code:
   `OUTERKIT_UNATTENDED=1`, named in `lib/host.mjs` and nowhere else. Only outerkit's own
   launchers set it, and only to say "unattended". No "attended" value exists: a headless child
   would inherit it and be wrong.
+- **Call (how a script knows its tool).** Each hook command line in `hooks.json` names its tool
+  with `--tool claude`, as the safety guard already does. A script run with no `--tool` reads as
+  `claude`, because the plugin's `hooks.json` is Claude Code's own file, and the code comment
+  says so. Grok Build reads Claude's hook files and sends its own field names, so `read` throws
+  with a clear message when the input's shape is not the named tool's.
 - **Call (O2, M6 before M5).** His order puts hooks per tool (M6) before proof at release (M5).
   So a tool's rows in the support table are first backed by its contract test and by the log
   read after a real thread, dated. `doctor --live` for that tool follows in M5.
@@ -236,7 +254,7 @@ Stop, write the state note, and ask:
 
 - A guard blocks an action.
 - `main` is red, or a PR can't go green after two fix rounds.
-- H1 changes any existing test's expected result.
+- H1 would change any existing test's expected result.
 - A task would touch his live settings, or needs a secret.
 - The scope of a task changes, or a spec and this plan disagree.
 
@@ -249,16 +267,17 @@ after M2b.
 
 ```
 Step 0   coordinator: Task 0 preflight in T3 Code
-Round 1  A: F1                 B: DM-1                 C: W1-1a, then W1-5, W1-6, ADR-0004, D10
-Checkpoint 1: Khubaib merges what is green.
-Round 2  A: H1                 B: DM-2                 C: W1-2, then R-1
+Round 1  A: F1                 B: DM-1                 C: W1-2, then W1-1a
+Checkpoint 1: Khubaib merges all four, and merges or parks PR #42. H1 does not start before this.
+Round 2  A: H1                 B: DM-2                 C: W1-5, W1-6, D10, then R-1, then ADR-0004
 Round 3  A: L1 (on H1)         B: review fixes         C: R-2
 Checkpoint 2: Khubaib merges, then updates the plugin on his Mac.
 M2       Khubaib runs the four baseline prompts in a T3 Code thread. Gates G2 and G3 are asked.
 Round 4  A: fixes M2 shows     B: DM-3, then W1-3      C: W1-1b (after G2)
 Checkpoint 3: Khubaib merges.
-Round 5  A: M2b (after G3)     B: DM-4                 C: free
+Round 5  A: free               B: DM-4                 C: free
 Checkpoint 4: Khubaib merges. PR #41 is closed with a link (his ruling 12).
+M2b starts in lane A as soon as G3 is ruled and lane A is free. It is not tied to a round.
 Then     M6 tool by tool, the M2c design interview, M5, M7. Each is planned as tasks when it is next.
 ```
 
@@ -266,25 +285,32 @@ Then     M6 tool by tool, the M2c design interview, M5, M7. Each is planned as t
 |---|---|---|
 | A, foundations and tools | F1, H1, L1, then M2's fixes, M2b, M6 | `main` |
 | B, delivery mode and the cap | DM-1, DM-2, DM-3, W1-3, DM-4 | `main` if PR #56 is merged, else `docs/delivery-mode` |
-| C, friction, docs, research | W1-1a, the four docs PRs, W1-2, R-1, R-2, W1-1b | Each alone from `main`. D10 on `docs/spec-manual-sync` if PR #53 is open |
+| C, friction, docs, research | W1-2, W1-1a, the four docs PRs, R-1, R-2, W1-1b | Each alone from `main`. D10 on `docs/spec-manual-sync` if PR #53 is open |
 
 Why these edges:
 
-- H1 needs nothing from F1 in code, and follows it so one lane touches `lib/` at a time.
-- L1 needs F1's state folder and H1's plain object.
+- H1 moves all six hook scripts, so nothing else may edit them while it is open. W1-2 edits
+  `ask-evidence.mjs` and W1-1a edits `route.mjs`: both are merged at checkpoint 1, before H1
+  starts. Open PR #42 edits `react-practices.mjs` and its tests: he merges or parks it at
+  checkpoint 1.
+- L1 needs F1's state folder and H1's plain object. He ruled the full refactor before the log
+  (2026-12-17, after the review offered the log first).
+- ADR-0004 records the host edge contract, so it is written after H1's first commit fixes it.
 - DM-2 needs F1 and DM-1, so it starts after checkpoint 1.
 - DM-3 and W1-3 are hooks: they need H1 and L1, so they start after checkpoint 2.
-- W1-2 and W1-3 both edit rule 5 of `adhd-replies/SKILL.md`. W1-2 goes first. If it is not
-  merged when W1-3 starts, W1-3 is based on its branch.
+- W1-2 and W1-3 both edit rule 5 of `adhd-replies/SKILL.md`. W1-2 is merged at checkpoint 1,
+  long before W1-3 starts.
 - DM-4 edits the same rule and `home/CLAUDE.md`, so it waits for checkpoint 3.
 
-What can start before anything else is merged: F1, DM-1, W1-1a, W1-2, the four docs PRs and R-1.
+What can start before anything else is merged: F1, DM-1, W1-2, W1-1a, the docs PRs W1-5, W1-6
+and D10, and R-1.
 
 ### Khubaib's own steps
 
 | When | Step |
 |---|---|
-| Before the build | Review this plan. Mark PR #56 ready and merge it, so lane B starts from `main`. PR #58 holds the decisions this plan follows |
+| Before the build | Review this plan. Mark PR #56 ready and merge it, so lane B starts from `main`. PR #58 holds the decisions this plan follows. Gates G5 and G9 need no research and are asked at this review (P4) |
+| At checkpoint 1 | Merge or park PR #42. It edits the React check that H1 moves |
 | At each checkpoint | Merge the green PRs bottom-up |
 | After merges | `claude plugin update khubaib@outerkit`. Rule text in `home/` reaches his sessions only when the main checkout is pulled, which is his call |
 | M2 | Open one T3 Code Claude thread and send the four prompts of the baseline script |
@@ -306,7 +332,7 @@ first task must find out.
 | Beside M1 | One notes home per repo (W1-5), `docs/support.md` (W1-6), ADR-0004, D10 | Planned | his acceptance of the ADR |
 | Beside M1 | Packaging research (R-1) | Planned | nothing |
 | M2 | T3 Code baseline, read from the log | Planned | L1 merged, the plugin updated on his Mac |
-| M3 | Delivery mode step 1 (DM-1 to DM-4) and the send-back cap (W1-3) | Planned | F1 for DM-2, H1 and L1 for DM-3 and W1-3 |
+| M3 | Delivery mode step 1 (DM-1 to DM-4) and the send-back cap (W1-3) | Planned | F1 for DM-2. F1, H1 and L1 for DM-3 and W1-3 |
 | M4 | Model call research (R-2), then the router's next form (W1-1b) | Planned, W1-1b in outline | G2 |
 | M2b | Rules text and skills in Claude Code, Codex, Grok Build and OpenCode, from a baseline and a personal source folder | Outline | G3, after R-1 |
 | M6 | Hooks per tool: Codex, then the git and CI backstop, then Grok Build, then OpenCode | Outline | G8, ADR 0007, a contract test per tool from recorded inputs |
@@ -322,11 +348,11 @@ first task must find out.
 | G2 | D8: does the scored match meet the bar, and if not, which way a hook calls a model, which model, and when | W1-1a merged and R-2 reported |
 | G3 | D16: links by `setup`, or a manifest folder per tool, for all four tools | R-1 has reported |
 | G4 | The calls in this plan | His review of this plan |
-| G5 | PR #38 adds `./setup update` and a lock file. D10 parks `setup update`. Which holds | Before M5 |
+| G5 | PR #38 adds `./setup update` and a lock file. D10 parks `setup update`. Which holds | At his review of this plan (P4) |
 | G6 | Each ADR: accept or change. Only he accepts an ADR | In each ADR's PR |
 | G7 | His standard layout per stack | Before the project structure skill |
 | G8 | D5 chose Codex's own prompt. No hook can make Codex ask. The choices: deny with a reason, or a fixed `.rules` list, which is experimental | Before Codex hooks in M6 |
-| G9 | `pr-pipeline` is marked personal (O13) and the delivery mode edits its steps. Does a baseline PR workflow get written | In the M2b design |
+| G9 | `pr-pipeline` is marked personal (O13) and the delivery mode edits its steps. Does a baseline PR workflow get written | At his review of this plan (P4) |
 
 ### ADR numbers
 
@@ -338,7 +364,7 @@ Fixed here so parallel PRs don't collide. `0003` is taken by PR #38.
 | 0005 | Two sizes of brief (D9) | W1-2 |
 | 0006 | The router's next form (D8, O5), written once G2 is ruled | W1-1b |
 | 0007 | Gates bind hand-made commits (D4), with a gate's own fault warning him and blocking agents (O8). Reverses ruling 3 of 2026-11-30 | M6, the backstop |
-| 0008 | Decision log: fields, privacy, retention (D6, O10) | L1 |
+| 0008 | Decision log: fields, privacy, retention, and the accepted rotation race (D6, O10) | L1 |
 | 0009 | Versions and an approved release step (D7), supported systems and floor (O11) | M5 |
 | 0010 | Strictest available per tool, and what "ask first" becomes in Codex (D5, G8) | M6, Codex |
 | 0011 | One set of rules text and skills linked into each tool, from a baseline and a personal source folder (O12, O13) | M2b |
@@ -376,7 +402,13 @@ The first version's session id check is not repeated. The evaluation ran it live
 - `STATE_VERSION = 1`
 - `stateDir(env = process.env): string`. `env.OUTERKIT_STATE_DIR`, else
   `join(env.XDG_STATE_HOME, 'outerkit')`, else `join(homedir(), '.local', 'state', 'outerkit')`.
-  Folders are created with mode `0700`.
+  Folders are created with mode `0700`. It throws when the answer is `/` or the home folder.
+  When it creates the folder, or finds it empty, it writes an empty marker file
+  `.outerkit-state` in it.
+- `setup uninstall` removes the state folder only when it holds that marker, and never `/` or
+  the home folder. `OUTERKIT_STATE_DIR` is taken as given, so without the marker a mistaken
+  value would be deleted with everything in it. A folder with no marker is left alone and named
+  in one printed line.
 - `checkSessionId(id: unknown): string`. Returns the id when it matches `^[A-Za-z0-9_-]{1,128}$`.
   Otherwise throws an `Error` whose message contains `session id`.
 - `class StateError extends Error`, with `reason: 'parse' | 'version'` and the file name in the
@@ -408,82 +440,136 @@ one-line comment saying why. If the guard still blocks, stop and report its mess
       `writeJsonAtomic` then `readJson` round-trips and leaves no `.tmp` file. `setAside` leaves
       no file under the old name. `prune` deletes a 31-day-old file at 30 days and keeps a
       29-day-old one. Two worktrees of one throwaway repo give the same `repoKey`. A non-repo
-      folder gives `null`. In `tests/run.sh`: after `setup uninstall` with `OUTERKIT_STATE_DIR`
-      set to a temp folder, the folder is gone.
+      folder gives `null`. `stateDir` throws for `/` and for the home folder, and a created
+      folder holds the marker. In `tests/run.sh`: after `setup uninstall` with
+      `OUTERKIT_STATE_DIR` set to a temp state folder, the folder is gone. With it set to a temp
+      folder that has files and no marker, the folder and its files are still there and one line
+      names it.
 - [ ] **Step 2:** `node --test plugins/khubaib/lib/state.test.mjs`. Expected: FAIL, module missing.
 - [ ] **Step 3:** implement.
 - [ ] **Step 4:** run the test. Expected: PASS. Run `bash tests/run.sh`. Expected: PASS.
-- [ ] **Step 5:** commit, push, open the PR.
+- [ ] **Step 5:** commit, push, open the PR. Say in the body that `prune` goes by a file's
+      modified time, so a session idle for 30 days is asked its mode again (O10).
 
 CI already runs `plugins/khubaib/lib/*.test.mjs`, so `ci.yml` does not change.
 
 ### H1: the host edge, for Claude Code
 
-Base: `main` after checkpoint 1.
+Base: `main` after checkpoint 1. W1-2 and W1-1a are merged and PR #42 is merged or parked, so
+nothing else edits the six scripts while this is open. He ruled the full refactor now
+(2026-12-17), with the contract corrected after the review.
 
 **Files:**
 - Create: `plugins/khubaib/lib/host.mjs`, `plugins/khubaib/lib/host.test.mjs`,
   `plugins/khubaib/lib/fixtures/claude/<event>.json` (one recorded input per event)
-- Modify: `plugins/khubaib/skills/skill-router/scripts/route.mjs`,
+- Modify, the six hook scripts: `plugins/khubaib/skills/skill-router/scripts/route.mjs`,
   `plugins/khubaib/skills/adhd-replies/scripts/summary-block.mjs`, `ask-via-tool.mjs` and
-  `ask-evidence.mjs` in the same folder, `plugins/khubaib/lib/quality-guard.mjs`
+  `ask-evidence.mjs` in the same folder, `plugins/khubaib/lib/quality-guard.mjs` (it serves the
+  backend and Postgres checks), `plugins/khubaib/skills/react-practices/scripts/react-practices.mjs`
+  (it reads its own input: lines 293, 845 and 869)
+- Modify: `plugins/khubaib/hooks/hooks.json` (`--tool claude` on each command)
 
-**Interfaces, produced** (the contract of the refined architecture, section 4.2):
+**Interfaces, produced.** This corrects the contract of the refined architecture, section 4.2,
+which could not write today's output:
 
 ```
 read(tool, stdinText)        -> { tool, event, sessionId, cwd, promptId?, agentId?, model?,
-                                  toolName?, toolInput?, prompt?, lastMessage?, stopActive?, raw }
-reply(tool, event, decision) -> { stdout, exitCode, weakened? }
-        decision: { kind: 'allow' | 'deny' | 'ask' | 'context' | 'sendback', text?, rule? }
+                                  toolName?, toolInput?, prompt?, lastMessage?, stopActive?,
+                                  transcriptPath?, raw }
+reply(tool, event, decision) -> { stdout, stderr, exitCode, weakened? }
+        decision: { kind, text?, notice?, rule? }
+        kind: 'allow'     nothing written
+              'context'   text added to the model's context (prompt and subagent start)
+              'deny'      the tool call is refused, text is the reason
+              'ask'       the tool's own permission prompt, text is the reason
+              'feedback'  text goes back to the model after an edit (today: stderr, exit 2)
+              'sendback'  the reply is sent back: text for the model, notice for the user
+              'stand'     the reply stands, with a notice for the user
+              'fault'     the script itself failed: text, and how it fails (below)
 caps[tool]                   -> { ask, rejectEdit, promptContext, sendBack, sendBackCap, source }
 attended(tool, env, event)   -> { state: 'attended' | 'unattended' | 'unknown',
                                   source: 'outerkit_signal' | 'sdk_prefix_fallback' | 'unknown' }
+toolFromArgs(argv)           -> string
 ```
 
+- **The shapes come from the code, not from this list.** Step 1 below builds a table of every
+  output the six scripts write today. If the table shows a shape the kinds above cannot carry,
+  the contract gains what it needs in that same first commit, and the PR body says what was
+  added. Known today: an edit check writes stderr and exits 2
+  (`quality-guard.mjs:189-190`, `react-practices.mjs:883-884`). A reply hook sends a model text
+  and a separate user notice (`summary-block.mjs:120-126`). A reply hook can send a notice alone
+  (`ask-via-tool.mjs:163`, `:169`). The ask guard denies with a JSON answer on stdout, and a
+  commit gate denies with stderr and exit 2: two deny shapes on one event, so a `deny` carries
+  which of the two it is.
+- **Faults keep today's three behaviours.** An edit check: stderr and exit 1. A commit gate:
+  stderr and exit 2 (`quality-guard.mjs:221-236`, `react-practices.mjs:919-933`). A reply hook:
+  a notice and exit 0 (`summary-block.mjs:134-135`). The `fault` decision says which.
 - One tool entry: `claude`. `read` throws for an unknown tool, naming the known ones. It throws
-  for input that is not JSON. A missing optional field is `undefined`, never a default.
-- `reply` writes exactly what each script writes today for that decision kind, so no output
-  changes. `weakened` is set when `caps[tool]` cannot do the decision's kind and a weaker one
-  was written. For `claude` nothing is weakened.
-- `caps.claude` is data: every value has its source (a vendor page, or the live result of
-  Part 6).
+  for input that is not JSON. It throws with a clear message when the input's field names are
+  not the named tool's (for example `hookEventName` given to `claude`). A missing optional field
+  is `undefined`, never a default.
+- `toolFromArgs` reads `--tool <name>` from the command line. With no `--tool` it returns
+  `claude`, with a one-line comment saying why (see the call in Part 1).
+- `reply` writes exactly what each script writes today for that case, so no output changes.
+  `weakened` is set when `caps[tool]` cannot do the decision's kind and a weaker one was
+  written. For `claude` nothing is weakened.
+- `caps.claude` is data: every value has a non-empty `source` (a vendor page, or the live result
+  of Part 6).
 - `attended`, as he ruled in O3:
   1. `env.OUTERKIT_UNATTENDED === '1'`: `unattended`, source `outerkit_signal`, in every tool.
   2. In the `claude` entry only: an entrypoint that starts with `sdk` gives `unattended`,
      source `sdk_prefix_fallback`.
   3. Otherwise `unknown`, source `unknown`. It never returns `attended` today. Callers treat
      `unknown` as attended (O3a).
-- The existing scripts keep their logic. They call `read` and `reply` and stop naming Claude
-  Code's field names and its entrypoint variable themselves.
+- The six scripts keep their logic. They call `read` and `reply` and stop naming Claude Code's
+  field names and its entrypoint variable themselves.
 
 **Fixtures.** One hook input per event (`UserPromptSubmit`, `SubagentStart`, `Stop`,
 `PreToolUse`, `PostToolUse`), recorded from a real headless run in a throwaway folder with a
-renamed plugin copy, as the evaluation did. Scrub before committing: session ids, paths, names
-and prompt text are replaced with fixed dummy values. The field names are what matter (V23).
+renamed plugin copy, as the evaluation did. Scrub before committing: `session_id`, `prompt_id`,
+`cwd`, `transcript_path`, any scratch folder path, names and prompt text are replaced with fixed
+dummy values. The field names are what matter (V23). The repo is public, so a test enforces the
+scrub.
 
-- [ ] **Step 1: failing tests.**
+- [ ] **Step 1: the output table, then failing tests.** List every case in which each of the
+      six scripts writes something: script, case, stdout, stderr, exit code. Take each from the
+      existing tests and the code. Put the table in `host.test.mjs` as data. Then:
+  - For each row, `reply('claude', event, decision)` gives the row's stdout, stderr and exit
+    code, byte for byte.
   - Contract test: for each recorded fixture, `read` returns every named field the fixture
     holds, and `raw` is the parsed input.
-  - For each decision kind, `reply('claude', event, decision)` gives byte for byte what the
-    script wrote before. The expected strings are taken from the existing tests.
   - `attended`: the signal set gives `unattended` and `outerkit_signal` whatever the
     entrypoint. An `sdk-cli` entrypoint alone gives `unattended` and `sdk_prefix_fallback`. A
     `claude-desktop` or `t3-code` entrypoint alone gives `unknown`.
-  - A grep test: no file under `plugins/khubaib`, other than `lib/host.mjs` and files ending in
-    `.test.mjs`, contains `CLAUDE_CODE_ENTRYPOINT`.
-  - An unknown tool throws naming `claude`.
+  - A grep test: no file under `plugins/khubaib`, other than `lib/host.mjs`, the fixtures and
+    files ending in `.test.mjs`, contains `CLAUDE_CODE_ENTRYPOINT`, `tool_input`,
+    `hook_event_name`, `last_assistant_message`, `stop_hook_active`, `transcript_path` or
+    `tool_name`.
+  - An unknown tool throws naming `claude`. Input with `hookEventName` given to `claude` throws
+    with a message that names the mismatch.
+  - Every value in `caps.claude` has a non-empty `source`.
+  - No fixture holds `/Users/`, `/home/`, `/private/`, or a session or prompt id other than the
+    fixed dummy values.
 - [ ] **Step 2:** run. Expected: the new tests FAIL.
-- [ ] **Step 3:** implement, one script per commit, running both suites after each.
-- [ ] **Step 4:** run both suites. Expected: all 463 existing tests pass with no expected value
-      changed, plus the new ones (criterion M1-a). If an existing expected value would have to
-      change, stop and ask.
+- [ ] **Step 3:** commit the table, the contract and the fixtures first, alone, so the contract
+      can be read before any script moves. Then move one script per commit, running both suites
+      after each.
+- [ ] **Step 4:** run both suites. Expected: every test that existed at this task's base passes
+      with no expected value changed, plus the new ones (criterion M1-a). State both counts at
+      the base and at the head. If an existing expected value would have to change, stop and
+      ask.
 - [ ] **Step 5:** measure the time per hook before and after with 50 runs of each script on one
       fixture, and state both in the PR body. Target: no more than 5 ms added (M1-h).
-- [ ] **Step 6:** commit, push, open the PR.
+- [ ] **Step 6: one observation, used by nothing.** In the headless run that records the
+      fixtures, have the logging script also record which of these variables a hook process
+      receives: `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_CHILD_SESSION`, `AI_AGENT`. The
+      reviewer saw them in a tool's environment. They are undocumented. Report the result in
+      the PR body. Using one as a third hint would be a question for him, since O3 says detection
+      must not rest only on undocumented variables.
+- [ ] **Step 7:** commit, push, open the PR.
 
-**Fallback scope**, if the refactor of a never-break script can't be kept output-identical: H1
-ships `lib/host.mjs`, its tests and the fixtures only. New hooks use it, and the existing
-scripts move one per PR later. The PR says which scope it shipped.
+**If a script can't be kept output-identical:** stop and ask, with the row of the table that
+fails. He ruled the full refactor, so leaving a script out is his call.
 
 ### L1: the minimal log
 
@@ -492,15 +578,23 @@ Base: H1's branch.
 **Files:**
 - Create: `plugins/khubaib/lib/log.mjs`, `plugins/khubaib/lib/log.test.mjs`,
   `docs/adr/0008-decision-log.md` (`proposed`)
-- Modify: the five scripts H1 touched (one `append` call each), `setup` (the `doctor` rows),
-  `tests/run.sh`, `README.md`
+- Modify: the six scripts H1 moved, `react-practices.mjs` included (one `append` call with the
+  decision, and one in each fault path), `setup` (the `doctor` rows), `tests/run.sh`, `README.md`
 
 **Interfaces, produced:**
-- `append(entry: object, env = process.env): void`. Appends one JSON line to
-  `<stateDir>/events.jsonl`. Before writing, when the file is over 5 MB it is renamed to
-  `events.1.jsonl`, replacing the old one (O10). On any failure it prints one line to stderr
-  and returns: it never throws, and the comment at that spot says why (a failed log write must
-  not change a hook's answer).
+- `append(entry: object, env = process.env): boolean`. Appends one JSON line to
+  `<stateDir>/events.jsonl` and returns `true`. Before writing, when the file is over 5 MB it is
+  renamed to `events.1.jsonl`, replacing the old one (O10). On any failure it returns `false`.
+  It never throws and never prints: on an edit check or a commit gate, stderr is the text the
+  model reads, so a line there would change the hook's answer. The comment at that spot says
+  why. The failure stays visible another way: `setup doctor` tries one write and reports a log
+  folder that can't be written.
+- `decision` is one of a fixed list: the decision kinds of H1, plus `error` (a fault path ran),
+  `sendback-capped` (W1-3) and `store-set-aside` (DM-3). `append` drops a line with any other
+  value.
+- `rule` is a rule id from a fixed set that each script exports, never free text. The guards'
+  own descriptions hold `file:line`, which must not reach the log. `append` drops a `rule` that
+  holds a `/` or a space.
 - Fields: `ts`, `tool`, `event`, `hook`, `decision`, `rule`, `sessionId`, `promptId`,
   `agentId`, `model` when the input has it, `attended` and `attendedSource` where the decision
   used them, `outerkitVersion`. `append` drops every key not in this list, so a caller can't
@@ -517,14 +611,19 @@ follow-up PR and this one covers the plugin's hooks only.
   - A line round-trips with exactly the listed fields. An extra key such as `prompt` is dropped.
   - After a hook runs on a fixture whose prompt and command are known strings, neither string
     is in the file (M1-e).
-  - With the log folder read-only, each hook's decision is the same as without it and one line
-    goes to stderr (M1-f).
+  - With the log folder read-only, each hook's stdout, stderr and exit code are byte for byte
+    the same as without it, on an exit-2 path too (M1-f). `setup doctor` then prints one row
+    saying the log can't be written.
+  - A fault path writes one line with `decision: 'error'`.
+  - A `rule` holding a path, and a `decision` outside the list, are dropped.
   - A file over 5 MB is rotated, and only one old file exists after two rotations.
   - `lastSeen` returns the newest `ts` per hook across both files.
   - In `tests/run.sh`: `setup doctor` prints a "last seen firing" row for each plugin hook.
 - [ ] **Step 2:** run. Expected: FAIL.
 - [ ] **Step 3:** implement. Write the ADR: fields, what is never logged, retention, and that the
-      file is evidence for debugging and not an audit record.
+      file is evidence for debugging and not an audit record. It also records one accepted
+      limit: up to three edit checks run at the same moment, so two can rotate the file at once
+      and the older file can come out nearly empty. No lock is added for that.
 - [ ] **Step 4:** run both suites. Expected: PASS.
 - [ ] **Step 5: live check.** One headless run with `--include-hook-events` in a throwaway
       folder with a renamed plugin copy and `OUTERKIT_STATE_DIR` set to a temp folder. The PR
@@ -689,8 +788,10 @@ Base: `main` after checkpoint 1 (it needs F1 and DM-1).
   (`git show origin/feature/qa-level:plugins/khubaib/commands/qa.md`) and keeps its argument
   rule, widened for two flags: every word matches `^(--)?[A-Za-z0-9][A-Za-z0-9=:.+_/~-]*$`, flags
   may only be the knob flags, `--deadline` and `--plan-file`, and each argument is written
-  inside single quotes. The value of `--plan-file` is a path with no spaces that names an
-  existing file, with `~/` allowed, and the script refuses anything else. `--session`, `--cwd`
+  inside single quotes. The value of `--plan-file` alone may also start with `~/` or `/`:
+  it matches `^(~/|/)?[A-Za-z0-9][A-Za-z0-9=:.+_/~-]*$`. It is a path with no spaces that names
+  an existing file. The script resolves it against the working folder and stores the absolute
+  path, so the saved mode means the same in another folder. It refuses anything else. `--session`, `--cwd`
   and `--json` are never taken from the arguments. It tells the agent to stop when the session
   id is empty or still reads `${CLAUDE_SESSION_ID}`. A mode is set at once with no question,
   because he typed it (design, "Models and effort"). It never edits the store by hand.
@@ -724,7 +825,8 @@ Base: `main` after checkpoint 1 (it needs F1 and DM-1).
     and files ending in `.test.mjs`, holds a vendor model name. The word list is every model
     name in `tiers.json`, read at test time.
   - `--plan-file` with a path that does not exist, or with a space in it, fails and writes
-    nothing.
+    nothing. A relative path, a `~/` path and an absolute path to one existing file all store
+    the same absolute path.
   - `tests/run.sh`: the command list names ten commands with `mode.md`. `mode.md` passes
     `--session "${CLAUDE_SESSION_ID}"`, has the stop rule, names no project file, and its
     `allowed-tools` line, when present, holds no `*` before `mode.mjs`.
@@ -732,7 +834,9 @@ Base: `main` after checkpoint 1 (it needs F1 and DM-1).
 - [ ] **Step 3:** implement. Update every place that counts commands: `grep -rn "nine" README.md docs plugins tests`.
 - [ ] **Step 4:** run both suites. Expected: PASS.
 - [ ] **Step 5:** commit, push, open the PR. The body shows `tiers.json` for his approval and
-      the result of the `allowed-tools` check.
+      the result of the `allowed-tools` check. It also states one known limit: the script can't
+      tell who runs it, so a pre-approved command lets the agent pass any session id. The script
+      therefore checks every argument, and a mode it sets shows in that session's mode line.
 
 ### DM-3: the mode line and the mode question
 
@@ -782,13 +886,18 @@ Base: `main` after checkpoint 2 (it needs H1, L1 and DM-2).
 
   A hook input with no usable `sessionId` is a fault of the hook, not a store problem: one line
   on stderr and exit 1, and the prompt goes ahead.
-- Each run calls `append` once with `hook: 'mode'`, the row as `decision`, and `attended` and
-  `attendedSource` when row 3 or row 5 was decided by them. `mode.mjs` logs one line when a mode
-  is set, with the mode's name as `rule` and no arguments.
-- `mode-question-brief.md`: the fixed brief. Its five sections are filled with the four modes,
-  what each is for, and where the knob values come from. The existing `ask-evidence` guard
-  accepts it with no code change, because it is a real file with the five sections.
-- `hooks.json`: append `{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/mode-hook.mjs\"", "timeout": 5 }`
+- Each run calls `append` once with `hook: 'mode'`, `decision: 'context'` or `'allow'`, the row
+  number as `rule` (`row-2` to `row-5`), and `attended` and `attendedSource` when row 3 or row 5
+  was decided by them. When `getSession` set a file aside, one more line is written with
+  `decision: 'store-set-aside'` and `rule` set to the reason code (`parse`, `version` or
+  `knob`), never the file's path (O6: "shown once and logged"). `mode.mjs` logs one line when a
+  mode is set, with the mode's name as `rule` and no arguments.
+- `mode-question-brief.md`: the fixed brief, in the short shape of W1-2, which is merged by
+  now. Its `## Context` lists the four modes and what each is for, and its
+  `## Question and recommendation` says where the knob values come from. It holds no `file:line`
+  reference and no code fence, so the guard accepts it as a short brief. A mode is a preference,
+  which is what the short brief is for.
+- `hooks.json`: append `{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/mode-hook.mjs\" --tool claude", "timeout": 5 }`
   as the second hook of the one `UserPromptSubmit` group and of the one `SubagentStart` group.
   The router stays first.
 - A fault in the hook prints one line to stderr and exits 1. It never exits 2.
@@ -808,7 +917,9 @@ Base: `main` after checkpoint 2 (it needs H1, L1 and DM-2).
     last mode and without one.
   - A missing `sessionId` exits 1 and prints one line.
   - The line never holds a newline.
-  - One log line is written per run, and it holds no prompt text.
+  - One log line is written per run, and it holds no prompt text. A set-aside file adds one
+    line with `store-set-aside` and a reason code, and no path.
+  - `briefSize` of the fixed brief is `short`.
 - [ ] **Step 2:** `node --test plugins/khubaib/lib/mode-hook.test.mjs`. Expected: FAIL.
 - [ ] **Step 3:** implement and wire `hooks.json`.
 - [ ] **Step 4:** add the two new hook commands to the expected list in `tests/run.sh` (13
@@ -835,40 +946,67 @@ Base: `main` after checkpoint 2 (it needs H1, L1 and DM-2).
 
 ### W1-3: a cap on send-backs
 
-Base: `main` after checkpoint 2, or W1-2's branch if W1-2 is not merged.
+Base: `main` after checkpoint 2 (it needs F1, H1 and L1).
 
-Ruled in O4: once per hook per turn, with no state file.
+Ruled in O4, and asked again after the review: one send-back per check per turn. The tool's own
+field, `stop_hook_active`, is true after any stop hook continued the turn, another plugin's
+included (the hooks page, read by the reviewer on 2026-12-17). It cannot tell outerkit's two
+checks apart. So each check keeps its own small marker.
 
 **Files:**
-- Modify: `plugins/khubaib/skills/adhd-replies/scripts/summary-block.mjs`, `ask-via-tool.mjs`
-  and their tests in the same folder, `plugins/khubaib/skills/adhd-replies/SKILL.md` (the
-  sentences in rules 3 and 5 that say "every time")
+- Create: `plugins/khubaib/skills/adhd-replies/scripts/sendback-cap.mjs`,
+  `plugins/khubaib/skills/adhd-replies/scripts/sendback-cap.test.mjs`
+- Modify: `summary-block.mjs`, `ask-via-tool.mjs` and their tests in the same folder,
+  `plugins/khubaib/skills/adhd-replies/SKILL.md` (the sentences in rules 3 and 5 that say "every
+  time")
 
-**Behaviour:**
-- Each of the two Stop hooks decides as today whether the reply breaks its rule.
-- When it does and `stopActive` (from `host.read`) is not `true`: it sends the reply back, as
-  today.
-- When it does and `stopActive` is `true`: a send-back already happened in this turn. The hook
-  lets the reply stand and returns a `systemMessage` that names the hook and the rule that is
-  still broken. It logs the decision as `sendback-capped`.
+**Interfaces:**
+- Consumes: `stateDir`, `checkSessionId`, `readJson`, `writeJsonAtomic`, `prune`, `StateError`,
+  and `sessionId`, `promptId` and `stopActive` from `host.read`.
+- Produces: `sendbackGate(hook: string, input: object, env: object, now: Date): { allowed: boolean, by: 'marker' | 'field' }`.
+  A hook calls it only when it wants to send a reply back.
+  - One marker file per check per session: `<stateDir>/sendback/<sessionId>.<hook>.json`,
+    shaped `{ promptId }`. The two checks run at the same moment and never share a file.
+  - The marker's `promptId` equals the input's: this check already sent a reply back in this
+    turn. `allowed` is `false`.
+  - Otherwise it writes the input's `promptId` to the marker, and `allowed` is `true`.
+  - With no usable `sessionId` or `promptId`, a marker that can't be read, or a state folder
+    that can't be written, it keeps no marker and falls back to the tool's field: `allowed` is
+    `stopActive !== true`, and `by` is `'field'`. That is at most one send-back a turn for all
+    checks together. It is a recovery path chosen on purpose, the comment at that spot says so,
+    and the catch names `StateError` and the write error only.
+  - It calls `prune(<stateDir>/sendback, 30, now)` when it writes (O10).
+- When a hook wants to send back and `allowed` is `false`, it returns a `stand` decision whose
+  notice names the check and the rule still broken, and logs `sendback-capped`.
 - Both scripts read `stop_hook_active` today only to change the wording of their message
   (`summary-block.mjs:119`, `ask-via-tool.mjs:175`). That wording branch goes.
+- Every test passes an `env` whose `OUTERKIT_STATE_DIR` is a temp folder, the existing tests
+  included, so no test writes to the real state folder.
 - An unattended run is unchanged (criterion A4).
 
-Known limit, to say in the PR body: `stopActive` is true when either hook sent the reply back,
-so the two hooks together get one send-back per turn, not one each. That is the stricter reading
-and needs no state. Claude Code's own cap of 8 stays behind it.
+Claude Code's own cap of 8 consecutive send-backs stays behind this.
 
-- [ ] **Step 1: failing tests**, in each hook's own test file. A broken reply with `stopActive`
-      false is sent back. The same reply with `stopActive` true returns a `systemMessage` that
-      names the rule, and no send-back, for a `claude-desktop` and for a `t3-code` entrypoint
-      (M3-d). A good reply with `stopActive` true returns nothing. An unattended run behaves as
-      its existing tests say. The capped decision is in the log.
-- [ ] **Step 2:** run the two test files. Expected: the new tests FAIL.
-- [ ] **Step 3:** implement, then the rule text.
-- [ ] **Step 4:** run both suites. Expected: PASS. State the byte counts if a `description:`
+- [ ] **Step 1: a live check first.** The marker rests on one fact not yet seen: that the `Stop`
+      input carries the same `prompt_id` on the first stop and on the stop after a send-back in
+      the same turn. In a throwaway folder with a renamed plugin copy, run one headless prompt
+      whose reply the summary check sends back, with `--include-hook-events`, and compare the
+      two `prompt_id` values. Report both in the PR body. If they differ, stop and ask: the
+      marker needs another key.
+- [ ] **Step 2: failing tests.** In `sendback-cap.test.mjs`: a first call in a turn is allowed
+      and writes the marker. A second call with the same `promptId` is refused. A call with a
+      new `promptId` is allowed again. Two checks keep two files, and one check being refused
+      does not refuse the other. With no `promptId`: allowed when `stopActive` is false, refused
+      when true, and `by` is `'field'`. With a read-only state folder: the same. In each hook's
+      own test: a broken reply is sent back once, the same reply in the same turn then stands
+      with a notice that names the rule, for a `claude-desktop` and for a `t3-code` entrypoint
+      (M3-d), and the capped decision is in the log. With `stopActive` true and no marker for
+      this check, the check still sends back: another hook's send-back does not use up this
+      one's. An unattended run behaves as its existing tests say.
+- [ ] **Step 3:** run the three test files. Expected: the new tests FAIL.
+- [ ] **Step 4:** implement, then the rule text.
+- [ ] **Step 5:** run both suites. Expected: PASS. State the byte counts if a `description:`
       line changed.
-- [ ] **Step 5:** commit, push, open the PR.
+- [ ] **Step 6:** commit, push, open the PR.
 
 ### DM-4: skills and docs follow the mode
 
@@ -962,7 +1100,8 @@ Ruled in O5: 120 prompts, half held out, and a scored word match measured before
       numbers are computed.
 - [ ] **Step 2:** run. Expected: FAIL.
 - [ ] **Step 3:** write the set and the code. Choose `scoredTags` options on the `tune` split
-      only. Record in the test and in `docs/skill-router-verification.md`, for today's router
+      only, and commit them in their own commit before the commit that records any `held`
+      number. The PR body cites both commits, so the order can be checked. Record in the test and in `docs/skill-router-verification.md`, for today's router
       and for the scored one, on the `held` split: wrong-tag rate, miss rate, unwanted-note
       rate, and the tags drawn by the three known bad cases.
 - [ ] **Step 4:** run both suites. Expected: PASS.
@@ -971,7 +1110,7 @@ Ruled in O5: 120 prompts, half held out, and a scored word match measured before
 
 ### W1-2: two sizes of brief
 
-Base: `main`.
+Base: `main`. First in lane C, in Round 1.
 
 **Files:**
 - Modify: `plugins/khubaib/skills/adhd-replies/scripts/ask-evidence.mjs` and its test,
@@ -1004,8 +1143,7 @@ Base: `main`.
   <what>): write the full brief` when one of the two certain cases holds.
 - The deny text names both sizes.
 
-If H1 is merged when this task starts, the script already reads its input through `host.read`.
-If not, this task does not add that: H1 does.
+This task is merged at checkpoint 1, before H1 moves `ask-evidence.mjs` onto the host edge.
 
 - [ ] **Step 1: failing tests.** A short brief with both sections filled and a fact question
       passes. A short brief with a `file:line` reference in the brief is sent back, and so is one
@@ -1021,7 +1159,8 @@ If not, this task does not add that: H1 does.
 
 ### W1-5, W1-6, ADR-0004, D10: four docs PRs
 
-One builder, one PR each, in this order.
+One builder, one PR each, in this order: W1-5, W1-6, D10, and ADR-0004 last, after H1's first
+commit has fixed the host edge contract it records.
 
 **W1-5, one notes home per repo (ruling F2).**
 - Modify: `home/CLAUDE.md`, section "Pass context between agents through files". The bullet that
@@ -1049,8 +1188,8 @@ One builder, one PR each, in this order.
   Build and OpenCode: not supported yet, each with what its vendor pages say it could do, marked
   documentation only.
 - Modify: `README.md` (one link).
-- [ ] Add a check to `tests/run.sh`: no row reads `verified` without a date in its evidence
-      cell. Run it, open the PR.
+- [ ] Add a check to `tests/run.sh`: a row that reads `verified` has a date, a tool version,
+      and an evidence kind other than documentation only. Run it, open the PR.
 
 **ADR-0004, the architecture.**
 - Create: `docs/adr/0004-shared-hook-core.md`, `proposed`. It records D1 in his words, the three
@@ -1085,6 +1224,17 @@ brief and one question to Khubaib.
       outside the tool, what does an install change on his machine, what does an uninstall
       leave, and does it load those when T3 Code runs it (T3 Code gives each instance its own
       config folder).
+- [ ] Test the shared locations first, before any per-tool link. The reviewer read on
+      2026-12-17 that OpenCode reads skills from `~/.claude/skills` and `~/.agents/skills` and
+      falls back to `~/.claude/CLAUDE.md` when there is no global `AGENTS.md`, and that Grok
+      Build reads `~/.agents/skills/` and Claude Code plugins. Codex reading `~/.agents/skills`
+      came from a search summary and is not verified. If one set of links into
+      `~/.agents/skills` and a global `AGENTS.md` covers three of the four tools, M2b shrinks to
+      those links and their `doctor` rows. Outerkit's skills live inside a Claude plugin, not in
+      `~/.claude/skills`, so a tool's fallback to Claude's folder does not see them by itself.
+- [ ] Re-read Codex's hooks page on plugin hooks. The reviewer read that an enabled plugin can
+      bundle hooks and that plugin hooks must be reviewed and trusted before they run. Record
+      the trust step: it is part of the install route.
 - [ ] Answer once: can the source be two folders, baseline and personal, linked side by side
       into each tool (O12).
 - [ ] Try nothing in his live settings of any tool.
@@ -1122,6 +1272,9 @@ the `held` split, and the long task brief draws at most 2 tags.
   the second Claude never runs the router again (a variable guards it), it runs with
   `OUTERKIT_UNATTENDED=1`, it has a 5 second limit, and CI calls no model and runs the labelled
   set on recorded answers.
+- Whatever the outcome, this is the task that next touches the router, so it moves the
+  router's cache from Claude Code's plugin data folder (`inventory.mjs:92-96`) into the state
+  folder, and reads the old place for one release (V18).
 - ADR 0006 records the outcome. Tasks are written when G2 is ruled.
 
 ---
@@ -1139,7 +1292,7 @@ find out.
 | Fixed | No hooks in this item. Two source folders, baseline and personal, following his table in section 5 of the decision log (O12, O13). Links, no generated copies. Every target is backed up before it is replaced and removed by `setup uninstall`. A `doctor` row per target. ADR 0011 |
 | Not built here | A registry, a precedence resolver, a per-project profile, a list of routed skills outside the tracked inventory. Those are M2c's design (O12, O14) |
 | Known limit | Grok Build keeps user rules in its app, not in a file. Its row reads `unsupported` with the reason |
-| Gates | G3 (packaging). G9: `pr-pipeline` is personal and the delivery mode edits its steps |
+| Gates | G3 (packaging). G9 is asked at his review of this plan: `pr-pipeline` is personal and the delivery mode edits its steps |
 | First task | Split `home/CLAUDE.md` by his section table without changing a rule's meaning, and state the byte counts |
 | Evidence | Per tool: the link resolves (`configured`), then one thread under T3 Code in which the tool lists a skill, dated (`verified`) |
 
@@ -1150,9 +1303,9 @@ Order: Codex, then the git and CI backstop (D3), then Grok Build, then OpenCode.
 | | |
 |---|---|
 | Before any code for a tool | A contract test for that tool, written from hook inputs recorded from a real run of it and scrubbed. For Codex also the live tests the assessment lists (U2 to U5, U11), whether `session_id` survives a resume, and whether hooks run under `codex exec` |
-| Codex | A `codex` entry in `lib/host.mjs`. `PreToolUse` can deny and cannot ask, so `reply` writes a deny and reports `weakened`. Plugin hooks load only for plugins installed by hand in its desktop app: the install route is part of G3's answer. G8 decides what "ask first" becomes. ADR 0010 |
+| Codex | A `codex` entry in `lib/host.mjs`. Its hook input already uses Claude's field names (its hooks page, read by the reviewer on 2026-12-17), so the entry is mostly its `caps`. `PreToolUse` can deny and cannot ask, so `reply` writes a deny and reports `weakened`. How plugin hooks are installed and trusted is re-read in R-1 and is part of G3's answer. G8 decides what "ask first" becomes. ADR 0010 |
 | Backstop | A git hook and a CI check run the same gates on commits made by hand (D4, ADR 0007). A real finding blocks in both. A gate's own fault blocks an agent and warns him, and CI decides (O8). PR #38's `repo-init` is folded in (D11) |
-| Grok Build | It imports Claude hooks from Claude's settings files. Its prompt hook can only block, and imported stop hooks have no loop limit, so the once-per-turn rule of W1-3 is what protects there. First task: record what it really sends |
+| Grok Build | It reads Claude's hook files and plugins and sends its own camelCase field names (its hooks page, read by the reviewer on 2026-12-17), so the same command line runs under two tools: `read` throws on a shape that is not the named tool's, and a `grok` entry maps the names. Its prompt hook can only block, and imported stop hooks have no loop limit, so the cap of W1-3 is what protects there. First task: record what it really sends, and whether it has a per-turn id for the marker |
 | OpenCode | No command hooks. A small JavaScript plugin turns OpenCode's event into the host edge's plain object and runs the same Node scripts. No rule moves into that plugin. First task: which of its two plugin APIs his install uses, and whether T3 Code loads a user's OpenCode plugins at all |
 | Acceptance | Every behaviour row for the tool in `docs/support.md` has a state, a strength and a source. No row reads `verified` without a dated live result. Where the tool is weaker, the row names the fallback, and a test per weakened decision shows `weakened` in `reply`, in the log and in the table |
 
@@ -1210,7 +1363,9 @@ Live-tested by the evaluation on Claude Code 2.1.345, macOS, with a throwaway pl
 - `InstructionsLoaded` fired 0 times in a fresh run and twice in a resumed one.
 - A second headless Claude on a small model took 2.66, 2.78 and 2.69 seconds, with about 45,000
   tokens of context.
-- Both test suites pass at `main`'s head of that day: 250 and 213, 463 in all.
+- Both test suites pass at `main`'s head of that day: 250 and 213, 463 in all. The reviewer
+  ran them again and got the same counts. With `AGENT_GUARD_ALLOW_INSTALL=1` set, two safety
+  guard tests fail (open issue #55).
 
 Read in vendor documentation, not run: `--include-hook-events`, the cap of 8 consecutive stop
 send-backs, `onFailure: "block"` from 2.1.295, that a prompt-type hook cannot add context, and
@@ -1221,7 +1376,11 @@ Not checked:
 - No hook has been observed firing in a T3 Code thread. M2 is that check.
 - Whether a T3 Code Claude thread offers the Agent tool with a model option. Task 0 checks it.
 - Whether `${CLAUDE_PLUGIN_ROOT}` expands in a command's `allowed-tools` line. DM-2 checks it.
-- Whether H1 can keep every never-break script output-identical. Its fallback scope covers a no.
+- Whether H1 can keep every one of the six scripts output-identical. Its first step builds the
+  table that will show it, and a no goes to him.
+- Whether the `Stop` input keeps one `prompt_id` across a send-back in the same turn. W1-3's
+  first step checks it.
+- Whether hook processes receive `CLAUDE_CODE_SESSION_ATTENDED`. H1 records it and uses nothing.
 - Whether T3 Code loads a user's rules, skills, hooks or plugins for Codex, Grok Build and
   OpenCode. R-1 reads, M2b and M6 run.
 - The cause of any missing hook under the desktop app. Bare `node` on the app's `PATH` is a
@@ -1230,4 +1389,6 @@ Not checked:
   his Mac.
 - Sizes, durations and token costs are not estimated. The repo's pace so far was 39 merged PRs
   in 25 days.
-- This rewrite has not been reviewed by anyone who did not write it.
+- The reviewer verified nothing about T3 Code, OpenCode's plugin events or Grok Build's stop
+  hooks, and did not read the assessment report or PR #38.
+- The fixes made after the review have not been reviewed by anyone who did not write them.
