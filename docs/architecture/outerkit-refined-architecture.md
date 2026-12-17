@@ -407,5 +407,6 @@ into a date or a "never".
 
 ## 10. Open owner decisions
 
-Listed with recommendations in [owner decisions](owner-decisions.md): O2 to O11. O1 (host scope) was
-answered on 2026-12-17: all four harnesses, as top priority.
+Listed with recommendations in [owner decisions](owner-decisions.md): O3 to O11. Answered on
+2026-12-17: O1 (all four harnesses, as top priority) and O2 (foundations, then the tools, with
+the friction fixes beside them).
