@@ -157,11 +157,20 @@ the source it sees.
 
 `appendLog` is not part of the host edge. It is the log's one function (4.9).
 
+Corrected on 2026-12-17 after a fresh review of the plan: the first form of this contract
+returned only stdout and an exit code and carried one text, so it could not write what the
+scripts write today (stderr with exit 2 after an edit, a model text plus a separate user notice
+on a reply, a notice alone, three fault behaviours). It also had no transcript path, which
+`ask-via-tool.mjs` uses. The plan's task H1 fixes the final kinds from a table of every output
+the six hook scripts write today.
+
 ```
 read(tool, stdinText)      -> { tool, event, sessionId, cwd, promptId?, agentId?, model?,
-                                toolName?, toolInput?, prompt?, lastMessage?, stopActive?, raw }
-reply(tool, event, decision) -> { stdout, exitCode, weakened? }
-        decision: { kind: 'allow' | 'deny' | 'ask' | 'context' | 'sendback', text?, rule? }
+                                toolName?, toolInput?, prompt?, lastMessage?, stopActive?,
+                                transcriptPath?, raw }
+reply(tool, event, decision) -> { stdout, stderr, exitCode, weakened? }
+        decision: { kind: 'allow' | 'context' | 'deny' | 'ask' | 'feedback' | 'sendback'
+                          | 'stand' | 'fault', text?, notice?, rule? }
 caps[tool]                 -> { ask, rejectEdit, promptContext, sendBack, sendBackCap, source }
 attended(tool, env, event) -> { state: 'attended' | 'unattended' | 'unknown',
                                 source: 'outerkit_signal' | 'sdk_prefix_fallback' | 'unknown' }
@@ -171,7 +180,7 @@ attended(tool, env, event) -> { state: 'attended' | 'unattended' | 'unknown',
 |---|---|
 | Owns | Turning one tool's hook input into a plain object, and a decision into that tool's answer |
 | Must not own | Any rule. Any state. Any install step. A registry or plugin loader |
-| Smallest version | One tool, `claude`. About 80 lines. The existing scripts keep their logic and stop naming Claude Code's field names themselves |
+| Smallest version | One tool, `claude`. The six hook scripts, `react-practices.mjs` included, keep their logic and stop naming Claude Code's field names themselves. He ruled this full refactor now (2026-12-17), over a smaller edge with the log first. Each hook command names its tool with `--tool`, as the safety guard does |
 | Waits | The `codex`, `grok` and `opencode` entries, each with fixtures recorded from the real tool. OpenCode has no command hooks, so its entry is fed by a small JavaScript plugin that turns OpenCode's event into the same plain object and runs the same Node scripts. No rule moves into that plugin |
 | Simpler alternative | No host file until the second tool. Rejected: Batch 1 adds three hooks. Writing them on the edge costs nothing extra now and saves a retrofit (V2) |
 | Worth it because | Adding a tool becomes one entry and its fixtures, which is D1 in his words |
@@ -255,7 +264,12 @@ adds no task id or install id of its own: nothing needs one yet.
 Rules the store follows (V7, V18, V19):
 
 - Every file has `v: 1`. An unknown version, knob or value reads as "not set" and the mode line
-  says why and asks again. It does not stop the session. (An unparseable file is still an error.)
+  says why and asks again. It does not stop the session. An unparseable file is treated the same
+  way and kept aside under a new name (O6).
+- The send-back cap keeps one small marker per check per session, holding the turn's prompt id
+  (O4, as he clarified it on 2026-12-17).
+- `setup uninstall` removes the folder only when it holds outerkit's marker file, and never `/`
+  or the home folder.
 - Setting a mode prunes session files older than 30 days.
 - `setup uninstall` removes the folder, from the PR that creates it.
 - One home: the router's cache moves here when the router is next changed.

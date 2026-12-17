@@ -1,9 +1,11 @@
 # Outerkit: refined implementation plan
 
-Status: proposed on 2026-12-17. Not approved, not started. It does not replace the draft plan
-(`docs/plans/2026-12-17-implementation-plan.md` on `docs/implementation-plan`, draft PR #57). It
-says what to keep from it, what to change and in which order. Task-level detail (interfaces,
-test lists) stays in the draft plan and is amended there once Khubaib has ruled.
+Status: proposed on 2026-12-17. Not approved, not started. It is the record of what changed
+against the first draft plan and why. The plan to build from is
+`docs/plans/2026-12-17-implementation-plan.md` on `docs/implementation-plan` (draft PR #57),
+which was rewritten in full on his ruling and then fixed after a fresh review. Where the two
+differ, that file wins: the host edge's contract, the lane order, the cap and the state folder's
+uninstall guard were corrected there after the review.
 
 Why each change: the [verification report](../architecture/architecture-verification-report.md),
 findings V1 to V30. The target: the [refined architecture](../architecture/outerkit-refined-architecture.md).
@@ -41,7 +43,7 @@ APIs his install uses, and whether T3 Code loads a user's OpenCode plugins at al
 | `lib/host.mjs` in Batch 2 | The host edge for one tool is the second PR. New hooks are written on it | V2 |
 | "Nobody to ask" is an entrypoint that starts with `sdk` | One `attended()` function: outerkit's own signal first, the `sdk` prefix as a weaker second, otherwise `unknown`. Decided by him as O3 | V3 |
 | Task 0.2, the session id check, gates everything | Done by this review on Claude Code 2.1.345. Kept as a fixture, not a gate | V4 |
-| Send-back cap with a counter file per hook | The stateless form, as he ruled in O4 | V5 |
+| Send-back cap with a counter file per hook | One per check per turn, a marker and no counter, as he ruled in O4 | V5 |
 | Router: labelled set, then a model call | Labelled set, then a scored word match measured on it, then gate G2 with three sets of numbers | V6, V20 |
 | Store files with no version, an unreadable file stops the session | `v: 1`, an older file reads as "not set", old files pruned | V7 |
 | T3 Code: "note any send-back seen" | A T3 Code baseline read from the log, as its own milestone | V1, V12 |
@@ -184,7 +186,7 @@ Work items, as in the draft plan, with these changes:
 | DM-1 | None |
 | DM-2 | `tiers.json` holds only the provider that is read. The command's pre-approved shell pattern names the one script by its full path. Every mode change is logged |
 | DM-3 | Written on `host.read` and `host.reply`. Row 4 uses `attended()`, and `unknown` is asked like an attended session (O3a). An older or unknown store file gives the "not set" row with the reason (O6). The live check sets outerkit's variable for the headless row and uses `--include-hook-events`. The PR states the mode line's byte count. When the question is asked follows O7 |
-| W1-3 | As ruled in O4, 2026-12-17: no state file. A hook sends back once per turn and, when `stop_hook_active` is true, lets the reply stand with a `systemMessage` that names the rule still broken |
+| W1-3 | As ruled in O4 and clarified on 2026-12-17: one send-back per check per turn. `stop_hook_active` is true after any stop hook, so each check keeps a small marker holding the turn's prompt id. A second send-back by the same check lets the reply stand with a notice that names the rule still broken |
 | DM-4 | None. The PR body says what step 1 cannot enforce: that the owner and not the agent set the mode, and that a mode was followed |
 
 Acceptance, added to the draft plan's own:
@@ -299,7 +301,7 @@ A row in `docs/support.md` says which of these stands behind it.
 | O12 | The personal layer: two source folders in M2b, no more | Answered 2026-12-17 |
 | O14 | A list outside the tracked inventory: designed in M2c | Answered 2026-12-17 |
 | O5 | Router: scored match first, 120 prompts, half held out | Answered 2026-12-17 |
-| O4 | The cap: once per hook per turn, no state file | Answered 2026-12-17 |
+| O4 | The cap: one per check per turn, a small marker per turn | Answered 2026-12-17, clarified the same day |
 | O6 | An old store file: read as not set, ask again | Answered 2026-12-17 |
 | O7 | The mode is asked before the first change | Answered 2026-12-17 |
 | G2, G3 | Router route, packaging | M4 |
