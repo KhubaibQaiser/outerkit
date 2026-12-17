@@ -132,6 +132,6 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | `backend-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
 | `postgres-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
 | `fe-quality-bar` | Baseline | "Baseline (Recommended)" |
-| `react-practices` and its gate | not yet asked | |
+| `react-practices` and its gate | Personal | "Personal (Recommended)" |
 | `adhd-replies` and its three hooks | not yet asked | |
 | `home/CLAUDE.md` working agreement | not yet asked | |
