@@ -124,7 +124,7 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | Part | His marking | His words |
 |---|---|---|
 | Safety guard (`agent-guard`) | Baseline | "Baseline (Recommended)" |
-| `pr-pipeline` | not yet asked | |
+| `pr-pipeline` | Personal | "Personal" |
 | `skill-router` | not yet asked | |
 | `ship-readiness-audit` | not yet asked | |
 | `learn` | not yet asked | |
