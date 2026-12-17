@@ -291,7 +291,7 @@ A row in `docs/support.md` says which of these stands behind it.
 | O3 | Attended detection | Answered 2026-12-17 |
 | O3a | Behaviour when unknown: act as attended | Answered 2026-12-17 |
 | O15 | Product direction: record now, build after the base | Answered 2026-12-17 |
-| O10 | Retention | Before L1 |
+| O10 | Retention: log 5 MB with one old file, session files 30 days | Answered 2026-12-17 |
 | O13 | Baseline or personal, marked part by part | Answered 2026-12-17 |
 | O12, O14 | User-level preferences and personal skills | With the product goal |
 | O5 | Router: scored match first, 120 prompts, half held out | Answered 2026-12-17 |
