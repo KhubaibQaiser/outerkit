@@ -127,7 +127,7 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | `pr-pipeline` | Personal | "Personal" |
 | `skill-router` | Baseline | "Baseline (Recommended)" |
 | `ship-readiness-audit` | Baseline | "Baseline (Recommended)" |
-| `learn` | not yet asked | |
+| `learn` | Baseline | "Baseline (Recommended)" |
 | `design-doc` | not yet asked | |
 | `backend-quality-bar` and its gate | not yet asked | |
 | `postgres-quality-bar` and its gate | not yet asked | |
