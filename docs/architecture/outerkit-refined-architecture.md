@@ -127,7 +127,33 @@ The contract from the assessment was `parse(tool, stdin)`, `format(tool, decisio
 |---|---|
 | `reply` returns what it weakened, not only the output | In Codex "ask" becomes "deny" (V11). Without this the weakening is silent, against R4 |
 | A small `caps` table sits beside it, as data | `reply` reads it to weaken, and `docs/support.md` and `setup doctor` read it to report. One source, so the docs can't claim what the code doesn't do |
-| `attended(env, event)` joins it | "Nobody to ask" is a fact about the host and is decided in two scripts today from an undocumented variable (V3) |
+| `attended(tool, env, event)` joins it | "Nobody to ask" is a fact about the host and is decided in two scripts today from an undocumented variable (V3) |
+
+Attended detection, as Khubaib decided it (O3, 2026-12-17):
+
+| Step | Rule |
+|---|---|
+| 1. Outerkit's signal | One environment variable, named in `lib/host.mjs` and nowhere else. When it is set, it decides, in every tool. Source: `outerkit_signal` |
+| 2. The host's own hint | Only in the `claude` entry: an entrypoint that starts with `sdk` reads as unattended. Source: `sdk_prefix_fallback`. Other tools have no such hint and skip this step |
+| 3. Neither | `unknown`. Never assumed attended. What a hook then does is decision O3a |
+
+Who sets the signal: only outerkit's own launchers, and only to "unattended": `doctor --live`,
+the release workflow, the router's second Claude, the review runner. A child process inherits it,
+which is right for an unattended parent. Outerkit never sets an "attended" value: a headless
+child would inherit it and be wrong. This is this review's reading of O3 and is his to correct.
+
+| Case | State | Source |
+|---|---|---|
+| Started by an outerkit launcher, and anything it starts | unattended | `outerkit_signal` |
+| Headless Claude from a clean shell or CI | unattended | `sdk_prefix_fallback` |
+| Desktop app, terminal, T3 Code thread | unknown | `unknown` |
+| A headless child that an agent starts itself inside such a session | unknown, because it inherits the parent's entrypoint (live-tested) | `unknown` |
+| Codex, Grok Build, OpenCode, without the signal | unknown | `unknown` |
+| A resumed session | Decided again from the environment of the process that resumes it. The state is never stored |  |
+
+No more state is needed: no stored flag, no per-session record, no detection framework. The
+value and its source go into each log line whose decision used them, and `setup doctor` prints
+the source it sees.
 
 `appendLog` is not part of the host edge. It is the log's one function (4.9).
 
@@ -137,7 +163,8 @@ read(tool, stdinText)      -> { tool, event, sessionId, cwd, promptId?, agentId?
 reply(tool, event, decision) -> { stdout, exitCode, weakened? }
         decision: { kind: 'allow' | 'deny' | 'ask' | 'context' | 'sendback', text?, rule? }
 caps[tool]                 -> { ask, rejectEdit, promptContext, sendBack, sendBackCap, source }
-attended(env, event)       -> true | false
+attended(tool, env, event) -> { state: 'attended' | 'unattended' | 'unknown',
+                                source: 'outerkit_signal' | 'sdk_prefix_fallback' | 'unknown' }
 ```
 
 | | |
@@ -271,7 +298,8 @@ Until step 2 nothing checks that list, and the support table says so.
 | Worth it because | It answers "is it really on, here" for every tool, T3 Code included, with no model call and no tokens |
 
 Fields: `ts`, `tool`, `event`, `hook`, `decision`, `rule`, `sessionId`, `promptId`, `agentId`,
-`model` when the input has it, `outerkitVersion`. Rotation by size, at 5 MB, one old file kept.
+`model` when the input has it, `attended` and `attendedSource` where the decision used them,
+`outerkitVersion`. Rotation by size, at 5 MB, one old file kept.
 A failed write prints one line and never changes a guard's answer. The file is evidence for
 debugging and not an audit record: any process running as him can write to it.
 
@@ -328,6 +356,54 @@ Compatibility: macOS fully, Linux except the managed install, Windows a stated n
 built-ins. Each hook finds Node the way the safety guard already does, so a desktop app with a
 short `PATH` does not silently lose every hook (V12). Counts in tests are derived, not typed
 (V22).
+
+### 4.12 User-level preferences and personal skills (proposal, evaluated, not approved)
+
+Khubaib asked on 2026-12-17 whether outerkit should separate its baseline from a user's own
+preferences and skills, a project's, a team's and third-party ones. Verdict: the need is real for
+a second user and mostly met already for the first. No new subsystem is justified now.
+
+What exists today:
+
+| Layer | Already there | Evidence |
+|---|---|---|
+| User | Outerkit installs at user level, not per repo, so his rules and skills are present in every repo in Claude Code with no step per repo | `setup` links `home/CLAUDE.md` and enables the plugin in user settings |
+| User, private | A skill in his own user skills folder is found by the router when it is listed | `inventory.mjs:249-252` |
+| Project | Each tool reads a project's own rules file and skills. The design already says a stricter project rule wins | Delivery mode design, "Held in every mode" |
+| Team | Managed settings, on macOS | `setup managed-install`, ADR 0001 |
+| Third party | A trusted list with a vet, tags, and selective loading by the router | `skill-inventory.json` (17 of its 26 skills are not outerkit's), `skill-add` |
+| Selective loading | Descriptions are always on, bodies load on demand, the router names at most five | `route.mjs:12` |
+
+What is missing:
+
+| Gap | Kind | Where it lands |
+|---|---|---|
+| The user layer reaches only Claude Code | Implementation | The plan's M2b, already planned: one source, linked into each tool |
+| Grok Build keeps user rules in its app, not in a file | The tool's limit | Reported as `unsupported` in the support table |
+| Baseline and personal content are one plugin, named after its owner. One personal engineering rule (`react-practices`) is also a commit gate in every repo | Architectural, and only once a second person installs it | O13 now as a table, the split itself with the product goal |
+| A routed skill must be in the tracked inventory, which changes only by a PR | Implementation | O14, later |
+| No record of whether a personal skill loaded | Implementation | The `Skill` tool hook of M5 |
+
+Recommended shape, all of it conventions on what exists:
+
+- One format: the Agent Skills folder. One personal source folder per user, outside any repo,
+  linked by `setup` into each tool's user-level place. No copies, no second config system.
+- Three kinds, told apart by how they load and not by a new metadata scheme. Preferences are a
+  few always-on lines in the user rules file. Skills load on demand. Enforcement is code in a
+  guard, and only what he marks baseline is one.
+- Precedence, stated and not computed: guards and gates first, since text cannot switch code off.
+  Then the project's rules, then the team's, then the user's, then third-party skills, then tool
+  defaults. Tools join rule texts and resolve nothing, so below the first line this order is
+  advice to the model, and the docs must say so.
+- Privacy: the personal folder is outside every repo, so nothing is committed by accident.
+  Carrying it between machines is the user's own repo or sync.
+
+What can be shown, per layer: the link resolves (configured), the tool lists the skill (a live
+check), the skill was loaded (the `Skill` hook in the log). That a model followed a preference
+cannot be shown, except where a guard checks the same thing.
+
+Not recommended: a registry, import and export commands, a precedence resolver, or a
+personalization store. Each tool already owns enable and disable for its own skills.
 
 ## 5. Switching, per event
 

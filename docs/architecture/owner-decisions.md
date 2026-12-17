@@ -79,7 +79,7 @@ decision.
 
 | # | Decision | Recommendation | Alternatives | Why it matters | Asked |
 |---|---|---|---|---|---|
-| O3 | How "nobody to ask" is decided | One function. Outerkit's own launchers set an explicit variable. The `sdk` prefix stays as a second signal | Keep the prefix alone | The variable is undocumented and a headless child inherits its parent's value (live-tested) | not yet |
+| O3a | What a hook does when the attended state is `unknown`. Under O3 that is every ordinary interactive session, because a non-`sdk` entrypoint is not proof that somebody is there | Act as attended, as today, and report the source as `unknown` | Act as unattended. Or add a signal for attended sessions, which a headless child would inherit | It decides whether the reply rules and the mode question still run in his daily sessions | next |
 | O4 | The cap on reply send-backs | One per hook per turn, no state file | Three per turn with a counter file (the draft plan). Or none: rely on Claude Code's own cap of 8 | Claude Code already stops at 8, so the counter guards tools that are not in the first build | not yet |
 | O5 | The router's path to gate G2 | Measure a scored word match on the labelled set first, and grow the set to 120 with a held-out half | Go straight to the model route with 60 prompts | A model call per prompt measured 2.7 s and about 45,000 tokens | not yet |
 | O6 | What an old or unknown store file does | Read as "not set", say why, ask again | Stop the session until he fixes it (the draft plan) | Knob values are starting values and will change | not yet |
@@ -88,10 +88,14 @@ decision.
 | O9 | Evidence for `verified`, and two added columns | A dated live result only. Add "strength" and "last seen firing" | The four states alone | "Works, but weaker here" has no place in four states | not yet |
 | O10 | Retention | Log: 5 MB, one old file kept. Session files: 30 days | Other sizes. No pruning | Nothing deletes these files today | not yet |
 | O11 | Supported systems and minimum versions | macOS and Linux. Claude Code 2.1.345, the version this review tested on. Other tools "not supported yet" | A lower floor of 2.1.295, where `onFailure` starts | A floor nobody tested is a guess | not yet |
+| O12 | User-level preferences and personal skills: act now, or keep with the product goal he ruled "After it works for me" | No new machinery now. The user-level layer already exists in Claude Code. Linking it into the other three tools is the plan's M2b | Build a separate personal layer now | Today outerkit and his personal layer are one thing. Splitting them matters when a second person installs it | not yet |
+| O13 | Which existing parts are baseline and which are his own. The open case is a personal engineering rule that is also a commit gate, such as `react-practices` | A table in the docs now, no code. Each skill and guard marked baseline or personal by him | Leave unmarked until teammates exist | A later split is mechanical only if the line is drawn while he remembers why each rule exists | not yet |
+| O14 | Personal skills the router should name without a PR to outerkit | Later: one optional user-local list read beside the tracked inventory | Keep every routed skill in the tracked inventory | The inventory changes only through a PR today, which fits one owner and not a teammate's private skills | not yet |
 
-O1 and O2 were answered on 2026-12-17 and are in the history below. O2 refines his earlier
+O1, O2 and O3 were answered on 2026-12-17 and are in the history below. O3 goes one step past
+this review's recommendation: it adds the state `unknown`. What a hook does in that state is O3a. O2 refines his earlier
 "Friction first" ruling (assessment 23.6, F1): the friction fixes keep their place in time and
-share it with the tool work. The next question is O3.
+share it with the tool work.
 
 On O1: This review's reading of "all of the
 listed", which is his to correct: Claude Code, Codex, OpenCode and Cursor (now Grok Build), each also
@@ -106,3 +110,4 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 |---|---|---|---|---|
 | 2026-12-17 | O1 | Which tools are in the first integrations. Asked because the brief's "Option B" (Claude Code, Codex, OpenCode, T3 Code) has no record, and D2 skipped OpenCode. Options offered: keep D2, D2 plus OpenCode, the brief's Option B | "All of the listed and its the top priority to support them as early as possible because the immediate use is t3 code which is an orchestrator snd uses these tools under the hood so support for all the listed is top priority" | T3 Code is his immediate place of work, and it runs these tools underneath |
 | 2026-12-17 | O2 | The order of work, since O1 and the earlier "Friction first" ruling pull against each other. Options offered: foundations then tools with friction beside, tools strictly first, friction first as ruled | "Foundations, tools, friction beside (Recommended)" | None given. The recommendation's reason: the host file and the log are what every tool needs first, and the friction fixes touch different files |
+| 2026-12-17 | O3 | How "nobody to ask" is detected. Stated by him in his follow-up review, not through the question tool | "Explicit OuterKit signal plus SDK-prefix fallback." The explicit signal wins. The `sdk` prefix is a weaker second signal. With neither, the state stays unknown "rather than silently assuming the session is attended". The contract stays provider-agnostic, with the host's own detail in its adapter | "OuterKit should have deterministic session information for sessions it launches while retaining compatibility with sessions started through other entry points. It should not depend exclusively on undocumented or inherited host environment variables." |

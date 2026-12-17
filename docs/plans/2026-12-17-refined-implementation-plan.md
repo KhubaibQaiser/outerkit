@@ -19,7 +19,7 @@ tools, friction beside (Recommended)".
 | Change | Detail |
 |---|---|
 | M2 widens | The T3 Code baseline covers every harness he runs there, not only Claude threads: does the tool load a user's rules text, skills and hooks when T3 Code drives it |
-| A new step M2b, rules text and skills in all four | The draft plan's W1-4, widened to OpenCode and moved up. It is links and a doctor row per target, no hooks. Still behind gate G3 (packaging) |
+| A new step M2b, rules text and skills in all four | The draft plan's W1-4, widened to OpenCode and moved up. It is links and a doctor row per target, no hooks. Still behind gate G3 (packaging). It is also where a user's own skills reach the other three tools, so it links from one source folder and copies nothing (architecture 4.12) |
 | M6 moves up to follow M2b | Hooks tool by tool: Codex, then Grok Build, then OpenCode. The git and CI backstop follows Codex, as he ruled in D3 |
 
 The order he ruled: M1 (foundations), M2 (baseline), M2b (text in all four), M6 (hooks per tool),
@@ -36,7 +36,7 @@ APIs his install uses, and whether T3 Code loads a user's OpenCode plugins at al
 |---|---|---|
 | Decision log in Batch 2, item 8 | A minimal log is the third PR | V1 |
 | `lib/host.mjs` in Batch 2 | The host edge for one tool is the second PR. New hooks are written on it | V2 |
-| "Nobody to ask" is an entrypoint that starts with `sdk` | One `attended()` function, an explicit variable set by outerkit's own launchers | V3 |
+| "Nobody to ask" is an entrypoint that starts with `sdk` | One `attended()` function: outerkit's own signal first, the `sdk` prefix as a weaker second, otherwise `unknown`. Decided by him as O3 | V3 |
 | Task 0.2, the session id check, gates everything | Done by this review on Claude Code 2.1.345. Kept as a fixture, not a gate | V4 |
 | Send-back cap with a counter file per hook | The stateless form, unless he prefers three (O4) | V5 |
 | Router: labelled set, then a model call | Labelled set, then a scored word match measured on it, then gate G2 with three sets of numbers | V6, V20 |
@@ -112,7 +112,7 @@ Acceptance:
 | M1-a | Nothing that must never break broke | All 463 existing tests pass unchanged on Linux and macOS, plus the new ones |
 | M1-b | The edge has a contract test | For `claude`: every field `read` returns and every decision kind `reply` writes, against one hook input per event recorded from a real run |
 | M1-c | No script outside `lib/host.mjs` reads `CLAUDE_CODE_ENTRYPOINT` | A test greps for it |
-| M1-d | A headless child of a session is seen as unattended | `attended()` is false when outerkit's variable is set, whatever the entrypoint says |
+| M1-d | Attended detection follows O3 | Fixtures: the signal set gives unattended with source `outerkit_signal`, whatever the entrypoint. An `sdk` entrypoint alone gives unattended with `sdk_prefix_fallback`. A desktop or `t3-code` entrypoint alone gives `unknown`. The source is in the log line and in `setup doctor` |
 | M1-e | The log holds no content | After a run with a known prompt and command, a test finds neither string in the file |
 | M1-f | A failed log write changes no answer | A read-only log folder: the guard's decision is the same and one line goes to stderr |
 | M1-g | Uninstall is clean | The shell suite: after `setup uninstall` the state folder is gone |
@@ -122,7 +122,7 @@ Acceptance:
 |---|---|
 | Tests and evidence | Fixtures on every PR. One headless run with `--include-hook-events`, reported in the PR body |
 | Risks and fallback | The refactor of H1 touches a never-break script. Fallback: H1 covers only the new hooks, and the existing scripts move one per PR later |
-| Owner decisions | O3 (how "attended" is decided), O10 (log and state retention) |
+| Owner decisions | O3a (what a hook does when the state is unknown), O10 (log and state retention). O3 is decided |
 | Deferred | The hook on the `Skill` tool, a time per step, `doctor --live` |
 
 ### M1, parallel lane: friction fixes that need no foundation
@@ -165,7 +165,7 @@ Work items, as in the draft plan, with these changes:
 |---|---|
 | DM-1 | None |
 | DM-2 | `tiers.json` holds only the provider that is read. The command's pre-approved shell pattern names the one script by its full path. Every mode change is logged |
-| DM-3 | Written on `host.read` and `host.reply`. Row 4 uses `attended()`. An older or unknown store file gives the "not set" row with the reason (O6). The live check sets outerkit's variable for the headless row and uses `--include-hook-events`. The PR states the mode line's byte count. When the question is asked follows O7 |
+| DM-3 | Written on `host.read` and `host.reply`. Row 4 uses `attended()`, and the row for `unknown` follows O3a. An older or unknown store file gives the "not set" row with the reason (O6). The live check sets outerkit's variable for the headless row and uses `--include-hook-events`. The PR states the mode line's byte count. When the question is asked follows O7 |
 | W1-3 | Per O4. Recommended: no state file. A hook sends back once per turn and, when `stop_hook_active` is true, lets the reply stand with a `systemMessage` that names the rule still broken |
 | DM-4 | None. The PR body says what step 1 cannot enforce: that the owner and not the agent set the mode, and that a mode was followed |
 
@@ -273,7 +273,9 @@ A row in `docs/support.md` says which of these stands behind it.
 |---|---|---|
 | O1 | Host scope | Answered 2026-12-17 |
 | O2 | The order | Answered 2026-12-17 |
-| O3, O10 | Attended check, retention | Before H1 and L1 |
+| O3 | Attended detection | Answered 2026-12-17 |
+| O3a, O10 | Behaviour when unknown, retention | Before H1 and L1 |
+| O12, O13, O14 | User-level preferences and personal skills | O13 before M2b. O12 and O14 with the product goal |
 | O5 | Router set size and the scored candidate | Before W1-1a |
 | O4, O6, O7 | The cap, an old store file, when the mode is asked | Before M3 |
 | G2, G3 | Router route, packaging | M4 |
