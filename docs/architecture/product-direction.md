@@ -50,6 +50,9 @@ every tool) comes first because each step of the flow needs it.
 
 ## Open before design
 
+Ruled 2026-12-17, "At the M2c design interview (Recommended)": these four, and gate G7, are asked
+at M2c's design interview, one at a time, with what the built base shows.
+
 - How a project's confirmed profile is stored, and who may change it.
 - Whether the flow is enforced by code or advised by text, per step.
 - What a score means and how it is checked, so that it is evidence and not a model's opinion.
