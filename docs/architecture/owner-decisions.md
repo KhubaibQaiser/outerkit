@@ -119,6 +119,7 @@ G6 (each ADR), G7 (project structure interviews), G8 ("ask first" in Codex).
 | 2026-12-17 | Plan review | Whether the rewritten plan gets a fresh review. Options offered: one Sonnet reviewer, none, one Opus reviewer | "one opus reviewer with mandate to go all in. be brutal and honest and no hallucination keeping feedback grounded and logical and feel free to challenge direction or suggestion if it has better alternative (quote the alternates with citation from the sources) from modern (as ai world is ever changing) well agreed upon standards and articles/github/official sources etc." | In his answer |
 | 2026-12-17 | H1 scope | How the plan handles the host edge, after the review found its contract could not write today's output and that it missed one hook script. Options offered: the log first and a small edge, or the full refactor now with the contract corrected | "Full refactor now, corrected" | None given. It went against this review's recommendation |
 | 2026-12-17 | O4, reading | The review found that the tool's field cannot tell the two reply checks apart, so "once per hook per turn" as built was one per turn for all. Asked again with examples. Options offered: one per check with a small marker per turn, or one in total with no file | "One per check (Recommended)" | None given. This supersedes "no state file" in O4's first answer |
+| 2026-12-17 | G9 | `pr-pipeline` is personal (O13) and the delivery mode, which is baseline, changes sections 2 to 5 of it. Options offered: split it, leave it personal, move it all to baseline, write a new generic baseline workflow | "Split it (Recommended)" | None given. The baseline skill keeps sections 2 to 5 (scope, test first, open the PR, independent review) with the mode's knobs. Sections 1, 6 and 7 (branch, merge, clean up) and his wording go to the personal file. No rule changes meaning. Done in M2b; DM-4 edits the file where it is today |
 
 ## 5. Baseline or personal (O13)
 
@@ -157,7 +158,7 @@ The working agreement, by section. Proposed by this review at his request and ac
 | Pass context between agents through files | Baseline | |
 | Errors: fail fast, never swallow | Baseline | |
 
-Open point from these markings, for the M2b and delivery mode designs: `pr-pipeline` is personal,
-and the delivery mode design changes sections 2 to 5 of that skill per mode. A baseline user then
-has modes with no PR workflow underneath, unless a baseline one is written. Not decided.
+Ruled 2026-12-17 (G9, "Split it (Recommended)"): `pr-pipeline` is split in M2b. The baseline skill
+keeps sections 2 to 5, which the delivery mode's knobs govern. Sections 1, 6 and 7 and his own
+wording go to the personal file. The row above reads "Personal" for that personal part.
 
