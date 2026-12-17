@@ -130,7 +130,7 @@ his own preference, opt-in for anyone else. Docs only: no gate or skill changes 
 | `learn` | Baseline | "Baseline (Recommended)" |
 | `design-doc` | Baseline | "Baseline (Recommended)" |
 | `backend-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
-| `postgres-quality-bar` and its gate | not yet asked | |
+| `postgres-quality-bar` and its gate | Baseline | "Baseline (Recommended)" |
 | `fe-quality-bar` | not yet asked | |
 | `react-practices` and its gate | not yet asked | |
 | `adhd-replies` and its three hooks | not yet asked | |
