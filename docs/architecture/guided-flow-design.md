@@ -5,7 +5,7 @@ Only he accepts it. Nothing here is built, and by his ruling of 2026-12-19 ("Not
 new design is reviewed") no build starts until this document and its roadmap are reviewed and he
 confirms them.
 
-**Conflicts to settle:** section 11. One is settled; the others are for him.
+**Conflicts to settle:** section 12. One is settled; the others are for him.
 
 **Version 2 replaces** the design of 2026-12-18 in this file. It adds what he described on
 2026-12-19: the setup topics, the workflow for each feature with its roles and model levels,
@@ -103,9 +103,13 @@ corrected it:
 
 - Every cell is configurable per project, in `.outerkit/config.json` and through the dashboard.
   "Agents at once" is a setting like the rest.
+- Each role also has a provider setting: a named provider, or "other than the builder's". The
+  code reviewer's preset is "other than the builder's" where the table says so. So "if the
+  builder ... is from Anthropic, the reviewer would be OpenAI or Gemini or any other provider"
+  is a setting, not code.
 - The delivery mode design's other knobs (plan size, tests, reviews per PR, UI evidence, docs,
   briefs, findings, local checks, decisions) stay, and its eight rules "held in every mode" stay,
-  except where section 11 names a conflict.
+  except where section 12 names a conflict.
 - "Per mode only" (answer 7): a role's level comes from the mode, never from a single task.
 
 ## 4. Project setup
@@ -149,8 +153,17 @@ asking you". A graph tool is used only when he names one for the project. Then h
 point, with the suggestion pre-selected, and is asked about every gap. He also named log files as
 something to review; they are read in step two when the repo holds any (**Call**).
 
-**From profile to skills and guardrails** (W9). One list, proposed with reasons, written on his
-yes. A later change to the profile brings the affected lines back.
+**From profile to skills, guardrails and workflow** (W9). One list, proposed with reasons,
+written on his yes: the skills, the guardrails, and the workflow settings for this project (the
+default mode, the roles table, agents at once), which go to `config.json`. A later change to the
+profile brings the affected lines back. This is "the suggestions and installing the skills and
+setting up the right workflow" of his direction: his yes records each choice, and a skill that is
+not yet on the machine is installed through `/khubaib:skill-add`, which vets it first.
+
+**Skills that apply everywhere.** His example is brainstorming: skills that are "general
+engineering principles" and apply "irrespective of what kind of project". The baseline layer
+marks such skills as `always`. They are in force in every project whatever its profile says, and
+a project's list adds to them. A layer can still switch one off, as with any skill.
 
 **Suggestions beyond what he has** (answer 11). A second list found by search, marked not vetted.
 Choosing one starts `/khubaib:skill-add`, which vets it first. A suggestion installs nothing by
@@ -206,8 +219,8 @@ Whether a diagram fits is a judgement, so the rest is a rule for the planner, no
 
 **Dependencies** (his words): for a new dependency, "not just one option, but present 2-3 options
 ... explain the trade-offs, let the user decide". **Call:** the gate stops a change to a
-dependency file unless the work's plan folder holds a decision note for that dependency with at
-least two options and his choice.
+dependency file unless the work's plan folder holds a decision note for that dependency with two
+or three options, the trade-offs of each, and his choice.
 
 **The plan folder** (W4, "A plan folder in the repo"):
 
@@ -241,7 +254,7 @@ reading, or not checked and needing him. No model-judged number.
 waits for CI to be green, he is notified that it is up for review, he signals, and the agent
 merges or fixes. **Call:** the template lives in the baseline layer and can be overridden in the
 personal and project layers; it changes through lessons (section 8). How he is notified is not
-decided (section 12).
+decided (section 13).
 
 **Small work** (answers 5b and 5c). It starts strictest: no short path. A stop at a stage can be
 allowed by him for that piece of work, and each allowance is logged with its kind (facts a script
@@ -300,7 +313,8 @@ copy is future work.
 ## 9. Dashboard, evals and the log
 
 **Dashboard** ("Local server, page saves directly", W6). `setup dashboard` starts a process on
-localhost. The page shows: the profile and the project's skills; each piece of work with its
+localhost. The page shows: the profile and the tools the project uses (skills, plugins, MCP servers,
+providers); each piece of work with its
 stage and chunks; the modes and the roles table with the model each level maps to; guardrails by
 layer; learned bypass rules and their use; lessons; when each guardrail last fired per provider;
 the last eval run. Changing a control writes `.outerkit/config.json` at once.
@@ -320,7 +334,54 @@ paths. It gains decision values for: a stage refused, an allowance, a learned pa
 guardrail, a role started with its level and provider. That last one is what lets an eval check
 "in `poc` the designer got a low model".
 
-## 10. Roadmap, proposed
+## 10. Coverage of the intended direction
+
+`intended-direction.md` holds his description of 2026-12-19, word for word. He instructed that
+the plan must match it. Each point of it (R1 to R35, as numbered in `product-direction.md`) is
+set here against this design. "Yes" means designed here, not built.
+
+| # | His point | Met by this design | Where |
+|---|---|---|---|
+| R1 | New repo: aggressive interview on intent, problem, product, direction | Yes | Section 4, topics 1 and 2 |
+| R2 | Short-term against long-term scope | Yes | Topic 3 |
+| R3 | Tech stack, front end and back end; is there a backend and its shape | Yes | Topics 5 and 6 |
+| R4 | Monorepo or single repo | Yes, asked. How one `.outerkit/` serves several packages is open | Topic 4; section 13 |
+| R5 | The CI/CD pipeline | Yes | Topic 8 |
+| R6 | The answers decide the skills and hooks | Yes | Section 4, "From profile to skills, guardrails and workflow" |
+| R7 | Existing repo: tech stack, log files, documents, major flows | Yes | Section 4, "Existing repo" |
+| R8 | Do not assume; explain, get corrections, interview again | Yes | Section 4 |
+| R9 | Only then: suggestions, installing the skills, setting up the workflow | Yes | Section 4; installing goes through `skill-add` |
+| R10 | Skills that apply to every project | Yes | Section 4, "Skills that apply everywhere" |
+| R11 | Brainstorm, gather context, align | Yes | Section 5, stage Align |
+| R12 | New dependency: 2-3 options, trade-offs, he decides | Yes | Section 5, "Dependencies" |
+| R13 | The plan: brief, problem, scope, functional and non-functional requirements, acceptance criteria | Yes | Section 5, "The plan's shape" |
+| R14 | Diagrams, "aggressively where they fit" | Partly | A rule for the planner. The gate checks only that a diagram exists |
+| R15 | He reviews the plan | Yes | Stage Plan's exit |
+| R16 | An agent makes small tickets, in a plan folder or an external tool | Yes, in the repo. Linear is later | Section 5, "The plan folder" |
+| R17 | Builder hands chunks to mid-level sub-agents; no hard-coded model | Yes | Sections 3 and 6 |
+| R18 | Acceptance criteria per task; try again until met | Yes | Section 5, "The per-task loop" |
+| R19 | A reviewer from another provider, configurable | Yes | Section 3, provider setting per role |
+| R20 | Review depth by mode | Yes | Section 3; the delivery mode's review knobs |
+| R21 | A PR template that evolves | Yes | Section 5, "The PR"; it changes through lessons |
+| R22 | Wait for green CI, then tell him | Partly | The wait is designed. How he is told is not decided |
+| R23 | He signals; the agent merges or fixes | Yes | Stage PR |
+| R24 | Several agents at once, set per mode | Yes | Section 3, "Agents at once" |
+| R25 | Planner and designer on a frontier model, any provider, configurable, by mode | Yes | Section 3 |
+| R26 | Mocks by a low-end model in a light mode | Yes | Section 3: designer is `low` in `poc` and `yolo` |
+| R27 | `sprint` renamed YOLO | Yes | Section 3 |
+| R28 | A dashboard inside the project with its overall state | Yes | Section 9 |
+| R29 | It shows the modes, the tools, and the model per step per mode | Yes | Section 9 |
+| R30 | The named steps, with task creation and PR handling | Yes | Sections 3 and 5 |
+| R31 | Memory and self-learning, so a mistake is not repeated | Yes, in the layers by his answer W5. A Notion copy is later | Section 8 |
+| R32 | Enforcement of workflows, modes and precedence | Partly | Workflows: the stage gate. Precedence: the layer order. Modes: the role a mode starts is enforced by the coordinator; which of the mode's other knobs are enforced is not yet written |
+| R33 | Evals of the flows | Yes | Section 9 |
+| R34 | Telemetry and events | Yes | Section 9, "The log" |
+| R35 | Visibility in outerkit or its CI | Yes | Section 9; CI runs the tests that need no model |
+
+Count: 32 met, 3 partly (R14, R22, R32), 0 not met. The three partly points are listed in
+section 13 as not decided.
+
+## 11. Roadmap, proposed
 
 By his ruling nothing is built until this is reviewed and confirmed. Each stage then gets its own
 implementation plan with acceptance criteria, which he approves before it is built.
@@ -340,7 +401,7 @@ implementation plan with acceptance criteria, which he approves before it is bui
 **Call.** The order of stages 2 to 6 is the writer's proposal. Stage 4 is where the product first
 does what he described; everything before it is what stage 4 stands on.
 
-## 11. Conflicts between rulings, to be settled by him
+## 12. Conflicts between rulings, to be settled by him
 
 Stated so that a reviewer or builder does not have to rediscover them.
 
@@ -359,7 +420,7 @@ Stated so that a reviewer or builder does not have to rediscover them.
    replaced by section 2.
 6. **D3 and the order in O2** are replaced by the roadmap's stages 0 to 2.
 
-## 12. Not decided, and not known
+## 13. Not decided, and not known
 
 - How he is notified that a PR is ready for review.
 - `t3 workflow`, how many threads run well at once, and how the coordinator handles a thread
@@ -370,10 +431,12 @@ Stated so that a reviewer or builder does not have to rediscover them.
 - Monorepos: how one `.outerkit/` serves several packages.
 - The facts that make a "kind" of change, and the number 3, are a first proposal.
 - Codex and OpenCode under T3 Code.
-- The mode's other knobs against the new stages: which knob sets which stage's depth is to be
-  written in stage 2's plan.
+- The mode's other knobs against the new stages: which knob sets which stage's depth, and which
+  knobs are enforced and not only advised (R32), is to be written in stage 2's plan.
+- Diagrams (R14): the gate checks that a plan holds a diagram, not that each fitting kind is
+  there.
 
-## 13. Risks he accepted
+## 14. Risks he accepted
 
 - A cloned repository's `.outerkit/` can switch off any guardrail that is not on the held list,
   with no trust step. The session's first line is the only notice.
