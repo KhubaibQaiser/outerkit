@@ -73,6 +73,67 @@ order asked. A design doc as `proposed` follows when the interview ends.
 | 13 | Asking him where a provider has no question prompt | "Static local page, paste answers back (Recommended)" | One self-contained HTML file per set of questions, written to outerkit's state folder and never to the repo. Each question shows its choices with the suggestion pre-selected and a free-text field. A "Copy answers" button gives a short text he pastes as his next prompt. No server, no port. Used only where the host edge's `caps` say the provider cannot ask; whether Grok Build can is tested in its first task |
 | 14 | Where a stack's folder layout comes from (gate G7) | "Asked at the first project of each stack, then reused (Recommended)" | React and Next.js keep what the `react-practices` skill says. For any other stack, the first project's setup interview asks him its layout, with the framework's documented default pre-selected, and saves his answer to his personal layer. Later projects of that stack get it as the suggested answer. No catalogue is written in advance. G7 is closed |
 
+## What he asked for on 2026-12-19, and what the plan and design cover
+
+Before reviewing PR #59 he described the product again in more detail and asked whether the
+current plan supports all of it. It does not. The table sets each thing he named against the
+base plan (`docs/plans/2026-12-17-implementation-plan.md`) and the design
+(`guided-flow-design.md`). Nothing in either is built. He said more is to come on models, modes
+and the PR template ("I'll come back to it later"), so the design is not changed until he has
+finished.
+
+Part one, setting outerkit up in a repository.
+
+| # | What he asked for, in his words where short | Covered | Where, or what is missing |
+|---|---|---|---|
+| R1 | In a new repo, "it interviews aggressively": intent, problem, product, direction | Partly | Design section 3 has an interview for an empty repo. It lists no topics |
+| R2 | Short-term scope against long-term scope | No | Not a field of the profile |
+| R3 | Tech stack, front end and back end; "does it have a backend", and what it looks like | Partly | The profile holds the stack. Backend shape is not named |
+| R4 | "monorepo or a single repo" | No | The design lists monorepos under "not decided" |
+| R5 | "what is going to be the CI/CD pipeline" | No | Not asked in setup, not in the profile |
+| R6 | The answers decide "what skills and hooks are going to be used" | Partly | Skills: suggestions from the profile (answer 11). Hooks: guardrails are switched by hand in `guardrails.json`; nothing derives them from the profile |
+| R7 | Existing repo: "Review the tech stack, log files, documents, and major flows" | Partly | Script reads manifests, configs, README, docs, ADRs; the agent reads code for flows (answer 10). Log files are not read |
+| R8 | "don't assume that your understanding is correct": explain it, get corrections, "interview aggressively again" | Yes, designed | Answer 10: confirm each point, clarification questions on every gap |
+| R9 | Only after alignment: suggestions, "installing the skills and setting up the right workflow" | Partly | Suggestions follow the confirmed profile. The design says a suggestion installs nothing; installing on his yes, and setting up a workflow, are not designed |
+
+Part two, the workflow for each new feature.
+
+| # | What he asked for | Covered | Where, or what is missing |
+|---|---|---|---|
+| R10 | Global skills that apply to every project (his example: superpowers brainstorming) | Partly | The baseline layer and the skill router carry skills everywhere. No skill is marked as always used |
+| R11 | Brainstorm, gather context, align the agent's understanding with his intent before anything else | No | The design's stages start at "Design". There is no alignment stage |
+| R12 | New dependencies: find "2-3 options", explain the trade-offs, he decides | No | His working agreement says he decides. No step requires options with trade-offs |
+| R13 | A written plan: brief, problem, scope, functional and non-functional requirements, the end result as acceptance criteria | Partly | A plan stage with his approval exists. Its required content is not defined |
+| R14 | "use the diagrams aggressively where they fit": architecture, flow, user journey, class | No | Not required anywhere |
+| R15 | He reviews the plan before work starts | Yes, designed | Plan stage exit: he approved it |
+| R16 | Another agent breaks the plan into small, independently deliverable chunks: tickets in a plan folder in the repo, or an external tool such as Linear | No | No ticket step, no plan folder layout |
+| R17 | A builder hands chunks to sub-agents, a mid-level model, "No hard coding what model" | Partly | The delivery mode sets a builder tier per mode, and vendor model names live only in one tiers file. That file has two tiers, `default` and `strong`; he names three levels (frontier, mid-level, low-end) |
+| R18 | Each task has its own acceptance criteria; the agent checks against them and tries again until met | Partly | The QA report counts criteria with proof (answer 6), per piece of work. A per-task loop is not designed |
+| R19 | Review by another provider than the builder, configurable | Partly | In the delivery mode design as step 2, placed after everything else (M7), with its own spike |
+| R20 | Review depth depends on the mode | Yes, in the base plan | Knobs `reviews`, `reviewAt`, `codeReviewer`, `uiReviewer` |
+| R21 | A PR follows a template, and the template evolves | Partly | The mode adds fixed lines to the PR body. No template, no way for it to evolve |
+| R22 | The agent waits for CI to be green, then tells him the PR is up for review | Partly | The PR skill waits for CI today. Telling him is not built |
+| R23 | He signals good or not; the agent merges or fixes | Yes, today | The PR skill, with "ask me first" |
+| R24 | Several sub-agents at once, the number "configurable per mode" | No | The plan fixes three for outerkit's own build. No knob |
+| R25 | Who plans and who designs is a frontier model, from any provider, configurable, and depends on the mode | Partly | Tiers per mode and role exist for builder, code reviewer and UI reviewer. There is no planner role and no designer role |
+| R26 | In a light mode a mock can come from a low-end model | No | No designer role, and no third, low tier |
+| R27 | Rename the mode `sprint` to "YOLO" | No | The delivery mode design names it `sprint` (its ruling 3). This is a new ruling to record when he confirms it |
+
+Part three, visibility, learning and proof, from his second message of that day.
+
+| # | What he asked for | Covered | Where, or what is missing |
+|---|---|---|---|
+| R28 | "an internal dashboard inside the project" that presents the overall state of that project | No | `setup show` prints the layers as text. A page that shows the log is listed under M7, not planned |
+| R29 | The dashboard shows the modes, the tools, and for each mode which model is used at each step | Partly | `/khubaib:mode` prints the knob table as text. No view of model per step |
+| R30 | Named steps: planner, task creation, subtasks, builder, UI reviewer, code reviewer, PR handling (create PRs, follow CI, fix) | Partly | Roles exist for builder, code reviewer and UI reviewer. Planner, task creation and PR handling are not roles |
+| R31 | Memory and self-learning, tracked in Notion or a Google Doc: "learning from the previous mistakes, not doing that mistakes again" | Partly | The `learn` skill turns a ruling into a reviewed change. A learning loop from log counts is under M7, not planned. No Notion or Google Doc |
+| R32 | Enforcement of the workflows, the modes and the order of precedence | Partly | Stages are enforced in the design. Most mode knobs are advice; eight rules are held. The order of layers is designed |
+| R33 | "evals to test whether all of these flows are being tested" | Partly | A labelled set of 120 prompts measures the skill router. `doctor --live` runs canary prompts. No evals of the workflow |
+| R34 | Telemetry: events tracked, to show that workflows, modes and precedence are enforced | Yes, in the base plan | The event log (task L1): one line per hook decision, local. An export was deferred (D12) |
+| R35 | Visibility of all this, "either inside AutoKit or it's CI" | Partly | `setup doctor`, the support table, and the git and CI backstop as an outline |
+
+Count over R1 to R35: 5 covered, 19 partly, 11 not covered.
+
 ## Open before design
 
 All four points are answered in the design interview above, and gate G7 with them (2026-12-18):
