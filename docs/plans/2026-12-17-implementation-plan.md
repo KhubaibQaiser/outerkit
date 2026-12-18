@@ -8,8 +8,10 @@
 evaluation and Khubaib's rulings O1 to O15. On 2026-12-18, after seeing the end state drawn, he
 answered "Changes needed" and named four areas: proof under T3 Code, the other providers sooner,
 the guided flow's place, and the shape of plug and play. This text is amended for the first two,
-which live tests settled that day. The last two are being designed in an interview with him, and
-the parts of this plan they touch (M2b, M2c) wait for that design. Not started.
+which live tests settled that day. The last two were designed in an interview with him the same
+day: the result is `docs/architecture/guided-flow-design.md` on PR #58, status `proposed`. It
+replaces this plan's M2b and M2c outlines with three slices, A, B and C, each to get its own plan
+after he accepts the design. This plan covers the base only. Not started.
 
 **Rewritten by:** the evaluation session, on his ruling "Evaluation session amends", scope "Full
 rewrite". The first version of this file (commit `e2f4b0a`) is replaced by this text.
@@ -334,7 +336,8 @@ Round 5  A: fixes M2 and GB show   B: DM-1, then DM-2
 Round 6  B: DM-3, then W1-3
 Round 7  B: DM-4
 Checkpoint 4: Khubaib merges. PR #41 is closed with a link (his ruling 12).
-Then     M5, M7, and M2b, M2c and M6 as the design and his use of the providers place them.
+Then     slice A (layers), slice B (a thin flow end to end), slice C (widen), each with its own
+         plan. M5 and M7 beside them. M6 when he uses Codex or OpenCode in T3 Code.
 ```
 
 **Call, his to correct.** DM-1 and DM-2's store touch no hook script, so they could run beside
@@ -398,9 +401,9 @@ first task must find out.
 | GB | Grok Build's guardrails under T3 Code: a `cursor` entry in the host edge and hooks in `.cursor/hooks.json` | Outline (Part 5) | M1 merged, M2 run |
 | M3 | Delivery mode step 1 (DM-1 to DM-4) and the send-back cap (W1-3) | Planned | GB merged (his order of 2026-12-18). F1 for DM-2. F1, H1 and L1 for DM-3 and W1-3 |
 | M4 | Model call research (R-2), then the router's next form (W1-1b) | Planned, W1-1b in outline | G2 |
-| M2b | Rules text and skills in every provider he uses. Its shape (layers, order, switches, adding without editing the repo) is being designed | Waits for the design | the design interview, G3 after R-1 |
+| M2b | Replaced by slice A of the design (`docs/architecture/guided-flow-design.md` on PR #58, `proposed`): three layers (baseline, a personal folder in `~/.config`, a committed project folder), nearest wins, switches per guardrail, `setup show` | Its own plan, after he accepts the design | the base merged, G3 after R-1 |
 | M6 | The git and CI backstop, then hooks for Codex and for OpenCode when he uses them in T3 Code | Outline | ADR 0007, a contract test per tool from recorded inputs. G8 is ruled |
-| M2c | Project setup and guided flow (PD1 to PD15) | Design interview running now | his approval of the design; then its own plan |
+| M2c | Slices B and C of the same design: project setup, every stage enforced with allowances and learned bypass rules, the QA count with proof, then the scan, suggestions, mock levels and the local page | Its own plans, after he accepts the design | slice A |
 | M5 | `setup doctor --live`, version and approved release, the rest of the log | Outline | G5 |
 | M7 | Delivery mode step 2, SkillSpector (issue #31), project structure skill, learning loop, log page | Not planned | step 1 in use, G7, data in the log |
 
@@ -414,7 +417,7 @@ first task must find out.
 | G4 | The calls in this plan | His review of this plan |
 | G5 | Closed, "Both hold (Recommended)", 2026-12-17. Two commands share the name. D10 parks the third-party one (`skills.lock` and its update). PR #38's `./setup update`, which refreshes outerkit's own plugin and writes `outerkit.lock`, stays folded in (D11) and M5 reuses it | |
 | G6 | Each ADR: accept or change. Only he accepts an ADR | In each ADR's PR |
-| G7 | His standard layout per stack | Before the project structure skill |
+| G7 | Closed 2026-12-18, "Asked at the first project of each stack, then reused (Recommended)". React and Next.js keep the `react-practices` rules; any other stack is asked once at its first project's setup and saved to his personal layer | |
 | G8 | Closed 2026-12-17. His words: "Codex: use its native approval prompt when an action already requires permission. Codex hooks: use deny for enforceable blocking; don't simulate ask using an unsupported hook response." Then, for outerkit's own "ask" cases: "Deny unless Codex asks (Recommended)". So: outerkit never returns `ask` to Codex, and a test proves it. A hard block is a deny. An "ask" case is a deny with the reason, unless the hook can prove Codex's own approval prompt will show for that action, in which case it stays silent. Whether hook input shows Codex's approval setting is not known and is checked in M6 before it is relied on; until then every "ask" case is denied. No `.rules` list. Vendor facts read 2026-12-17, the hooks page partly through a summary | |
 | G9 | Closed, "Split it (Recommended)", 2026-12-17. `pr-pipeline` is split in M2b: the baseline skill keeps sections 2 to 5 with the mode's knobs, and sections 1, 6 and 7 with his wording go to the personal file. No rule changes meaning. Follow-up ruled the same day, "All of it baseline (Recommended)": the four delivery mode additions of DM-4 ("Delivery mode", "Decisions in a batch mode", "Deadlines", the two "Setting a mode" rules) and the existing "Common traps" section go to the baseline skill. The personal file keeps exactly sections 1, 6 and 7 | |
 
