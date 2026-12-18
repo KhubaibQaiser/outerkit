@@ -4,6 +4,13 @@
 > run this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking. Read Part 2 before
 > any task: it says who does what, in which order, and when to stop.
 
+**On hold since 2026-12-19.** He ruled "Nothing until the new design is reviewed": no task here is
+built until `docs/architecture/guided-flow-design.md` (product design, version 2) and its roadmap
+are reviewed and he confirms them. That roadmap keeps this plan's foundations (F1, H1, L1, M2)
+and the Grok Build item as written, and replaces the delivery mode tasks (DM-1 to DM-4), which
+were written for 16 knobs, two model levels, three roles and the name `sprint`. Read the design
+first; where it differs from this plan, the design wins.
+
 **Status:** proposed, and not confirmed. Rewritten in full on 2026-12-17 after an independent
 evaluation and Khubaib's rulings O1 to O15. On 2026-12-18, after seeing the end state drawn, he
 answered "Changes needed" and named four areas: proof under T3 Code, the other providers sooner,
