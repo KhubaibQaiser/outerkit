@@ -5,6 +5,8 @@ Only he accepts it. Nothing here is built, and by his ruling of 2026-12-19 ("Not
 new design is reviewed") no build starts until this document and its roadmap are reviewed and he
 confirms them.
 
+**Conflicts to settle:** section 11. One is settled; the others are for him.
+
 **Version 2 replaces** the design of 2026-12-18 in this file. It adds what he described on
 2026-12-19: the setup topics, the workflow for each feature with its roles and model levels,
 agents started through T3 Code, the plan folder with chunks, the dashboard, evals and lessons.
@@ -62,6 +64,15 @@ Outerkit researches and recommends. He decides at every key step.
 guardrails. "No trust step, narrow ADR 0003": a repository's `.outerkit/` is honoured as soon as
 the repo is opened. He chose this after being shown the consequence: a cloned repository can
 switch an outerkit guardrail off.
+
+**The held list is the exception.** "Held list stays held, rest follows nearest" (2026-12-19).
+The eight rules the delivery mode design holds in every mode cannot be switched off by a project
+layer or by a mode: the safety guard and the secrets rules; security findings go to him
+privately; the quality guards on edit and on commit; existing tests pass and CI is green before
+merge; merge needs his word; no claim without a check; review findings are shared with him; a
+project's own rules win where they are stricter. A switch that names one of them in a project
+layer is refused and reported. His personal layer may relax one on his own machine. Every other
+guardrail and skill follows the nearest layer.
 
 **Switches.** "Settings file, off is announced". Every guardrail and skill has a fixed id. A
 layer's `guardrails.json` lists ids as `on` or `off`; the nearest layer that names an id decides
@@ -333,9 +344,8 @@ does what he described; everything before it is what stage 4 stands on.
 
 Stated so that a reviewer or builder does not have to rediscover them.
 
-1. **"Nearest always wins" against "held in every mode".** The delivery mode design says of its
-   eight held rules, the safety guard among them: "No knob and no override changes these." His
-   rulings of 2026-12-18 let a project layer switch any guardrail off. Both cannot hold.
+1. **"Nearest always wins" against "held in every mode". Settled 2026-12-19:** "Held list stays
+   held, rest follows nearest". See section 2.
 2. **ADR 0003 and PR #38.** Built so that no repository can weaken outerkit. His ruling "No trust
    step, narrow ADR 0003" narrows them to other tools' project settings. PR #38's text is not
    yet changed.
@@ -365,8 +375,8 @@ Stated so that a reviewer or builder does not have to rediscover them.
 
 ## 13. Risks he accepted
 
-- A cloned repository's `.outerkit/` can switch off a guardrail with no trust step. The session's
-  first line is the only notice.
+- A cloned repository's `.outerkit/` can switch off any guardrail that is not on the held list,
+  with no trust step. The session's first line is the only notice.
 - Every stage enforced, with learned bypasses, is the largest piece of code in the product. A
   wrong stage exit blocks honest work until he allows it.
 - The dashboard can change guardrails and models directly. Its protection is the localhost bind,
