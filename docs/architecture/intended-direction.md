@@ -6,7 +6,7 @@ and the plan needs to match it."
 
 **How to use it.** This is the source the design and every plan are checked against. The text
 below is his, word for word, as he gave it on 2026-12-19 in two messages. It was dictated, so
-"AutoKit" and "Anthropic" in it mean outerkit. Nothing in it has been corrected or reworded. Where
+"AutoKit" in it means outerkit. "Anthropic" in it is the model provider, as in "if the builder ... is from Anthropic". Nothing in it has been corrected or reworded. Where
 he later answered a question that settles a detail of it, the answer is in
 `product-direction.md` and the design follows the answer.
 
