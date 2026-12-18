@@ -134,6 +134,37 @@ Part three, visibility, learning and proof, from his second message of that day.
 
 Count over R1 to R35: 5 covered, 19 partly, 11 not covered.
 
+## Workflow interview, started 2026-12-19
+
+He invited it: "if you still have any confusion, go ahead and interview me." Answers in his
+words, in the order asked. They extend the design; `guided-flow-design.md` is updated when the
+interview ends.
+
+| # | Question | His answer | What it fixes |
+|---|---|---|---|
+| W1 | What starts and coordinates the agents of the workflow | "T3 Code starts them, outerkit says which (Recommended)" | Outerkit's coordinator starts each role as a T3 Code thread by command (`t3 thread start --provider --model --wait`), with the provider and model taken from outerkit's settings for the mode. Cross-provider review, a model per role and several agents at once use that one mechanism. Outside T3 Code the flow falls back to one provider's own sub-agents. First task: try `t3 workflow`, and measure how many threads can run at once |
+| W2 | Which mode becomes "YOLO". He had said "replace the wording sprint with YOLO" and described YOLO as an experiment with cheap mocks, which in the delivery mode design fits `poc`. Options offered: rename `poc` and keep `sprint`, rename `sprint` as said, merge the two | His own answer: "lets keep poc as is" | The writer's reading, his to correct: `poc` keeps its name and meaning, and his earlier words stand, so `sprint` is renamed `yolo`. Modes: `critical`, `standard`, `poc`, `yolo`. Which model level draws mocks in each mode is set in the roles table (W3) |
+| W3 | The roles, the model levels, and who gets which in each mode. A table was proposed (below) | His own answer: "First of all of these models that are going to be selected for each of these phases, for each of these modes, are going to be configurable inside AutoKit's internal static page and the config.json or whatever, wherever the config is going to live for that particular project, right? And to start with, critical builder is going to have a frontier model. Standard is fine, POC is fine, YOLO is also fine. And I'm not sure why critical has 2 agents at once. Probably because it's critical, so it needs more careful calibration." | Seven roles and three levels (`frontier`, `mid`, `low`). The table below is each mode's starting preset, with his correction applied: the builder in `critical` is `frontier`. Every cell is configurable per project, in a config file in the project and through outerkit's static page. Each provider maps the three levels to its own models in one file |
+| W4 | Where the small chunks of a plan live | "A plan folder in the repo (Recommended)" | Each piece of work gets a folder, for example `docs/plans/<date>-<name>/`: `plan.md` (the approved plan, with its diagrams) and `tasks/NN-<name>.md`, one file per chunk with its acceptance criteria, status and PR. Agents and hooks read them locally. A chunk is claimed by a commit. Linear as a mirror is future work |
+| W5 | Where lessons are kept, so a mistake is not made twice. He had named Notion or a Google Doc | "In the layers, each approved by you (Recommended)" | When a review, a QA report or a repeated allowance shows a mistake, outerkit proposes a lesson in one sentence and where it belongs: the project's rules, his personal rules, or a new guardrail. His yes writes it to a `lessons.md` in that layer, which every agent in every provider reads. Nothing is written without his yes. A Notion reading copy is future work |
+| W6 | The dashboard, and how a setting is changed from it | "Local server, page saves directly" | `setup dashboard` starts a process on localhost. The page shows the project's profile and skills, each piece of work with its stage and chunks, the modes and the roles table, guardrails by layer, learned bypass rules, lessons, and when each guardrail last fired. Changing a control writes `.outerkit/config.json` at once. He chose this over the recommendation (a static page whose changes are applied by a command). It follows that the server must refuse anything but his own browser: bound to localhost only, with a token and an origin check. He had also said "static page" in W3; the page is served, not a file opened from disk |
+
+### The roles table (W3), as he corrected it
+
+| Role | critical | standard | poc | yolo |
+|---|---|---|---|---|
+| Planner | frontier | frontier | mid | frontier |
+| Designer (mocks) | frontier | mid | low | low |
+| Task creator | mid | mid | low | mid |
+| Builder (sub-agents) | frontier | mid | mid | mid |
+| UI reviewer | frontier | frontier | none | mid |
+| Code reviewer | frontier, other provider | mid, other provider | mid | mid, other provider |
+| PR handler | low | low | low | low |
+| Agents at once | 2 | 3 | 4 | 4 |
+
+"Agents at once" is the writer's proposal; he asked why `critical` has 2 and supposed it is
+because critical work needs more care, which was the reason. It is a setting.
+
 ## Open before design
 
 All four points are answered in the design interview above, and gate G7 with them (2026-12-18):
