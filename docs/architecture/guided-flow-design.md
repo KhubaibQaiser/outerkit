@@ -11,12 +11,12 @@ plan needs to match it." Section 11 sets this design against it point by point.
 checked it against his words: "mostly" matches, 3 must-fix. One checked facts, feasibility and
 the roadmap: "not ready to confirm", 6 must-fix. He then ruled on ten points (V1 to V8 in
 `product-direction.md`, and two in private), after a live test of T3 Code's workflow engine on
-his machine. Version 3 holds those rulings and the reviewers' other findings. **Version 3 has
-been read by nobody but its writer.**
+his machine. Version 3 holds those rulings and the reviewers' other findings. He then settled
+eight open points (P1 to P8). **Version 3 has been read by nobody but its writer.**
 
 **Sources.** His answers, in his words, in `product-direction.md`: the design interview (1 to
-14), the workflow interview (W1 to W12), the rulings after the reviews (V1 to V8), the roles
-table. His earlier rulings in `owner-decisions.md` and `docs/delivery-mode.md`. Live tests on his
+14), the workflow interview (W1 to W12), the rulings after the reviews (V1 to V8), the open
+points he settled (P1 to P8), the roles table. His earlier rulings in `owner-decisions.md` and `docs/delivery-mode.md`. Live tests on his
 Mac on 2026-12-18 and 2026-12-19, recorded in `owner-decisions.md`.
 
 **How to read the marks.** A line marked **Call** is the writer's own choice and is his to
@@ -119,18 +119,19 @@ record. Every change to a control file is shown in the next session's first line
 dashboard. A learned bypass rule counts only if confirmed through an approval recorded from the
 T3 Code app.
 
-- **Open.** Which copy of the project layer counts: the committed one or the working tree. The
-  reviewers found the design said both (the project layer "changes only by commit"; the
-  dashboard "writes at once"). It decides whether an uncommitted edit to `config.json` takes
-  effect.
+**Which copy is in force** (P6, "Main branch for switches and skills; disk for the roles table").
+Guardrail switches, the skill list and the profile are read from the repository's main branch.
+A change to them takes effect only after it is merged, which is after his answer on its PR. The
+roles table carries no safety weight: it is read from the file on disk, the dashboard's save
+takes effect at once, and he commits it when he wants it kept.
 
 ## 3. Modes, roles and model levels
 
-**Modes.** `critical`, `standard`, `poc`, `yolo`. He said to replace the wording `sprint` with
-YOLO, and then "lets keep poc as is". The writer reads that as `sprint` renamed to `yolo`, and
-that reading is his to correct. **Open:** his description of YOLO ("an experiment ... don't need
-very deliberate or carefully designed UI UX") reads like `poc`, and what becomes of `sprint`'s
-deadline and cut list is not said.
+**Modes** (P1, "Ship fast, light on polish; deadline optional"). `critical`, `standard`, `yolo`,
+`poc`. `yolo` replaces `sprint`: real, kept code delivered quickly without careful UI, with a
+low-end model for mocks, a mid-level UI reviewer, one review round and slices instead of single
+tasks. The deadline and its cut list (his ruling 7) stay as an option of `yolo`. `poc` stays the
+throwaway experiment.
 
 **The active mode** (V6, "Chosen once per piece of work"). When a workflow run starts it asks
 him the mode, with the mode he last used in the repository pre-selected. The answer holds for
@@ -151,9 +152,8 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
 | Code reviewer | frontier | mid | mid | mid |
 | PR handler | low | low | low | low |
 
-- **Agents at once: Call.** The writer proposed 2, 3, 4, 4. He said the coordinator "can like
-  spin up 3 or 4" and that the number is "configurable per mode", and he asked why `critical`
-  had 2. It is a setting per mode; the starting numbers are his to set.
+- **Agents at once** (P3, "3, 3, 4, 4"): `critical` 3, `standard` 3, `yolo` 4, `poc` 4 to start.
+  A setting per project. More than two at once is not yet tested in T3 Code.
 - Every cell is configurable per project, in `.outerkit/config.json` and on the dashboard (W3).
 - The mapping from a level to a model lives in one file per provider, and no model name is
   written anywhere else (his "No hard coding what model").
@@ -177,19 +177,23 @@ sub-agents". With the workflow engine as coordinator (V1), the assigning is code
 the workflow reads the chunks and starts one builder agent per chunk, at the Builder row's
 level, up to the mode's "agents at once". So the coordinator has no row and no model.
 
-**Which stages a mode runs: Call, a proposal.** The second reviewer asked for a mode-by-stage
-table. The delivery mode's `mockup` knob (ruling 4) says `poc` builds first and shows after, and
-`sprint` shows at the end of a slice; his W3 gives the designer a `low` model in `poc` and
-`yolo`. Both cannot be read at once, so this is put as a proposal:
+**Which stages each mode runs** (P2, "This table; poc builds first"). The cells are his settings
+of 2026-12-17, with `yolo` as ruled in P1. `poc` keeps "build, then show"; its designer is used
+only when he asks for a mock.
 
-| Stage | critical | standard | poc | yolo |
+| Stage | critical | standard | yolo | poc |
 |---|---|---|---|---|
-| Align | Run | Run | Run, short | Run, short |
-| Design (mock) | Detailed | Rough, detailed on request | Rough | Rough |
-| Plan | Design doc, reviewed by the other provider | Plan | Short plan | Short plan with a cut list |
-| Tasks, Build | Run | Run | Run | Run |
-| Review | UI and code, up to 3 rounds | UI and code, 2 rounds | Code, 1 round | UI and code, 1 round |
-| His answer on the PR | Each PR | Each PR | Each PR | Each PR |
+| Align | Full | Full | Short | Short |
+| Design (mock) | Detailed, approved before code | Rough, approved before code; detailed on request | Rough, approved before code | None by default: build, then show |
+| Plan | Design doc, then plan; reviewed by the other provider | Plan; reviewed by the other provider | Short plan, with a cut list when a deadline is set; reviewed | Short plan; not reviewed |
+| Tasks | Yes | Yes | Yes | Yes |
+| Build | One task per PR | One task per PR | One PR per slice | One PR per slice |
+| Tests | Test first, edge cases included | Test first | Core flows | Only logic that can break |
+| Review | UI and code, up to 3 rounds | UI and code, 2 rounds | UI and code, 1 round | Code only, 1 round |
+| His answer | Each PR | Each PR | Each PR | Each PR |
+
+The roles table above is written in the order `critical`, `standard`, `poc`, `yolo`, as he saw
+it when he corrected it.
 
 ## 4. Project setup
 
@@ -237,8 +241,9 @@ graph tool is used only when he names one for the project. Then he is shown the 
 confirms each point with the suggestion pre-selected, and is asked about every gap before the
 profile is written.
 
-- **Open.** He named "log files" among the things to review. Which logs is not said (a
-  changelog, application logs, the git log).
+- **Log files** (P7): the git log and any changelog, and application log files found in the
+  repository. Application logs are read for structure only, never quoted, and skipped above a
+  size limit, because they can hold secrets or personal data.
 
 **From the profile to the project's tools** (W9, "Proposed with reasons, written on your yes").
 One list: the skills and the guardrails proposed for the project, each on or off with a one-line
@@ -250,13 +255,16 @@ change to the profile brings the affected lines back.
   already configured. A second list, found by search, is marked not vetted.
 - His words: "only then proceed with the suggestions and installing the skills and setting up
   the right workflow". A skill not yet on the machine is installed through `/khubaib:skill-add`,
-  which vets it first. **Open:** how a plugin or an MCP server he chooses is installed and
-  vetted; `skill-add` handles skills only.
+  which vets it first. For a plugin or an MCP server, outerkit shows what to install and why,
+  he installs it himself, and outerkit records it for the project (P4).
 - **Call.** "Setting up the right workflow" at setup means writing the project's roles table to
   `config.json` for him to confirm. It does not set a mode (V6).
-- **Skills that apply everywhere: Call.** His example is brainstorming: "general engineering
-  principles" that apply "irrespective of what kind of project". The baseline layer marks such
-  skills `always`. Which skills carry the mark is his to say.
+- **Skills that apply everywhere** (P8, "Five process skills, one per stage"). Marked `always` in
+  the baseline layer: `superpowers:brainstorming` (Align), `superpowers:writing-plans` (Plan),
+  `superpowers:test-driven-development` (Build), `superpowers:systematic-debugging` (when
+  something fails), `superpowers:verification-before-completion` (before the PR). Each role's
+  instructions name the one for its stage. A layer can still switch one off. They are a third
+  party's skills, so `setup doctor` reports a provider where the plugin is missing.
 
 **Asking him.** The provider's question tool where it has one. Where it has none: a
 self-contained HTML file per set of questions in outerkit's state folder, never in the repo,
@@ -304,7 +312,14 @@ app's record can be produced by another route.
 workflow starts each role in its own git worktree on a branch it names for the work and the
 role. The work is read from the branch, and each stage has a list of paths it may change: Align
 through Tasks may change only the work's plan folder. The commit hook and CI check those paths.
-**Open:** what the gate does for a session he opens himself, outside any workflow.
+
+
+**Work outside a workflow** (P5, "Every PR needs a stage record or your allowance"). He can work
+locally however he likes. The required check on a pull request passes when the PR comes from a
+workflow with its stage record, or when he has allowed that PR to skip the flow. His allowance
+is given in the app and logged with its kind, so a kind allowed three times can become a learned
+rule. In a plain session, hooks tell the agent that the repository uses the flow and how to
+start it. The held rules and all guardrails apply in and out of a workflow.
 
 **The plan's shape** (his words): the brief, the problem, the overall scope, functional and
 non-functional requirements "following the standard engineering principles", and "what is the
@@ -321,9 +336,9 @@ research in the Plan stage and writes one decision note per new dependency, with
 options, the trade-offs of each, and his choice.
 
 - **Call.** A change to a dependency file without such a note is refused at commit and in CI.
-- **Open.** The safety guard today denies an agent adding a dependency and says a human runs the
-  install. Whether an approved choice lets the agent install, and whether this applies to
-  lock-file-only changes and to every mode, is not said.
+- **Who installs** (P4). When the note carries his approval from the app, the safety guard lets
+  an agent add exactly that package at that version, and still denies any other. A
+  lock-file-only change with no new package needs no note.
 
 **The plan folder** (W4, "A plan folder in the repo"). He named the complete plan and its
 breakdown. The other entries are the writer's (**Call**):
@@ -356,8 +371,7 @@ that matters. The mode sets the level and he can ask for the other.
 **The QA report** (answer 6). Criteria passed out of criteria, each pass linked to its evidence.
 Confidence is the share checked by something a machine ran; the rest is listed as checked by
 reading, or not checked and needing him. It is returned as typed data, so the gate reads fields
-and CI re-runs the checks that can be re-run. **Open:** whether it is made per chunk, per PR or
-per piece of work.
+and CI re-runs the checks that can be re-run. **Call:** one report per PR, since his answer is given per PR.
 
 **The PR template.** His words: the PR "follows the predefined template. And that template needs
 to be evolved as well, but I'll come back to it later." Left open as he said.
@@ -494,12 +508,12 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R4 | Monorepo or single repo | Partly: asked at setup; how one `.outerkit/` serves several packages is open | Not built |
 | R5 | The CI/CD pipeline | Yes | Not built |
 | R6 | The answers decide the skills and hooks | Yes | Not built |
-| R7 | Existing repo: tech stack, log files, documents, major flows | Partly: which log files is open | Not built |
+| R7 | Existing repo: tech stack, log files, documents, major flows | Yes | Not built |
 | R8 | Do not assume; explain, get corrections, interview again | Yes | Not built |
-| R9 | Only then: suggestions, installing the skills, setting up the workflow | Partly: installing a plugin or an MCP server is open | Not built |
-| R10 | Skills that apply to every project | Partly: the mark is a Call and no skill is named | Not built |
+| R9 | Only then: suggestions, installing the skills, setting up the workflow | Yes: skills through `skill-add`; he installs plugins and MCP servers himself (P4) | Not built |
+| R10 | Skills that apply to every project | Yes: five process skills marked `always` (P8) | Not tested in Grok Build |
 | R11 | Brainstorm, gather context, align | Yes | A planner step ran and stopped for approval |
-| R12 | New dependency: 2-3 options, trade-offs, he decides | Partly: who installs, and in which modes, is open | Not built |
+| R12 | New dependency: 2-3 options, trade-offs, he decides | Yes: a decision note, then the agent installs exactly what he approved (P4) | Not built |
 | R13 | The plan: brief, problem, scope, requirements, acceptance criteria | Yes | Not built |
 | R14 | Diagrams, "aggressively where they fit" | Partly: a rule, with a presence check only | Not built |
 | R15 | He reviews the plan | Yes | His approval in the app was recorded |
@@ -511,10 +525,10 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R21 | A PR template that evolves | Partly: left open, as he said he will come back to it | Not built |
 | R22 | Wait for green CI, then tell him | Yes | A question reached him; the wait for checks is untested |
 | R23 | He signals; the agent merges or fixes | Yes | The merge is untested |
-| R24 | Several agents at once, set per mode | Yes | Two at once; more is untested |
+| R24 | Several agents at once, set per mode | Yes: 3, 3, 4, 4 to start (P3) | Two at once; more is untested |
 | R25 | Planner and designer on a frontier model, any provider, by mode | Yes, by the table he called "fine": frontier in `critical`, lower in lighter modes | A model per step worked |
 | R26 | Mocks by a low-end model in a light mode | Yes | Not built |
-| R27 | `sprint` renamed YOLO | Yes, by the writer's reading of his two statements | Not built |
+| R27 | `sprint` renamed YOLO | Yes (P1) | Not built |
 | R28 | A dashboard inside the project with its overall state | Yes | Not built |
 | R29 | It shows the modes, the tools, and the model per step per mode | Yes | Not built |
 | R30 | The named steps, with task creation and PR handling | Yes | Not built |
@@ -532,7 +546,7 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R42 | A plan "following the standard engineering principles" | Partly: the sections are required; nothing checks the principle | Not built |
 | R43 | "Interviews aggressively" as depth | Partly: the follow-up rule is a Call | Not built |
 
-Count over the 43: 32 designed, 10 partly, 1 left open by his own words. Version 2 claimed 32 of
+Count over the 43: 36 designed, 6 partly, 1 left open by his own words. Version 2 claimed 32 of
 35; the first reviewer read it as about 22. The difference is closed here by rulings V1 to V8
 and by stating what is partly done instead of rounding up.
 
@@ -543,8 +557,8 @@ Stated so that nobody has to rediscover them. Each is his to confirm.
 | Earlier ruling | What happens to it | By |
 |---|---|---|
 | Delivery mode ruling 2: the mode is per session, not stored in the project | Kept in intent: chosen once per piece of work, no project default | V6 |
-| Delivery mode ruling 3: the fourth mode is named `sprint` | Renamed `yolo`, by the writer's reading | W2. **Open** |
-| Delivery mode ruling 4: the `mockup` knob (`poc` builds first, `sprint` shows at slice end) | Conflicts with a designer role in every mode. Section 3's stage table is a proposal | **Open** |
+| Delivery mode ruling 3: the fourth mode is named `sprint` | Replaced by `yolo`: ship fast, light on polish, with the deadline and cut list as an option | W2, P1 |
+| Delivery mode ruling 4: the `mockup` knob (`poc` builds first, `sprint` shows at slice end) | Kept for `poc` ("build, then show"). `yolo` shows a rough mock before code | P2 |
 | Delivery mode ruling 6: two tiers, `default` and `strong` | Replaced by three levels | W3 |
 | Delivery mode ruling 16: outerkit's own runner for the other provider | Replaced by T3 Code workflows | W1, V1 |
 | Delivery mode rulings 13, 14, 15, 17 | Kept | |
@@ -558,26 +572,25 @@ Stated so that nobody has to rediscover them. Each is his to confirm.
 
 ## 13. Not decided, and not known
 
-- Which copy of the project layer counts: committed or working tree.
-- What the gate does for a session opened outside a workflow.
-- YOLO against `poc`, and `sprint`'s deadline and cut list.
-- The stages each mode runs (section 3's table is a proposal), and which of a mode's settings
-  are enforced.
-- Agents at once, per mode.
-- Which "log files" the scan reads.
-- How a chosen plugin or MCP server is installed and vetted.
-- Which skills are marked `always`.
-- Dependencies: who runs the install, lock-file-only changes, and which modes.
-- Whether the QA report is per chunk, per PR or per piece of work.
+Not decided:
+
+- Whether "a project's own rules win where they are stricter" stays a held rule, now that the
+  nearest layer wins anyway; and the words "unless the project says otherwise" in the rule that
+  merge needs his word.
+- Which of a mode's settings are enforced and which only advised.
+- Monorepos: how one `.outerkit/` serves several packages.
 - The PR template, and what he said he would come back to: which model, flow and provider; the
   modes.
-- Whether "a project's own rules win where they are stricter" stays a held rule.
-- Monorepos: how one `.outerkit/` serves several packages.
+- How a layer's rules and skills are linked into each provider (gate G3, after research).
+
+Not known, to be tested:
+
 - T3 Code workflows under failure, timeout, restart, more than two agents, the PR wait and the
   merge. Whether its notifications reach his devices.
+- Whether the app's record of his answer can be produced by another route.
 - Grok Build under T3 Code: whether a hook can block a file write, whether it has a question
-  tool, whether a user-level hook file works, and whether rules text and skills load.
-- How a layer's rules and skills are linked into each provider (gate G3, after research).
+  tool, whether a user-level hook file works, and whether rules text and the `always` skills
+  load.
 - Codex and OpenCode under T3 Code.
 
 ## 14. Risks
