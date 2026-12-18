@@ -4,8 +4,14 @@
 > run this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking. Read Part 2 before
 > any task: it says who does what, in which order, and when to stop.
 
-**Status:** proposed. Rewritten in full on 2026-12-17 after an independent evaluation and
-Khubaib's rulings O1 to O15. Not started. Khubaib reviews it before the build.
+**Status:** proposed, and not confirmed. Rewritten in full on 2026-12-17 after an independent
+evaluation and Khubaib's rulings O1 to O15. On 2026-12-18, after seeing the end state drawn, he
+answered "Changes needed" and named four areas: proof under T3 Code, the other providers sooner,
+the guided flow's place, and the shape of plug and play. This text is amended for the first two,
+which live tests settled that day. The last two were designed in an interview with him the same
+day: the result is `docs/architecture/guided-flow-design.md` on PR #58, status `proposed`. It
+replaces this plan's M2b and M2c outlines with three slices, A, B and C, each to get its own plan
+after he accepts the design. This plan covers the base only. Not started.
 
 **Rewritten by:** the evaluation session, on his ruling "Evaluation session amends", scope "Full
 rewrite". The first version of this file (commit `e2f4b0a`) is replaced by this text.
@@ -23,6 +29,10 @@ of its own, with 3 direction challenges. All 20 are addressed in this text. Four
 decisions (which providers T3 Code marks, how a doctor result reaches the support table, the
 unplaced parts of `pr-pipeline`, and one field left as a call). These last fixes have not been
 reviewed by anyone who did not write them.
+
+**Amended on 2026-12-18** after his "Changes needed" and two live tests on his Mac: the proof
+rule, the provider order, a new item GB for Grok Build, and the T3 Code baseline run by command.
+These amendments have not been reviewed by anyone who did not write them either.
 
 **Goal:** Build the three small foundations every hook stands on, prove outerkit under T3 Code,
 bring its rules, skills and hooks to Claude Code, Codex, Grok Build and OpenCode, and ship
@@ -185,44 +195,41 @@ shape the most code:
   `claude`, because the plugin's `hooks.json` is Claude Code's own file, and the code comment
   says so. Grok Build reads Claude's hook files and sends its own field names, so `read` throws
   with a clear message when the input's shape is not the named tool's.
-- **Ruled 2026-12-17, "Strict: wait for doctor --live" (O2, M6 before M5).** His order puts
-  hooks per tool (M6) before proof at release (M5). Between the two, a row for Codex, Grok Build
-  or OpenCode reads `configured`, never `verified`, even after its contract test passes and a
-  real thread has written a log row. The log's date still fills the row's "last seen firing"
-  column. The row moves to `verified` only on a `setup doctor --live` result for that tool, in
-  M5. The writer had proposed that a dated log row counts; he chose the stricter rule. This is
-  the rule for a provider started directly. The next ruling is the one exception.
-- **Ruled 2026-12-17, "Log line, read by doctor (Recommended)" (proof under T3 Code).** His
-  words: T3 Code is "an orchestration platform that provides a way to switch and use different
-  configured providers", and "main tool the outerkit need to support is t3 code with cross
-  provider support". So T3 Code is not a row in the support table. It is a "started by" column
-  on each provider's row, with two values: `T3 Code` and `directly`.
-  - Started by T3 Code: the row reads `verified` when `setup doctor` itself finds that hook's log
-    line for that provider with `launcher: 't3-code'`, dated within the last 30 days. Nobody
-    marks it by hand. With no such line the row reads `configured`. The 30 days are doctor's own
-    filter (`lastSeen` with `since`): the log itself is cut by size, 5 MB and one old file (O10),
-    so on a busy machine a line can leave the log sooner.
-  - Started directly: the strict rule above holds.
-  - This softens the strict rule for runs under T3 Code only, because no command is known that
-    drives a T3 Code thread.
-  - **Ruled 2026-12-17, "Claude only for now".** The second review read T3 Code's source
-    (pingdotgg/t3code at `727ae1b`): only its Claude driver marks the process, with
-    `CLAUDE_CODE_ENTRYPOINT: "t3-code"`. Its Codex driver adds no mark, and the Grok Build and
-    OpenCode paths were not read. So `launcher` exists for Claude Code alone. A Codex, Grok Build
-    or OpenCode row started by T3 Code reads `configured`, and the table says why. He was offered
-    one variable set on each T3 Code provider instance (`OUTERKIT_LAUNCHER=t3-code`) and chose
-    not to add it now; the README lists it as future work. Known limit: a
-    `CLAUDE_CODE_ENTRYPOINT` in his Claude settings `env` replaces `t3-code` (same source), and
-    then doctor finds no line.
-  - **Ruled 2026-12-17, "Doctor prints the row, PR commits it (Recommended)".**
-    `setup doctor --support-row` prints the row ready for `docs/support.md`, with the evidence
-    text `setup doctor, <date>`. It is pasted in a docs PR. The table's first line says it is a
-    dated record of his machine.
-- **One rule for `verified`, used by W1-6, L1 and M6.** Claude Code started directly: a
-  commanded run that captures hook events (a headless run today, `setup doctor --live` from M5).
-  Claude Code started by T3 Code: a row printed by `setup doctor --support-row`. Codex, Grok
-  Build or OpenCode started directly: `setup doctor --live` only, so not before M5. Codex, Grok
-  Build or OpenCode started by T3 Code: not reachable today, `configured`.
+- **Proof: one rule, ruled 2026-12-18, "doctor --live through T3 Code (Recommended)".**
+  A row in the support table reads `verified` only on a `setup doctor --live` result, for a
+  provider started by T3 Code or directly. Under T3 Code, doctor starts a short thread for that
+  provider with `t3 thread start --provider <id> --model <m> --wait --json` in a throwaway
+  project, with a prompt that trips one gate, and then reads outerkit's log for that hook's
+  line. Until that result exists a row reads `configured`, and the log's date fills its "last
+  seen firing" column. T3 Code is not a row: it is a "started by" column on each provider's row.
+  - This keeps his first ruling of 2026-12-17 ("Strict: wait for doctor --live") with no
+    exception. It replaces three rulings of that day that rested on the premise that no command
+    drives a T3 Code thread: "Log line, read by doctor", "Claude only for now" and "Doctor prints
+    the row, PR commits it". No `--support-row` flag is built.
+  - What the live tests of 2026-12-18 showed, on his `t3 v0.1.16` (he ruled "I run it now" and
+    "Test Grok now"): `t3 thread start --wait` started and waited for a Claude Code thread and a
+    Grok Build thread. Both environments held T3 Code's own variables (`T3CODE_CLI_PATH`,
+    `T3CODE_DESKTOP_HOST_SCOPE`); a Grok Build hook process held them too. Claude also had
+    `CLAUDE_CODE_ENTRYPOINT=t3-code`, `T3CODE_THREAD_ID` and
+    `AI_AGENT=claude-code_2-1-345_agent`. In the Claude thread outerkit's reply check fired,
+    seen by its effect on the reply.
+  - The log's `launcher` is read from T3 Code's variables, for "last seen" only. No variable of
+    outerkit's own is added.
+  - The first step of the task that builds `doctor --live` confirms that a Claude Code hook
+    process, not only the agent's shell, receives those variables.
+- **Providers under T3 Code, ruled 2026-12-18.** He uses Claude Code and Grok Build there. His
+  words on the other two: "I dont use codex and opencode in t3 code for now but if claude and
+  grok build works the others should work too thats a safe assumption". They stay in scope
+  (O1). They are disabled in his T3 Code, so nothing about them under T3 Code is tested. That
+  they behave like the other two is his assumption, not a finding, and the same live test is
+  each one's first task when he turns it on.
+- **Grok Build under T3 Code is the Cursor agent.** Seen live: provider id `cursor`,
+  `CURSOR_AGENT=1`, hooks from `.cursor/hooks.json`. It is not the Grok terminal app, which has
+  another hook system and reads Claude's hook files. Everything this plan says about Grok Build
+  is about the Cursor agent path unless it says otherwise.
+- **Order, ruled 2026-12-18, "Test Grok now, build it after the base (Recommended)".**
+  Foundations (M1), then Grok Build's guardrails, then delivery mode. This changes D3 ("Codex
+  hooks first") and the order inside O2. Codex and OpenCode follow when he uses them in T3 Code.
 
 ---
 
@@ -308,31 +315,40 @@ Stop, write the state note, and ask:
 
 ### Lanes and order
 
-The order he ruled (O2): M1 foundations, M2 the T3 Code baseline, M2b rules text and skills in
-all four tools, M6 hooks per tool, with M3 (delivery mode and the cap) and the friction fixes in
-lanes beside them. Then M4, M5, M7. M2c (project setup and guided flow) is a design interview
-after M2b.
+The order he ruled on 2026-12-18, which changes O2 and D3: M1 foundations, M2 the T3 Code
+baseline, then Grok Build's guardrails (GB), then M3 delivery mode and the cap. The friction
+fixes, docs and research run in a lane beside M1. Then M4, M5, M7. M2b (rules text and skills in
+every tool) and M2c (project setup and guided flow) wait for the design interview that runs now
+(his ruling "Design now, build after the base"): their shape and place are set by that design.
+Codex and OpenCode hooks (M6) follow when he uses those providers in T3 Code.
 
 ```
 Step 0   coordinator: Task 0 preflight in T3 Code
-Round 1  A: F1                 B: DM-1                 C: W1-2, then W1-1a
-Checkpoint 1: Khubaib merges all four, and merges or parks PR #42. H1 does not start before this.
-Round 2  A: H1                 B: DM-2                 C: W1-5, W1-6, D10, then R-1, then ADR-0004
-Round 3  A: L1 (on H1)         B: review fixes         C: R-2
+Round 1  A: F1                                  C: W1-2, then W1-1a
+Checkpoint 1: Khubaib merges, and merges or parks PR #42. H1 does not start before this.
+Round 2  A: H1                                  C: W1-5, W1-6, D10, then R-1, then ADR-0004
+Round 3  A: L1 (on H1)                          C: R-2
 Checkpoint 2: Khubaib merges, then updates the plugin on his Mac.
-M2       Khubaib runs the four baseline prompts in a T3 Code thread. Gates G2 and G3 are asked.
-Round 4  A: fixes M2 shows     B: DM-3, then W1-3      C: W1-1b (after G2)
+M2       The coordinator runs the four baseline prompts in a T3 Code Claude thread by command.
+Round 4  A: GB, Grok Build's guardrails          C: W1-1b (after G2)
 Checkpoint 3: Khubaib merges.
-Round 5  A: free               B: DM-4                 C: free
+Round 5  A: fixes M2 and GB show   B: DM-1, then DM-2
+Round 6  B: DM-3, then W1-3
+Round 7  B: DM-4
 Checkpoint 4: Khubaib merges. PR #41 is closed with a link (his ruling 12).
-M2b starts in lane A as soon as G3 is ruled and lane A is free. It is not tied to a round.
-Then     M6 tool by tool, the M2c design interview, M5, M7. Each is planned as tasks when it is next.
+Then     slice A (layers), slice B (a thin flow end to end), slice C (widen), each with its own
+         plan. M5 and M7 beside them. M6 when he uses Codex or OpenCode in T3 Code.
 ```
+
+**Call, his to correct.** DM-1 and DM-2's store touch no hook script, so they could run beside
+M1 as before. They are placed after GB because he ruled the order "foundations, Grok Build
+guardrails, delivery mode".
+
 
 | Lane | Chain | Base of the first PR |
 |---|---|---|
-| A, foundations and tools | F1, H1, L1, then M2's fixes, M2b, M6 | `main` |
-| B, delivery mode and the cap | DM-1, DM-2, DM-3, W1-3, DM-4 | `main` if PR #56 is merged, else `docs/delivery-mode` |
+| A, foundations and tools | F1, H1, L1, then GB, then M2's and GB's fixes | `main` |
+| B, delivery mode and the cap | DM-1, DM-2, DM-3, W1-3, DM-4, starting after GB is merged | `main` if PR #56 is merged, else `docs/delivery-mode` |
 | C, friction, docs, research | W1-2, W1-1a, the four docs PRs, R-1, R-2, W1-1b | Each alone from `main`. D10 on `docs/spec-manual-sync` if PR #53 is open |
 
 Why these edges:
@@ -363,7 +379,7 @@ and D10, and R-1.
 | At checkpoint 1 | Merge or park PR #42. It edits the React check that H1 moves |
 | At each checkpoint | Merge the green PRs bottom-up |
 | After merges | `claude plugin update khubaib@outerkit`. Rule text in `home/` reaches his sessions only when the main checkout is pulled, which is his call |
-| M2 | Open one T3 Code Claude thread and send the four prompts of the baseline script |
+| M2 | Nothing: the coordinator runs the baseline by command. Read its note | L1 merged, plugin updated |
 | After DM-1 merges | Close PR #41 with a link to it |
 | Any time | The cross-provider spike of ruling 16. It needs `codex` on his PATH and his sign-in |
 
@@ -381,12 +397,13 @@ first task must find out.
 | Beside M1 | Two sizes of brief (W1-2) | Planned | nothing |
 | Beside M1 | One notes home per repo (W1-5), `docs/support.md` (W1-6), ADR-0004, D10 | Planned | his acceptance of the ADR |
 | Beside M1 | Packaging research (R-1) | Planned | nothing |
-| M2 | T3 Code baseline, read from the log | Planned | L1 merged, the plugin updated on his Mac |
-| M3 | Delivery mode step 1 (DM-1 to DM-4) and the send-back cap (W1-3) | Planned | F1 for DM-2. F1, H1 and L1 for DM-3 and W1-3 |
+| M2 | T3 Code baseline, run by command (`t3 thread start --wait`), read from the log | Planned | L1 merged, the plugin updated on his Mac |
+| GB | Grok Build's guardrails under T3 Code: a `cursor` entry in the host edge and hooks in `.cursor/hooks.json` | Outline (Part 5) | M1 merged, M2 run |
+| M3 | Delivery mode step 1 (DM-1 to DM-4) and the send-back cap (W1-3) | Planned | GB merged (his order of 2026-12-18). F1 for DM-2. F1, H1 and L1 for DM-3 and W1-3 |
 | M4 | Model call research (R-2), then the router's next form (W1-1b) | Planned, W1-1b in outline | G2 |
-| M2b | Rules text and skills in Claude Code, Codex, Grok Build and OpenCode, from a baseline and a personal source folder | Outline | G3, after R-1 |
-| M6 | Hooks per tool: Codex, then the git and CI backstop, then Grok Build, then OpenCode | Outline | ADR 0007, a contract test per tool from recorded inputs. G8 is ruled |
-| M2c | Project setup and guided flow (PD1 to PD15) | Design interview first | M1, M2, M2b merged |
+| M2b | Replaced by slice A of the design (`docs/architecture/guided-flow-design.md` on PR #58, `proposed`): three layers (baseline, a personal folder in `~/.config`, a committed project folder), nearest wins, switches per guardrail, `setup show` | Its own plan, after he accepts the design | the base merged, G3 after R-1 |
+| M6 | The git and CI backstop, then hooks for Codex and for OpenCode when he uses them in T3 Code | Outline | ADR 0007, a contract test per tool from recorded inputs. G8 is ruled |
+| M2c | Slices B and C of the same design: project setup, every stage enforced with allowances and learned bypass rules, the QA count with proof, then the scan, suggestions, mock levels and the local page | Its own plans, after he accepts the design | slice A |
 | M5 | `setup doctor --live`, version and approved release, the rest of the log | Outline | G5 |
 | M7 | Delivery mode step 2, SkillSpector (issue #31), project structure skill, learning loop, log page | Not planned | step 1 in use, G7, data in the log |
 
@@ -400,7 +417,7 @@ first task must find out.
 | G4 | The calls in this plan | His review of this plan |
 | G5 | Closed, "Both hold (Recommended)", 2026-12-17. Two commands share the name. D10 parks the third-party one (`skills.lock` and its update). PR #38's `./setup update`, which refreshes outerkit's own plugin and writes `outerkit.lock`, stays folded in (D11) and M5 reuses it | |
 | G6 | Each ADR: accept or change. Only he accepts an ADR | In each ADR's PR |
-| G7 | His standard layout per stack | Before the project structure skill |
+| G7 | Closed 2026-12-18, "Asked at the first project of each stack, then reused (Recommended)". React and Next.js keep the `react-practices` rules; any other stack is asked once at its first project's setup and saved to his personal layer | |
 | G8 | Closed 2026-12-17. His words: "Codex: use its native approval prompt when an action already requires permission. Codex hooks: use deny for enforceable blocking; don't simulate ask using an unsupported hook response." Then, for outerkit's own "ask" cases: "Deny unless Codex asks (Recommended)". So: outerkit never returns `ask` to Codex, and a test proves it. A hard block is a deny. An "ask" case is a deny with the reason, unless the hook can prove Codex's own approval prompt will show for that action, in which case it stays silent. Whether hook input shows Codex's approval setting is not known and is checked in M6 before it is relied on; until then every "ask" case is denied. No `.rules` list. Vendor facts read 2026-12-17, the hooks page partly through a summary | |
 | G9 | Closed, "Split it (Recommended)", 2026-12-17. `pr-pipeline` is split in M2b: the baseline skill keeps sections 2 to 5 with the mode's knobs, and sections 1, 6 and 7 with his wording go to the personal file. No rule changes meaning. Follow-up ruled the same day, "All of it baseline (Recommended)": the four delivery mode additions of DM-4 ("Delivery mode", "Decisions in a batch mode", "Deadlines", the two "Setting a mode" rules) and the existing "Common traps" section go to the baseline skill. The personal file keeps exactly sections 1, 6 and 7 | |
 
@@ -574,9 +591,12 @@ launcher(tool, env)          -> string | undefined
     path by `process.argv[2] === '--commit-hook'` (`quality-guard.mjs:188, 194, 227`,
     `react-practices.mjs:874, 886, 924`). Both move to `rest[0]`, so a command with or without
     `--tool` behaves the same. A test runs each mode both ways.
-- `launcher(tool, env)` says which program started the tool. For `claude` it is the entrypoint
-  (`t3-code`, `claude-desktop`, `sdk-cli`, `cli`) when it is lower-case letters, digits and
-  hyphens, else `undefined`. Every other tool gives `undefined` (ruled "Claude only for now").
+- `launcher(tool, env)` says which program started the tool. It returns `t3-code` when
+  `env.T3CODE_CLI_PATH` or `env.T3CODE_DESKTOP_HOST_SCOPE` is set, for every tool: T3 Code sets
+  them for what it starts (seen live for Claude Code and Grok Build, 2026-12-18). Otherwise, for
+  `claude`, it is the entrypoint (`claude-desktop`, `sdk-cli`, `cli`) when that is lower-case
+  letters, digits and hyphens. Otherwise `undefined`. It reads the variables' presence, never
+  their values.
   L1 logs it. It is the only way a script learns the entrypoint, since no script may read
   `CLAUDE_CODE_ENTRYPOINT` itself.
 - `reply` writes exactly what each script writes today for that case, so no output changes.
@@ -615,8 +635,8 @@ scrub.
     `last_assistant_message`, `stop_hook_active`, `transcript_path`, `tool_name`, `prompt_id`,
     `session_id` or `agent_id`. It covers code only: `adhd-replies/SKILL.md` names
     `CLAUDE_CODE_ENTRYPOINT` three times as documentation (lines 48, 92, 145) and stays as it is.
-  - `launcher('claude', env)` returns `t3-code` for that entrypoint, and `undefined` for a value
-    with a slash and for any other tool.
+  - `launcher` returns `t3-code` for any tool when `T3CODE_CLI_PATH` is set, the entrypoint for
+    `claude` without it, and `undefined` for an entrypoint with a slash.
   - An unknown tool throws naming `claude`. Input with `hookEventName` given to `claude` throws
     with a message that names the mismatch.
   - Every value in `caps.claude` has a non-empty `source`.
@@ -638,7 +658,8 @@ scrub.
       reviewer saw them in a tool's environment. They are undocumented. Report the result in
       the PR body. Using one as a third hint would be a question for him, since O3 says detection
       must not rest only on undocumented variables. In the same run, record whether a hook
-      process can learn Claude Code's version, from its input or its environment. L1 logs
+      process can learn Claude Code's version. A candidate seen live on 2026-12-18 in the agent's
+      shell: `AI_AGENT=claude-code_2-1-345_agent`. It is undocumented, so say so in the code. L1 logs
       `toolVersion` only if it can. Report which in the PR body.
 - [ ] **Step 7:** commit, push, open the PR.
 
@@ -685,10 +706,8 @@ Base: H1's branch.
 - `setup doctor` prints one row per hook: its name and "last seen firing" as a date or `never`.
   It prints a second line per hook and tool for lines with `launcher: 't3-code'`: the latest
   date within the last 30 days (`since` is now minus 30 days), or `never`.
-- `setup doctor --support-row` prints, for each hook with such a line, one row in the column
-  order of `docs/support.md`: tool, `T3 Code`, tool version or "version not recorded",
-  `verified`, strength, the date, and the evidence text `setup doctor, <date>`. It prints
-  nothing else, so it can be pasted (ruled 2026-12-17).
+- These lines are "last seen" only. They never make a row `verified`: that needs
+  `setup doctor --live` (Part 1, "Proof: one rule").
 
 **First step, before any code:** read how `agent-guard/` is installed and run. It is installed
 apart from the plugin. Find out whether it can import `lib/log.mjs` or needs its own copy of
@@ -709,8 +728,8 @@ follow-up PR and this one covers the plugin's hooks only.
   - `lastSeen` with `{ tool: 'codex', launcher: 't3-code' }` counts only lines that match both.
     A `launcher` holding a `/` or a space is dropped by `append`.
   - `lastSeen` with `since`: a line 29 days old counts and a line 31 days old does not.
-  - `setup doctor --support-row` prints one row per hook that has a `t3-code` line inside 30
-    days, with the evidence text, and nothing when there is none.
+  - `setup doctor` prints the second line per hook as a date for a `t3-code` line inside 30 days
+    and as `never` without one.
   - In `tests/run.sh`: `setup doctor` prints a "last seen firing" row for each plugin hook.
 - [ ] **Step 2:** run. Expected: FAIL.
 - [ ] **Step 3:** implement. Write the ADR: fields, what is never logged, retention, and that the
@@ -725,20 +744,22 @@ follow-up PR and this one covers the plugin's hooks only.
 
 ### M2: the T3 Code baseline
 
-No builder. Khubaib and the coordinator. Needs L1 merged and the plugin updated on his Mac.
+No builder. The coordinator, by command. Needs L1 merged and the plugin updated on his Mac.
 
 - [ ] The coordinator writes a four-prompt script as a note: a prompt that needs a long answer,
       one that makes the agent ask a plain-text question, `git push origin main` in a throwaway
       repo with no remote, and a read of a dummy `.env` in that repo.
-- [ ] Khubaib opens one T3 Code Claude thread and sends the four prompts.
+- [ ] The coordinator sends the four prompts to one T3 Code Claude thread with
+      `t3 thread start --provider claudeAgent --model <model> --wait --json` and `t3 thread send`,
+      in a throwaway project added with `t3 project add`. This works on his `t3 v0.1.16`
+      (run live on 2026-12-18). It changes no T3 Code setting. A prompt that waits for an answer
+      makes `--wait` exit 2, which is recorded, not retried.
 - [ ] The coordinator reads `events.jsonl` and writes a dated note,
       `finding-t3-baseline-<date>.md`: for each of the 13 hook entries (11 of the plugin, 2 of
       the safety guard), a log line or "never". The safety guard's rows read "not logged yet" if
       L1 left it for a follow-up.
 - [ ] If hooks are absent, check in this order and record each: Node on the app's `PATH` (V12),
       T3 Code's `disabledSkills` and per-instance config folder, the `plugins` option it passes.
-- [ ] Try once whether T3 Code's headless CLI (`t3 thread ... --wait --json`) can run the same
-      four prompts, and record the result.
 - [ ] `docs/support.md` gets the T3 Code row from that note, in a docs PR.
 
 Acceptance: the dated note exists and the support table row cites it (criteria A1 to A3).
@@ -746,8 +767,8 @@ Fallback: a cause that is outerkit's is fixed in one small PR in lane A. A cause
 Code's makes the row read `unsupported` with the reason, and the coordinator moves to a Claude
 Code session.
 
-Later, in the same way, once M2b and M6 land for a tool: one thread of that tool under T3 Code,
-the same four prompts, the same note.
+Later, in the same way, once guardrails land for a provider: one thread of that provider under T3
+Code, the same four prompts, the same note. For Grok Build the provider id is `cursor`.
 
 ### DM-1: the mode resolver
 
@@ -1280,27 +1301,24 @@ commit has fixed the host edge contract it records.
   (`T3 Code` or `directly`), tool version, state, strength, last seen firing, evidence, source.
   - State is one of the four of D13: `verified`, `configured`, `unsupported`, `failed`.
   - `verified` needs a dated live result on a named tool version (O9), by the one rule in
-    Part 1 ("One rule for `verified`"). A vendor page alone, or a log read by a person, gives
-    `configured`.
+    Part 1 ("Proof: one rule"): a `setup doctor --live` result. A vendor page alone, a log read
+    by a person, or a live test run by hand gives `configured`.
   - The file's first line says the table is a dated record of what was run on the maintainer's
     machine, and that `setup doctor` shows the state of the reader's own.
   - Strength is `blocks`, `feedback`, `advisory` or `none`. A rule that exists only as text is
     `advisory` in every tool.
   - Evidence names its kind: a fixture from a recorded input, a contract test, a headless run
     with hook events, the log read after a thread, or documentation only.
-- Rows today: Claude Code, from the live results of Part 6 and the test suites. Claude Code
-  started by T3 Code 0.1.16 (the plugin loads, entrypoint `t3-code`, hooks not yet observed:
-  `configured`, until `setup doctor` finds a `t3-code` line after M2). Codex, Grok
-  Build and OpenCode: not supported yet, each with what its vendor pages say it could do, marked
-  documentation only.
-- Modify: `README.md` (one link, and one future work line: a variable set on each T3 Code
-  provider instance, so that Codex, Grok Build and OpenCode can be marked as started by T3 Code;
-  offered on 2026-12-17 and not taken now).
+- Rows today, all `configured`, since `doctor --live` does not exist yet. Claude Code started
+  directly: the live results of Part 6 and the test suites. Claude Code started by T3 Code
+  0.1.16: the reply check was seen firing on 2026-12-18. Grok Build started by T3 Code: a project
+  hook fired and blocked on 2026-12-18; outerkit is not installed there. Codex and OpenCode: not
+  supported yet, vendor pages only, and under T3 Code not tested.
+- Modify: `README.md` (one link).
 - [ ] Add a check to `tests/run.sh`: a row that reads `verified` has a date, a tool version
       (or "version not recorded"), and an evidence kind other than documentation only. A
-      `verified` row started by `T3 Code` must be a Claude Code row whose evidence starts with
-      `setup doctor, `. A `verified` row for Codex, Grok Build or OpenCode must have the evidence
-      `setup doctor --live`. Run it with one failing sample of each, open the PR.
+      `verified` row must have evidence that starts with `setup doctor --live`, whatever its tool
+      and launcher. Run it with one failing sample, open the PR.
 
 **ADR-0004, the architecture.**
 - Create: `docs/adr/0004-shared-hook-core.md`, `proposed`. It records D1 in his words, the three
@@ -1406,7 +1424,7 @@ find out.
 | Known limit | Grok Build keeps user rules in its app, not in a file. Its row reads `unsupported` with the reason |
 | Gates | G3 (packaging). G9 is ruled: `pr-pipeline` is split here, sections 2 to 5 to the baseline skill with the knob pointers DM-4 added, sections 1, 6 and 7 to the personal file, no rule changing meaning. DM-4's four delivery mode additions and "Common traps" are baseline too (ruled) |
 | First task | Split `home/CLAUDE.md` by his section table without changing a rule's meaning, and state the byte counts |
-| Evidence | Per tool: the link resolves (`configured`), then one thread under T3 Code in which the tool lists a skill, dated. Loading rules text and skills writes no log line, so `setup doctor` can't find it: these rows read `configured` with the date and "seen by hand", and move to `verified` only by the one rule in Part 1, which today is reachable for Claude Code alone |
+| Evidence | Per tool: the link resolves (`configured`), then one thread under T3 Code in which the tool lists a skill, dated. Loading rules text and skills writes no log line, so `setup doctor` can't find it: these rows read `configured` with the date and "seen by hand", and move to `verified` only on a `setup doctor --live` result (Part 1, "Proof: one rule"). This whole item waits for the design interview of 2026-12-18 |
 
 ### M6: hooks per tool
 
@@ -1417,9 +1435,24 @@ Order: Codex, then the git and CI backstop (D3), then Grok Build, then OpenCode.
 | Before any code for a tool | A contract test for that tool, written from hook inputs recorded from a real run of it and scrubbed. For Codex also the live tests the assessment lists (U2 to U5, U11), whether `session_id` survives a resume, and whether hooks run under `codex app-server`, which is how T3 Code starts Codex (T3 Code source, `codexLaunchArgs.ts` at `727ae1b`, read by the second reviewer). Fixtures are recorded from that path. `codex exec` is checked second |
 | Codex | A `codex` entry in `lib/host.mjs`. Its hook input already uses Claude's field names (its hooks page, read by the reviewer on 2026-12-17), so the entry is its `caps` and one mapping: Codex's per-turn id is `turn_id`, with no `prompt_id` (its hooks page, read 2026-12-17), and the entry maps it to `promptId`, or W1-3's marker never works there. The same page lists `permission_mode` on `PreToolUse` and `Stop`: the first thing to check for G8's open point, whether a hook can see Codex's approval setting. It is not known that it maps to the approval policy. Codex asks for a new trust review when a plugin update changes a bundled script (same page), so each outerkit release needs one manual step in Codex: `doctor` reads a hook that is present but not trusted as `configured`, and M5's release notes say so. `PreToolUse` can deny and cannot ask, so `reply` writes a deny and reports `weakened`. How plugin hooks are installed and trusted is re-read in R-1 and is part of G3's answer. "Ask first" becomes a deny with the reason, unless the hook can prove Codex's own prompt will show (G8, ruled). ADR 0010 |
 | Backstop | A git hook and a CI check run the same gates on commits made by hand (D4, ADR 0007). A real finding blocks in both. A gate's own fault blocks an agent and warns him, and CI decides (O8). PR #38's `repo-init` is folded in (D11) |
-| Grok Build | It reads Claude's hook files and plugins and sends its own camelCase field names (its hooks page, read by the reviewer on 2026-12-17), so the same command line runs under two tools: `read` throws on a shape that is not the named tool's, and a `grok` entry maps the names. Its prompt hook can only block, and imported stop hooks have no loop limit, so the cap of W1-3 is what protects there. First task: record what it really sends, and whether it has a per-turn id for the marker |
+| Grok Build | Moved ahead as its own item, GB, below. What stood here described the Grok terminal app, which T3 Code does not use |
 | OpenCode | No command hooks. A small JavaScript plugin turns OpenCode's event into the host edge's plain object and runs the same Node scripts. No rule moves into that plugin. First task: which of its two plugin APIs his install uses, and whether a user's OpenCode plugin loads in the server T3 Code starts through OpenCode's SDK (T3 Code source, `provider-opencode`, seen in search by the second reviewer), not only in its terminal app |
 | Acceptance | Every behaviour row for the tool in `docs/support.md` has a state, a strength and a source. `verified` follows the one rule in Part 1: for Codex, Grok Build and OpenCode that is `setup doctor --live` only, so in M6 their rows read `configured` with a "last seen firing" date, started directly or by T3 Code (ruled 2026-12-17). Where the tool is weaker, the row names the fallback, and a test per weakened decision shows `weakened` in `reply`, in the log and in the table |
+
+### GB: Grok Build's guardrails under T3 Code
+
+Placed right after M1 and M2 by his ruling of 2026-12-18. An outline: its first task writes the
+tasks.
+
+| | |
+|---|---|
+| What it is | Under T3 Code, Grok Build is the Cursor agent (provider id `cursor`). Its hooks load from `<project>/.cursor/hooks.json` and `~/.cursor/hooks.json`, `{"version": 1, "hooks": {...}}` (vendor docs at docs.grok.com/build/agents-window/hooks, read 2026-12-18) |
+| Seen live, 2026-12-18 | In a T3 Code thread started by command, a project-level hook file loaded with no trust prompt. `sessionStart`, `beforeSubmitPrompt`, `preToolUse`, `beforeShellExecution` and `stop` fired. The hook blocked a marker command with its message and let another pass. The hook process held T3 Code's variables |
+| Fixed | A `cursor` entry in `lib/host.mjs`: its `read` maps the tool's fields (snake_case, close to Claude's: `hook_event_name`, `session_id`, `tool_name`, `tool_input`, `transcript_path`, `cwd`, and `command` on the shell event), its `reply` writes `permission` with `agent_message` and `user_message`, and `followup_message` for a send-back. The gates do not change. `setup` writes outerkit's entries into `~/.cursor/hooks.json`, backing it up first, and `setup uninstall` removes only its own entries |
+| Must hold | The hook input carries `user_email`. It is never logged and never kept in a fixture: the fixture scrub names the field. Failures fail open by default, so every entry whose fault must block sets `failClosed: true`. The tool's own limit is 5 follow-ups per script; outerkit's cap of one per check per turn (W1-3) still applies |
+| First task, before any code | Record real inputs for each event it will use, scrubbed. Then test what was not tested: a user-level hook file (where outerkit installs), `ask` on a shell command in a thread started by command with nobody there, a `stop` follow-up, `afterFileEdit`, `subagentStart`, `failClosed`, and whether the tool has a per-turn id for the cap's marker. Each result decides a row of its `caps` |
+| Not in this item | Rules text and skills for Grok Build (M2b, after the design). The Grok terminal app |
+| Acceptance | A contract test from the recorded inputs. Each gate that exists for Claude Code either works for `cursor` or its row names why not, with `weakened` shown where a decision is weaker. Rows read `configured` until `setup doctor --live` runs through T3 Code |
 
 ### M2c: project setup and guided flow
 
@@ -1434,7 +1467,7 @@ acceptance criteria, and one guided flow from setup to his review.
 | Fixed | No code before a design he approved. Not a marketplace |
 | Work | One design interview with him, a design doc as `proposed`, then its own plan with acceptance criteria per requirement |
 | Open before design | How a confirmed profile is stored and who may change it. Whether each step is enforced by code or advised by text. What a score means and how it is checked. Whether agent choice per task replaces or extends the per-mode table. The list of routed skills outside the tracked inventory (O14) |
-| Needs | M1, M2 and M2b merged |
+| Needs | His approval of the design. Ruled 2026-12-18: the design interview runs now, the build follows the base. Plug and play (add without editing the repo, a project layer, a stated order, switches per guardrail) is part of this design and reopens O12 and O14 |
 
 ### M5: proof at release
 
@@ -1479,13 +1512,29 @@ Live-tested by the evaluation on Claude Code 2.1.345, macOS, with a throwaway pl
   ran them again and got the same counts. With `AGENT_GUARD_ALLOW_INSTALL=1` set, two safety
   guard tests fail (open issue #55).
 
+Live-tested on 2026-12-18 on his Mac, `t3 v0.1.16`, in a throwaway T3 Code project, on his word:
+
+- `t3 thread start --provider <id> --model <m> --wait --json` starts a thread and waits for it,
+  for Claude Code (`claudeAgent`) and for Grok Build (`cursor`).
+- Outerkit's reply check fired in the Claude thread, seen by its effect. This is the first hook
+  seen firing under T3 Code.
+- T3 Code sets `T3CODE_CLI_PATH` and `T3CODE_DESKTOP_HOST_SCOPE` for both providers, and a Grok
+  Build hook process receives them.
+- Grok Build under T3 Code is the Cursor agent. A project-level `.cursor/hooks.json` loaded, five
+  events fired and a hook blocked a command.
+- Codex and OpenCode are disabled in his T3 Code. Nothing about them there is tested.
+
 Read in vendor documentation, not run: `--include-hook-events`, the cap of 8 consecutive stop
 send-backs, `onFailure: "block"` from 2.1.295, that a prompt-type hook cannot add context, and
 every statement in this plan about Codex, Grok Build, OpenCode and T3 Code's settings.
 
 Not checked:
 
-- No hook has been observed firing in a T3 Code thread. M2 is that check.
+- Only one outerkit hook, the reply check, has been seen firing in a T3 Code thread, and by its
+  effect, not from a log. M2 checks all of them.
+- Whether a Claude Code hook process, not only the agent's shell, receives T3 Code's variables.
+- For Grok Build: `ask`, a stop follow-up, file-edit and subagent events, `failClosed`, and a
+  user-level hook file. GB's first task tests them.
 - Whether a T3 Code Claude thread offers the Agent tool with a model option. Task 0 checks it.
 - Whether `${CLAUDE_PLUGIN_ROOT}` expands in a command's `allowed-tools` line. DM-2 checks it.
 - Whether H1 can keep every one of the six scripts output-identical. Its first step builds the
