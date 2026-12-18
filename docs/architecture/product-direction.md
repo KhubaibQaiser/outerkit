@@ -48,6 +48,19 @@ A milestone "Project setup and guided flow" follows M2b in the refined implement
 starts with a design interview. The base (state folder, host edge, log, rules text and skills in
 every tool) comes first because each step of the flow needs it.
 
+## Design interview, started 2026-12-18
+
+Ruled 2026-12-18, "Design now, build after the base (Recommended)". Answers, in his words, in the
+order asked. A design doc as `proposed` follows when the interview ends.
+
+| # | Question | His answer | What it fixes |
+|---|---|---|---|
+| 1 | Where a project's own layer lives | "In the repo, committed (Recommended)" | A `.outerkit/` folder at the repo root holds the profile, the project's rules and its skill list. It changes only by commit. A gate stops an agent from editing it without his approval, in every mode. A private, git-ignored override is future work |
+| 2 | Where his personal layer lives | "One folder in ~/.config (Recommended)" | `~/.config/outerkit/personal/` (or under `$XDG_CONFIG_HOME`) with `skills/`, `rules/` and `guardrails/`. `setup` discovers and links what is there into every provider. It may be his own git repository. His current personal parts move there once. Several registered folders are future work |
+| 3 | When two layers disagree, who wins | "Nearest always wins" | Project over personal over baseline, for rules, skills and guardrails. He chose this over the recommendation (nearest for preferences, strictest for safety). Open after it: a project layer is a file in a repository, so a cloned repository could switch a guardrail off, and PR #38 was built so that no repo can weaken outerkit. Asked as question 3b |
+| 3b | "Nearest always wins" against his ruling of 2026-12-04 that no repo can weaken outerkit (ADR 0003, PR #38) | "No trust step, narrow ADR 0003" | A repository's `.outerkit/` is honoured at once, guardrails included. He chose this over the recommendation (honour it only after he trusts the repo once). ADR 0003 and PR #38 are to be reworded: they protect outerkit against other tools' project settings, not against outerkit's own project layer. Accepted consequence, stated to him before he chose: a cloned repository can switch an outerkit guardrail off |
+| 4 | The form of the per-guardrail switch | "Settings file, off is announced (Recommended)" | Each layer may hold `guardrails.json`: guardrail ids, each `on` or `off`. Every guardrail has a fixed id. Nearest layer wins. The line outerkit adds at the start of a session names every guardrail that is off and which layer turned it off. `setup show` prints what is in force and from where. Skills use the same file shape |
+
 ## Open before design
 
 Ruled 2026-12-17, "At the M2c design interview (Recommended)": these four, and gate G7, are asked
