@@ -27,12 +27,13 @@ const COMMENT_LINE = /^\s*(--|\/\/|\/\*|\*)/;
 /**
  * A violation is waived by a comment that names its rule and gives a reason: `allow <rule>: <why>`.
  * The comment sits on one of the violation's own lines, or in the comment lines right above it.
+ * `needs` (a RegExp) makes the waiver count only when the same line also holds a match after the colon.
  */
-export function isWaived(text, rule, fromLine, toLine = fromLine) {
+export function isWaived(text, rule, fromLine, toLine = fromLine, needs = null) {
   const lines = text.split('\n');
   let start = fromLine;
   while (start > 1 && COMMENT_LINE.test(lines[start - 2])) start -= 1;
-  const waiver = new RegExp(`allow\\s+${rule}\\s*:\\s*\\S`);
+  const waiver = new RegExp(`allow\\s+${rule}\\s*:(?=\\s*\\S)${needs ? `[^\\n]*?${needs.source}` : ''}`);
   return lines.slice(start - 1, toLine).some((line) => waiver.test(line));
 }
 

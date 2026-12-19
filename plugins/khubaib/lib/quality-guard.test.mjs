@@ -54,6 +54,14 @@ test('a waiver names the rule and gives a reason, on the line or in the comment 
   assert.ok(!isWaived('// allow bad: reason\n\nx();\n', 'bad', 3), 'a blank line ends the comment lines above');
 });
 
+test('a waiver can be made to need a match after the colon, such as a link', () => {
+  const link = /https?:\/\/[^\s/]+/;
+  assert.ok(isWaived('x(); // allow bad: legacy https://example.com/docs\n', 'bad', 1, 1, link));
+  assert.ok(isWaived('x(); // allow bad: https://example.com\n', 'bad', 1, 1, link), 'the link may be the whole reason');
+  assert.ok(!isWaived('x(); // allow bad: legacy call\n', 'bad', 1, 1, link), 'no link, no waiver');
+  assert.ok(!isWaived('// see https://example.com\n// allow bad: legacy\nx();\n', 'bad', 3, 3, link), 'the link must follow the colon, on the same line');
+});
+
 test('the edit hook reads only the guard\'s files and tells old violations from new ones', () => {
   const { root, write } = repo({ 'a.txt': 'BAD old\n', 'b.md': 'BAD\n' });
   write('a.txt', 'BAD old\nBAD new\n');
