@@ -1750,7 +1750,7 @@ what a linter cannot check", so the four checks move. Not ruled: when.
   CI where it can run on every PR, and no dependency is added. Waivers (`allow <rule>: <why>`) are
   migrated for the moved ones.
 
-**Open 6b-5. The placement rules** (4, 5, 7, 8's lazy part, 9's lazy part: where a file sits, from who
+**Open 6b-5, ruled 2026-12-19:** a CI script over the whole repository. **The placement rules** (4, 5, 7, 8's lazy part, 9's lazy part: where a file sits, from who
 imports it).
 - A. One lint rule that builds an import index of the project once per run.
 - B. A CI script that checks placement across the repository (deterministic, not in the editor).
@@ -1758,7 +1758,7 @@ imports it).
 - **Recommendation: B.** A single-file rule cannot see who imports a file, A would be slow in an
   editor, and L3 allows CI. It can be a later task.
 
-**Open 6b-6 and 6b-7. The `useEffect` comment.** L2 says "a comment on that line" for an effect in a
+**Open 6b-6 and 6b-7, ruled 2026-12-19:** same line or the line above; an effect in any other file fails. **The `useEffect` comment.** L2 says "a comment on that line" for an effect in a
 `use-*.ts` hook, and fails effects in components. Not said: whether the line above counts; what an
 effect does in a file that is neither a component file nor a `use-*.ts` file (a `utils.ts`).
 - Comment position: A. same line only, as his words say; B. same line or the line directly above (the
@@ -1768,7 +1768,7 @@ effect does in a file that is neither a component file nor a `use-*.ts` file (a 
 - **Recommendation:** B for the position (formatters move trailing comments), A for other files (an
   effect outside a hook breaks the same rule 2).
 
-**Open 6b-8. How the project's lint command is found.** L1 says "the project's lint command".
+**Open 6b-8, ruled 2026-12-19:** the nearest `package.json` `lint` script. **How the project's lint command is found.** L1 says "the project's lint command".
 - A. The `lint` script of the nearest `package.json` up to the git root.
 - B. A command named in a file of the repository (for example `.outerkit/config.json` once stage 6 and 7
   exist).
@@ -1776,7 +1776,7 @@ effect does in a file that is neither a component file nor a `use-*.ts` file (a 
 - **Recommendation: A**, since nothing else exists before stage 7. A monorepo's nearest package wins;
   running the root's lint for a whole workspace is not built.
 
-**Open 6b-9. Where CI's lint step lives.** The design says the lint command "is part of the gate"; the
+**Open 6b-9, ruled 2026-12-19:** in the gate's CI job. **Where CI's lint step lives.** The design says the lint command "is part of the gate"; the
 roadmap lists it under 6b.
 - A. In the gate's second job (milestone 3), calling the shared runner.
 - B. A reusable workflow in `lint-plugin`'s side that a project's CI calls.
@@ -1784,7 +1784,7 @@ roadmap lists it under 6b.
 - **Recommendation: A.** The check is then required by branch protection and read from `main`; 6b
   provides the runner and the live proof (tasks 6b.11, 6b.14).
 
-**Open 6b-10. Existing violations in an old codebase.** Today's guards block only violations a change
+**Open 6b-10, ruled 2026-12-19:** every violation is reported and must be fixed; no baseline, no suppression ("No soft corner for violations"). **Existing violations in an old codebase.** Today's guards block only violations a change
 adds ("Violations the file already had pass, so older files stay editable"). A linter reports every
 violation in a file.
 - A. The linter reports everything; a project adopts it with ESLint's bulk suppressions (if the
