@@ -5,8 +5,9 @@
 built. Each roadmap stage gets its own implementation plan, which he approves before anything in
 it is built. Lines marked **Call** or **Open** below stay his to correct or decide. On
 2026-12-20 this text was brought in line with every ruling in `product-direction.md`, after the
-live tests of that day (O-X-1). His later rulings O-R1 to O-R20 on the points that text left
-open were applied the same day.
+live tests of that day (O-X-1). His later rulings O-R1 to O-R22 on the points that text left
+open were applied the same day. His rulings O-F1 to O-F8, after the final review, were applied
+on 2026-12-20 as well.
 
 **What it must match:** `intended-direction.md`, his description in his own words. He said: "the
 plan needs to match it." Section 11 sets this design against it point by point.
@@ -78,7 +79,9 @@ Three places enforce, by his ruling V2 ("Workflow order + commit/CI decide + hoo
    (O-call-3-2). The local commit hook binds his own commits too, and a fault in the gate blocks
    every commit, his included, with no override (O-3-7). Any local git hook can be skipped with
    `git commit --no-verify`; the safety guard refuses that for agents it can see, and CI with
-   branch protection is the check nobody can skip.
+   branch protection is the check nobody can skip. In another repository of his, the caller
+   workflow must run on `pull_request_target`, branch protection must pin the required check to
+   GitHub Actions, and a live test PR that edits the caller must fail (O-F3).
    **How his approval is recorded** (O-approval-identity). Agents act on GitHub with his own
    login, so every agent PR is authored by his account. GitHub refuses his approving review on
    it ("Can not approve your own pull request"), and T3 Code workflows have no review action
@@ -98,7 +101,7 @@ Three places enforce, by his ruling V2 ("Workflow order + commit/CI decide + hoo
 | Layer | Where it lives | Who changes it |
 |---|---|---|
 | Baseline | Outerkit's repo, installed by `setup`. Outerkit has a version number, set before this stage is built (O-call-C6-10) | Outerkit's maintainers, by pull request |
-| Personal | `~/.config/outerkit/personal/` (or under `$XDG_CONFIG_HOME`): `skills/`, `rules/`, `guardrails/`, `guardrails.json`, `lessons.md`. It is a private git repository of his; his personal parts leave outerkit's public repository once it works (O-6-8) | He, by adding or removing files (answer 2) |
+| Personal | `~/.config/outerkit/personal/` (or under `$XDG_CONFIG_HOME`): `skills/`, `rules/`, `guardrails.json`, `lessons.md`. There are no personal hook scripts for now: personal guardrails live as lint rules in his shared config (O-F6). It is a private git repository of his; his personal parts leave outerkit's public repository once it works (O-6-8) | He, by adding or removing files (answer 2) |
 | Project | `.outerkit/` at the repo root, committed: `profile.json`, `config.json`, `rules/`, `skills.json`, `guardrails.json`, `lessons.md`, `design/`, `outerkit.lock`. In a monorepo each package may have its own `.outerkit/`; the nearest one by path wins, above the repository root's, and wins for the whole folder (O-7-2, O-R15) | A commit. `outerkit.lock` is written only by `setup` and `outerkit update`. A gate stops an agent from editing the folder without his approval, in every mode (answer 1). One exception: the designer role may write under `.outerkit/design/` (O-R8) |
 
 - `setup` discovers what the personal folder holds and reaches every provider he uses as
@@ -176,16 +179,19 @@ disk (O-call-C6-6).
 **Control files** (V4, O-6-6). The safety guard refuses agent writes it can see to the whole
 `.outerkit/` folder, to the whole personal folder, to the stage record and to the record of a
 work's mode. The one exception is the designer role, which may write under `.outerkit/design/`
-(O-R8). Plan-folder `mode` files are on the guard's protected list, and CI flags a change to
-one that the workflow did not make (O-R7). The denial names the file and says the change is his
+(O-R8); the guard knows the thread's role from the marker file (O-F5). Plan-folder `mode` files
+are on the guard's protected list. A `mode` file is written before the plan PR merges, and any
+later PR that changes it fails CI (O-F2, which rewords O-R7). The denial names the file and says the change is his
 (O-call-C6-9). Only the workflow writes the stage record and the mode. Every change to a control file is shown in the
 next session's first line and on the dashboard, his own changes included (O-call-C6-8).
 
 **Which copy is in force** (O-6-3/4, which replaces P6). Every project setting, the skill list,
 the profile, `rules/` and `lessons.md` is read from the files on disk, never from the main
-branch. Protection rests on the guard over the whole `.outerkit/` folder and on the commit hook
+branch. Builders run in worktrees, so hooks and the workflow read the main checkout's
+`.outerkit/`, found through the marker file, whether or not it is committed (O-F7, which
+narrows this ruling). Protection rests on the guard over the whole `.outerkit/` folder and on the commit hook
 and CI. An agent's shell edit that the guard does not see takes effect at once; he was told this
-before he chose. In CI the PR's own files are read, and locally the working files (O-call-C6-11).
+before he chose. In CI the PR's own files are read, and locally the main checkout's files (O-call-C6-11, O-F7).
 The roles table is saved from the dashboard at once, for the rows that only choose how work is
 done: planner, designer, task creator, builder, PR handler and agents at once. The reviewer rows
 steer the review itself, so a change that weakens review takes effect only after his approval in
@@ -209,7 +215,7 @@ offers four choices: no deadline, 24 hours, 48 hours, or another end time he typ
 
 **The active mode** (V6, "Chosen once per piece of work"). When a workflow run starts it asks
 him the mode, with the mode he last used in the repository pre-selected. The answer holds for
-every role in that run and is written in the work's plan folder, in a small JSON file `mode`
+every role in that run and is written in the work's plan folder, in the plan PR before it merges (O-F2), in a small JSON file `mode`
 that holds the mode and an optional deadline end time. Older readers still accept the bare word
 (O-call-5-7). Nothing in the project's config names a default mode. A plain session outside a
 workflow is asked at its start, as his ruling 2 of 2026-12-17 says. One `modes.json` in the
@@ -243,8 +249,9 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
   different provider than the one that did the work. T3 Code's `--provider` takes an instance id
   (`claudeAgent`, `cursor`), which is not a vendor, and one instance can run models of several
   vendors. So the levels file records the vendor of each model, and "another provider" compares
-  vendors (Anthropic, OpenAI, Google and so on), not provider instances (O-call-5-8). The code
-  reviewer in every mode is from another vendor than the builder.
+  vendors (Anthropic, OpenAI, Google and so on), not provider instances (O-call-5-8). **Call**, for his
+  confirmation: the code reviewer in every mode is from another vendor than the builder. This
+  follows delivery mode rulings 13 and 15 over the W3 table, which names no vendor.
 - **The level for a retry** is the next level above the builder's, on the same provider. At
   `frontier` there is none (O-call-5-4).
 
@@ -309,8 +316,8 @@ it when he corrected it.
 ## 4. Project setup
 
 Outerkit is started per project. Setup ends in a confirmed, committed profile. A workflow
-refuses to start in a repository with no confirmed profile (O-9-1/3). `outerkit init` creates a
-fixed layout: `.outerkit/design/` for design tokens and mocks, the evidence screenshots under
+refuses to start in a repository with no confirmed profile (O-9-1/3). Setup creates a
+fixed layout (the command that does it is named in its PR, O-R20): `.outerkit/design/` for design tokens and mocks, the evidence screenshots under
 the work's plan folder, and the plan folder itself. Nothing about these is asked or searched for
 later (O-8-1/4/5). Mocks stay in `.outerkit/design/`; stage 5 creates the folder if setup has
 not (O-R8). After setup, the files it wrote go through a PR he merges, and `setup profile
@@ -512,9 +519,10 @@ through Tasks may change only the work's plan folder. A build may change anythin
 manifests and lock files, environment and secrets files, and the project's lint and test
 configuration (O-call-3-3b). The commit hook and CI check those paths. A hook on either provider
 knows that a thread belongs to a workflow by a git-ignored marker file at the worktree root,
-which the workflow step writes with the plan folder's path; no marker means the thread is not
-part of a workflow (O-R11). The work's `mode` file, a protected control file, is read from that
-plan folder (O-5-4-result).
+which the workflow step writes with the plan folder's path and the thread's role (O-R11, O-F5);
+no marker means the thread is not part of a workflow. The marker file is guarded, so agents
+cannot edit it. The marker decides first, and the work's `mode` file, a protected control file,
+is then read from the plan folder it names (O-5-4-result).
 
 **Acceptance checks** (O-3-4). Each criterion may carry a `check:` command that CI runs.
 Criteria without one are listed as not re-run. The full test suite and lint always run. There is
@@ -529,11 +537,13 @@ his own PR (O-approval-identity), so his approval on GitHub cannot be the allowa
 Outerkit starts a one-question workflow for that PR, and his answer in the app is the allowance
 (O-R1).
 
-**Tracking** (O-3-6, O-track). `docs/plans/STATUS.md` in each repository lists every feature with
-its state (planned, in progress, shipped, blocked with the reason) and its PRs. Only the
-workflow updates it, at each stage change. Every agent reads it before starting work. It is
-built in stage 2, written by the workflow at each stage change, and stage 3's gate lists it as
-a path only the workflow writes (O-R10).
+**Tracking** (O-3-6, O-track, O-F1). Each feature has its own file, `docs/plans/status/<work>.md`,
+with its state (planned, in progress, shipped, blocked with the reason) and its PRs. Each chunk
+PR updates only its own row, and the file is written on merge, so parallel chunk PRs do not
+collide. `docs/plans/STATUS.md` lists every feature and is generated from those files by CI or
+the dashboard. Only the workflow writes the status files. The workflow puts the status into each
+role's brief, so no agent has to remember to read it. It is built in stage 2, and stage 3's gate
+lists the status files as paths only the workflow writes (O-R10, O-F1).
 
 **The plan's shape** (his words): the brief, the problem, the overall scope, functional and
 non-functional requirements "following the standard engineering principles", and "what is the
@@ -625,7 +635,7 @@ change is not defined (O-8-3, O-8-6). Any change to a rule is made through an ou
 - His approvals are workflow questions. A run is held by the T3 Code server, not by an agent
   session.
 - **Workflow agents never ask him directly** (O-workflow-ask). In a thread that belongs to a
-  workflow run, known from the marker file in the worktree (O-R11), the ask-first rule is
+  workflow run, known from the marker file in the worktree (O-R11, O-F5), the ask-first rule is
   replaced: open questions go in the agent's returned result, and the workflow puts them to him
   through its own `ask` step. The hook that replaces the rule is built in stage 2, with the
   first workflow (O-R9). A live test showed the user-level plugin making a workflow agent stop to ask in a thread
@@ -701,7 +711,7 @@ written directly after his approval in the app, and the guard and CI protect the
 
 **Dashboard** (W6 "Local server, page saves directly", narrowed by V5). `setup dashboard` starts
 a process on localhost. The page shows: the profile and the tools the project uses; each piece
-of work with its stage and chunks, read from the stage record and `STATUS.md` (O-9-1/3); the
+of work with its stage and chunks, read from the stage record and the status files (O-9-1/3, O-F1); the
 modes and the roles table with the model each level maps to; guardrails by layer; lessons; when
 each guardrail last fired per provider; the last eval run; and for each stage exit, whether it
 is a real check or a presence check.
@@ -714,7 +724,8 @@ is a real check or a presence check.
   needs no approval. A held rule cannot be switched at all.
 - A project switch change from the page is written directly on his answer in the app, like
   project lessons (O-call-C9-8); it is shown next session, and CI checks the held rules (O-R19).
-- Every write is logged and shown in the next session's first line.
+- Every write is logged and shown in the next session's first line. A section lists every
+  change to a control file, from the digests of task 6.6, his own changes included.
 - **Call, from the second reviewer's list.** The server binds to localhost only; checks the
   `Host` header; takes its token in a request header; allows no cross-origin requests; validates
   every write with the same code the command line uses; and writes `config.json` with a
@@ -756,15 +767,17 @@ implementation plan with acceptance criteria, which he approves before it is bui
 - **Lane B, flow:** the first usable flow, then the gate, then modes and roles.
 - **Lane C, lint:** the lint plugin once stage 2 is done (L3).
 - Setup, widen and visibility follow when their inputs exist. Stages 1 and 2 run at the same
-  time. At most three lanes run at once, and no two lanes edit the same files.
+  time. At most three lanes run at once, and no two lanes edit the same files. Lane A owns the shared
+  files (`hooks.json`, `agent-guard/guard.mjs`, the wiring in `plugins/khubaib/lib/`), and other
+  lanes hand it their scripts (O-F4).
 
 | Stage | What it delivers | Notes |
 |---|---|---|
 | 1. Foundations | State folder, host edge, log | Tasks F1, H1 and L1 of the plan of 2026-12-17, as written and reviewed twice. The log's list of decision values grows |
-| 2. The flow, unenforced | (F3, "The thinnest end-to-end flow, everything else fixed") In: align, plan, tasks, builders in worktrees, a PR per chunk, review by the other provider, the wait for checks, a fixing step, his answer, merge; his approvals as questions in the app; the plan folder; the retry rule. Fixed: one mode (`standard`); one small roles file shipped with the workflow and edited by hand; the five always-on skills named in the role instructions; `docs/plans/STATUS.md` written at each stage change (O-R10); the hook that replaces the ask rule in workflow threads (O-R9). Installed by one documented step he approves | His first real use. Left out, each to its own stage: the mode question, the Design stage and mocks, the typed QA report, allowances, the gate, the dashboard. Its first task tests what the trial did not. Several of those were tested on 2026-12-20: the PR wait, a merge, a failed step, three agents at once. Posting a review is settled: T3 Code has none |
-| 3. The gate | The commit hook and the required CI check: allowed paths per stage, acceptance checks re-run; the stage record and its marked PR comment. Branch protection requires the CI checks only (O-approval-identity) | The allowance for a PR outside the flow is a one-question workflow answered in the app (O-R1). `STATUS.md` and the plan-folder `mode` files are paths only the workflow writes (O-R10, O-R7). The skip-stage question is built later (O-3-6) |
+| 2. The flow, unenforced | (F3, "The thinnest end-to-end flow, everything else fixed") In: align, plan, tasks, builders in worktrees, a PR per chunk, review by the other provider, the wait for checks, a fixing step, his answer, merge; his approvals as questions in the app; the plan folder; the retry rule. Fixed: one mode (`standard`); one small roles file shipped with the workflow and edited by hand; the five always-on skills named in the role instructions; the per-feature status files and the generated `docs/plans/STATUS.md` (O-R10, O-F1); the hook that replaces the ask rule in workflow threads (O-R9). Installed by one documented step he approves | His first real use. Left out, each to its own stage: the mode question, the Design stage and mocks, the typed QA report, allowances, the gate, the dashboard. Its first task tests what the trial did not. Several of those were tested on 2026-12-20: the PR wait, a merge, a failed step, three agents at once. Posting a review is settled: T3 Code has none |
+| 3. The gate | The commit hook and the required CI check: allowed paths per stage, acceptance checks re-run; the stage record and its marked PR comment. Branch protection requires the CI checks only (O-approval-identity) | The allowance for a PR outside the flow is a one-question workflow answered in the app (O-R1). The status files and the plan-folder `mode` files are paths only the workflow writes (O-R10, O-F1, O-F2). The skip-stage question is built later (O-3-6) |
 | 4. Grok Build guardrails | The same gates in Grok Build under T3 Code, from a hooks file in each project | Moved from second to fourth by V3 |
-| 5. Config and modes | `config.json`, `modes.json`, `levels.json`, four modes, seven roles on three levels with vendors, agents at once, the mode question per piece of work, the session's first line, the send-back cap, and the Design stage with its mock levels (O-5-2), which creates `.outerkit/design/` if setup has not (O-R8) | Replaces tasks DM-1 to DM-4 of the plan of 2026-12-17. The second reviewer judged this to be two plans. Workflows by task type are decided after real use (O-5-9) |
+| 5. Config and modes | `config.json`, `modes.json`, `levels.json`, four modes, seven roles on three levels with vendors, agents at once, the mode question per piece of work, the session's first line, the send-back cap, and the Design stage with its mock levels (O-5-2), which creates `.outerkit/design/` if setup has not (O-R8). The gate learns the Design stage here: a `design` stage, a `mock` approval and the rough-mock check | Replaces tasks DM-1 to DM-4 of the plan of 2026-12-17. The second reviewer judged this to be two plans. Workflows by task type are decided after real use (O-5-9) |
 | 6. Layers | Outerkit version number first (O-call-C6-10); baseline, personal folder, project folder; nearest wins; switches; held rules fixed; control files guarded; the project lock; `setup show` | |
 | 6b. Lint plugin | The shared ESLint config and the plugin of six custom rules; the commit hook and CI run the project's lint command | From L1, L2 and L3. Lane C: right after stage 2 |
 | 7. Setup | The interview on twelve topics, the scan, the profile, the proposals; `setup` installs the workflow | A task after this stage removes the React hook checks once he confirms every project has the linter (O-R12) |
