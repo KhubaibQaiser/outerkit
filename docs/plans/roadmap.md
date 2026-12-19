@@ -1,6 +1,6 @@
 # Outerkit roadmap: every milestone, what it delivers, and how it is accepted
 
-**Status:** proposed, 2026-12-19, for Khubaib's review before he approves the plan for stages 1
+**Status:** approved by Khubaib, 2026-12-20 (O-approve-plans). First proposed 2026-12-19, for Khubaib's review before he approves the plan for stages 1
 and 2. Built from the accepted design (`docs/architecture/guided-flow-design.md`, section 10) and
 his rulings in `docs/architecture/product-direction.md`, including those of 2026-12-19 and
 2026-12-20, brought in line in one docs change (O-X-1), with his rulings O-R1 to O-R22 and O-F1
@@ -136,8 +136,8 @@ in one file by hand.
 - [ ] The hook that replaces the ask rule in workflow threads is built here, with the first
       workflow (O-R9, O-workflow-ask).
 - [ ] Each feature has `docs/plans/status/<work>.md`, and each chunk PR updates only its own row
-      in it, on merge. `docs/plans/STATUS.md` is generated from those files by CI or the
-      dashboard; the workflow does not write it (O-F1, refines O-R10 and O-track).
+      in it, on merge. `docs/plans/STATUS.md` is generated from those files on read by a
+      command the workflow and the dashboard run, and is never committed (O-F1, O-G2).
 - [ ] The helper tests run and pass in CI.
 - [ ] He says the flow is usable, and what he wants changed before stage 3.
 

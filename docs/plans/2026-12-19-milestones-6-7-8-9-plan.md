@@ -4,7 +4,7 @@
 > run this plan task by task. Steps use checkbox (`- [ ]`) syntax. Read "How the build runs" and
 > "Interfaces this plan uses" before any task.
 
-**Status:** proposed, 2026-12-19, for Khubaib's review. Rewritten on 2026-12-20 to agree with every
+**Status:** approved by Khubaib, 2026-12-20 (O-approve-plans). First proposed, 2026-12-19, for Khubaib's review. Rewritten on 2026-12-20 to agree with every
 ruling in `docs/architecture/product-direction.md` (O-X-1). Not reviewed by anyone but its writer.
 Nothing here is built. He approves each milestone's section before its first task starts; the
 sections are written so that he can approve one at a time. Every Call and Open item of the first

@@ -1,6 +1,6 @@
 # Outerkit: product design, version 3
 
-**Status:** accepted by Khubaib, 2026-12-19, in his words: "Confirm, and write plans for stages
+**Status:** accepted by Khubaib, 2026-12-19, and approved with the plans on 2026-12-20 (O-approve-plans). On 2026-12-19, in his words: "Confirm, and write plans for stages
 1 and 2 (Recommended)". Written by the plan evaluation session from his answers. Nothing here is
 built. Each roadmap stage gets its own implementation plan, which he approves before anything in
 it is built. Lines marked **Call** or **Open** below stay his to correct or decide. On

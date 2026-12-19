@@ -382,6 +382,7 @@ interview ends.
 | O-C16 | `builderUp` in stage 2 (a writer's Call) | "Accept (Recommended)" | A stored row until milestone 5 works it out from the levels file (O-call-5-4) |
 | O-C17 | Lint folders and package names (a writer's Call) | "Accept (Recommended)" | `lint-plugin/` as `eslint-plugin-outerkit` and `lint-config/` as `eslint-config-outerkit`, both published to npm |
 | O-C18 | What `lint-plugin.yml` tests (a writer's Call) | "Accept (Recommended)" | Both `lint-plugin/` and `lint-config/` |
+| O-approve-plans | Approval of the design, roadmap and three plans for building, after every ruling, the final review's fixes and the last writer Calls were applied | "Approve the plans (Recommended)" | The design, `roadmap.md` and the plans for stages 1 and 2, milestones 6b, 3, 4 and 5, and milestones 6 to 9 are approved for building. Merging PR #59 stays his. Open: only the skipped-stage allowance (O-3-6) |
 
 ### The roles table (W3), as he corrected it
 

@@ -5,7 +5,7 @@
 > "Lanes, files and overlaps" before any task. A task marked **Blocked** does not start until the
 > decision it names is made.
 
-**Status:** proposed, drafted 2026-12-19 and rewritten 2026-12-20 to agree with every ruling in
+**Status:** approved by Khubaib, 2026-12-20 (O-approve-plans). First proposed, drafted 2026-12-19 and rewritten 2026-12-20 to agree with every ruling in
 `docs/architecture/product-direction.md` (O-X-1), then brought in line with his rulings O-R1 to
 O-R22 of the same day and with his final-review rulings O-F1 to O-F8. Khubaib approves it before
 any task starts. Nothing here is built.
