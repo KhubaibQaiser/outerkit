@@ -226,6 +226,9 @@ interview ends.
 | O-7-4 | Which role runs setup's scan and follow-up questions | "The session's own model" | Setup uses the model of the session it runs in; no role from the roles table. He chose this over the recommendation (the planner role) |
 | O-7-5/7 | Citing git history and logs; the lint proposal | "Commit id or log name + lines; lint config through the flow (Recommended)" | Git history is cited by commit id, a log by file name and line range, never quoted text. The proposed lint config lines are shown to him and applied through the flow as a normal reviewed change |
 | O-8-2 | How the guard knows an install was approved | "The guard asks T3 Code for your recorded answer (Recommended)" | The guard reads the workflow's record of his answer, given in the app. If a test shows a hook cannot, this returns to him |
+| O-8-3 | Learned rules, after he asked why they would matter in CI | His own answer: "Skip learned rules for now even on local. Any rule overriden should be through outerkit update" | Learned bypass rules are not built, locally or in CI. This sets aside answer 5c ("Propose a rule, you confirm once") for now. Any change to a rule is made through an outerkit update. His allowance for a single piece of work (5b) stays |
+| O-8-6 | What makes up a "kind" of change | His own answer: "Skip" | Not needed while learned rules are set aside (O-8-3) |
+| O-8-1/4/5 | Design tokens, mocks and screenshots, after he asked "Shouldnt these files folders hierarchy be defined in the outerkit snd saved/created on outerkit init?" | "Yes, a fixed layout created at init (Recommended)" | Outerkit init creates a fixed layout: `.outerkit/design/` for tokens and mocks, evidence screenshots under the work's plan folder, and the plan folder itself. Nothing is asked or searched for later. Where the not-vetted skill search looks (O8-5) is still open |
 
 ### The roles table (W3), as he corrected it
 
