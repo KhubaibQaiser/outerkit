@@ -277,6 +277,10 @@ interview ends.
 | O-call-C6-5 | Outside a git repository | "Say so and continue (Recommended)" | No project layer; outerkit says so and continues with the other layers |
 | O-call-C6-6 | The switch cache | "Rebuild on disk change (Recommended)" | Rebuilt when the project `.outerkit/` or personal files change on disk |
 | O-call-C6-4 / O-project-lock | Checking skill names in switch files, after he asked whether a lock file exists | "Yes: .outerkit/outerkit.lock (Recommended)" | Each project commits `.outerkit/outerkit.lock`, written only by outerkit setup and outerkit update. It records the outerkit and baseline versions (replacing the separate pin of O-6-1) and every skill, plugin and MCP server the project uses with source and version. CI checks switch names against it; his machine checks that what is installed matches it. It takes over the parked `skills.lock` role (D10) for projects. Agents cannot write it |
+| O-call-C6-7 | The wording of session-line notes | "Use the drafted wording (Recommended)" | As drafted, adjusted in the PR |
+| O-call-C6-8 | His own control-file changes | "As you ruled (Recommended)" | Shown next session like any other change |
+| O-call-C6-9 | An agent writing a protected control file | "Deny with the reason (Recommended)" | Denied with the file named and that the change is his |
+| O-call-C6-10 | How the baseline version is identified | "Add a version number first" | Outerkit gets a version number before layers; the project lock records it. Versioning, planned beside the main line, moves before milestone 6. He chose this over the recommendation (a hash until then) |
 
 ### The roles table (W3), as he corrected it
 
