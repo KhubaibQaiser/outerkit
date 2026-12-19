@@ -305,6 +305,10 @@ interview ends.
 | O-call-C9-1 | The dashboard reusing stage 2's plan-folder code | "Import, never copy (Recommended)" | Imported; if that cannot work the task stops and reports |
 | O-call-C9-2 | The dashboard token handover | "Fragment handover (Recommended)" | Made per run, never stored or logged, handed over in the URL fragment, then sent in a header |
 | O-call-C9-3 | What the dashboard serves | "Fixed pages, text only (Recommended)" | A fixed set of pages with no path lookup; content built as text only |
+| O-call-C9-4 | Picking out one project's log lines | "Add the repo key (Recommended)" | Each log line carries a 16-character repository key, no path |
+| O-call-C9-5 | Eval scenarios in workflow runs | "Allow workflow scenarios (Recommended)" | A scenario may start a workflow run, cancelled once the expected lines appear or time runs out |
+| O-call-C9-6 | The lessons size limit | "4096-byte limit (Recommended)" | A `lessons.md` over 4096 bytes is not added and is named as a problem |
+| O-call-C9-7 | Personal and project lessons together | "Both apply (Recommended)" | Both apply, personal first, each labelled by layer |
 
 ### The roles table (W3), as he corrected it
 
