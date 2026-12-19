@@ -276,6 +276,7 @@ interview ends.
 | O-call-C6-3 | An invalid layer file | "Ignore the file, show the error (Recommended)" | None of its switches apply; the error is shown in the session line and checks fail until fixed; other layers apply |
 | O-call-C6-5 | Outside a git repository | "Say so and continue (Recommended)" | No project layer; outerkit says so and continues with the other layers |
 | O-call-C6-6 | The switch cache | "Rebuild on disk change (Recommended)" | Rebuilt when the project `.outerkit/` or personal files change on disk |
+| O-call-C6-4 / O-project-lock | Checking skill names in switch files, after he asked whether a lock file exists | "Yes: .outerkit/outerkit.lock (Recommended)" | Each project commits `.outerkit/outerkit.lock`, written only by outerkit setup and outerkit update. It records the outerkit and baseline versions (replacing the separate pin of O-6-1) and every skill, plugin and MCP server the project uses with source and version. CI checks switch names against it; his machine checks that what is installed matches it. It takes over the parked `skills.lock` role (D10) for projects. Agents cannot write it |
 
 ### The roles table (W3), as he corrected it
 
