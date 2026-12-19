@@ -210,6 +210,8 @@ interview ends.
 | O-5-7 | What the session's first line lists as off before layers | "Roles set to none, and same-vendor reviews (Recommended)" | It lists roles set to none and reviews that ran same-vendor |
 | O-5-8 | How batched questions are asked in a workflow | "Consecutive questions, each with a short brief (Recommended)" | At slice end, one question after another, each its own entry with a short brief |
 | O-5-9 | Workflows by task type | "After you've used the flow on real work (Recommended)" | Nothing built now; decided after real use |
+| O-6-1 | How a project adopts a changed baseline | "Pin the version; announce a change; adopt by command (Recommended)" | The project records the baseline version it was set up against; the session's first line says when the installed baseline differs; he adopts it with a command after reading the diff |
+| O-6-6 | Which files the guard stops agents writing | "The whole .outerkit/ and personal folders (Recommended)" | The whole `.outerkit/` folder and the whole personal folder |
 
 ### The roles table (W3), as he corrected it
 
