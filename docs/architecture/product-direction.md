@@ -309,6 +309,8 @@ interview ends.
 | O-call-C9-5 | Eval scenarios in workflow runs | "Allow workflow scenarios (Recommended)" | A scenario may start a workflow run, cancelled once the expected lines appear or time runs out |
 | O-call-C9-6 | The lessons size limit | "4096-byte limit (Recommended)" | A `lessons.md` over 4096 bytes is not added and is named as a problem |
 | O-call-C9-7 | Personal and project lessons together | "Both apply (Recommended)" | Both apply, personal first, each labelled by layer |
+| O-call-C9-8 | How a project lesson is written | "Write directly on approval (Recommended)" | Written directly after his approval in the app; guard and CI protect the file |
+| O-call-C9-9 | The eval model | "Use the low model (Recommended)" | Each provider's `low` level |
 
 ### The roles table (W3), as he corrected it
 
