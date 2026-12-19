@@ -12,11 +12,13 @@ checked it against his words: "mostly" matches, 3 must-fix. One checked facts, f
 the roadmap: "not ready to confirm", 6 must-fix. He then ruled on ten points (V1 to V8 in
 `product-direction.md`, and two in private), after a live test of T3 Code's workflow engine on
 his machine. Version 3 holds those rulings and the reviewers' other findings. He then settled
-eight open points (P1 to P8). **Version 3 has been read by nobody but its writer.**
+eight open points (P1 to P8). One fresh reviewer then read version 3: "yes after fixes", 3
+must-fix, 16 should-fix, 9 consider. He ruled on three of its points (F1 to F3) and the rest are
+fixed in this text. **These last fixes have been read by nobody but their writer.**
 
 **Sources.** His answers, in his words, in `product-direction.md`: the design interview (1 to
 14), the workflow interview (W1 to W12), the rulings after the reviews (V1 to V8), the open
-points he settled (P1 to P8), the roles table. His earlier rulings in `owner-decisions.md` and `docs/delivery-mode.md`. Live tests on his
+points he settled (P1 to P8), the fixes after the scoped review (F1 to F3), the roles table. His earlier rulings in `owner-decisions.md` and `docs/delivery-mode.md`. Live tests on his
 Mac on 2026-12-18 and 2026-12-19, recorded in `owner-decisions.md`.
 
 **How to read the marks.** A line marked **Call** is the writer's own choice and is his to
@@ -62,6 +64,13 @@ Three places enforce, by his ruling V2 ("Workflow order + commit/CI decide + hoo
    and, where needed, approved.
 2. **Commit and CI decide.** Nothing reaches the shared branch without a commit and a pull
    request. A commit hook and a required CI check compare each change with its stage.
+   **How the check knows** (F1, "The workflow turns your app answer into a GitHub approval"):
+   when he chooses merge on the PR question in the app, the workflow records an approving review
+   on that PR, which branch protection requires, and it attaches the stage record to the PR,
+   listing his earlier approvals with their times. The check's own definition is read from the
+   main branch, so a PR cannot weaken the check that judges it. **Not tested:** that the workflow
+   can post that review, and under whose account. If it posts as a bot or with a token an agent
+   could use, he approves on the git host himself instead.
 3. **Hooks in each provider warn early** and block what they can see. They can be bypassed from
    the shell, so nothing rests on them alone.
 
@@ -114,16 +123,21 @@ force and from where.
   says so.
 
 **Control files** (V4). The safety guard refuses agent writes it can see to the personal layer,
-to `.outerkit/` settings files and to the stage record. Only the workflow writes the stage
-record. Every change to a control file is shown in the next session's first line and on the
+to `.outerkit/` settings files, to the stage record and to the record of a work's mode. Only
+the workflow writes the stage record and the mode. Every change to a control file is shown in the next session's first line and on the
 dashboard. A learned bypass rule counts only if confirmed through an approval recorded from the
 T3 Code app.
 
 **Which copy is in force** (P6, "Main branch for switches and skills; disk for the roles table").
 Guardrail switches, the skill list and the profile are read from the repository's main branch.
 A change to them takes effect only after it is merged, which is after his answer on its PR. The
-roles table carries no safety weight: it is read from the file on disk, the dashboard's save
-takes effect at once, and he commits it when he wants it kept.
+roles table is read from the file on disk, and the dashboard's save takes effect at once, for
+the rows that only choose how work is done: planner, designer, task creator, builder, PR
+handler and agents at once. The reviewer rows steer the review itself, so a change that weakens
+review takes effect only after his approval in the app (F2, "Weakening a reviewer needs your
+approval; the rest stays free"): lowering a reviewer's level, setting a reviewer to none, or
+changing a reviewer to the builder's own provider. Raising a reviewer needs no approval. Until
+approved, the last approved reviewer settings stay in force.
 
 ## 3. Modes, roles and model levels
 
@@ -159,8 +173,10 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
   written anywhere else (his "No hard coding what model").
 - **The provider of the reviewer.** His delivery mode ruling 13: every review is done by a
   different provider than the one that did the work. The second reviewer found that T3 Code's
-  `--provider` takes an instance id (`claudeAgent`, `cursor`), which is not a vendor. So the
-  levels file records each instance's vendor, and "another provider" compares vendors. The code
+  `--provider` takes an instance id (`claudeAgent`, `cursor`), which is not a vendor. And
+  one instance can run models of several vendors (the `cursor` instance runs Grok models and
+  could run others). So the levels file records the vendor of each model, and "another provider"
+  compares the vendors of the two models. The code
   reviewer in every mode is from another vendor than the builder.
 
 **His delivery mode rulings that version 2 dropped, restored:**
@@ -171,6 +187,18 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
 | 14 | On fallback, a fresh same-provider reviewer runs and the PR is marked "not cross-reviewed" | Kept |
 | 15 | Which phases are reviewed by the other provider, per mode (the design doc and the plan among them) | Kept. The plan's review by the other provider is a step before his approval |
 | 17 | Code goes to the other provider only from a repo he has allowed, asked once per repo | Kept. The workflow asks once per repository and records the answer |
+
+**The rest of the delivery mode design stays as he ruled it.** This design changes only what
+section 12 lists. Kept without change: ruling 1 and ruling 5 (how decisions and blockers are
+asked in a batch mode), rulings 10 and 11, the settings `--decisions`, `--ui-evidence`, `--docs`,
+`--brief`, `--findings`, `--local-checks` and `--review-at`, and the PR body lines "Skipped in
+<mode>", which also carry ruling 14's "not cross-reviewed" mark.
+
+- **Call.** The review of a plan or a design doc by the other provider (ruling 15) is done by
+  the code reviewer role, at that role's level for the mode.
+- **Call.** A fixing step, after a review finding, a failed check or his "changes needed", runs
+  at the Builder row's level. Its limit is the mode's number of review rounds; past it, he is
+  asked.
 
 **Who assigns the work.** His words: the builder "picks up the tickets ... and then assign it to
 sub-agents". With the workflow engine as coordinator (V1), the assigning is code, not a model:
@@ -292,7 +320,7 @@ Align -> Design -> Plan -> Tasks -> for each chunk, up to "agents at once":
 | Stage | Role | What happens | Exit | Kind of check |
 |---|---|---|---|---|
 | Align | Planner | Brainstorm, gather context, ask until the agent's understanding matches his intent | He approved the alignment note, in the app | Real: the engine's record of his answer |
-| Design | Designer | A mock at the level the mode sets. Not run for work with no UI (**Call**) | He approved the mock, in the app | Real, as above |
+| Design | Designer | A mock at the level the mode sets. Not run in `poc` (P2). For work with no UI, the workflow asks him to allow skipping it, as for any stage (answer 5b), and that kind can become a learned rule | He approved the mock, in the app | Real, as above |
 | Plan | Planner | The plan in the shape below; new dependencies researched; reviewed by the other provider where the mode says | He approved the plan, in the app | Real for the approval. Presence only for the plan's sections and its diagram |
 | Tasks | Task creator | The plan broken into small chunks that can be delivered independently, one file each | Each chunk file holds acceptance criteria | Presence only. A script cannot check that chunks are independent |
 | Build | Builder, one per chunk, in its own worktree | The agent works and checks itself against the chunk's criteria; retries per V8 | The chunk's acceptance checks pass | Real when CI re-runs them. The agent's own report is not trusted |
@@ -336,8 +364,10 @@ research in the Plan stage and writes one decision note per new dependency, with
 options, the trade-offs of each, and his choice.
 
 - **Call.** A change to a dependency file without such a note is refused at commit and in CI.
-- **Who installs** (P4). When the note carries his approval from the app, the safety guard lets
-  an agent add exactly that package at that version, and still denies any other. A
+- **Who installs** (P4). When he has approved the choice in the app, the safety guard lets an
+  agent add exactly that package at that version, and still denies any other. The guard checks
+  the workflow engine's record of his answer, not the note, since a note is a file an agent can
+  write. A
   lock-file-only change with no new package needs no note.
 
 **The plan folder** (W4, "A plan folder in the repo"). He named the complete plan and its
@@ -361,7 +391,8 @@ hold across separate worktrees. Linear as a mirror is future work.
 **The per-task loop** (V8, "Two tries, then one level up, then you"). An agent gets two tries at
 a chunk. If its criteria are still not met, the workflow runs the chunk once on the next model
 level. If that fails, the chunk stops and he is asked, with the criteria that failed and what
-was tried. Other chunks go on meanwhile. The numbers are settings per mode.
+was tried. Other chunks go on meanwhile. The numbers are settings per mode. Where the builder is
+already at `frontier`, there is no level up: after two tries he is asked.
 
 **Mock levels** (answer 12). Rough: one static HTML file per screen with real labels, copy and
 layout, grey boxes, no colours, no design tokens, no motion, the main state only. Detailed: a
@@ -371,7 +402,10 @@ that matters. The mode sets the level and he can ask for the other.
 **The QA report** (answer 6). Criteria passed out of criteria, each pass linked to its evidence.
 Confidence is the share checked by something a machine ran; the rest is listed as checked by
 reading, or not checked and needing him. It is returned as typed data, so the gate reads fields
-and CI re-runs the checks that can be re-run. **Call:** one report per PR, since his answer is given per PR.
+and CI re-runs the checks that can be re-run. **Call:** one report per PR, made in the
+Review stage, since his answer is given per PR. It is what his requirements of 2026-12-17 on QA
+(PD12 to PD14 in `product-direction.md`) ask for; in `critical` it comes with screenshots in the
+PR and a notice to him to test by hand.
 
 **The PR template.** His words: the PR "follows the predefined template. And that template needs
 to be evolved as well, but I'll come back to it later." Left open as he said.
@@ -405,7 +439,11 @@ own worktree and branch; a reviewer on Grok Build that saw both builders' commit
 by the server.
 
 **Not tested:** a failed step, a timeout, a restart during a run, more than two agents at once,
-the wait for a pull request's checks, a merge, and the consent question per repository.
+the wait for a pull request's checks, a merge, posting a review, and the consent question per
+repository. In the test's workflow file both builders were set to Claude and the reviewer to
+Grok Build. Agents that T3 Code starts have the `t3` command: only `t3 workflow signal` was
+tried for imitating his answer. Whether an agent can start, cancel or withdraw a run or a
+question, or reach the app's server directly, is not tested.
 
 **What it costs to rely on it,** from T3 Code's documentation: workflows are a "Labs" feature
 and may change between versions; a workflow file lives in T3 Code's own folder, per machine, not
@@ -447,8 +485,11 @@ presence check.
 - The page saves the roles table directly: the level and provider of each role per mode, and
   agents at once.
 - Switching a guardrail off, or loosening a learned bypass rule, is prepared on the page and
-  takes effect only after an approval recorded from the T3 Code app. Switching one on needs no
-  approval. A held rule cannot be switched at all.
+  never takes effect by the save alone (V5). **Call,** to make V5 and P6 agree: a switch in his
+  personal layer takes effect after his approval in the app; a switch in a project layer is
+  opened as a pull request to that project, and takes effect when it is merged, since project
+  switches are read from the main branch. Switching one on follows the same two paths without
+  needing an approval. A held rule cannot be switched at all.
 - Every write is logged and shown in the next session's first line.
 - **Call, from the second reviewer's list.** The server binds to localhost only; checks the
   `Host` header; takes its token in a request header, not in the address; allows no cross-origin
@@ -482,13 +523,13 @@ acceptance criteria, which he approves before it is built.
 | Stage | What it delivers | Notes |
 |---|---|---|
 | 1. Foundations | State folder, host edge, log | Tasks F1, H1 and L1 of the plan of 2026-12-17, as written and reviewed twice. The log's list of decision values grows |
-| 2. The flow, unenforced | Outerkit's workflow for one piece of work: align, plan, tasks, builders in worktrees, PR, review by the other provider, CI wait, his answer, merge. His approvals as questions. The plan folder. A fixed roles table | His first real use. Its first task tests what the live test did not: a failed step, a timeout, a restart, more than two agents, the PR wait and the merge |
-| 3. The gate | The commit hook and the required CI check: allowed paths per stage, approval from the app, acceptance checks re-run | |
+| 2. The flow, unenforced | (F3, "The thinnest end-to-end flow, everything else fixed") In: align, plan, tasks, builders in worktrees, a PR per chunk, review by the other provider, the wait for checks, a fixing step, his answer, merge; his approvals as questions in the app; the plan folder; the retry rule. Fixed: one mode (`standard`); one small roles file shipped with the workflow and edited by hand; the five always-on skills named in the role instructions. Installed by one documented step he approves | His first real use. Left out, each to its own stage: the mode question, the Design stage and mocks, the typed QA report, allowances, the gate, the dashboard. Its first task tests what the trial did not: a PR, the wait for checks, a merge, posting a review, a failed step, three agents at once |
+| 3. The gate | The commit hook and the required CI check: allowed paths per stage, his approval as a review on the PR (F1), acceptance checks re-run; allowances for a PR outside the flow (P5) and for a skipped stage | Its first task: under whose account the workflow posts a review |
 | 4. Grok Build guardrails | The same gates in Grok Build under T3 Code | Moved from second to fourth by V3 |
 | 5. Config and modes | `config.json`, four modes, seven roles on three levels with vendors, agents at once, the mode question per piece of work, the session's first line, the send-back cap | Replaces tasks DM-1 to DM-4 of the plan of 2026-12-17. The second reviewer judged this to be two plans |
 | 6. Layers | Baseline, personal folder, project folder; nearest wins; switches; held rules fixed; control files guarded; `setup show` | |
-| 7. Setup | The interview on twelve topics, the scan, the profile, the proposals | |
-| 8. Widen | Mock levels, dependency notes, learned rules, the search list, the question page | |
+| 7. Setup | The interview on twelve topics, the scan, the profile, the proposals; `setup` installs the workflow | |
+| 8. Widen | The Design stage and mock levels, the typed QA report, dependency notes, learned rules, the search list, the question page | |
 | 9. Visibility and learning | Dashboard, scenario evals, lessons | |
 | Beside | The router's measured set; two sizes of brief; `setup doctor --live`; version and release; docs | As in the plan of 2026-12-17 |
 | Later | Codex and OpenCode in T3 Code; a Linear mirror; a Notion copy of lessons | |
@@ -512,18 +553,18 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R8 | Do not assume; explain, get corrections, interview again | Yes | Not built |
 | R9 | Only then: suggestions, installing the skills, setting up the workflow | Yes: skills through `skill-add`; he installs plugins and MCP servers himself (P4) | Not built |
 | R10 | Skills that apply to every project | Yes: five process skills marked `always` (P8) | Not tested in Grok Build |
-| R11 | Brainstorm, gather context, align | Yes | A planner step ran and stopped for approval |
+| R11 | Brainstorm, gather context, align | Yes | A planner step ran and returned a plan. Brainstorming and alignment were not run |
 | R12 | New dependency: 2-3 options, trade-offs, he decides | Yes: a decision note, then the agent installs exactly what he approved (P4) | Not built |
 | R13 | The plan: brief, problem, scope, requirements, acceptance criteria | Yes | Not built |
 | R14 | Diagrams, "aggressively where they fit" | Partly: a rule, with a presence check only | Not built |
 | R15 | He reviews the plan | Yes | His approval in the app was recorded |
 | R16 | An agent makes small tickets, in a plan folder or an external tool | Yes, in the repo | Not built |
-| R17 | Builder hands chunks to mid-level sub-agents; no hard-coded model | Yes | Two builders ran at once, each on a named model |
+| R17 | Builder hands chunks to mid-level sub-agents; no hard-coded model | Partly: the workflow hands out chunks, not a builder model; he said "the builder ... assign it to sub-agents" | Two builders ran at once on Claude |
 | R18 | Acceptance criteria per task; try again until met | Yes | Not built |
-| R19 | A reviewer from another provider, configurable | Yes | A reviewer ran on Grok Build after builders on Claude |
+| R19 | A reviewer from another provider, configurable | Partly: vendors are compared per model; how the levels file is written is for the modes stage | A Grok Build reviewer ran after Claude builders |
 | R20 | Review depth by mode | Yes | Not built |
 | R21 | A PR template that evolves | Partly: left open, as he said he will come back to it | Not built |
-| R22 | Wait for green CI, then tell him | Yes | A question reached him; the wait for checks is untested |
+| R22 | Wait for green CI, then tell him | Partly: the question is designed; he did not find "Needs you" without directions, and notifications are untested | A plan question reached him after 18 minutes; a PR-ready question was not run |
 | R23 | He signals; the agent merges or fixes | Yes | The merge is untested |
 | R24 | Several agents at once, set per mode | Yes: 3, 3, 4, 4 to start (P3) | Two at once; more is untested |
 | R25 | Planner and designer on a frontier model, any provider, by mode | Yes, by the table he called "fine": frontier in `critical`, lower in lighter modes | A model per step worked |
@@ -531,10 +572,10 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R27 | `sprint` renamed YOLO | Yes (P1) | Not built |
 | R28 | A dashboard inside the project with its overall state | Yes | Not built |
 | R29 | It shows the modes, the tools, and the model per step per mode | Yes | Not built |
-| R30 | The named steps, with task creation and PR handling | Yes | Not built |
-| R31 | Memory and self-learning, so a mistake is not repeated | Yes, in the layers by W5 | Not built |
+| R30 | The named steps, with task creation and PR handling | Partly: the fixing step is a Call, at the builder's level | Not built |
+| R31 | Memory and self-learning, so a mistake is not repeated | Partly: where lessons live is ruled (W5); what proposes a lesson, and how each provider reads the file, are open | Not built |
 | R32 | Enforcement of workflows, modes and precedence | Partly: which of a mode's settings are enforced and which only advised is not written | Not built |
-| R33 | Evals of the flows | Yes | Not built |
+| R33 | Evals of the flows | Partly: the first scenarios test guardrails, modes and precedence; none tests the flow itself yet | Not built |
 | R34 | Telemetry and events | Yes | Not built |
 | R35 | Visibility in outerkit or its CI | Yes | Not built |
 | R36 | The review "goes into a loop" | Yes: findings go to a fixing step and are checked again | Not built |
@@ -542,13 +583,12 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R38 | The builder assigns tickets to sub-agents | Yes: the workflow hands out chunks | Two chunks were handed to two agents |
 | R39 | "go find the right dependencies" | Yes: the planner researches in the Plan stage | Not built |
 | R40 | "I'll come back to it later": which model, flow and provider; the modes; the PR template | Left open, as he said | |
-| R41 | PR handling "listen to CI fixes" | Yes: failing checks start a fixing step | Untested |
+| R41 | PR handling "listen to CI fixes" | Partly: a fixing step exists as a Call | Untested |
 | R42 | A plan "following the standard engineering principles" | Partly: the sections are required; nothing checks the principle | Not built |
 | R43 | "Interviews aggressively" as depth | Partly: the follow-up rule is a Call | Not built |
 
-Count over the 43: 36 designed, 6 partly, 1 left open by his own words. Version 2 claimed 32 of
-35; the first reviewer read it as about 22. The difference is closed here by rulings V1 to V8
-and by stating what is partly done instead of rounding up.
+Count over the 43: 29 designed, 13 partly, 1 left open by his own words. The scoped review of
+version 3 read it as about 28, 14 and 1; the rows it called overstated are now marked partly.
 
 ## 12. Earlier rulings this design changes
 
@@ -569,6 +609,8 @@ Stated so that nobody has to rediscover them. Each is his to confirm.
 | ADR 0003 and PR #38: no repository can weaken outerkit | Narrowed: a project layer can switch off any guardrail that is not held. PR #38's text is not changed yet | Answer 3b, W11, V4 |
 | W6 "page saves directly" | Narrowed to the roles table | V5 |
 | W11 "his personal layer may relax one" | Removed | V4 |
+| P6 "disk for the roles table" and V5 "writes the roles table" | Narrowed for the reviewer rows: weakening review needs his approval | F2 |
+| V7 "your answer is the recorded approval" | Kept, and carried to the git host as an approving review | F1 |
 
 ## 13. Not decided, and not known
 
@@ -582,12 +624,18 @@ Not decided:
 - The PR template, and what he said he would come back to: which model, flow and provider; the
   modes.
 - How a layer's rules and skills are linked into each provider (gate G3, after research).
+- What proposes a lesson (a model step or a script).
+- The exit "not decided yet" for a setup topic, and the follow-up rule for "interviews
+  aggressively": both are the writer's and are his to confirm.
 
 Not known, to be tested:
 
 - T3 Code workflows under failure, timeout, restart, more than two agents, the PR wait and the
   merge. Whether its notifications reach his devices.
 - Whether the app's record of his answer can be produced by another route.
+- Whether the workflow can post an approving review on a PR, and under whose account.
+- Whether an agent can start, cancel or withdraw a workflow run or question with the `t3`
+  command it has.
 - Grok Build under T3 Code: whether a hook can block a file write, whether it has a question
   tool, whether a user-level hook file works, and whether rules text and the `always` skills
   load.
