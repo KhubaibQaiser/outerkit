@@ -1709,7 +1709,7 @@ an option; a task that depends on one is marked **Blocked**.
 
 ## Milestone 6b
 
-**Open 6b-1. Which dependencies the lint plugin has.** An ESLint plugin needs ESLint, and its tests
+**Open 6b-1, ruled 2026-12-19:** hybrid, and an agent may never disable a lint rule itself (blocked). See O-6b-1 in `product-direction.md`. **Which dependencies the lint plugin has.** An ESLint plugin needs ESLint, and its tests
 need a TypeScript parser. Outerkit's own code uses Node built-ins only.
 - A. Own rules for everything; the only packages are `eslint` (a peer dependency) and
   `typescript-eslint`'s parser (a development dependency, and the plugin's tests only).
@@ -1723,13 +1723,13 @@ need a TypeScript parser. Outerkit's own code uses Node built-ins only.
 - **Recommendation: C.** It keeps his rules exact and does not rewrite a cycle detector. He chooses
   each package's name and version at task 6b.0.
 
-**Open 6b-2. How a project gets the plugin.** L1 says the rules run "for anyone who clones the repo".
+**Open 6b-2, ruled 2026-12-19:** published to npm, with his go per release. **How a project gets the plugin.** L1 says the rules run "for anyone who clones the repo".
 - A. Install from the GitHub repository at a pinned commit (a git dependency). No publishing.
 - B. Publish to the npm registry (public content; needs his explicit go).
 - C. `setup` copies the plugin into the project (stage 7).
 - **Recommendation: A** until the versioned release (beside the main line) exists, then B with his go.
 
-**Open 6b-3. When the React hook checks stop.** L1 rules that outerkit's hook scripts "stay only for
+**Open 6b-3, ruled 2026-12-19:** hooks stay until setup installs the linter everywhere. **When the React hook checks stop.** L1 rules that outerkit's hook scripts "stay only for
 what a linter cannot check", so the four checks move. Not ruled: when.
 - A. Each check's hook entry is removed in the same PR that proves its lint rule has the same verdicts
   on every old case (task 6b.15). A project without the plugin loses the agent-time check.
@@ -1739,7 +1739,7 @@ what a linter cannot check", so the four checks move. Not ruled: when.
 - **Recommendation: A**, because it follows L1 as ruled and leaves one source. Removing a hook entry
   changes expected values in `tests/run.sh`; the PR asks for his approval of each.
 
-**Open 6b-4. The backend and Postgres checks** (acceptance criterion 5: "decided and done").
+**Open 6b-4, research first (his answer 2026-12-19).** **The backend and Postgres checks** (acceptance criterion 5: "decided and done").
 - For the two backend checks (`sql-built-from-strings`, `swallowed-error`): A. move to ESLint rules of the
   plugin (own, or ESLint's `no-empty` plus an own rule for "returns a default"); B. stay hook scripts.
 - For the seven Postgres checks: A. move to a SQL migration linter (a new dependency and a binary,
