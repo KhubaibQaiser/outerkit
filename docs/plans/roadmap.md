@@ -41,8 +41,8 @@ Notion copy of lessons.
 His instruction of 2026-12-19 (F5): usable as soon as possible, more ability with each milestone,
 and milestones built in parallel where they can be. His ruling L3: the lint plugin comes right
 after stage 2, and any guardrail that can be enforced deterministically goes to a linter or CI.
-**This lane plan is the writer's proposal and needs his approval;** it changes no milestone's
-content, only when each starts.
+**Ruled 2026-12-19 (F6), "Three lanes, stages 1 and 2 together (Recommended)".** It changes no
+milestone's content, only when each starts.
 
 What each milestone needs, from the design and the stage 1-2 review:
 
@@ -73,8 +73,7 @@ Lane C (lint)                 \--> 6b Lint plugin ------------------------------
 - **At most three lanes at once**, one builder each, so his review of PRs stays manageable. Two
   lanes never edit the same files: lane A works in `plugins/khubaib/` and `agent-guard/`, lane B
   in `workflows/` and CI, lane C in a new lint plugin folder.
-- **Open:** whether running stage 1 and stage 2 at the same time is acceptable to him; his ruling
-  V3 ordered stage 1 before stage 2.
+- Stage 1 and stage 2 run at the same time (F6), which changes V3's order.
 
 ---
 
