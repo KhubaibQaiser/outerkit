@@ -273,6 +273,9 @@ interview ends.
 | O-call-C6-0 | Where new code for milestones 6 to 9 goes | "Flat files in lib (Recommended)" | Flat files in `plugins/khubaib/lib/`; a task that needs its own folder says so and edits CI |
 | O-call-C6-1 | The switch file shape | "That shape (Recommended)" | `{"version": 1, "switches": {"<id>": "on" or "off"}}` |
 | O-call-C6-2 | The guardrail id list | "Follow your ruling (Recommended)" | Corrected to O-6-9: the six quality guards held, no "stricter" id |
+| O-call-C6-3 | An invalid layer file | "Ignore the file, show the error (Recommended)" | None of its switches apply; the error is shown in the session line and checks fail until fixed; other layers apply |
+| O-call-C6-5 | Outside a git repository | "Say so and continue (Recommended)" | No project layer; outerkit says so and continues with the other layers |
+| O-call-C6-6 | The switch cache | "Rebuild on disk change (Recommended)" | Rebuilt when the project `.outerkit/` or personal files change on disk |
 
 ### The roles table (W3), as he corrected it
 
