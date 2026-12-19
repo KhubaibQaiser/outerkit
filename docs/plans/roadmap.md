@@ -2,18 +2,20 @@
 
 **Status:** proposed, 2026-12-19, for Khubaib's review before he approves the plan for stages 1
 and 2. Built from the accepted design (`docs/architecture/guided-flow-design.md`, section 10) and
-his rulings in `docs/architecture/product-direction.md`. Nothing here is built.
+his rulings in `docs/architecture/product-direction.md`, including those of 2026-12-19 and
+2026-12-20, brought in line in one docs change (O-X-1). Nothing here is built.
 
 **How to read it.** Each milestone says what he can do when it is done, and the acceptance
 criteria that decide it is done. Each criterion is something a person or a script can check.
 Only stages 1 and 2 have a written plan (`docs/plans/2026-12-19-stages-1-2-plan.md`); every
-later stage gets its own plan, for his approval, before it is built. A line marked **Call** is
-the writer's choice and is his to correct.
+later stage gets its own plan, for his approval, before it is built. A row id in brackets, such
+as (O-call-C6-10), names the ruling behind a line.
 
 **Always true, in every milestone.** One task per pull request. Each PR is reviewed by another
 provider where one is available, else marked "not cross-reviewed". He merges; nothing merges
-without his word. Both test suites pass at every merge, with no existing expected value changed
-unless he approved the change. No secrets, personal data or local paths in the repository.
+without his word, in every mode except `yolo`, where agents merge once all checks and reviews
+pass (O-yolo-merge). Both test suites pass at every merge, with no existing expected value
+changed unless he approved the change. No secrets, personal data or local paths in the repository.
 
 ---
 
@@ -22,19 +24,19 @@ unless he approved the change. No secrets, personal data or local paths in the r
 | # | Milestone | What he gets at the end | Depends on |
 |---|---|---|---|
 | 1 | Foundations | Nothing new to use; outerkit can now see and record what its hooks do, under T3 Code too | — |
-| 2 | First usable flow | He runs a real feature from idea to merged PRs through one T3 Code workflow, approving each step in the app | 1 |
-| 3 | The gate | Nothing reaches `main` that skipped a step or lacks his approval | 2, branch protection on |
-| 4 | Grok Build guardrails | The same guardrails hold when an agent runs on Grok Build in T3 Code | 1 |
-| 5 | Modes and the roles table | He picks a mode per piece of work and sets which model does each role | 2 |
-| 6 | Layers | His own rules and skills plug in from his folder; each project carries its own; held rules can't be switched off | 5 |
-| 6b | Lint plugin | His code rules, the `useEffect` rule among them, run as lint rules in editor, commit hook and CI | 6 |
+| 2 | First usable flow | He runs a real feature from idea to merged PRs through one T3 Code workflow, answering each approval question in the app | 1 |
+| 3 | The gate | Nothing reaches `main` that skipped a step or lacks a stage record; required CI checks decide | 2, branch protection on (CI checks only) |
+| 4 | Grok Build guardrails | The same guardrails hold when an agent runs on Grok Build in T3 Code; where Grok cannot ask, a gate denies with the reason | 1 |
+| 5 | Modes and the roles table | He picks a mode per piece of work, sets which model does each role, and gets the Design stage with mocks | 2 |
+| 6 | Layers | Outerkit gets a version number; his own rules and skills plug in from his folder; each project carries its own and a lock file; held rules can't be switched off | 5 |
+| 6b | Lint plugin | His code rules, the `useEffect` rule among them, run as lint rules in editor, commit hook and CI | 2 |
 | 7 | Project setup | `outerkit` in a new or existing repo interviews him, shows its understanding with sources, and sets the project up on his yes | 6, 6b |
-| 8 | Widen | Mocks before code, dependency choices from options, learned shortcuts, the full QA report | 7 |
+| 8 | Widen | Dependency choices from options, the full QA report, a local page for providers that cannot ask | 7 |
 | 9 | Visibility and learning | A dashboard of the project's state, evals that prove enforcement, lessons that stop repeat mistakes | 8 |
 
 Beside the main line: the router's measured test set, two sizes of brief, `setup doctor --live`,
-a versioned release. Later, when he uses them: Codex and OpenCode in T3 Code, a Linear mirror, a
-Notion copy of lessons.
+a release only he approves. Later, when he uses them: Codex and OpenCode in T3 Code, a Linear
+mirror, a Notion copy of lessons.
 
 ## Proposed for his review: lanes, so it is usable sooner and built in parallel
 
@@ -51,11 +53,11 @@ What each milestone needs, from the design and the stage 1-2 review:
 | 1 Foundations | nothing |
 | 2 First usable flow | nothing: its code (the workflow and its helpers) uses nothing from stage 1 |
 | 6b Lint plugin | stage 2 done (his ruling L3) |
-| 3 Gate | stage 2 (the stage record and approvals it checks); branch protection on |
+| 3 Gate | stage 2 (the stage record and approvals it checks); branch protection on, requiring CI checks only (O-approval-identity) |
 | 4 Grok Build guardrails | stage 1 (the host edge) |
 | 5 Modes and roles | stage 2 (the flow it configures) |
-| 6 Layers | stage 1 (state folder, host edge); stage 5 (the project config format) |
-| 7 Setup | stages 5, 6 and 6b (it writes the roles table, the layers and the lint config) |
+| 6 Layers | stage 1 (state folder, host edge); stage 5 (the project config format); its own first task, a version number (O-call-C6-10) |
+| 7 Setup | stages 5, 6 and 6b (it writes the roles table, the layers, the lock and the lint config) |
 | 8 Widen | stage 7, and stage 3 for approved installs |
 | 9 Visibility | stages 3, 5 and 6 for the dashboard; evals can start after stage 3 |
 
@@ -68,7 +70,7 @@ Lane C (lint)                 \--> 6b Lint plugin ------------------------------
 - **First real use** moves from "after stage 1 and 2" to "when stage 2 is done", because stage 1
   and stage 2 run at the same time in lanes A and B.
 - **Each lane's next milestone adds ability he can use:** lint feedback in his editor and CI
-  (6b), the gate on `main` (3), Grok Build guarded (4), modes and model choice (5), his own
+  (6b), the gate on `main` (3), Grok Build guarded (4), modes, model choice and mocks (5), his own
   layers (6), setup in any repository (7).
 - **At most three lanes at once**, one builder each, so his review of PRs stays manageable. Two
   lanes never edit the same files: lane A works in `plugins/khubaib/` and `agent-guard/`, lane B
@@ -104,14 +106,22 @@ a PR per chunk, has another provider review each, waits for CI and fixes failure
 in one file by hand.
 
 **Accepted when:**
-- [ ] Task 2.0's checks pass on his T3 Code: a PR opened, checks awaited, a failed step resumed,
-      three agents at once, a merge, a timeout, a question that times out or is withdrawn, a
-      consent question kept per repository.
+- [ ] Task 2.0's checks pass on his T3 Code. The test of 2026-12-20 already showed: a failed step
+      pauses the run and resumes; an agent timeout comes back as data; three agents run at once;
+      the PR wait and the merge work, and the merge acts as his account; the CI-fix loop works; a
+      desktop notification arrives; a restart kills the running command and the run survives;
+      T3 Code follows a link in its workflows folder (design, section on T3 Code workflows).
+      Still to check: a question that times out or is withdrawn, and a consent question kept per
+      repository.
 - [ ] One live run on a real piece of work he chooses, from Align to merged PRs, with every
-      approval given by him in the app. A dated note records each step, approval, PR, review and
-      merge.
-- [ ] A merge happens only when every approval in the run is recorded as given in the app; an
-      answer given by command stops the chunk.
+      approval question answered by him in the app. A dated note records each step, approval, PR,
+      review and merge.
+- [ ] A merge happens only after his "merge" answer to that PR's question in the app, which the
+      workflow records. Every approval is a workflow `ask` answered in the app; a store key or a
+      signal is never a gate (O-store-gate). The record is not treated as proof that no agent
+      answered (O-approval-identity).
+- [ ] Workflow agents never ask the person directly: open questions go in their returned result,
+      and the workflow asks through its own `ask` step (O-workflow-ask).
 - [ ] A repository is asked once before code goes to another vendor; on no, the review falls back
       to the builder's vendor and the PR says "not cross-reviewed".
 - [ ] The helper tests run and pass in CI.
@@ -120,82 +130,194 @@ in one file by hand.
 ## 3. The gate
 
 **He gets:** the rules hold even if an agent goes around the workflow. A PR that skipped a step,
-touched files its stage may not touch, or lacks his approval cannot be merged.
+touched files its stage may not touch, or lacks a stage record cannot be merged. Agents act on
+GitHub with his login, so GitHub cannot prove his approval; his approval is the workflow's
+recorded answer in the app, and the required CI checks decide (O-approval-identity).
 
 **Accepted when:**
-- [ ] Branch protection on `main` requires the gate's check and an approving review.
-- [ ] His "merge" answer in the app becomes an approving review on the PR, under an account an
-      agent cannot use; if that cannot be done, he approves on GitHub himself and the docs say so.
-- [ ] The check fails a PR that changes files outside its stage's allowed paths, and one with no
-      stage record and no allowance from him.
-- [ ] CI re-runs each chunk's acceptance checks instead of reading results an agent wrote.
-- [ ] The check's own definition is read from `main`, so a PR cannot weaken the check that
-      judges it.
-- [ ] A PR made outside a workflow passes only with his allowance, given in the app and logged.
+- [ ] Branch protection on `main` requires the gate's check (`outerkit-gate`, folder `gate/`) and
+      the project's CI checks. It cannot require an approving review, and the docs say so
+      (O-approval-identity, O-call-3-1).
+- [ ] The stage record is a file in the plan folder merged to `main` by the plan PR, plus a
+      marked PR comment the workflow writes for the chunk PR's final approval (O-3-1).
+- [ ] The check fails a PR that changes files outside its stage's allowed paths. A build may
+      change anything except `.outerkit/`, the gate, CI workflows, other chunks' files,
+      dependency manifests and lock files, environment and secrets files, and lint and test
+      configuration (O-3-3, O-call-3-3b). It also fails a PR with no stage record and no
+      allowance.
+- [ ] CI re-runs each chunk's acceptance checks: a `check:` command per criterion, plus the
+      whole suite and lint; criteria without one are listed as not re-run (O-3-4). It never reads
+      results an agent wrote.
+- [ ] The gate job only reads data; PR code runs only in a separate read-only job with no
+      secrets (O-call-3-2). Other repositories call outerkit's public CI workflow at a pinned
+      commit (O-3-8).
+- [ ] The local commit script binds his own commits too, and a fault in the gate blocks every
+      commit with no override; CI with branch protection is the check nobody can skip (O-3-7).
+- [ ] A PR made outside a workflow passes only with an allowance, logged with its kind. Since
+      O-approval-identity, his GitHub approval cannot be required for it (O-3-5); the form of the
+      allowance is not yet ruled.
 
 ## 4. Grok Build guardrails
 
 **He gets:** when T3 Code runs Grok Build, outerkit's guardrails block and warn the same way they
-do in Claude Code, or the support table says exactly where they are weaker.
+do in Claude Code, or the support table says exactly where they are weaker. Grok Build does not
+honour `ask`, so its gates deny with the reason.
 
 **Accepted when:**
-- [ ] A `cursor` entry in the host edge, with a contract test from recorded real inputs (no
-      email or other personal data kept in fixtures).
+- [ ] A `cursor` entry in the host edge, with a contract test from recorded real inputs kept in
+      `plugins/khubaib/lib/fixtures/cursor/` (no email or other personal data kept in fixtures)
+      (O-call-4-1).
 - [ ] Each guardrail that exists for Claude Code either works under Grok Build or its row names
-      why not.
-- [ ] Tested live under T3 Code: a hook blocks a shell command and a file write; a user-level hook
-      file works; whether "ask" works.
-- [ ] Every entry whose fault must block sets `failClosed`.
+      why not. The support table is created in this milestone with Grok Build rows and "not
+      supported yet" for the other providers (O-call-4-5).
+- [ ] Tested live under T3 Code: a hook blocks a shell command and a file write. `ask` is not
+      honoured, so a Grok Build gate that would ask denies with the reason (O-4-2, tested
+      2026-12-20).
+- [ ] Hooks are one committed hooks file in each project, in Grok Build's format and reusing the
+      Claude Code scripts. Each entry is marked so `setup` adds and removes only its own
+      (O-call-4-2, O-call-4-4). The probe of O-4-1 still runs, with his yes: back up, add one
+      probe, restore.
+- [ ] A fault in a commit gate blocks; a fault in an edit check or a reply hook warns. Every
+      entry whose fault must block sets `failClosed` (O-call-4-3).
+- [ ] Each deterministic check runs in the local lint or pre-commit hook and again in CI,
+      whichever provider made the change; no provider has its own enforcement path (O-4-3).
 
 ## 5. Modes and the roles table
 
 **He gets:** at the start of each piece of work he is asked the mode (`critical`, `standard`,
-`yolo`, `poc`), with his last one pre-selected. Each mode runs the stages and depth he ruled. He
-sets which level and provider does each of the seven roles, per mode, per project.
+`yolo`, `poc`), with his last one pre-selected. Each mode runs the stages and depth he ruled,
+the Design stage with its mock levels among them (O-5-2). He sets which level and provider does
+each of the seven roles, per mode, per project.
 
 **Accepted when:**
-- [ ] Four modes, each running the stage table he ruled (P2); `yolo` with an optional deadline
-      and cut list.
-- [ ] Seven roles on three levels, each with provider and vendor; the starting table as he
-      corrected it; agents at once 3, 3, 4, 4.
-- [ ] The mode is asked once per piece of work and recorded where only the workflow can write it.
-- [ ] A change that weakens a reviewer takes effect only after his approval in the app.
-- [ ] The session's first line states the mode and anything switched off.
+- [ ] Four modes, each running the stage table he ruled (P2). One `modes.json` in the repository
+      is copied beside the installed workflow, and a CI test fails if the copies differ (O-5-1).
+- [ ] Seven roles on three levels, each with provider and vendor, in one `levels.json` with an
+      entry per provider instance (O-call-5-3); the starting table as he corrected it; agents at
+      once 3, 3, 4, 4 (P3). A review by "another provider" compares vendors (O-call-5-8). The old
+      builder and reviewer settings per mode are removed and `effort` stays (O-call-5-2).
+- [ ] The mode is asked once per piece of work and recorded in the work's `mode` file, a small
+      JSON file with the mode and an optional deadline end time, which only the workflow writes
+      (O-call-5-7). On both providers a hook knows a thread belongs to a workflow run by reading
+      that file (O-5-4-result); in such a thread the ask rule is replaced and open questions go
+      in the returned result (O-workflow-ask).
+- [ ] A change that weakens a reviewer takes effect only after his approval in the app. The first
+      run in a repository asks him once to approve the reviewer rows (O-call-5-9). A project with
+      no config file stops the run, naming the file and how to create it (O-call-5-5). A retry
+      runs on the next level above the builder's, same provider, and none at `frontier`
+      (O-call-5-4).
+- [ ] The line a hook adds to every prompt states the mode and anything switched off; before
+      layers exist it lists roles set to none and reviews that ran same-vendor (O-5-7,
+      O-call-5-11). `/khubaib:mode` prints each role's level and the model it maps to, read from
+      the levels file (O-call-5-10).
 - [ ] The send-back cap holds once per check per turn.
-- [ ] The rest of the delivery mode's settings (decisions, UI evidence, docs, brief, findings,
-      local checks, review timing, the PR body's "Skipped in" lines) work as he ruled.
+- [ ] The Design stage is built here (O-5-2): a rough grey-box page or a clickable flow, by mode,
+      and it waits for his approval. `poc` is rough by default and detailed on request;
+      detailed mocks carry `data-state` markers for loading, empty and error states that a
+      script checks (O-call-C8-1, O-call-C8-2). `critical` writes `design.md` in the plan folder
+      before `plan.md` (O-5-3).
+- [ ] `yolo` asks for a deadline with four choices: none, 24h, 48h, or a typed end time
+      (O-call-5-6). Its settings are the ones he ruled: questions batched at slice end, no new
+      tests, main state of each screen with one end pass for UI evidence, local checks on touched
+      packages, one review at the end of the run, docs and findings once at the end, high
+      subagent effort, short question briefs (O-yolo-decisions, O-yolo-tests, O-yolo-ui,
+      O-yolo-local, O-yolo-review, O-yolo-docs, O-yolo-findings, O-yolo-effort, O-yolo-brief).
+      Existing tests still pass before merge. Agents merge each PR once all checks and reviews
+      pass; the held rule reads "merge needs his word, in every mode except `yolo`"
+      (O-yolo-merge). In `critical`, `standard` and `poc` he reviews and merges each PR himself.
+- [ ] Each slice PR in `poc` gets one review round (O-5-5). Until a publisher exists, the PR says
+      "UI evidence: not produced" (O-5-6). Questions batched at slice end are asked one after
+      another, each with a short brief (O-5-8).
+- [ ] The rest of the delivery mode's settings (docs, brief, findings, local checks, review
+      timing, the PR body's "Skipped in" lines) work as he ruled. Workflows by task type are not
+      built until he has used the flow on real work (O-5-9).
 
 ## 6. Layers
 
-**He gets:** he drops a skill, rule or guardrail into `~/.config/outerkit/personal/`, runs
-`setup`, and it works in every provider. Each repository carries its own `.outerkit/`. The
-nearest layer wins, except the held rules, which nothing can switch off.
+**He gets:** outerkit has a version number. He drops a skill, rule or guardrail into
+`~/.config/outerkit/personal/`, runs `setup`, and it works in every provider. Each repository
+carries its own `.outerkit/` and a lock file. The nearest layer wins, except the held rules,
+which nothing can switch off.
 
 **Accepted when:**
-- [ ] Baseline, personal and project layers load; project beats personal beats baseline.
-- [ ] A switch in `guardrails.json` or `skills.json` turns a guardrail or skill on or off; one
-      naming a held rule is refused and reported.
-- [ ] Project switches take effect only from `main`, after merge.
-- [ ] Every guardrail switched off is named in the session's first line with its layer.
-- [ ] The guard refuses agent writes it can see to the layers, the stage record and the mode.
+- [ ] First task: outerkit gets a version number (`plugin.json` has a version) before any layer
+      work, so the project lock can record it (O-call-C6-10).
+- [ ] Baseline, personal and project layers load; project beats personal beats baseline. A rule
+      file in a nearer layer replaces the file of the same name in a farther layer (O-6-5). An
+      invalid layer file is ignored and its error shown in the session line, and checks fail
+      until it is fixed (O-call-C6-3). Outside a git repository outerkit says so and continues
+      with the other layers (O-call-C6-5). The switch cache is rebuilt when the project or
+      personal files change on disk (O-call-C6-6).
+- [ ] A switch in `guardrails.json` or `skills.json`, shaped `{"version": 1, "switches":
+      {"<id>": "on" or "off"}}`, turns a guardrail or skill on or off; one naming a held rule is
+      refused and reported (O-call-C6-1). The six quality guards are held; the "stricter" rule
+      is not a guardrail id (O-6-9, O-call-C6-2). `always` is an optional `always: true` on a
+      skill's entry in `skill-inventory.json` (O-6-2).
+- [ ] Every project setting, skill list, profile, `rules/` and `lessons.md` is read from the
+      files on disk, never from `main` (O-6-3/4). In CI the check reads the PR's own files; locally
+      it reads the working files (O-call-C6-11).
+- [ ] Every guardrail switched off is named in the per-prompt line with its layer. The line also
+      says when the installed baseline differs from the lock; he adopts a change by command
+      after reading the diff (O-6-1). A change to his own control files is shown next session
+      like any other (O-call-C6-8).
+- [ ] The guard refuses agent writes it can see to the whole `.outerkit/` folder, the whole
+      personal folder, the stage record and the mode file (O-6-6). The refusal names the file
+      and says the change is his (O-call-C6-9).
+- [ ] Each project commits `.outerkit/outerkit.lock`, written only by setup and update, and
+      agents cannot write it. It records the outerkit and baseline versions and every skill,
+      plugin and MCP server with source and version, plus a `declined` list. CI checks switch
+      names against it, and his machine checks that what is installed matches it
+      (O-project-lock, O-call-C6-4). There is no `tools.json` (O-call-C7-6).
+- [ ] Layers reach each provider: a layer's skills are linked into Claude Code's user folder, and
+      skills and rules are copied into Grok Build's user skills and rules folders. `outerkit
+      update` rewrites the copies, and `setup` check flags a copy that has drifted
+      (O-6-7-result). Links are made only after his yes at a terminal prompt, and refused from a
+      script or agent (O-call-C6-12).
 - [ ] `setup show` prints what is in force and where each line came from.
-- [ ] His current personal parts have moved to his personal folder; nothing of his rules changed
-      meaning.
+- [ ] His current personal parts have moved to `~/.config/outerkit/personal/`, a private git
+      repository of his, and are removed from outerkit's public repository once it works;
+      nothing of his rules changed meaning (O-6-8). The layers ADR takes the next free number
+      (O-call-C6-13).
 
 ## 6b. Lint plugin
 
 **He gets:** his code rules run as lint rules everywhere the project's linter runs, for anyone,
-with or without outerkit.
+with or without outerkit. Outerkit's core stays language-neutral; a stack without rules of his
+gets its standard linter at setup (O-call-6b-1).
 
 **Accepted when:**
-- [ ] An outerkit lint plugin holds his React structure rules and the two `useEffect` rules (none
-      in components; in a `use-*.ts` hook only with a reason; known bad shapes flagged anywhere).
-- [ ] The commit hook and CI run the project's lint command; a failure blocks.
-- [ ] A disable comment without a reason fails the lint.
-- [ ] Each rule has tests with passing and failing examples.
-- [ ] Which current backend and Postgres checks move into a linter is decided and done.
-
-**Call:** it can move earlier, since it does not need the flow.
+- [ ] One shared ESLint config package turns on existing rules, and a small outerkit plugin,
+      published to npm with his go for each release, holds six custom rules:
+      `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the
+      small-component allowance), `outerkit/effect-reason-comment`,
+      `outerkit/effect-needs-outside-system`, `outerkit/no-barrel-index` (holds the exceptions)
+      and `outerkit/use-tw-merge` (O-lint-shape, O-6b-2, O-call-6b-5, O-call-6b-7).
+- [ ] A `useEffect` or `useLayoutEffect` in any file other than a `use-*.ts` hook fails. In a
+      hook it needs a reason comment on the effect's line or the line above. An effect that only
+      calls setters, local functions and pure built-ins is flagged by syntax; other bad shapes
+      come from the existing plugin's strict config (O-6b-6/7, O-call-6b-8). A component file
+      is the existing guard's definition (O-call-6b-6).
+- [ ] The commit hook, the after-edit hook and CI run one runner, the nearest `package.json`
+      `lint` script. CI runs it in the gate's job, so branch protection requires it. An agent's
+      commit is blocked when lint fails or the hook breaks; after an edit it warns (O-6b-8/9,
+      O-call-6b-11, O-call-6b-12).
+- [ ] Every ESLint rule fails the build. knip reports dead exports in CI without failing. A CI
+      script checks file placement over the whole repository (O-call-6b-10, O-6b-5).
+- [ ] The linter reports every violation, old and new; there is no baseline and no suppression
+      list (O-6b-10).
+- [ ] An agent may never disable a lint rule, and a disable it adds is blocked. His own disables
+      need non-empty text after `--` (O-6b-1, O-call-6b-9).
+- [ ] The four React hook checks keep running until setup has installed the linter in every
+      project he uses, and both give the same verdicts (O-6b-3). The reply and question checks
+      stay hooks, and React rule 8 stays skill advice (O-call-6b-3, O-call-6b-2).
+- [ ] Each rule has tests with passing and failing examples, run in their own workflow file
+      `lint-plugin.yml`; `ci.yml` is unchanged (O-call-6b-4).
+- [ ] Database and backend checks before commit: squawk, sqlfluff, a secrets scanner, and
+      Semgrep and typescript-eslint rules for string-built SQL and swallowed errors, run by a
+      pre-commit hook runner. In CI against a migrated database: a pgTAP row-security test and
+      Supabase's advisors. Outerkit's "new table without row security" rule stays at commit
+      time. He picks each package and version; the swallowed-error rules are written and tested
+      (O-6b-4, the second row).
 
 ## 7. Project setup
 
@@ -205,32 +327,62 @@ understood with the file behind each point, and asks about every gap. On his yes
 profile and proposes the skills, guardrails, linter and workflow settings for the project.
 
 **Accepted when:**
-- [ ] The interview covers all twelve topics and ends with each confirmed or marked by him.
-- [ ] For an existing repository, every statement shown has a file and line, or says "not found,
-      asking you"; the git history and application logs are read, logs never quoted.
+- [ ] The interview runs as a Claude Code skill and command for plain sessions and as a T3 Code
+      workflow, on one shared core. In the workflow his confirmation is recorded as given in
+      the app; in a plain session it is not provable (O-7-1). It uses the model of the session
+      it runs in, not a role from the roles table (O-7-4).
+- [ ] The interview covers all twelve topics and ends with each confirmed or marked by him. A
+      topic marked "not decided yet" is asked again at the next profile change (O-call-C7-2).
+- [ ] For an existing repository, every statement shown has a source: a file and line, a commit
+      id, or a log file name and line range, never quoted text, or says "not found, asking
+      you" (O-call-C7-3, O-7-5/7). The git history and application logs are read; a log above
+      5 MB is skipped and named with its size (O-call-C7-5). The detection rules are a
+      reviewable data table (O-call-C7-4).
 - [ ] The profile is written to `.outerkit/profile.json` only after his confirmation.
 - [ ] One list of proposed skills, plugins, MCP servers, guardrails and lint rules, each with a
-      reason citing the profile; written on his yes. Skills install through `skill-add`; he
-      installs plugins and MCP servers himself.
-- [ ] `setup` installs the workflow into T3 Code with his yes.
+      reason citing the profile; written on his yes. A data table maps profile facts to
+      proposals for known stacks, an agent proposes for gaps, and one validator checks every
+      line (O-7-3). Proposals name skills already on the machine; for a new skill he installs
+      it and `skill-add` then vets and records it (O-7-6). He installs plugins and MCP servers
+      himself; outerkit records them only in `.outerkit/outerkit.lock` (O-call-C7-6). A declined
+      proposal goes in the lock's `declined` list and is not offered again unasked
+      (O-call-C7-8). Setup writes the starting roles table for his confirmation and no mode
+      (O-call-C7-7). The proposed lint config lines are shown to him and applied through the
+      flow as a normal reviewed change (O-7-5/7).
+- [ ] Each package in a monorepo may have its own `.outerkit/`; the nearest one by path wins,
+      above the repository root's (O-7-2).
+- [ ] `outerkit init` creates a fixed layout: `.outerkit/design/` for tokens and mocks, the plan
+      folder, and evidence screenshots under the work's plan folder (O-8-1/4/5).
+- [ ] `setup` installs the workflow into T3 Code's workflows folder with his yes.
 
 ## 8. Widen
 
-**He gets:** the rest of the flow he described: mocks before code at two levels, dependencies
-chosen from two or three options, shortcuts the flow learns from his repeated allowances, and a
-QA report that counts criteria with proof.
+**He gets:** the rest of the flow he described: dependencies chosen from two or three options,
+and a QA report that counts criteria with proof. The Design stage and its mocks moved to
+milestone 5 (O-5-2). Learned shortcuts are not built (O-8-3).
 
 **Accepted when:**
-- [ ] The Design stage makes a rough grey-box page or a clickable flow, by mode, and waits for his
-      approval.
-- [ ] A new dependency comes with a decision note of two or three options and trade-offs; once he
-      approves, an agent may install exactly that package and version.
-- [ ] After three allowances of one kind, outerkit proposes a rule; his yes writes it; each use is
-      logged.
-- [ ] Each PR carries a QA report: criteria passed out of total with proof, the share
-      machine-checked, and what only he can check.
-- [ ] The search list of skill candidates, marked not vetted, gated by `skill-add`.
-- [ ] Where a provider cannot ask questions, a local page with a copy button asks for it.
+- [ ] A new or changed dependency comes with a decision note at
+      `docs/plans/<work>/decisions/NN-<package>.md`: two or three options with trade-offs,
+      ending `Chosen: name@version`. A lock-file-only change needs no note, and a dependency
+      file the check cannot read fails visibly until that kind is supported (O-call-C8-3,
+      O-call-C8-4, O-call-C8-5, P4).
+- [ ] Once he approves in the app, an agent may install exactly that package at exactly that
+      version. The guard reads the workflow's record of his answer; if a test shows a hook
+      cannot, this returns to him (O-8-2, O-call-C8-6).
+- [ ] No learned bypass rule is built, locally or in CI; any change to a rule is made through
+      `outerkit update` (O-8-3). His allowance for one piece of work stays; each allowance is
+      logged and no count file is kept (O-call-C8-7).
+- [ ] Each PR carries a QA report made by the code reviewer, from another vendor than the
+      builder; the UI reviewer adds screenshots where the mode has one (O-8-7). It counts
+      criteria passed out of total with proof, the share machine-checked, and what only he can
+      check. It travels as an optional `qa` key in the stage record, and CI re-runs its
+      `check:` lines, whose results are what count (O-call-C8-10, O-call-C8-8).
+- [ ] The search list of skill candidates is a web search each time; results are marked not
+      vetted and go through `skill-add` after he installs one (O-8-5).
+- [ ] Where a provider cannot ask questions, a self-contained local page with a "Copy answers"
+      button asks for it. The copied text is a header line, then one line per answer, and a
+      wrong question set is rejected (O-call-C8-9).
 
 ## 9. Visibility and learning
 
@@ -238,15 +390,35 @@ QA report that counts criteria with proof.
 that prove the rules are enforced; lessons that stop a mistake happening twice.
 
 **Accepted when:**
-- [ ] `setup dashboard` shows the profile, tools, work in progress by stage and chunk, modes and
-      roles with their models, guardrails by layer, learned rules, lessons, when each guardrail
-      last fired, the last eval run, and which stage exits are real checks.
-- [ ] It saves roles-table changes at once; switching a guardrail off or weakening a reviewer
-      needs his approval; held rules cannot be switched; every write is logged and announced.
+- [ ] `setup dashboard` shows the profile, tools from the lock, work in progress by stage and
+      chunk (read from the stage record and `STATUS.md`), modes and roles with their models,
+      guardrails by layer, lessons, when each guardrail last fired, the last eval run, and which
+      stage exits are real checks. It imports stage 2's plan-folder code and never copies it
+      (O-9-1/3, O-call-C9-1).
+- [ ] The workflow's first step refuses to start in a repository with no confirmed profile
+      (O-9-1/3).
+- [ ] It saves roles-table changes at once. Switching a guardrail off or weakening a reviewer
+      starts a short approval workflow that asks him in "Needs you" and, on his answer, applies
+      the change and logs it (O-9-2). Held rules cannot be switched; every write is logged and
+      announced.
+- [ ] The dashboard runs on localhost only, with a per-run token handed over in the URL fragment
+      and then sent in a header, never stored or logged, and an origin check. It serves a fixed
+      set of pages with no path lookup, content built as text only (O-call-C9-2,
+      O-call-C9-3). Each log line carries a 16-character repository key and no path
+      (O-call-C9-4).
 - [ ] `setup eval` runs the scenario set through T3 Code and reports pass or fail per scenario and
-      provider, from the log, with no model judging.
-- [ ] A mistake found in review, QA or repeated allowances yields a proposed lesson; his yes
-      writes it to the right layer, where every agent reads it.
+      provider, from the log, with no model judging. A scenario may start a workflow run,
+      cancelled once the expected lines appear or time runs out. It uses each provider's `low`
+      level (O-call-C9-5, O-call-C9-9).
+- [ ] A mistake found in review, QA or repeated allowances yields a proposed lesson. A script
+      decides when a lesson is due, a model words one sentence, and his yes in the app writes
+      it directly to the right layer, where the guard and CI protect the file (O-9-4/5/6,
+      O-call-C9-8). Personal and project lessons both apply, personal first, each labelled by
+      layer; a `lessons.md` over 4096 bytes is not added and is named as a problem
+      (O-call-C9-7, O-call-C9-6).
+- [ ] A hook adds `lessons.md` at session start where the provider allows it, and workflow
+      briefs include it. A workflow step writes "role started, level, vendor" to the log before
+      each agent step (O-9-4/5/6).
 
 ---
 
@@ -257,10 +429,13 @@ that prove the rules are enforced; lessons that stop a mistake happening twice.
 | Router test set | The skill router's accuracy measured on 120 labelled prompts | Rates reported; any change to the router keeps or beats them |
 | Two sizes of brief | Short briefs for small questions | Three sections, with checks that send a code decision back to the full brief |
 | `setup doctor --live` | One command proves each provider's guardrails fire under T3 Code | A support row reads "verified" only from it |
-| Versioned release | A version number and a release only he approves | `plugin.json` has a version; the release workflow needs his approval |
+| Release | A release only he approves; it also publishes the lint plugin to npm (O-6b-2). The version number itself moved to milestone 6 (O-call-C6-10) | The release workflow needs his approval |
 
 ## Not on this roadmap yet
 
 - Codex and OpenCode in T3 Code: when he uses them there.
 - A Linear mirror of chunks; a Notion copy of lessons.
+- A publisher for UI evidence images, as its own later milestone (O-5-6).
+- Workflows by task type: decided after he has used the flow on real work (O-5-9).
+- Learned bypass rules: not built (O-8-3).
 - What he said he will come back to: the PR template, and more on models, flow and providers.

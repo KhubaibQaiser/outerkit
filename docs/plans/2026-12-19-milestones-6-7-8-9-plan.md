@@ -4,19 +4,21 @@
 > run this plan task by task. Steps use checkbox (`- [ ]`) syntax. Read "How the build runs" and
 > "Interfaces this plan uses" before any task.
 
-**Status:** proposed, 2026-12-19, for Khubaib's review. Not reviewed by anyone but its writer.
+**Status:** proposed, 2026-12-19, for Khubaib's review. Rewritten on 2026-12-20 to agree with every
+ruling in `docs/architecture/product-direction.md` (O-X-1). Not reviewed by anyone but its writer.
 Nothing here is built. He approves each milestone's section before its first task starts; the
-sections are written so that he can approve one at a time. Each milestone has tasks that wait on
-rulings listed under **Open** (collected at the end). Where his rulings do not settle a point, this
-plan says so and gives options; it does not pick one inside a task.
+sections are written so that he can approve one at a time. Every Call and Open item of the first
+draft now has a ruling. Each ruling is cited in brackets by its row id, and the rows are listed under
+"Ruled since the draft" at the end. The few points that no ruling covers are listed under "Not ruled
+yet"; a task that depends on one says so and does not pick an answer.
 
 **Built from:** `docs/architecture/guided-flow-design.md` (accepted design, version 3, which wins
 over anything else here), `docs/plans/roadmap.md` (milestones, acceptance criteria, lanes F6), his
 words in `docs/architecture/intended-direction.md`, his rulings in
 `docs/architecture/product-direction.md` (answers 1 to 14, W1 to W12, V1 to V8, P1 to P8, F1 to F6,
-L1 to L3), `docs/delivery-mode.md`, and the plan for stages 1 and 2
-(`docs/plans/2026-12-19-stages-1-2-plan.md`), whose header style, **Call** and **Open** marks and
-interfaces this plan copies.
+L1 to L3, and the O-rows of 2026-12-19 and 2026-12-20; where two rows differ, the later row wins),
+`docs/delivery-mode.md`, and the plan for stages 1 and 2
+(`docs/plans/2026-12-19-stages-1-2-plan.md`), whose header style and interfaces this plan copies.
 
 **Reuses:** from `docs/plans/2026-12-17-implementation-plan.md`: the send-back cap (W1-3) and the
 mode resolver (DM-1 to DM-4) are stage 5's, not this plan's. Stage 5 replaces DM-1 to DM-4. This
@@ -31,26 +33,29 @@ exist when this plan was started. It was committed while this plan was being wri
 was reconciled with it as committed (`3b78c81`, "read by nobody but its writer"). This plan does not
 edit it. Every interface this plan takes from it is listed under "Interfaces this plan uses", marked
 **Planned** (named in that plan, not built) or **Assumed** (this plan needs it and that plan does not
-name it). Both are to be re-read when that plan is approved (Open OX-1).
+name it). Both marks stay until the review that follows O-X-1 checks them against that plan, which is
+brought in line with the same rulings in the same docs change.
 
-**Marks.** A line marked **Call** is the writer's choice and is his to correct. A line marked
-**Open** is not decided and has options and a recommendation under "Open items". A line with
-neither is his ruling or follows from one, and names it. Calls are numbered `C<milestone>-<n>` and
-Opens `O<milestone>-<n>`; both are collected at the end.
+**Marks.** A ruling is cited in brackets by its row id in `product-direction.md`, for example
+(O-call-C7-5). A line with no bracket follows from a ruling named nearby, or is this plan's own
+construction. The first draft's Calls (`C<milestone>-<n>`) and Opens (`O<milestone>-<n>`) are all
+ruled; their rows are listed at the end.
 
 ---
 
 ## Goal
 
-- **Milestone 6, layers:** baseline, personal and project layers; nearest wins; guardrail and skill
-  switches; held rules fixed in code; project switches read from `main`; control files guarded and
-  tamper-evident; `setup show`; his personal parts moved to his personal folder.
+- **Milestone 6, layers:** a version number for outerkit first; baseline, personal and project
+  layers; nearest wins; guardrail and skill switches; held rules fixed in code; project settings
+  read from the files on disk; the project lock `.outerkit/outerkit.lock`; control files guarded and
+  tamper-evident; `setup show`; layers reaching each provider (links for Claude Code, copies for
+  Grok Build); his personal parts moved to his personal folder.
 - **Milestone 7, setup:** the interview on twelve topics, the scan of an existing repository with a
   file and line for each statement, the confirmed profile, one list of proposals with reasons,
   and `setup` installing the workflow into T3 Code with his yes.
-- **Milestone 8, widen:** the Design stage with two mock levels, dependency decision notes and
-  approved installs, learned bypass rules, the typed QA report per PR, the search list gated by
-  `skill-add`, and the local question page.
+- **Milestone 8, widen:** dependency decision notes and approved installs, the typed QA report per
+  PR, the web search list gated by `skill-add`, and the local question page. The Design stage with
+  two mock levels is built in stage 5 (O-5-2). Learned bypass rules are not built (O-8-3).
 - **Milestone 9, visibility and learning:** the dashboard on localhost with its write rules and
   protections, `setup eval` scenarios read from the log, and lessons proposed and written on his yes.
 
@@ -77,18 +82,25 @@ Opens `O<milestone>-<n>`; both are collected at the end.
   with his yes where it starts an agent thread (it costs usage).
 - New Node code goes in `plugins/khubaib/lib/` as flat files (`name.mjs`, `name.test.mjs`), because
   CI already runs `plugins/khubaib/lib/*.test.mjs` and `ci.yml` then does not change (as in stage 1,
-  task 1.1). **Call C6-0.** A task that needs a folder of its own says so and edits `ci.yml`.
+  task 1.1) (O-call-C6-0). A task that needs a folder of its own says so and edits `ci.yml`.
 - Always-on text must not grow unnoticed: a PR that edits a skill's `description:` line or a
   baseline rules file states the byte count before and after.
 - Anything a script writes into a user's repository or personal folder is written only on his
   confirmation, through one function that takes the confirmation as an argument and throws without
   it. No task writes a control file as a side effect.
+- A workflow agent never asks him directly. Its open questions go in its returned result, and the
+  workflow asks through its own `ask` step (O-workflow-ask). His approval is an `ask` answered in the
+  app; a store key or a signal is never a gate (O-store-gate). The recorded answer is a check. It is
+  not proof that no agent answered, because agents act on GitHub with his login (O-approval-identity).
+- Project settings, the skill list, the profile, `rules/` and `lessons.md` are read from the files on
+  disk, never from `main` (O-6-3/4, O-call-C6-11).
 
 ## How the build runs
 
-- One task per pull request. A fresh reviewer from another provider reviews each PR where one is
-  available (delivery mode rulings 13 and 14); otherwise a fresh same-provider reviewer and the PR
-  says "not cross-reviewed". He merges. Nothing merges without his word.
+- One task per pull request. A fresh reviewer from another vendor reviews each PR where one is
+  available (delivery mode rulings 13 and 14; O-call-5-8 compares vendors); otherwise a fresh
+  same-vendor reviewer and the PR says "not cross-reviewed" (F4). He reviews and merges each PR
+  himself (O-3-2); `yolo` is not how this plan is built. Nothing merges without his word.
 - Lanes (F6). Milestone 6 is lane A, after stage 4 (the host edge's `cursor` entry) and stage 5
   (the config format). Milestones 7 to 9 follow when their inputs exist (roadmap table). At most
   three lanes at once, one builder each.
@@ -96,8 +108,10 @@ Opens `O<milestone>-<n>`; both are collected at the end.
   the same test or command file.
 
 - **Pull requests that this plan's tasks make to `gate/`, `.github/workflows/` and `.outerkit/` are
-  "outside the flow"** by the gate's deny list (stage 3, Call 3-3): once the gate is on, each needs
-  his allowance in the app (task 3.7) and says so in its body. Before stage 3 is merged, no gate exists
+  "outside the flow"** by the gate's deny list (stage 3, O-call-3-3, O-call-3-3b): once the gate is
+  on, each needs his allowance, given as a workflow question in the app (task 3.7) and not as a
+  GitHub approval, since GitHub cannot prove his approval of a PR that agents authored
+  (O-approval-identity). Each says so in its body. Before stage 3 is merged, no gate exists
   and the usual review applies. A task that adds or removes a hook command also changes the pins at
   `tests/run.sh` lines 743 to 749; it states each old and new value and waits for his word.
 
@@ -105,22 +119,23 @@ Opens `O<milestone>-<n>`; both are collected at the end.
 
 | Path | Other work that edits it | This plan |
 |---|---|---|
-| `plugins/khubaib/lib/*.mjs` (new files) | Stage 1 creates `state`, `host`, `log`; stage 4 edits `host`; stage 5 adds mode and config files | All four milestones add new flat files. They edit `log.mjs` (new decision values and the `layer` and `kind` fields) and `host.mjs` (read only) |
-| `plugins/khubaib/lib/log.mjs` | Stage 1 (L1), stage 3 (new values), stage 5 | M6 task 6.6, M8 task 8.7, M9 task 9.7 each add values. **Overlap:** serial, in milestone order |
-| `plugins/khubaib/hooks/hooks.json` and each hook script | Stage 1 (host edge), 6b (lint entries, and removing the React entries per its Open 6b-3), 4 (`cursor-hooks.json`), 5 (the mode hook, `lib/mode-hook.mjs`) | M6 task 6.5 (a switch check in each script), M6 task 6.6 (edits `mode-hook.mjs`), M9 task 9.10 (one new entry). **Overlap:** each adds entries in a group of its own and never edits another; whoever merges second rebases; a PR that changes the count of hook commands states the old and new pin of `tests/run.sh` for his approval (the stage 6b-3-4-5 plan's rule) |
+| `plugins/khubaib/lib/*.mjs` (new files) | Stage 1 creates `state`, `host`, `log`; stage 4 edits `host`; stage 5 adds mode and config files | All four milestones add new flat files. They edit `log.mjs` (new decision values and the `layer` and `repo` fields) and `host.mjs` (read only) |
+| `plugins/khubaib/lib/log.mjs` | Stage 1 (L1), stage 3 (new values), stage 5 | M6 task 6.6 and M9 task 9.7 add values. **Overlap:** serial, in milestone order |
+| `plugins/khubaib/hooks/hooks.json` and each hook script | Stage 1 (host edge), 6b (lint entries; the React entries stay until stage 7 has set the linter up in every project he uses, O-6b-3), 4 (the Grok Build hooks file, one in each project), 5 (the mode hook, `lib/mode-hook.mjs`) | M6 task 6.5 (a switch check in each script), M6 task 6.6 (edits `mode-hook.mjs`), M9 task 9.10 (one new entry). **Overlap:** each adds entries in a group of its own and never edits another; whoever merges second rebases; a PR that changes the count of hook commands states the old and new pin of `tests/run.sh` for his approval (the stage 6b-3-4-5 plan's rule) |
 | `agent-guard/guard.mjs`, `guard.test.mjs` | Stage 2 task 2.7; stage 4 possibly; stage 5 task 5.3 (the `mode` path) | M6 task 6.8, M8 task 8.5. **Overlap:** serial, after 5.3; the guard is installed apart from the plugin and cannot import `lib/` |
-| `setup`, `tests/run.sh` | Stage 1 (uninstall, doctor), stage 4 (cursor hooks) | One subcommand per task: `show` and `layers` (M6), `install-workflow` and `suggest` (M7), `dashboard` and `eval` (M9). **Overlap:** serial, one `case` line each |
-| `.github/workflows/ci.yml`, `gate/`, `.github/workflows/gate.yml` | Stage 2 and 5 (one `node --test` line each), stage 3 (creates `gate/` and `gate.yml`), stage 6b (`lint-plugin.yml`) | M6 task 6.9 adds one step to `ci.yml`; M8 tasks 8.2, 8.4, 8.10 edit `gate/` and `gate.yml`. **Overlap with lanes B and C:** after those are merged; each such edit is its own PR |
-| `workflows/outerkit-flow.ts`, `workflows/outerkit-flow/*`, `workflows/outerkit-allow.ts` | Lane B: stages 2, 3, 5 | M7 task 7.7 (an adapter, per O7-1), M8 tasks 8.2 to 8.10, M9 task 9.5. **Overlap with lane B:** these edits start only when stage 5 is merged, and no lane B task is open on those files |
-| `plugins/khubaib/skills/react-practices/**`, `skills/pr-pipeline`, `skills/adhd-replies`, `home/CLAUDE.md` | Stage 6b rewrites the React checks as lint rules | M6 task 6.12 moves them. **Overlap with lane C:** 6.12 waits until 6b has merged and has said which checks remain in `react-practices.mjs` |
-| `plugins/khubaib/skill-inventory.json` and `skills/skill-router/scripts/inventory.mjs` | `skill-add` and `skill-remove` PRs | M6 task 6.3 may add an optional key (O6-2). **Overlap:** a PR from `/khubaib:skill-add` touches the same file; rebase |
+| `setup`, `tests/run.sh` | Stage 1 (uninstall, doctor), stage 4 (cursor hooks) | One subcommand per task: `show`, `layers` and `update` (M6), `install-workflow` and `suggest` (M7), `dashboard` and `eval` (M9). **Overlap:** serial, one `case` line each |
+| `.github/workflows/ci.yml`, `gate/`, `.github/workflows/gate.yml` | Stage 2 and 5 (one `node --test` line each), stage 3 (creates `gate/` and `gate.yml`), stage 6b (`lint-plugin.yml`) | M6 task 6.9 adds one step to `ci.yml`; M8 tasks 8.4 and 8.10 edit `gate/` and `gate.yml`. **Overlap with lanes B and C:** after those are merged; each such edit is its own PR |
+| `workflows/outerkit-flow.ts`, `workflows/outerkit-flow/*`, `workflows/outerkit-allow.ts` | Lane B: stages 2, 3, 5 | M7 task 7.7 (the setup workflow, O-7-1), M8 tasks 8.4 and 8.9, M9 task 9.5. **Overlap with lane B:** these edits start only when stage 5 is merged, and no lane B task is open on those files |
+| `plugins/khubaib/skills/react-practices/**`, `skills/pr-pipeline`, `skills/adhd-replies`, `home/CLAUDE.md` | Stage 6b adds the lint rules; the four React hook checks keep running until stage 7 has set the linter up in every project he uses (O-6b-3) | M6 task 6.12 moves them. **Overlap with lane C:** 6.12 waits until 6b has merged |
+| `plugins/khubaib/skill-inventory.json` and `skills/skill-router/scripts/inventory.mjs` | `skill-add` and `skill-remove` PRs | M6 task 6.3 adds an optional `always` key (O-6-2). **Overlap:** a PR from `/khubaib:skill-add` touches the same file; rebase |
 | `docs/` | Each stage adds its own files | New files only: two ADRs and `docs/layers.md` (M6), `docs/setup.md` (M7), `docs/dashboard.md` (M9) |
 
 ## Interfaces this plan uses
 
 Written down so a builder does not have to open another plan. **Produced** by stages 1 and 2 (in
 `docs/plans/2026-12-19-stages-1-2-plan.md` and the plan of 2026-12-17 it reuses) and by this plan;
-**Planned** or **Assumed**, from the plan for stages 6b, 3, 4 and 5, which is a draft.
+**Planned** or **Assumed**, from the plan for stages 6b, 3, 4 and 5, which is a draft brought in line
+with the same rulings.
 
 | Name | Where | State |
 |---|---|---|
@@ -129,14 +144,16 @@ Written down so a builder does not have to open another plan. **Produced** by st
 | `append(entry, env)`, `lastSeen(env, filter)` | `lib/log.mjs` (stage 1, task 1.3). Fixed list of decisions, fixed fields, drops anything else | Produced |
 | `roles.json`, `readRoles`, `reviewPlan(roles, consented)`, `readChunks`, `setChunkStatus`, the workflow steps | `workflows/outerkit-flow/*` (stage 2) | Produced |
 | `.outerkit/config.json` as `{ version, modes: { <mode>: { agentsAtOnce, roles: { <role>: { level, instance } } } } }`; `readConfig(text)` and `resolveRoles(config, levels, mode)` in `workflows/outerkit-flow/config.ts`; `levels.json` (the only place a model name appears) and `config.default.json` beside it | stage 5, task 5.2 | **Planned** |
-| `modes.json` (the P2 stage table and the mode knobs as data) and `stagePlan(mode)` in `workflows/outerkit-flow/stage-plan.ts`, including its `design` value | stage 5, tasks 5.1, 5.4. The type of the `design` value is not named there | **Planned**, the `design` value **Assumed** |
-| The `mode` file in the plan folder, JSON `{ "mode", "deadlineEnd"? }`, written only by the workflow | stage 5, task 5.3 | **Planned** |
-| `weakens(approved, proposed): { weakened, reasons }` in `reviewer-approval.ts`; the last approved reviewer rows live in the workflow `store`, and a run asks him when the file's rows weaken them | stage 5, task 5.6 | **Planned** |
-| The session's line: `plugins/khubaib/lib/mode-hook.mjs`, one line on every prompt and subagent start (the plan's Call 5-11 reads this as "the first line"); what it lists as off is its Open 5-7 | stage 5, task 5.8 | **Planned** |
-| `gate/paths.mjs` (`allowedPaths(stage, planFolder)`, stages `align`, `plan`, `tasks`, `build`; a deny list of `.outerkit/`, `.github/workflows/` and `gate/`), `gate/record.mjs` (`StageRecord`, `validateRecord`), `gate/gate.mjs` (`checkPr`), `gate/checks.mjs` (re-runs a chunk's `check:` lines, read from the base branch), `allowanceKind(files)` and `gate/allowance.mjs`, the workflow `outerkit-allow`, the log values `stage-refused` and `allowance` | stage 3, tasks 3.1 to 3.7 | **Planned**. Where the stage record is kept is its Open 3-1 |
-| A `cursor` entry in the host edge with its `caps`, and `plugins/khubaib/hooks/cursor-hooks.json` | stage 4, tasks 4.2, 4.3 | **Planned** |
-| The lint plugin (`lint-plugin/`), `plugins/khubaib/lib/project-lint.mjs`, and which hook checks leave `react-practices.mjs` (its Open 6b-3, task 6b.15) | stage 6b | **Planned** |
-| A log line when a workflow starts a role, with its level and vendor (design section 9 lists "a role started") | no task in stage 5 writes it | **Assumed**, see O9-6 |
+| One `modes.json` (the P2 stage table and the mode knobs as data), copied beside the installed workflow with a CI sameness test (O-5-1), and `stagePlan(mode)` in `workflows/outerkit-flow/stage-plan.ts`, including its `design` value. The Design stage is built here, in stage 5 (O-5-2) | stage 5, tasks 5.1, 5.4. The type of the `design` value is not named there | **Planned**, the `design` value **Assumed** |
+| The `mode` file in the plan folder, JSON `{ "mode", "deadlineEnd"? }` (O-call-5-7), written only by the workflow. It is a protected control file. On both providers a hook reads it to know that a thread belongs to a workflow run (O-5-4-result) | stage 5, task 5.3 | **Planned** |
+| `weakens(approved, proposed): { weakened, reasons }` in `reviewer-approval.ts`; the last approved reviewer rows live in the workflow `store`, and a run asks him when the file's rows weaken them; his approval is the `ask` answered in the app, never a store key (O-store-gate) | stage 5, task 5.6 | **Planned** |
+| The session's line: `plugins/khubaib/lib/mode-hook.mjs`, the short line a hook adds to every prompt and subagent start (O-call-5-11); before layers it lists roles set to none and reviews that ran same-vendor (O-5-7) | stage 5, task 5.8 | **Planned** |
+| `gate/paths.mjs` (`allowedPaths(stage, planFolder)`, stages `align`, `plan`, `tasks`, `build`; a deny list of `.outerkit/`, `.github/workflows/` and `gate/`), `gate/record.mjs` (`StageRecord`, `validateRecord`), `gate/gate.mjs` (`checkPr`), `gate/checks.mjs` (re-runs a chunk's `check:` lines, read from the base branch), `allowanceKind(files)` and `gate/allowance.mjs`, the workflow `outerkit-allow`, the log values `stage-refused` and `allowance` | stage 3, tasks 3.1 to 3.7 | **Planned**. The stage record is a plan-folder file plus a marked PR comment written by the workflow (O-3-1) |
+| A `cursor` entry in the host edge with its `caps`, and the Grok Build hooks file (one file with markers, installed in each project, reusing the Claude Code scripts: O-call-4-2, O-call-4-4) | stage 4, tasks 4.2, 4.3 | **Planned** |
+| One shared ESLint config of existing rules plus a small outerkit plugin of six custom rules, published to npm (O-lint-shape, O-call-6b-7, O-6b-2), `plugins/khubaib/lib/project-lint.mjs`; the four React hook checks stay until stage 7 has set the linter up in every project he uses (O-6b-3) | stage 6b | **Planned** |
+| A log line when a workflow starts a role, with its level and vendor (design section 9 lists "a role started"); a workflow step writes it before each agent step (O-9-4/5/6) | no task in stage 5 lists it yet | **Assumed** |
+| `versions()`: the outerkit and baseline version strings (O-call-C6-10) | task 6.0, the versioning task the roadmap places first in milestone 6 | **Assumed** |
+| `.outerkit/outerkit.lock`, `parseLock`, `writeLock` (written only by `setup` and `outerkit update`) | task 6.14 | Produced by this plan |
 | `installedPlugins`, `loadInventory`, `skillDir` | `skills/skill-router/scripts/inventory.mjs` | Exists |
 | `/khubaib:skill-add`: vets a skill and adds it to the tracked inventory through a PR to the outerkit repository; refuses a skill not installed here | `plugins/khubaib/commands/skill-add.md` | Exists |
 
@@ -146,8 +163,11 @@ Failure modes most likely to bite. Each has its test in the named task.
 
 1. **A project file switches a guardrail off and nobody sees it.** The first line names every
    guardrail that is off and the layer (answer 4); the log gets a line. Test in 6.6.
-2. **Switches read from the wrong copy.** A branch's or a working copy's `.outerkit/guardrails.json`
-   must not count; only `main` does (P6). Test in 6.4.
+2. **Switches read from a stale or a wrong place.** Every project setting is read from the files on
+   disk and never from `main` (O-6-3/4). An agent's shell edit that the guard does not see takes
+   effect at once, so protection rests on the guard over the whole `.outerkit/` folder (O-6-6), the
+   commit hook and CI. Test in 6.4: an edited and uncommitted file counts, and no git command reads a
+   setting.
 3. **A held rule is switched through a side door:** named with `on`, in another letter case, with
    padding, by an alias, or in a file of the personal layer (V4). Test in 6.3.
 4. **A control file is changed and no one is told.** Digests make a change visible in the next
@@ -163,46 +183,68 @@ Failure modes most likely to bite. Each has its test in the named task.
 9. **The local question page runs code or reaches the network,** or is written into the repo.
    Test in 8.12.
 10. **An approved install lets through another package or another version** (P4). Test in 8.5.
-11. **A learned rule counts allowances across repositories,** or exists without his confirmation
-    from the app. Test in 8.7.
-12. **A presence check is labelled as a real check** on the dashboard. Test in 9.1.
+11. **A presence check is labelled as a real check** on the dashboard. Test in 9.1.
 
 ---
 
 # Milestone 6: Layers
 
-**Lane A, after stage 4 and stage 5.** Answers 1 to 4 and 3b, W11, V4, P6, F2 (the reviewer rows),
-design section 2.
+**Lane A, after stage 4 and stage 5.** Answers 1 to 4 and 3b, W11, V4, F2 (the reviewer rows), O-6-1
+to O-6-9, O-project-lock, O-call-C6-0 to O-call-C6-13, design section 2.
 
-### Acceptance criteria (copied from `docs/plans/roadmap.md`, section 6)
+### Acceptance criteria (from `docs/plans/roadmap.md`, section 6, as brought in line with the rulings)
 
+- [ ] Outerkit has a version number, and `.outerkit/outerkit.lock` records it with the baseline
+      version and every skill, plugin and MCP server the project uses (O-call-C6-10, O-project-lock).
 - [ ] Baseline, personal and project layers load; project beats personal beats baseline.
 - [ ] A switch in `guardrails.json` or `skills.json` turns a guardrail or skill on or off; one
       naming a held rule is refused and reported.
-- [ ] Project switches take effect only from `main`, after merge.
-- [ ] Every guardrail switched off is named in the session's first line with its layer.
-- [ ] The guard refuses agent writes it can see to the layers, the stage record and the mode.
+- [ ] Project settings are read from the files on disk, never from `main` (O-6-3/4).
+- [ ] Every guardrail switched off is named in the session's first line with its layer, and the line
+      says when the installed baseline differs from the lock (O-6-1).
+- [ ] The guard refuses agent writes it can see to the personal folder, the whole `.outerkit/`
+      folder, the stage record and the work's `mode` file (O-6-6).
 - [ ] `setup show` prints what is in force and where each line came from.
+- [ ] A layer's skills reach Claude Code by links and Grok Build by copies; `outerkit update`
+      rewrites the copies and the setup check flags a copy that drifted (O-6-7-result).
 - [ ] His current personal parts have moved to his personal folder; nothing of his rules changed
       meaning.
 
 ### What is not in this milestone
 
-Adopting a changed baseline (F5) is **Open O6-1**; this milestone builds nothing for it except that
-`setup show` prints which baseline is in use (task 6.9). The roles table's file and its approval
-rule for reviewers are stage 5's; layers only guard the file. Per-provider delivery of rules and
-skills is **Open O6-7**: task 6.10 is a research task, and task 6.11 is built to its result.
+Learned bypass rules (O-8-3). The roles table's file and its approval rule for reviewers are
+stage 5's; layers only guard the file. Adopting a changed baseline is in this milestone (O-6-1): the
+lock records the baseline version (task 6.14), the session's line says when it differs (task 6.6),
+and he adopts it with `outerkit update` after reading the diff (task 6.11). Per-provider delivery of
+rules and skills was decided by a live test (O-6-7-result): task 6.10 keeps the two rows that test
+did not answer, and task 6.11 is built to the result.
 
 ### Which files this milestone touches
 
 New flat files in `plugins/khubaib/lib/`: `held.mjs`, `guardrail-registry.mjs`, `layers.mjs`,
-`project-layer.mjs`, `switches.mjs`, `layer-notes.mjs`, `rules-loader.mjs`, `layers-cli.mjs`,
-`personal-move.mjs`, each with its test, and `lib/fixtures/layers/`. Edits: `lib/log.mjs`, each
-plugin hook script (task 6.5), `lib/mode-hook.mjs` (stage 5's line), `agent-guard/guard.mjs` and its test,
-`setup`, `tests/run.sh`, `.github/workflows/ci.yml` (task 6.9, after stage 3 and 6b),
-`home/CLAUDE.md`, `skills/pr-pipeline`, `skills/adhd-replies`, `skills/react-practices` (task 6.12,
-after 6b). New docs: `docs/layers.md`, one ADR for the layers, one ADR note rewording ADR 0003 and
-PR #38. **Overlaps:** see the table above.
+`project-lock.mjs`, `project-layer.mjs`, `switches.mjs`, `layer-notes.mjs`, `rules-loader.mjs`,
+`layers-cli.mjs`, `personal-move.mjs`, each with its test, and `lib/fixtures/layers/`. Edits:
+`lib/log.mjs`, each plugin hook script (task 6.5), `lib/mode-hook.mjs` (stage 5's line),
+`agent-guard/guard.mjs` and its test, `setup`, `tests/run.sh`, `.github/workflows/ci.yml` (task 6.9,
+after stage 3 and 6b), `home/CLAUDE.md`, `skills/pr-pipeline`, `skills/adhd-replies`,
+`skills/react-practices` (task 6.12, after 6b). New docs: `docs/layers.md`, one ADR for the layers,
+one ADR note rewording ADR 0003 and PR #38. **Overlaps:** see the table above.
+
+### Task 6.0: outerkit gets a version number
+
+**Built by the versioning task** that `docs/plans/roadmap.md` places first in milestone 6
+(O-call-C6-10: a version number before layers, not a hash until then). Versioning was planned beside
+the main line and moves before layers. This plan adds no code for it. It states what this milestone
+needs from it, so that the roadmap's first task and this one match.
+
+**Interfaces, Assumed** (no written plan for the versioning task exists here): `versions(): { outerkit, baseline }`,
+each a version string read from tracked files, with no network and no git call. The lock (task 6.14),
+`setup show` (task 6.9) and the session's note (task 6.6) read it, and nothing else reads a version.
+
+**Steps:**
+- [ ] Before task 6.1 starts, the versioning task is merged and `versions()` exists, or its PR names
+      the interface it gave instead.
+- [ ] If its interface differs, tasks 6.6, 6.9 and 6.14 use that one and say so in their PRs.
 
 ### Task 6.1: the layers' places and the switch file
 
@@ -220,8 +262,8 @@ PR #38. **Overlaps:** see the table above.
   is not JSON, `version` other than 1, an unknown top-level key, a value other than `on` or `off`,
   an id that is not `^[a-z0-9][a-z0-9:.-]*$` (guardrail ids use `-`, skill ids may hold one `:`),
   and a duplicate id (JSON parse hides duplicates, so the function checks the raw text for one).
-- **Call C6-1.** The file shape is `{ "version": 1, "switches": { "<id>": "on" | "off" } }`.
-  His answer 4 fixed only "guardrail ids, each `on` or `off`" and "skills use the same file shape".
+- The file shape is `{ "version": 1, "switches": { "<id>": "on" | "off" } }` (O-call-C6-1). His
+  answer 4 fixed only "guardrail ids, each `on` or `off`" and "skills use the same file shape".
   The `version` key lets an error say "written for another outerkit version" (the design's Call).
 
 **Steps:**
@@ -241,34 +283,37 @@ PR #38. **Overlaps:** see the table above.
 
 **Files:** create `held.mjs`, `held.test.mjs`, `guardrail-registry.mjs`, `guardrail-registry.test.mjs`.
 
-His rulings: W11 (eight held rules), V4 ("fixed in outerkit's code and change only by a reviewed
-pull request"), answer 4 ("every guardrail has a fixed id").
+His rulings: W11 and V4 (the held rules, "fixed in outerkit's code and change only by a reviewed
+pull request"), answer 4 ("every guardrail has a fixed id"), O-6-9 (all six quality guards held; the
+"stricter" rule leaves the held list) and O-yolo-merge ("merge needs his word", in every mode except
+`yolo`).
 
 **Interfaces, produced:**
-- `HELD: ReadonlyArray<{ rule: 1..8, text: string, ids: string[], enforcedBy: string }>`, frozen.
-  The eight are the lines of the delivery mode design's "Held in every mode", with the "enforced
-  by" column of design section 2. Rule 1 (safety guard and secrets rules) lists two ids.
+- `HELD: ReadonlyArray<{ rule: number, text: string, ids: string[], enforcedBy: string }>`, frozen.
+  The entries are the lines of the delivery mode design's "Held in every mode", less the "stricter"
+  rule (O-6-9), with the "enforced by" column of design section 2. Rule 1 (safety guard and secrets
+  rules) lists two ids. The text of the merge rule reads "merge needs his word, in every mode except
+  `yolo`" (O-yolo-merge).
 - `GUARDRAILS: ReadonlyArray<{ id: string, held: boolean, kind: 'hook' | 'text' | 'ci' | 'branch', hook?: string, about: string }>`,
   frozen. `hook` is the hook name the log records. `held` is derived from `HELD`, not written twice.
 - `isHeld(id): boolean`, `knownGuardrail(id): boolean`.
-- **Call C6-2.** The ids, named from today's hook entries: `safety-guard`, `secrets-rules` (the
-  two entries of `agent-guard`), `react-practices-edit`, `react-practices-commit`,
-  `backend-quality-edit`, `backend-quality-commit`, `postgres-quality-edit`,
-  `postgres-quality-commit`, `ask-evidence`, `ask-via-tool`, `summary-block`, `skill-router`; the ids
-  of the hooks that stages 6b and 5 add (`lint-commit`, `lint-after-edit`, `mode-line`, named when
-  those PRs merge; the test below fails until each has one, and stage 6b's Open 6b-3 may remove the
-  React ids when its lint rules take over); and one id for each held rule that is not a hook: `security-findings-private`,
-  `tests-and-ci-green-before-merge`, `merge-needs-his-word`, `no-claim-without-check`,
-  `review-findings-shared`, `stricter-project-rules-win`. A switch naming one of these is refused
-  as held, not reported as unknown. Which hook ids belong to "the quality guards" is **Open O6-9**;
-  until he rules, the six quality ids are `held` (the rule says "on edit and on commit", all three
-  scripts), and changing that is one edit to `HELD` in a reviewed PR.
-- The eighth rule ("a project's own rules win where they are stricter") is held as V4 ruled. The
-  design's section 13 asks whether it should stay; that is inherited and unchanged here (O6-9).
+- The ids, named from today's hook entries: `safety-guard`, `secrets-rules` (the two entries of
+  `agent-guard`), `react-practices-edit`, `react-practices-commit`, `backend-quality-edit`,
+  `backend-quality-commit`, `postgres-quality-edit`, `postgres-quality-commit`, `ask-evidence`,
+  `ask-via-tool`, `summary-block`, `skill-router`; the ids of the hooks that stages 6b and 5 add
+  (`lint-commit`, `lint-after-edit`, `mode-line`, named when those PRs merge; the test below fails
+  until each has one; the React ids stay, because the four React hook checks keep running until
+  stage 7 has set the linter up in every project he uses, O-6b-3); and one id for each held rule that
+  is not a hook: `security-findings-private`, `tests-and-ci-green-before-merge`,
+  `merge-needs-his-word`, `no-claim-without-check`, `review-findings-shared` (O-call-C6-2, corrected
+  to O-6-9: no `stricter-project-rules-win` id). A switch naming one of these is refused as held, not
+  reported as unknown. The six quality ids (the three scripts, on edit and on commit) are held
+  (O-6-9).
 
 **Steps:**
-- [ ] **Step 1: failing tests.** `HELD` has eight entries with distinct `rule` numbers 1 to 8, each
-      with a non-empty `enforcedBy`. Every id in `HELD` is in `GUARDRAILS`. `GUARDRAILS` has no
+- [ ] **Step 1: failing tests.** `HELD` has one entry for each line of the design's held table, with
+      distinct `rule` numbers, none of them the "stricter" rule, each with a non-empty `enforcedBy`.
+      Every id in `HELD` is in `GUARDRAILS`. `GUARDRAILS` has no
       duplicate id and every id matches the id pattern of task 6.1. `isHeld('safety-guard')` is
       true and `isHeld('skill-router')` is false. A test reads `plugins/khubaib/hooks/hooks.json`
       and `home/settings.json` and fails if a hook command there has no registry entry (so a new
@@ -276,13 +321,12 @@ pull request"), answer 4 ("every guardrail has a fixed id").
 - [ ] **Step 2:** run. Expected: FAIL.
 - [ ] **Step 3:** implement.
 - [ ] **Step 4:** run both suites. Expected: PASS.
-- [ ] **Step 5:** commit, push, open the PR. The PR body lists each id with its hook, for his
-      correction (C6-2).
+- [ ] **Step 5:** commit, push, open the PR. The PR body lists each id with its hook.
 
 ### Task 6.3: the resolver, nearest wins
 
-**Files:** modify `layers.mjs`, `layers.test.mjs`. Possibly `skill-inventory.json` and
-`inventory.mjs` (O6-2).
+**Files:** modify `layers.mjs`, `layers.test.mjs`, `skill-inventory.json` and `inventory.mjs`
+(O-6-2). Built after task 6.14, which it reads.
 
 **Interfaces, produced:**
 - `resolveSwitches({ kind, registryIds, files }): Resolved` where `files` is
@@ -295,18 +339,20 @@ pull request"), answer 4 ("every guardrail has a fixed id").
     comparison is exact, after no trimming or case folding: the file parser has already refused
     padded or upper-case ids, so there is no alias to match.
   - An id not in `registryIds` is an error naming the id and the file ("not a guardrail of this
-    outerkit version"), as the design's Call says. **Call C6-3.** A file with an error is not
+    outerkit version"), as the design's Call says. A file with an error is not
     applied at all (none of its switches), the error goes to `errors`, and the run goes on with the
-    other layers. This is visible and not silent: the session's first line shows it (task 6.6) and
-    `setup show --check` exits non-zero. Ignoring an invalid file can only leave a guardrail on,
-    since every guardrail starts on.
-- For skills, `registryIds` is the set of known skill ids. **Call C6-4.** In CI, the known set
-  cannot include plugins installed on his machine, so `--check` (task 6.9) validates skill ids by
-  pattern only, while `setup show` on his machine checks against the tracked inventory, the
-  personal folder's skills and the installed plugins' skills (`installedPlugins`).
-- `always`: the five process skills named in P8 are marked `always` in the baseline. Where that
-  mark lives is **Open O6-2**. `resolveSwitches` for skills returns `always: boolean` per id from a
-  `alwaysIds` argument, so the choice is one input.
+    other layers (O-call-C6-3). This is visible and not silent: the session's first line shows it
+    (task 6.6) and `setup show --check` exits non-zero, so checks fail until the file is fixed.
+    Ignoring an invalid file can only leave a guardrail on, since every guardrail starts on.
+- For skills, `registryIds` is the set of known skill ids. In CI the project's switch names are
+  checked against the skills in `.outerkit/outerkit.lock` (task 6.14; O-call-C6-4, O-project-lock),
+  since CI cannot see plugins installed on his machine. On his machine `setup show` also checks that
+  what is installed matches the lock, and checks personal switch names against the tracked
+  inventory, the personal folder's skills and the installed plugins' skills (`installedPlugins`).
+- `always`: the five process skills named in P8 are marked `always` in the baseline, by an optional
+  `always: true` on the skill's entry in `skill-inventory.json` (O-6-2; the validator's allowed keys
+  grow by one). `resolveSwitches` for skills returns `always: boolean` per id from an `alwaysIds`
+  argument, read from that key.
 
 **Steps:**
 - [ ] **Step 1: failing tests.**
@@ -318,44 +364,45 @@ pull request"), answer 4 ("every guardrail has a fixed id").
   - An unknown id gives an error naming the id and the file and applies none of that file's other
     switches. A skills file naming a guardrail id is an error too.
   - `switchedOff` lists each `off` result with the layer that decided it, in registry order.
-  - A test table over all 9 rows of the design's held table, each held id refused.
+  - A test table over every row of the design's held table, each held id refused.
 - [ ] **Step 2:** run `node --test plugins/khubaib/lib/layers.test.mjs`. Expected: FAIL.
 - [ ] **Step 3:** implement. **Step 4:** run both suites. Expected: PASS.
 - [ ] **Step 5:** commit, push, open the PR.
 
-### Task 6.4: the project layer, read from `main`
+### Task 6.4: the project layer, read from disk
 
 **Files:** create `project-layer.mjs`, `project-layer.test.mjs`.
 
-His ruling P6: guardrail switches, the skill list and the profile are read from the repository's
-main branch, so a change takes effect only after it is merged. The roles table is read from disk
-(stage 5).
+His ruling O-6-3/4 replaced P6: every project setting, the skill list, the profile, `rules/` and
+`lessons.md` are read from the files on disk, never from `main`. The roles table is read from disk
+too (stage 5). Protection rests on the guard over the whole `.outerkit/` folder (O-6-6, task 6.8),
+the commit hook and CI. Stated to him before he chose: an agent's shell edit the guard does not see
+takes effect at once.
 
 **Interfaces, produced:**
-- `mainRef(repoRoot, deps): string`. Returns the ref that counts as "main". **Open O6-3:** the
-  local default branch, the last fetched `origin/<default>`, or a fetch first. The function is the
-  only place that knows; its body is written to his ruling. `deps` injects the git runner so tests
-  use throwaway repositories.
-- `readFromMain(repoRoot, relPath, deps): string | null`. Runs `git show <ref>:<relPath>`.
-  Returns `null` only when the ref exists and the path does not (checked with
-  `git cat-file -e`). Any other git failure, including "not a git repository" and a ref that does
-  not exist, throws with the command's stderr in the message. A repository with no commits throws.
-- `loadProjectLayer(repoRoot, deps): { files: { 'guardrails.json'?: string, 'skills.json'?: string, 'profile.json'?: string }, ref: string, sha: string }`.
-  Which other project files are read from `main` (rules, lessons, config) is **Open O6-4**; this
-  function reads exactly the three files P6 names, and takes the list as an argument.
-- Not a git repository: `loadProjectLayer` throws, and the caller (`setup show`, the hook cache)
-  treats "no repository" as "no project layer" only after checking `git rev-parse` itself and
-  saying so in its output. **Call C6-5.**
+- `findProjectRoot(cwd, deps): string | null`. The repository's top folder, from `git rev-parse
+  --show-toplevel` through the injected runner. It returns `null` outside a git repository. The
+  caller (`setup show`, the hook cache) then says "no project layer" in its output and goes on with
+  the other layers (O-call-C6-5).
+- `projectDirs(cwd, repoRoot): string[]` lists each `.outerkit/` folder from `cwd` up to `repoRoot`,
+  nearest first. A package of a monorepo may hold its own `.outerkit/`, and the nearest one by path
+  wins above the repository root's (O-7-2). How two such folders combine is under "Not ruled yet".
+- `loadProjectLayer(dir, files): { files: Record<string, string> }`. Reads each named file from the
+  given `.outerkit/` folder on disk. A file that does not exist is absent from the result. Any
+  other read error throws with the path. The list of names is an argument, so one function serves
+  the switch files, the profile, the lock, `config.json`, `rules/` and `lessons.md`. It runs no git
+  command.
 
 **Steps:**
 - [ ] **Step 1: failing tests**, each with a throwaway repository built in a temp folder:
-  - A `.outerkit/guardrails.json` committed on `main` is read.
-  - The same file edited in the working tree, or committed only on a feature branch, is not read:
-    `readFromMain` returns the `main` text.
-  - A file absent on `main` returns `null`. A missing ref throws, naming the ref.
-  - A folder that is not a repository throws.
-  - The three O6-3 variants each have a test over `mainRef`, written when he rules; until then
-    `mainRef` throws "not decided (O6-3)" and its test says so.
+  - A `.outerkit/guardrails.json` in the working tree is read, including one edited and not
+    committed, and one that exists only on a feature branch.
+  - A file that does not exist is absent from the result. An unreadable file throws and names the
+    path.
+  - A folder with no `.outerkit/` gives no files and no error.
+  - Outside a git repository `findProjectRoot` returns `null`.
+  - `projectDirs` from a package folder lists the package's `.outerkit/` then the root's.
+  - `loadProjectLayer` calls the git runner zero times.
 - [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
 - [ ] **Step 5:** commit, push, open the PR.
 
@@ -369,12 +416,13 @@ id (`route.mjs`, `summary-block.mjs`, `ask-via-tool.mjs`, `ask-evidence.mjs`, `q
 - `guardrailOn(id, { env, cwd }): boolean`. Reads the session's resolved switches from a small cache
   file in the state folder, `<stateDir>/layers/<sessionId>.json`, written at session start by
   task 6.6, and computes and writes it when absent. The cache holds the resolved states and the
-  `main` commit and file mtimes it was built from; a different `main` sha or a changed personal
-  file rebuilds it. A held id always returns `true` and never reads a file.
+  mtimes of the layer files it was built from; a change to the project's `.outerkit/` files or the
+  personal files on disk rebuilds it (O-call-C6-6). A held id always returns `true` and never reads
+  a file.
 - Each script calls `guardrailOn(<its id>)` right after reading its input. When it returns `false`
   the script returns the `allow` decision and calls `append` with `decision: 'switched-off'` and
   `rule: <id>`. It writes nothing else.
-- **Call C6-6.** One cache per session keeps a hook's added time to a file read. A cache that is
+- One cache per session keeps a hook's added time to a file read (O-call-C6-6). A cache that is
   unreadable or from another version is rebuilt; a rebuild that fails throws and the hook's
   existing fault behaviour applies (an edit check prints one line and exits 1; a commit gate fails
   closed for agents; a reply hook shows a notice). Hooks do not run `git` themselves except on a
@@ -398,29 +446,30 @@ id (`route.mjs`, `summary-block.mjs`, `ask-via-tool.mjs`, `ask-evidence.mjs`, `q
 
 **Files:** create `layer-notes.mjs`, `layer-notes.test.mjs`; modify `log.mjs` and its test, and
 `plugins/khubaib/lib/mode-hook.mjs` and its test (stage 5, task 5.8: the one line added on every prompt
-and subagent start, which its Call 5-11 reads as "the session's first line").
+and subagent start, which O-call-5-11 reads as "the session's first line").
 
 **Interfaces, produced:**
-- `layerNotes({ resolved, rules, digests }): string[]`. Each string is one note appended to the line
-  that `mode-hook.mjs` builds (that plan's Open 5-7 lists what it names as off before layers exist;
-  these notes are added to it). A switched-off guardrail is named on every line, since it stays true; a
-  `control file changed` note is added once, in the first line after the change:
-  `guardrail <id> is off (<layer> layer)`, `switch refused: <id> is held (<file>)`,
+- `layerNotes({ resolved, rules, digests, versions }): string[]`. Each string is one note appended to
+  the line that `mode-hook.mjs` builds (before layers that line lists roles set to none and reviews
+  that ran same-vendor, O-5-7; these notes are added to it). A switched-off guardrail is named on
+  every line, since it stays true; a `control file changed` note is added once, in the first line
+  after the change: `guardrail <id> is off (<layer> layer)`, `switch refused: <id> is held (<file>)`,
   `layer file invalid: <file>: <message>`, `skill <id> is off (<layer> layer)` for an `always`
-  skill, `rule <name> from <layer> replaces <other layer>` (only on a conflict), and
-  `control file changed: <name> (<layer>)`. **Call C6-7.** The wording is the writer's; the content
-  is his (answer 4: every guardrail that is off, with the layer that turned it off).
-- `controlDigests({ personalDir, project: { files, sha } }): Record<string, string>`: sha256 per
-  control file (the personal folder's `guardrails.json`, `skills.json`, `learned-bypasses.json`,
-  `lessons.md`, `rules/**`; the project's `guardrails.json`, `skills.json` and `profile.json` as
-  read from `main`, its `config.json` as read from disk (P6: the roles table is read from disk, so a
-  change made on the dashboard shows in the next session's line, V5), and its `rules/**` from
-  wherever O6-4 says).
+  skill, `rule <name> from <layer> replaces <other layer>` (only on a conflict),
+  `baseline <installed> differs from the project lock (<locked>)` (O-6-1; `versions` holds the two
+  strings, from `versions()` and the lock), and `control file changed: <name> (<layer>)`. The
+  wording is drafted and adjusted in the PR (O-call-C6-7); the content is his (answer 4: every
+  guardrail that is off, with the layer that turned it off).
+- `controlDigests({ personalDir, projectFiles }): Record<string, string>`: sha256 per control file
+  (the personal folder's `guardrails.json`, `skills.json`, `lessons.md`, `rules/**`; the project's
+  `guardrails.json`, `skills.json`, `profile.json`, `outerkit.lock`, `config.json`, `rules/**` and
+  `lessons.md`), all read from disk (O-6-3/4). A change made on the dashboard shows in the next
+  session's line (V5).
 - `diffDigests(previous, current): Array<{ name, layer, change: 'added'|'changed'|'removed' }>`, with
   the previous record kept in `<stateDir>/layers/digests-<repoKey>.json`. The record is rewritten
-  after the first line was built, so each change is shown once, in the next session after it.
-  **Call C6-8.** A change by him is shown too: V4 says "every change to a control file is shown",
-  and the line cannot tell who changed it.
+  after the first line was built, so each change is shown once, in the next session after it. A
+  change by him is shown too (O-call-C6-8): V4 says "every change to a control file is shown", and
+  the line cannot tell who changed it.
 - The log gains decision values `switch-off` (one per switched-off guardrail at session start),
   `switch-refused`, `layer-invalid`, `layer-conflict` and `control-changed`, and the field `layer`
   (values `baseline`, `personal`, `project`, dropped otherwise). These are what the evals of
@@ -431,14 +480,15 @@ and subagent start, which its Call 5-11 reads as "the session's first line").
       their layers. A refused held switch yields a note and a `switch-refused` line. An invalid
       file yields a note and a `layer-invalid` line. A changed project `guardrails.json` between
       two calls yields `control file changed` in the second call only, and not in a third. A new
-      personal rule file is `added`. No note or log line holds a file's contents, a path outside
+      personal rule file is `added`. A lock whose baseline version differs from the installed one
+      yields the baseline note, and a matching lock yields none. No note or log line holds a file's contents, a path outside
       the layer's own folder, or a prompt. Log: a line with a `layer` outside the three is dropped;
       decision values outside the list are dropped.
 - [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement; wire `layerNotes` into `mode-hook.mjs`
       and write the log lines there.
 - [ ] **Step 4:** run both suites. Expected: PASS.
-- [ ] **Step 5:** live check in a throwaway repository with a guardrail switched off on `main`: one
-      headless prompt shows the first line naming it and the log has one `switch-off` line. The PR
+- [ ] **Step 5:** live check in a throwaway repository with a guardrail switched off in the project's
+      `.outerkit/guardrails.json`: one headless prompt shows the first line naming it and the log has one `switch-off` line. The PR
       body shows both.
 - [ ] **Step 6:** commit, push, open the PR.
 
@@ -448,12 +498,9 @@ and subagent start, which its Call 5-11 reads as "the session's first line").
 
 **Interfaces, produced:**
 - `loadRules({ baselineDir, personalDir, project: { files } }): { rules: Array<{ name, layer, text }>, conflicts: Array<{ name, winner, loser }> }`.
-- How a nearer layer's rule beats a farther one's is **Open O6-5**: a rule is a file, and either a
-  file of the same name replaces the farther one, or every file loads. The function's matching
-  rule is one function (`ruleKey(file)`), written to his ruling. The tests in step 1 are written
-  for both options, and only the chosen one is kept.
-- Where a project's `rules/` are read from (`main` or disk) is **Open O6-4**. The function takes
-  the file list as an argument and does not decide.
+- A rule file in a nearer layer replaces the file of the same name in a farther layer (O-6-5). The
+  matching is one function, `ruleKey(file)`, which is the file name.
+- A project's `rules/` are read from disk (O-6-3/4). The function takes the file list as an argument.
 - A rule file over a size set by the caller is an error naming the file, not a truncation.
 
 **Steps:**
@@ -467,24 +514,25 @@ and subagent start, which its Call 5-11 reads as "the session's first line").
 
 **Files:** modify `agent-guard/guard.mjs` and `guard.test.mjs`.
 
-His ruling V4: the safety guard refuses agent writes it can see to the personal layer, to
-`.outerkit/` settings files, to the stage record and to the record of a work's mode. It is a
-seatbelt: it matches command text and file tool paths, and an agent can get past it from a script.
-The checks that hold are branch protection and the gate of stage 3, and the digests of task 6.6.
+His rulings V4 and O-6-6: the safety guard refuses agent writes it can see to the whole personal
+folder, to the whole `.outerkit/` folder, to the stage record and to the record of a work's mode. It
+is a seatbelt: it matches command text and file tool paths, and an agent can get past it from a
+script. The checks that hold are the required CI checks of branch protection (which cannot require an
+approving review, O-approval-identity), the gate of stage 3, and the digests of task 6.6.
 
-**Files protected.** The personal folder (every path under `personalDir`), and under any
-`.outerkit/` folder: which files is **Open O6-6** (answer 1 says the folder; V4 says "settings
-files"). The mode record is `docs/plans/*/mode` (stage 5, task 5.3, which adds that path to the guard
-itself; this task extends the same list). Where the stage record is kept is stage 3's Open 3-1, and
-the guard protects whichever path it gets.
+**Files protected.** The personal folder (every path under `personalDir`) and every path under any
+`.outerkit/` folder (O-6-6). The mode record is `docs/plans/*/mode` (stage 5, task 5.3, which adds
+that path to the guard itself; this task extends the same list). The stage record is a plan-folder
+file plus a marked PR comment (O-3-1); the guard protects the plan-folder file's path.
 
 **Interfaces, produced:**
 - In `guard.mjs`, a `CONTROL_FILES` list of path patterns and one `controlWrite(toolName, input)`
   check for the file tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`) and for shell commands
   that write: redirections, `tee`, `cp`, `mv`, `sed -i`, `rm`, `ln` onto a protected path.
-  **Call C6-9.** The answer is `deny`, with a reason naming the file and saying the change is his,
-  made through `setup` or a workflow question. It is not `ask`: in a thread started by command
-  nobody is there to answer (stage 1 and the plan of 2026-12-17 found this).
+  The answer is `deny`, with a reason naming the file and saying the change is his, made through
+  `setup` or a workflow question (O-call-C6-9). It is not `ask`: in a thread started by command
+  nobody is there to answer (stage 1 and the plan of 2026-12-17 found this), and Grok Build does not
+  honour `ask` (O-4-2).
 - The guard cannot import `plugins/khubaib/lib/`. The personal folder's path is computed in the
   guard from `XDG_CONFIG_HOME` and `HOME` by the same rule as `personalDir`, and a test asserts
   that the two functions agree on 6 inputs.
@@ -492,8 +540,8 @@ the guard protects whichever path it gets.
   existing rules.
 
 **Steps:**
-- [ ] **Step 1: failing tests** in `guard.test.mjs`: each file tool on a personal file and on a
-      protected `.outerkit/` file is denied; each shell form above is denied; a read, `ls` and
+- [ ] **Step 1: failing tests** in `guard.test.mjs`: each file tool on a personal file and on any
+      file under `.outerkit/` is denied; each shell form above is denied; a read, `ls` and
       `git diff` of the same paths are allowed; a write to `.outerkit/` in another repository path
       (not a folder named `.outerkit`) is allowed; `.outerkit-state` (the state folder's marker)
       is not matched; the agreement test with `personalDir`.
@@ -509,18 +557,16 @@ the guard protects whichever path it gets.
 `.github/workflows/ci.yml` (after stage 3 and 6b).
 
 **Interfaces, produced:**
-- `setup show [--json]` prints, with each line's origin: the baseline in use (the plugin's version
-  or a hash of its tracked files; plugin has no version until the release item, so the hash is
-  printed and **Call C6-10** says so); the three layer folders and whether each exists; each
+- `setup show [--json]` prints, with each line's origin: the outerkit and baseline versions in use and
+  those in the project lock (O-call-C6-10); the three layer folders and whether each exists; each
   guardrail (id, `on`/`off`, deciding layer and file, `held` marked); each skill (`on`/`off`, layer,
   `always` marked); each rule (name, layer); refused switches; invalid files; control files changed
-  since the last session. Learned rules and lessons are added by milestones 8 and 9.
+  since the last session. Lessons are added by milestone 9.
 - `setup show --check` exits non-zero on any invalid file, refused switch or unknown guardrail id,
-  and checks skill ids by pattern only (C6-4). It reads no machine state, so it runs in CI. It reads
-  the project layer from the working tree in CI (the checkout is the PR's merge result) and from
-  `main` locally. **Call C6-11.** In CI the check is meant for the PR's own files: a PR that adds a
-  switch naming a held rule fails its own check, which is how V4's "CI enforces the held rules that
-  can be checked there" is met.
+  and checks the project's skill switch names against the lock's skills (O-call-C6-4). It reads no
+  machine state, so it runs in CI. It reads the PR's own files in CI and the working files locally
+  (O-call-C6-11). A PR that adds a switch naming a held rule fails its own check, which is how V4's
+  "CI enforces the held rules that can be checked there" is met.
 - `setup` (bash 3.2) adds one `case` line that runs `node "$REPO/plugins/khubaib/lib/layers-cli.mjs" show "$@"`.
 
 **Steps:**
@@ -536,64 +582,77 @@ the guard protects whichever path it gets.
       repository, which has no `.outerkit/` yet.
 - [ ] **Step 6:** commit, push, open the PR.
 
-### Task 6.10: how layers reach each provider (research, for Open O6-7)
+### Task 6.10: how layers reach each provider (research; mostly decided by the 2026-12-20 test)
 
-No PR to code. This is the research the design calls gate G3 and the old plan called R-1. It runs in
-a throwaway project with his yes, because it starts agent threads under T3 Code. It records a dated
-note in the project's `.agent-notes/` and a table in `docs/layers.md` in task 6.13.
+No PR to code. This is the research the design calls gate G3 and the old plan called R-1. His ruling
+O-6-7 asked for a test of the competing options first; the test of 2026-12-20 decided it
+(O-6-7-result). What the test found: Claude Code loads a skill linked into its user folder. Grok Build
+ignores linked files and loads plain copies in its user skills and rules folders, and it loaded
+nothing from the project's own `.cursor` folders. A plugin that project settings offer is not
+installed on its own. So `setup` links a layer's skills into Claude Code's user folder and copies
+skills and rules into Grok Build's user folders, `outerkit update` rewrites the copies, and the setup
+check flags a copy that drifted.
 
-For Claude Code, and for Grok Build through the `cursor` instance, find out and record, one row each:
+Two rows were not answered by that test. They run in a throwaway project with his yes, because they
+start agent threads under T3 Code, and record a dated note in the project's `.agent-notes/` and a
+table in `docs/layers.md` in task 6.13:
 
-- [ ] A skill folder linked into the provider's user-level skills folder: is it listed and loadable,
-      and under what name? (A plugin's skills are named `khubaib:<name>`; a user-level one has no
-      prefix. If that is so, moving a skill from the plugin to the personal folder renames it.)
-- [ ] A rules text file linked or imported into the provider's user-level rules file: is an `@`
-      import honoured, and does a second imported file load?
-- [ ] A rule file under a project's `.outerkit/rules/` reaches the agent only through a hook that
-      adds context: which events can add context in each provider (`caps.promptContext`)?
-- [ ] Does Grok Build under T3 Code load the five `always` skills (the design lists this as not
-      tested) and a rules file?
-- [ ] Where a provider cannot do a row, what the row says in the support table.
+- [ ] A skill moved from the plugin to the personal folder: under what name does Claude Code list it?
+      (A plugin's skills are named `khubaib:<name>`; a user-level one may have no prefix, which
+      renames a moved skill and breaks references to it.)
+- [ ] A project's `.outerkit/rules/` and a rules text file for Claude Code: through which route does
+      each reach the agent (a link, an `@` import, or a hook that adds context; which events can add
+      context in each provider, `caps.promptContext`)? The ruling does not say.
 
-**Result:** the note and, for each provider, a row saying `links`, `hook` or `unsupported` with the
-reason. If a row cannot be answered, stop and bring it to him before task 6.11.
+**Result:** the note and, for each provider, a row saying `links`, `copies`, `hook` or `unsupported`
+with the reason. If a row cannot be answered, stop and bring it to him before task 6.11.
 
 ### Task 6.11: personal discovery, linking and removal
 
 **Files:** modify `layers-cli.mjs`, `layers-cli.test.mjs`, `setup`, `tests/run.sh`.
 
-Built to the result of task 6.10 and his ruling on **O6-7**. What is fixed regardless: his answer 2
-("`setup` discovers and links what is there into every provider"), and the design's own Call
-("removing a file from the personal folder and running `setup` removes it from every provider").
+Built to O-6-7-result and the rows of task 6.10. What is fixed regardless: his answer 2 ("`setup`
+discovers and links what is there into every provider"), and the design's own Call ("removing a file
+from the personal folder and running `setup` removes it from every provider").
 
 **Interfaces, produced:**
 - `setup layers [--dry-run]` lists what the personal folder holds (`skills/`, `rules/`,
-  `guardrails/`, the two switch files, `learned-bypasses.json`, `lessons.md`), and for each
-  provider row of task 6.10 what it would link. With no `--dry-run` it links on his yes at a
-  terminal prompt and refuses to run non-interactively. **Call C6-12.**
+  `guardrails/`, the two switch files, `lessons.md`), and for each provider what it would link
+  (Claude Code) or copy (Grok Build user skills and rules folders). With no `--dry-run` it writes
+  only after his yes at a terminal prompt, and refuses to run from a script or an agent
+  (O-call-C6-12).
+- `outerkit update` (a `case` line in `setup`) rewrites the Grok Build copies from the layers, and
+  adopts a changed baseline (O-6-1): it shows the installed and the locked baseline version and, on
+  his yes at a terminal, writes the new one into the project lock through task 6.14's `writeLock`.
+  Any change to a rule reaches a project only through it (O-8-3).
 - Every link target is backed up before it is replaced and removed by `setup uninstall`, as the
   existing `links()` do (`setup`'s `cmd_install`, `cmd_uninstall`). It only removes links it
-  made (`is_ours`).
-- A file removed from the personal folder: the next `setup layers` removes its link and says so.
-- `setup doctor` gets one row per provider and per linked item.
+  made (`is_ours`). A copy carries a marker so `setup uninstall` removes only copies `setup` made.
+- A file removed from the personal folder: the next `setup layers` removes its link or copy and says
+  so.
+- `setup doctor` gets one row per provider and per linked or copied item, and flags a Grok Build copy
+  whose bytes differ from its source (drift).
 
 **Steps:**
 - [ ] **Step 1: failing tests** in `tests/run.sh` with a throwaway `HOME`: a personal skill folder is
-      linked; a second run changes nothing; removing the source and running again removes the link;
+      linked for Claude Code and copied for Grok Build; a changed source and `outerkit update` rewrite
+      the copy; a hand-edited copy is flagged by `setup doctor`; a second run changes nothing; removing the source and running again removes the link;
       a real file at a target is backed up, not overwritten; `setup uninstall` restores it; a
       non-interactive run refuses. In `layers-cli.test.mjs`: the dry-run output lists each item.
 - [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
-- [ ] **Step 5: live check** in the throwaway project under T3 Code for each provider whose row is
-      `links`: a linked personal skill is listed by the agent. Dated note.
+- [ ] **Step 5: live check** in the throwaway project under T3 Code for each provider: a linked
+      (Claude Code) or copied (Grok Build) personal skill is listed by the agent. Dated note.
 - [ ] **Step 6:** commit, push, open the PR.
 
 ### Task 6.12: moving his personal parts to his personal folder
 
-**Waits for** stage 6b's task 6b.15 (which checks leave `react-practices.mjs` for the lint plugin, its
-Open 6b-3; stage 6b also needs PR #42 merged or parked first), and for **O6-7** and **O6-8**.
+**Waits for** stage 6b's lint plugin to have merged (stage 6b also needs PR #42 merged or parked
+first), and for tasks 6.10 and 6.11. The four React hook checks keep running until stage 7 has set the
+linter up in every project he uses (O-6b-3), so this task moves the skill and the hook script as they
+are. Who removes those checks afterwards is under "Not ruled yet".
 
 **Files:** create `personal-move.mjs`, `personal-move.test.mjs`; modify `layers-cli.mjs`; then,
-after his confirmation, the moved sources in the repository (O6-8).
+after his confirmation, the moved sources in the repository (O-6-8).
 
 His marking of 2026-12-17 (`docs/architecture/owner-decisions.md`, section 5) lists what is
 personal: `pr-pipeline` sections 1, 6 and 7, `react-practices` and its gate, `adhd-replies` format
@@ -619,63 +678,107 @@ becomes the user" (a ruled rewording).
 - [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
 - [ ] **Step 5: live check** on his machine with his yes: `--dry-run`, `move`, `verify-move`, then
       one headless prompt in a throwaway project showing that the personal rules still load and
-      the moved skills still load under their names (the prefix change, task 6.10). Dated note.
+      the moved skills still load under their names (the prefix question of task 6.10). Dated note.
       A moved skill's references in the inventory, in other skills and in `home/CLAUDE.md` are
       updated in the same PR if its name changed; a test greps for the old names.
-- [ ] **Step 6:** commit, push, open the PR. Removing the personal copies from the repository
-      (O6-8) is a second PR, after he has used the moved files.
+- [ ] **Step 6:** commit, push, open the PR. `~/.config/outerkit/personal/` is a private git
+      repository of his, and his personal parts are removed from outerkit's public repository once
+      it works (O-6-8). Removing them is a second PR, after he has used the moved files.
 
 ### Task 6.13: docs and ADRs
 
 **Files:** create `docs/layers.md`, `docs/adr/<next number>-layers.md` (status `proposed`; ADR
 numbers are fixed in the old plan's table, where 0003 is PR #38's and 0011 was reserved for the
-replaced M2b; **Call C6-13:** the builder takes the next free number and says it in the PR), a
+replaced M2b; the builder takes the next free number and says it in the PR, O-call-C6-13), a
 note for ADR 0003 and PR #38 (its wording narrowed by answer 3b: it protects outerkit against other
 tools' project settings, not against outerkit's own project layer).
 
 - [ ] Write: the three layers and where they live; the switch files; the held table with
-      `enforcedBy`; which copy is in force (P6, F2); the control files and what the guard can and
-      cannot see; the per-provider table of task 6.10; the accepted consequence of answer 3b (a
-      cloned repository can switch off a guardrail that is not held); that adopting a changed
-      baseline is open (O6-1).
+      `enforcedBy`; that settings are read from disk and an agent's shell edit the guard does not see
+      takes effect at once (O-6-3/4), and the roles table's reviewer rows (F2); the control files and
+      what the guard can and cannot see; the project lock and how a changed baseline is adopted
+      (O-6-1, O-project-lock); the per-provider table of task 6.10 (links for Claude Code, copies for
+      Grok Build); the accepted consequence of answer 3b (a cloned repository can switch off a
+      guardrail that is not held).
 - [ ] State in the PR that only Khubaib accepts an ADR. Docs only; both suites unchanged.
 - [ ] Commit, push, open the PR.
 
+### Task 6.14: the project lock
+
+Numbered last so that the earlier numbers hold. **Built right after task 6.1** and before task 6.3,
+because the resolver and `--check` read it.
+
+**Files:** create `project-lock.mjs`, `project-lock.test.mjs`.
+
+His rulings O-project-lock (with O-call-C6-4), O-call-C7-6, O-call-C7-8, O-call-C6-10 and O-6-1.
+
+**Interfaces, produced:**
+- The committed file `.outerkit/outerkit.lock`: the outerkit and baseline versions, every skill,
+  plugin and MCP server the project uses with its source and version, and a `declined` list. It
+  replaces the separate baseline pin of O-6-1 and any `tools.json` (O-call-C7-6), and it takes over
+  the parked `skills.lock` role (D10) for projects. The field names are drafted and adjusted in the
+  PR.
+- `parseLock(text, file)` throws `LayerError` naming the file on any shape fault.
+- `writeLock(repoRoot, lock, confirmation, deps)` throws without a confirmation. Only `setup` and
+  `outerkit update` call it (task 6.11, task 7.10). Agents cannot write the file: the guard covers
+  the whole `.outerkit/` folder (task 6.8).
+- `lockMatchesInstalled(lock, installed): { ok, problems }`: on his machine, every locked skill,
+  plugin and MCP server is installed at its locked version, and nothing installed for the project
+  is missing from the lock.
+
+**Steps:**
+- [ ] **Step 1: failing tests.** A valid lock round-trips. An unknown key, a missing version and a
+      duplicate id each throw and name the file. `writeLock` without a confirmation throws and writes
+      nothing. The write is atomic. A `declined` entry round-trips. `lockMatchesInstalled` flags an
+      installed skill that is not locked, a locked plugin that is not installed, and a version that
+      differs.
+- [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
+- [ ] **Step 5:** commit, push, open the PR.
+
 ### Milestone 6 exit
 
-- [ ] Tasks 6.1 to 6.13 merged; both suites pass at `main` with no expected value changed.
-- [ ] A live note shows, in a throwaway repository: a project switch merged to `main` turns a
-      guardrail off and the first line names it with the layer; the same switch on a branch does
-      not; a held switch is refused and shown; an agent write to a control file is denied; his
-      personal folder holds his moved parts and `verify-move` passes.
+- [ ] Tasks 6.0 to 6.14 merged; both suites pass at `main` with no expected value changed.
+- [ ] A live note shows, in a throwaway repository: a project switch in `.outerkit/guardrails.json`
+      turns a guardrail off and the first line names it with the layer; a lock with another
+      baseline version makes the line say so; a held switch is refused and shown; an agent write to
+      a control file is denied; a layer's skill is linked for Claude Code and copied for Grok Build;
+      his personal folder holds his moved parts and `verify-move` passes.
 - [ ] He says whether the layers are usable as they are, and what he wants changed before stage 7.
 
-**Count: 13 tasks** (6.1 to 6.13; 6.10 is research without a PR).
+**Count: 15 tasks** (6.0 to 6.14; 6.0 is built by the versioning task and 6.10 is research without a
+PR).
 
 ---
 
 # Milestone 7: Setup
 
-**Lane A or B, after stages 5, 6 and 6b.** Answers 10, 11, 13, 14, W8, W9, P4, P7, P8, L1, design
-section 4. It writes the roles table (stage 5), the layers (milestone 6) and the lint config (6b).
+**Lane A or B, after stages 5, 6 and 6b.** Answers 10, 11, 13, 14, W8, W9, P4, P7, P8, L1, O-7-1 to
+O-7-4, O-7-5/7, O-7-6, O-call-C7-1 to O-call-C7-8, O-lint-shape, O-8-1/4/5, design section 4. It writes the roles
+table (stage 5), the layers and the lock (milestone 6) and the lint config (6b).
 
 ### Acceptance criteria (copied from `docs/plans/roadmap.md`, section 7)
 
-- [ ] The interview covers all twelve topics and ends with each confirmed or marked by him.
-- [ ] For an existing repository, every statement shown has a file and line, or says "not found,
+- [ ] The interview runs in a plain session (a Claude Code skill and command) and in a T3 Code
+      workflow, on one shared core (O-7-1). It covers all twelve topics and ends with each confirmed
+      or marked by him.
+- [ ] For an existing repository, every statement shown has a source (a file and line, a commit id,
+      or a log file and line range, never quoted text; O-call-C7-3, O-7-5/7), or says "not found,
       asking you"; the git history and application logs are read, logs never quoted.
 - [ ] The profile is written to `.outerkit/profile.json` only after his confirmation.
 - [ ] One list of proposed skills, plugins, MCP servers, guardrails and lint rules, each with a
-      reason citing the profile; written on his yes. Skills install through `skill-add`; he
-      installs plugins and MCP servers himself.
+      reason citing the profile; written on his yes. Proposals name only skills already on the
+      machine; for a new skill he installs it and `skill-add` then vets and records it (O-7-6). He
+      installs plugins and MCP servers himself, and they are recorded in `.outerkit/outerkit.lock`
+      (O-call-C7-6).
 - [ ] `setup` installs the workflow into T3 Code with his yes.
 
 ### What is not in this milestone
 
 The search list of skill candidates (milestone 8, task 8.11) and the local question page (8.12):
 until they exist, setup asks through the provider's question tool or a T3 Code workflow question
-(O7-1) and proposes from the trusted pool only. The mode is never set at setup (V6). Per-package
-profiles for monorepos are **Open O7-2**.
+(O-7-1) and proposes from the trusted pool only. The mode is never set at setup (V6). A monorepo may
+hold an `.outerkit/` per package, and the nearest one by path wins above the repository root's
+(O-7-2).
 
 ### Which files this milestone touches
 
@@ -683,8 +786,8 @@ New flat files in `plugins/khubaib/lib/`: `interview.mjs`, `interview-topics.jso
 `scan-facts.mjs`, `scan-table.json`, `scan-check.mjs`, `scan-history.mjs`, `setup-questions.mjs`,
 `pool.mjs`, `proposals.mjs`, `proposal-apply.mjs`, `profile-diff.mjs`, `stack-layouts.mjs`,
 `workflow-install.mjs`, each with its test, and `lib/fixtures/scan/`. Edits: `setup`,
-`tests/run.sh`, `log.mjs` (new values). Task 7.7 adds files according to **O7-1**: a skill and a
-command under `plugins/khubaib/`, or `workflows/outerkit-setup.ts` and its helpers (**overlap with
+`tests/run.sh`, `log.mjs` (new values). Task 7.7 adds files for both channels (O-7-1): a skill and a
+command under `plugins/khubaib/`, and `workflows/outerkit-setup.ts` with its helpers (**overlap with
 lane B**, see the table above). New doc: `docs/setup.md`.
 
 ### Task 7.1: the interview core and its twelve topics
@@ -695,8 +798,8 @@ lane B**, see the table above). New doc: `docs/setup.md`.
 - `TOPICS`, from `interview-topics.json`: twelve entries `{ key, title, ask }` in the design's order,
   with these keys: `intent-problem`, `direction`, `scope`, `repo-shape`, `frontend`, `backend`,
   `data`, `ci-cd`, `hosting`, `auth-security`, `testing`, `conventions`. `scope` holds two answers,
-  short-term and long-term, kept apart (W8). **Call C7-1.** The `ask` wording is the writer's, one
-  plain question per topic; the topic list and its order are W8's.
+  short-term and long-term, kept apart (W8). The `ask` wording is drafted, one plain question per topic, and adjusted in the PR (O-call-C7-1);
+  the topic list and its order are W8's.
 - State per topic: `{ status: 'open' | 'confirmed' | 'not-decided', answer, followUps: string[] }`.
 - `nextStep(state): { topic, kind: 'ask' | 'follow-up' } | null`. Returns the first topic that is
   `open`, or that has an unanswered follow-up. `null` means every topic is `confirmed` or
@@ -705,9 +808,9 @@ lane B**, see the table above). New doc: `docs/setup.md`.
   returning a new state. `notDecided` is set only by his own word: the function takes it from the
   answer a person gave, never from a model's text (the adapter passes the flag from the choice he
   picked). A topic cannot become `confirmed` with an empty answer.
-- **Call C7-2** (the design's Calls, his to confirm; O7 inherited): each topic is followed up until
-  he confirms an answer or says himself that it is not decided yet; a topic left `not-decided`
-  comes back at the next change to the profile (task 7.11).
+- Each topic is followed up until he confirms an answer or says himself that it is not decided yet;
+  a topic left `not-decided` is asked again at the next change to the profile (task 7.11;
+  O-call-C7-2).
 
 **Steps:**
 - [ ] **Step 1: failing tests.** The file has exactly twelve topics in order with unique keys.
@@ -725,20 +828,23 @@ lane B**, see the table above). New doc: `docs/setup.md`.
 
 **Interfaces, produced:**
 - `PROFILE_VERSION = 1`. The profile is
-  `{ version: 1, topics: Record<topicKey, { answer: string, status: 'confirmed' | 'not-decided', sources: Array<{ file: string, line: number }>, confirmedAt: string }> }`,
-  under the same twelve headings as the topics (W8). **Call C7-3.** `sources` is empty for an answer
-  he typed and holds the cited file and line for one that came from the scan.
+  `{ version: 1, topics: Record<topicKey, { answer: string, status: 'confirmed' | 'not-decided', sources: Source[], confirmedAt: string }> }`,
+  under the same twelve headings as the topics (W8). A `Source` is one of three kinds: a file and
+  line `{ file, line }`, a commit id `{ commit }`, or a log file and line range `{ file, from, to }`;
+  never quoted text (O-call-C7-3, O-7-5/7). `sources` is empty for an answer he typed and holds the
+  cited sources for one that came from the scan.
 - `parseProfile(text, file): Profile`, throwing `LayerError`-style errors that name the file and
   the topic.
 - `writeProfile(repoRoot, profile, confirmation, deps): void`. Writes `.outerkit/profile.json`
   atomically. **It throws unless** `confirmation` is present and valid (`{ questionSetId, at, channel }`
   produced by the adapter of task 7.7), every topic is `confirmed` or `not-decided`, and every
-  `confirmed` topic with a scan source cites a file that exists. It never writes a topic with status
-  `open`. What counts as a valid confirmation is **Open O7-1** (an answer recorded from the T3 Code
-  app, or an answer through the provider's question tool); the function takes a `verifyConfirmation`
-  dependency, so the rule is one injected function.
-- The file is written to the working tree. Under P6 the profile is read from `main`, so it takes
-  effect after it is merged. Who commits it is part of **O7-1**.
+  `confirmed` topic with a file or log source cites a file that exists. It never writes a topic with
+  status `open`. A valid confirmation is an answer recorded from the T3 Code app (`channel: 'app'`)
+  or an answer through the provider's question tool (`channel: 'question-tool'`); the second is not
+  provable, and the profile keeps the channel so a reader can see which it was (O-7-1). The function
+  takes a `verifyConfirmation` dependency, so the rule is one injected function.
+- The file is written to the working tree and is read from disk, so it takes effect at once
+  (O-6-3/4). Who commits it is under "Not ruled yet".
 
 **Steps:**
 - [ ] **Step 1: failing tests.** A full valid profile round-trips. `writeProfile` throws, and writes
@@ -758,7 +864,8 @@ His ruling (answer 10): a script reads manifests, lock files, framework configs,
 **Interfaces, produced:**
 - `scanFacts(repoRoot): Array<{ topic: topicKey, statement: string, source: { file: string, line: number } }>`.
 - `scan-table.json` is data: for each topic the file names or patterns that give a fact and what the
-  fact says, so a change to what is detected is a reviewable edit. **Call C7-4.** First rows:
+  fact says, so a change to what is detected is a reviewable edit (O-call-C7-4: a data table, starting
+  with these rows). First rows:
   `package.json` (`workspaces` gives `repo-shape`; framework and server dependencies give `frontend`,
   `backend`, `data`, `auth-security`; test dependencies and the `test` script give `testing`;
   `packageManager` gives `conventions`), lock files (`conventions`), `next.config.*`, `vite.config.*`,
@@ -783,12 +890,12 @@ His ruling (answer 10): a script reads manifests, lock files, framework configs,
       fact's file exists and its line is within the file; two runs give the same output.
 - [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
 - [ ] **Step 5:** commit, push, open the PR. The PR body lists the detection table for his
-      correction (C7-4).
+      correction.
 
 ### Task 7.4: the scan, step two, and the check of its statements
 
 **Files:** create `scan-check.mjs`, `scan-check.test.mjs`; the agent's brief is text in task 7.7's
-adapter.
+adapters. The agent returns its statements as data and never asks him itself (O-workflow-ask).
 
 His ruling: the agent reads code for what a script cannot see (the major flows of the product,
 rendering per route, auth, the data layer) and gives a file and line for each statement, or marks it
@@ -806,7 +913,8 @@ rendering per route, auth, the data layer) and gives a file and line for each st
 - **Limit, stated in the output and in `docs/setup.md`:** the check proves a cited line exists, not
   that it supports the claim. He sees the file and line and the line's text (not for application
   logs, task 7.5) to check it himself.
-- **Open O7-4:** which role runs this step (the roles table has seven roles, none named for setup).
+- This step runs on the model of the session setup runs in; no role of the roles table is used
+  (O-7-4).
 
 **Steps:**
 - [ ] **Step 1: failing tests.** A statement citing a real line passes. A path with `..`, an
@@ -820,28 +928,30 @@ rendering per route, auth, the data layer) and gives a file and line for each st
 
 **Files:** create `scan-history.mjs`, `scan-history.test.mjs`.
 
-His ruling P7: the git log and any changelog, and application log files found in the repository;
-logs are read for structure only, never quoted, and skipped above a size limit.
+His rulings P7 and O-7-5/7: the git log and any changelog, and application log files found in the
+repository; logs are read for structure only, never quoted, and skipped above a size limit. Git
+history is cited by commit id and a log by file name and line range, never by quoted text.
 
 **Interfaces, produced:**
 - `readHistory(repoRoot, deps): Array<{ topic, statement, source }>`. From `git log`: the number of
   commits, the first and last commit dates, the share of commits touching each top-level folder,
-  and the tags. It never outputs a commit message, an author name or an email (personal data). From
-  a changelog: its headings, with the file and line.
-- `readLogs(repoRoot, { maxBytes }): Array<{ statement, source: { file } }>`. For each log file
+  and the tags, each statement citing a commit id (`{ commit }`) it rests on. It never outputs a
+  commit message, an author name or an email (personal data). From a changelog: its headings, with
+  the file and line.
+- `readLogs(repoRoot, { maxBytes }): Array<{ statement, source: { file, from, to } }>`. For each log file
   found (`*.log`, and files under `logs/`, inside the repository's working tree, not ignored files
   under `node_modules`): the line count, the date range if lines begin with a timestamp, and counts
   by level word (`error`, `warn`, `info`). **It outputs no substring of any line.** A log over the
-  size limit is named as skipped with its size. **Call C7-5.** The limit is 1 MB, the same as the
-  scan's, and is his to correct. A log statement has a file and no line, which is **Open O7-5**
-  (the roadmap says "a file and line").
+  size limit is named as skipped with its size. The limit is 5 MB (O-call-C7-5). A log statement
+  cites the file name and the line range it rests on (O-7-5/7).
 - The statements go to him with the others in task 7.6, and application-log statements show no
   quoted text.
 
 **Steps:**
 - [ ] **Step 1: failing tests.** A fixture log holds a planted secret-looking string, an email and a
       sentence: none appears in `readLogs` output or in the log file of outerkit's own log
-      (`events.jsonl`). A 2 MB log is reported as skipped. A repository with 12 commits by two
+      (`events.jsonl`). A log over 5 MB is reported as skipped with its size (the test passes a small
+      `maxBytes`, so no large fixture is committed). A repository with 12 commits by two
       authors gives the count and no names. A changelog's headings are cited with a line. A
       repository with no history gives an error naming "no commits", not an empty answer.
 - [ ] **Step 2 to 5:** as in task 7.1.
@@ -854,7 +964,7 @@ logs are read for structure only, never quoted, and skipped above a size limit.
 - `buildQuestionSet({ facts, statements, history, state }): QuestionSet`, where
   `QuestionSet = { id: string, questions: Question[] }`, `id` is the sha256 of the questions'
   content, and
-  `Question = { id, topic, text, source: { file, line? } | null, choices: string[], suggested: number, freeText: true }`.
+  `Question = { id, topic, text, source: Source | null, choices: string[], suggested: number, freeText: true }`.
   One question per statement or fact, with the choices "Yes, that is right" (pre-selected as the
   suggestion, PD4), "Not right, my correction is below" and "Not decided yet"; one question per
   topic left with no fact and no statement ("not found, asking you"), with a suggested answer
@@ -875,33 +985,36 @@ logs are read for structure only, never quoted, and skipped above a size limit.
       input have the same `id`.
 - [ ] **Step 2 to 5:** as in task 7.1.
 
-### Task 7.7: the channel that asks him (per Open O7-1)
+### Task 7.7: the two channels that ask him (O-7-1)
 
-**Waits for his ruling on O7-1.** The core of tasks 7.1 to 7.6 is channel-agnostic on purpose. This
-task is the one place that depends on the choice. Each option's files are listed so that he can see
-what he is choosing; the plan does not pick.
+The setup interview runs in both channels, on the one shared core of tasks 7.1 to 7.6 (O-7-1). He
+chose this over the recommendation (the workflow only). In the workflow his confirmation is recorded
+as given in the app. In a plain session it is not provable. In either channel the record is a check
+and not proof that no agent answered (O-approval-identity).
 
-| Option | Files | What it gives | What it costs |
+| Channel | Files | What it gives | What it costs |
 |---|---|---|---|
-| A. A skill and command in Claude Code, asking through the question tool | `plugins/khubaib/commands/setup.md`, `plugins/khubaib/skills/project-setup/SKILL.md` | Works before the workflow is installed; asks like every other question he gets | The confirmation is an answer the agent reports; nothing proves he gave it, so the files it writes need his own commit |
-| B. A second T3 Code workflow | `workflows/outerkit-setup.ts`, `workflows/outerkit-flow/setup-steps.ts` | His confirmation is recorded as given in the app (`answeredBy`), the same proof the flow uses (V2); a typed result per step | Needs the workflow installed first (a step before setup, task 7.12's install of `outerkit-setup`); T3 Code only |
-| C. The core with both adapters, B for writing files and A for a draft | all of the above | Both work | Two adapters to keep |
+| A plain session: a skill and command in Claude Code, asking through the provider's question tool | `plugins/khubaib/commands/setup.md`, `plugins/khubaib/skills/project-setup/SKILL.md` | Works before the workflow is installed; asks like every other question he gets | The confirmation is an answer the agent reports; nothing proves he gave it |
+| A T3 Code workflow | `workflows/outerkit-setup.ts`, `workflows/outerkit-flow/setup-steps.ts` | His confirmation is recorded as given in the app (`answeredBy`), the same record the flow uses (V2); a typed result per step | Needs the workflow installed first (task 7.12's install of `outerkit-setup`); T3 Code only |
 
-**Interfaces, produced by any option:** `runSetup({ mode: 'new' | 'existing', repoRoot })` calls, in
+**Interfaces, produced by both:** `runSetup({ mode: 'new' | 'existing', repoRoot })` calls, in
 order: `scanFacts` and `readHistory` (existing repository only), the scan's step two with
 `checkStatements`, `buildQuestionSet`, the questions, `applyAnswers`, `nextStep` until `null`, then
 `writeProfile` with the adapter's confirmation, then task 7.9's proposals. The adapter owns
-`verifyConfirmation` (task 7.2).
+`verifyConfirmation` (task 7.2): the workflow adapter accepts only an answer recorded from the app
+and returns `channel: 'app'`; the plain adapter returns `channel: 'question-tool'`. In the workflow,
+an agent step never asks him: its open questions go in its returned result and the workflow asks
+through its own `ask` step (O-workflow-ask).
 
-**Steps (for the option he picks):**
-- [ ] **Step 1: failing tests.** The adapter's pure part (building questions, applying answers,
-      refusing to write without a confirmation) is tested with a fake channel. For option B the
-      workflow's helper tests follow stage 2's pattern (a stub of T3 Code's primitives that records
+**Steps (each channel):**
+- [ ] **Step 1: failing tests.** The adapters' pure part (building questions, applying answers,
+      refusing to write without a confirmation) is tested with a fake channel. For the workflow
+      the helper tests follow stage 2's pattern (a stub of T3 Code's primitives that records
       each step name; names unique for the run; every file read inside a `step`; an `ask` that
       returns nothing stops the setup and is never read as a yes).
 - [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
-- [ ] **Step 5: live check** in a throwaway new repository: the interview runs to its end. Dated
-      note.
+- [ ] **Step 5: live check** in a throwaway new repository: the interview runs to its end in each
+      channel. Dated note.
 - [ ] **Step 6:** commit, push, open the PR.
 
 ### Task 7.8: the trusted pool
@@ -941,19 +1054,23 @@ the project's linter and its rules to the same list.
 **Interfaces, produced:**
 - `Proposal = { kind: 'skill' | 'plugin' | 'mcp' | 'guardrail' | 'lint', id: string, state: 'on' | 'off', reason: string, cites: Array<{ topic: topicKey }> }`.
 - `proposeAll({ profile, pool, registry, sources }): Proposal[]` runs each source in `sources`, then
-  **validates every proposal**: the id exists (in the pool for skill, plugin and mcp; in the registry
+  **validates every proposal** (the same validator for the table and the agent): the id exists (in the pool for skill, plugin and mcp; in the registry
   for guardrail; in the lint plugin's rule list for lint), `reason` is a single line of at most
   160 characters, `cites` is not empty and every cited topic exists in the profile with status
   `confirmed`, no held guardrail is proposed `off`, and no id is proposed twice. An invalid proposal
   is returned in `rejected` with its problem, not dropped.
-- **Where proposals come from is Open O7-3** (a data table, an agent, or both). `sources` is that
-  one input. The validation above runs for every option.
+- A data table maps profile facts to proposals with reasons for known stacks, and an agent proposes
+  for gaps; one validator checks every line (O-7-3). `sources` has those two entries.
 - Plugins and MCP servers are shown with what to install and why; outerkit installs neither (P4).
-  `skill` proposals draw on the trusted pool, so none needs installing here (see O7-6).
+  Proposals name only skills already on the machine, so none needs installing here; for a new skill
+  he installs it and `skill-add` then vets and records it (O-7-6).
 - **Lint proposals (L1, L2).** For a TypeScript and React project the proposed linter is ESLint (the
-  design's Call), with the rule ids of the stage 6b lint plugin as its rules. For another stack the
-  linter is proposed per stack, with the reason; there is no list in advance. **Planned** by stage 6b: its rule names (that plan's Call 6b-5), its preset (task 6b.10) and its
-  runner `plugins/khubaib/lib/project-lint.mjs` (task 6b.11).
+  design's Call), with the shared config of existing rules and the six custom rules of outerkit's
+  lint plugin (O-lint-shape, O-call-6b-7). For another stack the linter is proposed per stack, with
+  the reason; there is no list in advance. The proposed lint config lines are shown to him and
+  applied through the flow as a normal reviewed change (O-7-5/7). **Planned** by stage 6b: its rule
+  names (O-call-6b-5), its shared config (task 6b.10) and its runner
+  `plugins/khubaib/lib/project-lint.mjs` (task 6b.11).
 
 **Steps:**
 - [ ] **Step 1: failing tests.** A proposal citing an unconfirmed topic is rejected; one with a
@@ -970,15 +1087,18 @@ the project's linter and its rules to the same list.
 - `applyProposals({ repoRoot, accepted, rejectedByHim, confirmation, deps }): { written: string[] }`.
   It throws without a valid confirmation (task 7.2's rule). It writes, for the accepted lines only:
   `.outerkit/skills.json` and `.outerkit/guardrails.json` in the file shape of task 6.1, checked by
-  the milestone 6 resolver before writing (a held id throws); `.outerkit/tools.json` for plugins and
-  MCP servers he has said he installed or will install (**Call C7-6:** P4 says outerkit "records it
-  for the project" and does not say where; the file is separate from the profile, which holds only
-  the twelve headings); and the lint config (**Open O7-7**).
-- **Call C7-7.** "Setting up the right workflow" at setup means writing the project's roles table to
-  `.outerkit/config.json` for his confirmation, from stage 5's `config.default.json`, validated with its
-  `readConfig` (Call 5-5 of that plan says "Stage 7 writes the file for him"). It sets no mode (V6).
-- Lines he rejects are recorded in `.outerkit/tools.json` under `declined`, so the next profile
-  change does not re-propose them unasked. **Call C7-8.**
+  the milestone 6 resolver before writing (a held id throws); `.outerkit/outerkit.lock`, through task
+  6.14's `writeLock`, for the plugins and MCP servers he has said he installed or will install, with
+  source and version (P4 says outerkit "records it for the project"; O-call-C7-6 puts it only in the
+  lock, and there is no `tools.json`); and the fixed layout that `setup` creates at init
+  (O-8-1/4/5): `.outerkit/design/` for design tokens and mocks, and the plan folder root. The lint
+  config lines are not written here: they are shown to him and applied through the flow as a
+  reviewed change (O-7-5/7).
+- Setting up the workflow at setup means writing the project's starting roles table to
+  `.outerkit/config.json` for his confirmation, from stage 5's `config.default.json`, validated with
+  its `readConfig` (O-call-C7-7). It sets no mode (V6).
+- Lines he rejects are recorded in the `declined` list of `.outerkit/outerkit.lock`, so the next
+  profile change does not re-propose them unasked (O-call-C7-8).
 - Nothing is switched without his yes: a test asserts that with an empty `accepted` list no file
   is written.
 
@@ -1002,8 +1122,9 @@ topic left `not-decided` comes back at the next change to the profile.
   `changed` when its answer or status differs; `reopened` lists topics that were `not-decided` in
   the old profile, for any change of any topic.
 - `affectedProposals(proposals, changed): Proposal[]`: every proposal that cites a changed topic.
-- `setup profile review` runs the diff against the profile on `main` and puts each affected line
-  back to him with its old state, as a new question set (task 7.6).
+- `setup profile review` runs the diff against the profile in the last commit and puts each
+  affected line back to him with its old state, as a new question set (task 7.6). What the old
+  copy is, now that nothing is read from `main`, is under "Not ruled yet".
 
 **Steps:**
 - [ ] **Step 1: failing tests.** A change to `backend` returns every proposal that cites it and no
@@ -1019,9 +1140,11 @@ topic left `not-decided` comes back at the next change to the profile.
 
 **Interfaces, produced:**
 - `setup install-workflow [--dry-run]` copies `workflows/outerkit-flow.ts` and its
-  `outerkit-flow/` folder (and `outerkit-setup.ts` if O7-1 chose B) into T3 Code's workflows
-  folder, on his yes at a terminal prompt (refused when not interactive). **A copy, not a link**
-  (stage 2, task 2.6). It writes a marker file beside the copy with the outerkit version hash so
+  `outerkit-flow/` folder, and `outerkit-setup.ts` (O-7-1), into T3 Code's workflows
+  folder, on his yes at a terminal prompt (refused when not interactive). It installs the way
+  stage 2, task 2.6 does (a copy there; the test of 2026-12-20 found that T3 Code also follows a
+  link in its workflows folder, and which of the two is used is stage 2's decision). It writes a
+  marker file beside the copy with the outerkit version hash so
   `setup uninstall` removes only what it installed.
 - The workflow definition carries `version: 1`; a changed workflow raises it and the install keeps
   the old file while a run of the old version is unfinished (T3 Code's guide, rule 3). The installer
@@ -1072,7 +1195,8 @@ suggested answer. No catalogue is written in advance.
 
 - [ ] Write `docs/setup.md`: how to start setup in a new and in an existing repository; the twelve
       topics; what the scan reads and skips (and that application logs are never quoted); the
-      limit of the line check; what is written, where, and when it takes effect (P6: on merge);
+      limit of the line check; what is written, where, and when it takes effect (at once, from disk:
+      O-6-3/4);
       how to install the workflow; what setup does not do (installs no plugin or MCP server).
 - [ ] **Live acceptance, with his yes, in two throwaway repositories** (one empty, one existing
       with a README, a manifest, a CI file and a log file with a planted secret-looking string):
@@ -1095,41 +1219,49 @@ suggested answer. No catalogue is written in advance.
 
 # Milestone 8: Widen
 
-**After milestone 7, and after stage 3 for approved installs.** Answers 5b, 5c, 6, 12, 13, P4, design
-sections 5 and 8. Lane B's files (`workflows/`) are edited here, so no lane B task may be open on
-them (see the overlap table).
+**After milestone 7, and after stage 3 for approved installs.** Answers 6 and 13, P4, O-8-2, O-8-3,
+O-8-5, O-8-7, O-5-2, O-call-C8-1 to O-call-C8-10, design sections 5 and 8. The Design stage (answer 12:
+the mock levels and his mock approval) moves to stage 5 (O-5-2). Answer 5c (learned rules) is set
+aside (O-8-3). Lane B's files (`workflows/`) are edited here, so no lane B task may be open on them
+(see the overlap table).
 
-### Acceptance criteria (copied from `docs/plans/roadmap.md`, section 8)
+### Acceptance criteria (from `docs/plans/roadmap.md`, section 8, as brought in line with the rulings)
 
-- [ ] The Design stage makes a rough grey-box page or a clickable flow, by mode, and waits for his
-      approval.
+The Design stage criterion (a rough grey-box page or a clickable flow, by mode, waiting for his
+approval) moved to stage 5 (O-5-2). The learned-rule criterion is gone (O-8-3).
+
 - [ ] A new dependency comes with a decision note of two or three options and trade-offs; once he
       approves, an agent may install exactly that package and version.
-- [ ] After three allowances of one kind, outerkit proposes a rule; his yes writes it; each use is
-      logged.
-- [ ] Each PR carries a QA report: criteria passed out of total with proof, the share
-      machine-checked, and what only he can check.
-- [ ] The search list of skill candidates, marked not vetted, gated by `skill-add`.
+- [ ] Each PR carries a QA report made by the code reviewer from another vendor: criteria passed out
+      of total with proof, the share machine-checked, and what only he can check (O-8-7).
+- [ ] The search list of skill candidates comes from a web search each time, is marked not vetted and
+      is gated by `skill-add` (O-8-5).
 - [ ] Where a provider cannot ask questions, a local page with a copy button asks for it.
 
 ### What is not in this milestone
 
-The dashboard and the evals (milestone 9). Workflows by task type (bug fix, feature, refactor,
-incident) beside the mode: recorded as open in the design (F5) and not built. The PR template: he
-said he will come back to it. Screenshots in `critical` PRs are **Open O8-4**.
+The dashboard and the evals (milestone 9). The Design stage with its mock levels (stage 5, O-5-2).
+Learned bypass rules, locally and in CI (O-8-3); his allowance for a single piece of work (answer 5b)
+stays, and stage 3 logs it. Workflows by task type (bug fix, feature, refactor, incident) beside the
+mode: nothing built now, decided after real use (O-5-9). The PR template: he said he will come back
+to it. UI evidence images: no images are published until an evidence publisher exists, which is its
+own later milestone, and the PR says "UI evidence: not produced" (O-5-6).
 
 ### Which files this milestone touches
 
-New flat files in `plugins/khubaib/lib/`: `mock-check.mjs`, `dep-note-check.mjs`,
-`allowance-kind.mjs`, `learned-bypass.mjs`, `qa-report.mjs`, `suggest-search.mjs`,
-`question-page.mjs`, each with its test, and fixtures under `lib/fixtures/`. Edits:
-`workflows/outerkit-flow.ts` and `workflows/outerkit-flow/*` (`briefs.ts`, a new `design-stage.ts`),
-`agent-guard/guard.mjs` and its test (task 8.5), `lib/log.mjs`, `lib/guardrail-registry.mjs` (one new
-id), `layers-cli.mjs` (`setup show` lists learned rules), `setup`, `tests/run.sh`, and the gate of
-stage 3 (tasks 8.7 and 8.10; **overlap with lane B**: the gate's definition is read from `main`, so
-each such edit is its own PR that he merges). New doc: `docs/widen.md`.
+New flat files in `plugins/khubaib/lib/`: `dep-note-check.mjs`, `qa-report.mjs`,
+`suggest-search.mjs`, `question-page.mjs`, each with its test, and fixtures under `lib/fixtures/`.
+(`mock-check.mjs` belongs to the Design stage, which moved to stage 5.) Edits:
+`workflows/outerkit-flow.ts` and `workflows/outerkit-flow/*` (`briefs.ts`, a new `qa-stage.ts`),
+`agent-guard/guard.mjs` and its test (task 8.5), `lib/guardrail-registry.mjs` (one new id), `setup`,
+`tests/run.sh`, and the gate of stage 3 (task 8.10; **overlap with lane B**: the gate's definition is
+read from `main`, so each such edit is its own PR that he merges). New doc: `docs/widen.md`.
 
-### Task 8.1: the mock checks
+### Task 8.1: the mock checks (moved to stage 5)
+
+**Moved to stage 5 (O-5-2):** the Design stage is built with modes, not here. This text stays as the
+specification that stage 5's plan carries; that plan's task list is the one that counts, and this
+task is not built in milestone 8.
 
 **Files:** create `mock-check.mjs`, `mock-check.test.mjs`, `lib/fixtures/mocks/`.
 
@@ -1146,10 +1278,11 @@ states, and the motion that matters.
   URL in `src`, `href` or `url()`; a file with no visible text.
 - `checkDetailedMock(dir, { tokenNames }): { ok, problems }`. `index.html` exists; every local link
   resolves to a file in `dir`; every screen is reachable from `index.html`; every `var(--name)` is
-  in `tokenNames` (**Open O8-1** says where the names come from); every screen declares each of its
-  states with `data-state="loading" | "empty" | "error"` markers, and at least one style holds a
-  `transition` or `@keyframes`. **Call C8-2.** The `data-state` markers are the way a script can
-  see that a state exists; the designer's brief requires them.
+  in `tokenNames` (the caller reads the names from the tokens file in `.outerkit/design/`,
+  O-8-1/4/5); every screen declares each of its states with
+  `data-state="loading" | "empty" | "error"` markers, and at least one style holds a
+  `transition` or `@keyframes`. The `data-state` markers are the way a script can see that a state
+  exists; the designer's brief requires them (O-call-C8-2).
 - These are **presence checks**: they cannot tell whether the copy is real or the motion matters.
   The dashboard labels them so (task 9.1).
 
@@ -1162,30 +1295,33 @@ states, and the motion that matters.
       Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
 - [ ] **Step 5:** commit, push, open the PR.
 
-### Task 8.2: the Design stage in the workflow
+### Task 8.2: the Design stage in the workflow (moved to stage 5)
+
+**Moved to stage 5 (O-5-2):** built with modes in stage 5. This text stays as the specification that
+stage 5's plan carries; this task is not built in milestone 8.
 
 **Files:** create `workflows/outerkit-flow/design-stage.ts`; modify `outerkit-flow.ts`,
 `outerkit-flow.test.mjs`.
 
 Design order: `Align -> Design -> Plan` (design section 5). Stage 5 gives the mode, the roles table
-and the Design row as data; its Open 5-2 recommends that until this milestone the workflow runs no
-Design step in any mode and says so in the line and in the PR's "Skipped in" lines. This task turns the
-step on.
+and the Design row as data, and builds the Design step with them (O-5-2).
 
 **Interfaces, produced:**
 - `mockLevel(mode, requested?): 'rough' | 'detailed' | 'none'` reads the Design cell from
   `stagePlan(mode).design` (stage 5's data, the P2 table: `critical` detailed, `standard` rough and
   detailed on request, `yolo` rough, `poc` none and a mock only when he asks), so the table is not
-  written twice; a test pins the four results. **Call C8-1.** In `poc`, a mock he asks for is
-  rough, since the table gives `poc` the `low` designer and no level; he can ask for detailed.
+  written twice; a test pins the four results. In `poc` a mock he asks for is rough by default and
+  detailed on request (O-call-C8-1).
 - In the workflow, after the alignment is approved: when `mockLevel` is not `none`, an `agent` step
   (the designer role, at the level the roles table gives that mode) writes the mock into the plan
   folder's `mocks/`; a `step` runs `checkRoughMock` or `checkDetailedMock`; a failing check goes
   back to the designer once (the retry rule, V8, numbers per mode), then to him; then an `ask` with
   the mock's files as links and the choices approve, changes needed (with his reason), stop. The
-  approval counts only when recorded `answeredBy: "T3 Code Desktop"`, as in stage 2's step 6.
+  approval counts only when recorded `answeredBy: "T3 Code Desktop"`, as in stage 2's step 6 (a check,
+  not proof that no agent answered, O-approval-identity). The
+  designer agent never asks him; its open questions go in its returned result (O-workflow-ask).
 - For work with no UI, the workflow asks him to allow skipping the stage (answer 5b). That allowance
-  is the stage 3 allowance, logged with its kind, and can become a learned rule (tasks 8.6, 8.7).
+  is the stage 3 allowance, logged by `outerkit-allow`. It does not become a learned rule (O-8-3).
 - **The gate learns the stage.** The stage record's `stage` values are `align`, `plan`, `tasks` and
   `build` and its approvals are `alignment`, `plan`, `chunks` and `merge` (stage 3, tasks 3.1 and 3.2).
   A PR of its own adds `design` to `gate/record.mjs` (`validateRecord`: a `design` approval named
@@ -1205,17 +1341,22 @@ step on.
 - [ ] **Step 6:** commit, push, open the PR. The workflow's `version` is raised and the PR says so
       (T3 Code's guide, rule 3).
 
-### Task 8.3: the designer's brief, and where the tokens come from
+### Task 8.3: the designer's brief, and where the tokens come from (moved to stage 5)
+
+**Moved to stage 5 (O-5-2):** built with the Design stage. This text stays as the specification that
+stage 5's plan carries; this task is not built in milestone 8.
 
 **Files:** modify `workflows/outerkit-flow/briefs.ts` and its test.
 
 - `designerBrief(level, { tokensFile })` returns the instructions: for `rough`, exactly answer 12's
   list of what a rough mock is and is not; for `detailed`, the clickable flow with the tokens named in
-  `tokensFile`, the three states with `data-state` markers (C8-2), and motion that matters. It names
+  `tokensFile`, the three states with `data-state` markers (O-call-C8-2), and motion that matters. It names
   the files the role may change (only `mocks/`) and holds no model name. For work in a stack with a
   saved layout (task 7.13) it names the layout.
-- **Open O8-1:** where the design tokens come from. `tokensFile` is that one input; until he rules,
-  `designerBrief('detailed', ...)` throws "tokens source not decided (O8-1)", and a test says so.
+- The design tokens live in `.outerkit/design/`, a folder that `setup` creates at init
+  (O-8-1/4/5). `tokensFile` is the path of the tokens file in it; the file's name and how names are
+  read from it are under "Not ruled yet". `designerBrief('detailed', ...)` throws without
+  `tokensFile`, and a test says so.
 
 **Steps:**
 - [ ] **Step 1: failing tests.** The rough brief names each element of answer 12's list and the
@@ -1235,19 +1376,20 @@ change to a dependency file without such a note is refused at commit and in CI.
 **Interfaces, produced:**
 - The note: `docs/plans/<work>/decisions/NN-<package>.md`, with a `## Options` section holding two or
   three `### Option` headings, each with a `Trade-offs:` list, and one line `Chosen: <name>@<version>`.
-  **Call C8-3.** The format is the writer's; the 2 to 3 options are his words.
+  The path and format are ruled (O-call-C8-3); the 2 to 3 options are his words.
 - `newDependencies(basePackageJson, headPackageJson): Array<{ name, version }>`. Compares the maps
   `dependencies`, `devDependencies`, `optionalDependencies` and `peerDependencies`. An added name, or
   a changed version spec of an existing name, counts. A removal, and a change to any other key, does
-  not. **Call C8-4.** This is narrower than "a change to a dependency file": editing `scripts`
+  not (O-call-C8-4). This is narrower than "a change to a dependency file": editing `scripts`
   would otherwise need a note. A lock-file-only change needs none (P4).
 - `checkNotes({ added, notes }): { ok, problems }`. Every added package has a note whose `Chosen:`
   line names it with that version; a note has 2 or 3 options each with trade-offs.
 - `--commit-hook` and `--ci` modes: the commit hook compares the index with `HEAD`; CI compares the
   PR head with its merge base on `main`. Any other kind of dependency file that changed
   (`pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`) makes the check print one line
-  "dependency file of a kind this check does not read: <file>" and **fail**, not pass. **Call C8-5.**
-  Only `package.json` is read in this task, since Node built-ins can parse nothing else reliably.
+  "dependency file of a kind this check does not read: <file>" and **fail**, not pass; a project in
+  that language adds support for its file first (O-call-C8-5). Only `package.json` is read in this
+  task, since Node built-ins can parse nothing else reliably.
 - A fault in the check itself blocks an agent's commit and warns him, as the existing commit gates
   do (ADR 0007 of the old plan, O8). The CI step is added to stage 3's gate (`gate/gate.mjs`, task 3.3, on the deny list, so it needs his allowance).
 
@@ -1261,7 +1403,8 @@ change to a dependency file without such a note is refused at commit and in CI.
 
 ### Task 8.5: the guard lets an agent add exactly the approved package
 
-**Waits for his ruling on O8-2.** Files: `agent-guard/guard.mjs` and `guard.test.mjs`.
+**Decided by O-8-2:** the guard asks T3 Code for his recorded answer. Files: `agent-guard/guard.mjs`
+and `guard.test.mjs`.
 
 His ruling P4: when a dependency's decision note carries his approval from the app, the guard lets an
 agent add exactly that package at that version and still denies any other. The design adds: the guard
@@ -1272,16 +1415,17 @@ write.
 process can learn which workflow run and which approved packages apply to it: whether it holds the
 run's id in its environment, whether `t3 workflow show <run> --json` is reachable from it, and
 whether that output carries the question's `data` field with the package and version. **Not
-verified.** The result decides **O8-2**.
+verified.** If a test shows a hook cannot, this returns to him (O-8-2).
 
 **Interfaces, produced (any option):**
 - `parseInstall(command): { manager: string, packages: Array<{ name, version: string | null }> } | null`,
   reusing the guard's own parsing of `JS_ADD` and value flags.
 - `installAllowed(parsed, approved): { allow: boolean, reason: string }`. Allowed only when every
   package named has an entry in `approved` with the same name and the same exact version.
-  **Call C8-6.** A package named with no version, or with a range (`^`, `~`, `>=`, `latest`), is
-  refused, and the reason prints the exact command that would pass.
-- Where `approved` comes from is O8-2; the function takes it as an argument.
+  A package named with no version, or with a range (`^`, `~`, `>=`, `latest`), is refused, and the
+  reason prints the exact command that would pass (O-call-C8-6).
+- `approved` is the workflow's record of his answer, given in the app (O-8-2); the function takes it
+  as an argument.
 - `AGENT_GUARD_ALLOW_INSTALL=1` keeps its meaning. The deny stays the default.
 
 **Steps:**
@@ -1291,83 +1435,24 @@ verified.** The result decides **O8-2**.
       no new package is not an add; a flag taking a value is not read as a package (the guard's
       existing `VALUE_FLAGS` cases still pass).
 - [ ] **Step 2:** `env -u AGENT_GUARD_ALLOW_INSTALL node --test agent-guard/guard.test.mjs`.
-      Expected: FAIL. **Step 3:** implement to the O8-2 ruling. **Step 4:** run it and
+      Expected: FAIL. **Step 3:** implement to O-8-2. **Step 4:** run it and
       `bash tests/run.sh`. Expected: PASS.
 - [ ] **Step 5: live check** in a throwaway project: an agent adds the approved package and is
       refused another. Dated note. The managed copy needs `sudo ./setup managed-install` again.
 - [ ] **Step 6:** commit, push, open the PR.
 
-### Task 8.6: allowance kinds and the per-repository counters
+### Task 8.6: allowance kinds and the per-repository counters (removed)
 
-**Files:** create `allowance-kind.mjs`, `allowance-kind.test.mjs`; modify `log.mjs`.
+**Removed.** Learned bypass rules are not built, locally or in CI (O-8-3), so no counter is needed. The
+kind of a change is not needed while learned rules are set aside (O-8-6). Allowance counts are not
+kept in a file; each allowance is logged and nothing more (O-call-C8-7). Stage 3's `outerkit-allow`
+still logs each allowance. His allowance for a single piece of work (answer 5b) stays.
 
-His rulings 5b and 5c: a kind is made of facts a script can see: the stage skipped, the file types,
-the number of files and lines, whether a dependency file or `.outerkit/` was touched. After 3
-allowances of one kind, outerkit proposes a rule.
+### Task 8.7: a learned bypass rule, proposed and written on his yes (removed)
 
-**Interfaces, produced:**
-- **The kind is stage 3's.** Task 3.7 of that plan produces `allowanceKind(files)` (a pure function over
-  the stage skipped, the file types, the number of files in buckets 1, 2 to 5 and 6 or more, and
-  whether a dependency file or `.outerkit/` changed) and logs each allowance with its kind. This task
-  does not write a second one. It adds only what stage 3 leaves ("counts are kept per repository for
-  stage 8's proposal; this task only writes them to the log"): the counter below. Whether the number
-  of lines is part of the kind and in which buckets is **Open O8-6**: his answer 5b says "files and
-  lines", the design's Call (which stage 3 follows) lists files only; if he rules for lines, the change
-  is to `allowanceKind` in stage 3's file, in its own PR.
-- `countAllowance({ stateDir, repoKey, kind, at }): { kind, count }` writes
-  `<stateDir>/allowances/<repoKey>.json` atomically (`{ kinds: { <kind>: { count, firstAt, lastAt } } }`)
-  and appends one `allowance` log line. **Call C8-7.** The count is kept in its own file, not read
-  back from the log, because the log rotates at 5 MB and keeps one old file. The count is per
-  repository (the design's Call): `repoKey` is stage 1's `repoKey(cwd)`, shared by a repo's
-  worktrees.
-- The workflow `outerkit-allow` (stage 3, task 3.7) calls `countAllowance` with the kind it just
-  computed, in the same `step` that logs the allowance. If the log has no `kind` field yet (stage 3
-  logs "the allowance with the kind"; the field is not named there), this task adds it (pattern
-  `^[a-z0-9=;,.+-]{1,120}$`, dropped otherwise). This task adds the decision values `learned-proposed`,
-  `learned-written` and `learned-pass`; `allowance` is stage 3's.
-
-**Steps:**
-- [ ] **Step 1: failing tests.** Two allowances of one kind count 2 and of two kinds count 1 each;
-      the kinds are those `allowanceKind` returns on fixture diffs (the test imports it);
-      two repositories keep separate counts; two worktrees of one repository share one; a torn or
-      other-version counter file throws (not a silent reset); a `kind` holding a `/` is dropped by
-      `append`.
-- [ ] **Step 2 to 5:** as in task 8.1.
-
-### Task 8.7: a learned bypass rule, proposed and written on his yes
-
-**Files:** create `learned-bypass.mjs`, `learned-bypass.test.mjs`; modify `layers-cli.mjs` (`setup
-show` lists learned rules and their use counts) and the gate of stage 3 (per O8-3).
-
-His ruling (5c): after 3 allowances of one kind, outerkit proposes the rule in plain words; his yes
-writes it to `learned-bypasses.json` in his personal layer, which he can read, edit or delete; from
-then on that kind passes and each pass is logged. No rule writes itself. V4: a learned bypass rule
-counts only if confirmed through an approval recorded from the T3 Code app.
-
-**Interfaces, produced:**
-- `shouldPropose(counter, existingRules, threshold = 3): Array<{ kind, text }>`: a kind at the
-  threshold with no rule yet, with `text` in plain words built from the kind's parts (for example
-  "Skip the build stage for work that changes only md and ts files, 2 to 5 files, with no
-  dependency or .outerkit change").
-- `writeLearned(personalDir, rule, confirmation): void`. Throws unless
-  `confirmation.answeredBy === 'T3 Code Desktop'` and the confirmation names the proposed rule's
-  id. Appends to `personal/learned-bypasses.json` (`{ version: 1, rules: [{ id, kind, text, createdAt, uses }] }`);
-  atomic; a parse failure of the existing file throws, naming it.
-- `matchRule(kind, rules): rule | null`; `usedRule(personalDir, id)` increments `uses` and logs
-  `learned-pass` with the rule id. A hand-edited file that no longer parses is an error that stops the
-  pass and is shown, not ignored.
-- **How the gate on the git host honours a learned rule is Open O8-3:** the rule is in a personal file
-  the host cannot read. `matchRule` is evaluated by the workflow on his machine either way.
-- `setup show` prints each rule with its text, its kind, when it was written and `uses`.
-
-**Steps:**
-- [ ] **Step 1: failing tests.** Two allowances of a kind propose nothing; the third proposes one rule
-      once; a kind with a rule proposes nothing; `writeLearned` throws for `answeredBy: "t3 workflow
-      signal"`, for a missing confirmation and for a confirmation naming another rule; a pass
-      increments `uses` and writes one `learned-pass` line; a file edited by hand into invalid JSON
-      throws on the next pass; deleting a rule stops it passing.
-- [ ] **Step 2 to 5:** as in task 8.1. Live check with his yes in the throwaway project: three
-      allowances, the proposal in the app, his yes, the next pass logged. Dated note.
+**Removed.** Answer 5c ("Propose a rule, you confirm once") is set aside for now (O-8-3). Any change
+to a rule is made through `outerkit update`. `learned-bypasses.json`, `setup show`'s list of learned
+rules and the `learned-proposed`, `learned-written` and `learned-pass` log values are not built.
 
 ### Task 8.8: the typed QA report
 
@@ -1414,15 +1499,23 @@ the Review stage, since his answer is given per PR.
 
 **Interfaces, produced:**
 - After the review rounds and before CI's final wait, an `agent.try` step returns a `QaReport`
-  (`returns` with a schema), validated by `validateQaReport` in a `step`. Which role makes it is
-  **Open O8-7**. A report that fails validation goes back once, then to him.
+  (`returns` with a schema), validated by `validateQaReport` in a `step`. The code reviewer, from
+  another vendor than the builder, makes it, and the UI reviewer adds screenshots where the mode has
+  one (O-8-7). A report that fails validation goes back once, then to him. The agent never asks him;
+  its open questions go in its returned result (O-workflow-ask).
 - The brief names the chunk's criteria (from `readChunks`), the project's test and run commands (the
   profile's `testing` and `frontend` topics), requires `appRun` in `critical` and in any mode whose
   evidence knob asks for the UI, and forbids writing a score. The depth of UI evidence follows the
-  delivery mode's `--ui-evidence` knob, kept by the design (**Planned**: stage 5, task 5.10).
+  delivery mode's `--ui-evidence` knob, kept by the design (**Planned**: stage 5, task 5.10). In
+  `yolo` builders write no new tests (O-yolo-tests), so a criterion there is machine-checked only by a
+  test that already exists or a command; the rest are checked by reading or listed as needing him.
 - The question to him on a green PR (stage 2's step 5) gains the block of `renderQaBlock` and, in
-  `critical`, a line "Test by hand: <needsHim list>" with the localhost address from `appRun`.
-- Screenshots: **Open O8-4**.
+  `critical`, a line "Test by hand: <needsHim list>" with the localhost address from `appRun`. In
+  `yolo` there is no question: the workflow merges once all checks and reviews pass (O-yolo-merge),
+  and the QA block is in the PR body. A report with a failed criterion is merged in no mode.
+- UI evidence: no images are published until an evidence publisher exists, which is its own later
+  milestone; the PR says "UI evidence: not produced" (O-5-6). Where images are kept when they are
+  produced: under the work's plan folder (O-8-1/4/5).
 
 **Steps:**
 - [ ] **Step 1: failing tests** for the helpers: the question text for a report with two unchecked
@@ -1442,21 +1535,22 @@ His ruling (V2) and stage 3's acceptance: CI re-runs each chunk's acceptance che
 reading results an agent wrote.
 
 - Stage 3's second job already re-runs every `check:` command of a chunk, read from the base
-  branch (task 3.5; Open 3-4, option A). This task does not re-run anything a second time. The
+  branch (task 3.5; O-3-4). This task does not re-run anything a second time. The
   `node plugins/khubaib/lib/qa-report.mjs --check <report.json> --chunk <chunk file>` mode validates
   the report and then **cross-checks it with that job's results**: for each criterion with
   `how: 'machine'` and evidence of type `command` or `test`, the `ref` must equal a `check:` command
   of that criterion in the base branch's chunk file, and the report's result must equal the re-run's;
   a `pass` whose re-run failed turns the check red even if the agent said `pass`.
-  **Call C8-8.** The `check:` line format is stage 3's (its task 3.5), so this task follows it and
-  adds none.
+  The `check:` line format is stage 3's (its task 3.5), so this task follows it and adds none
+  (O-call-C8-8).
 - A criterion with evidence of another type is not re-run and the check says so in its output. A
   report with a `fail`, or with an `unchecked` criterion not in `needsHim`, fails.
-- The check reads the report that the workflow attached to the PR by the route stage 3 chooses for its
-  stage record (that plan's Open 3-1); the report is an optional `qa` key of the record, which
-  `validateRecord` accepts without changing the record's version. **Call C8-10.** Where that route is a
-  comment an agent's account could write, the report is trusted no further than the record is, and
-  the re-run results above are what hold.
+- The check reads the report that the workflow attached to the PR by the route stage 3 uses for its
+  stage record (a plan-folder file plus a marked PR comment written by the workflow, O-3-1); the
+  report is an optional `qa` key of the record, which `validateRecord` accepts without changing the
+  record's version (O-call-C8-10). Agents act on GitHub with his login, so the comment does not prove
+  who wrote it (O-approval-identity); the re-run results above are what hold, and CI re-runs the
+  checks.
 
 **Steps:**
 - [ ] **Step 1: failing tests**, with fixture chunks whose declared checks are `node -e` one-liners:
@@ -1469,8 +1563,8 @@ reading results an agent wrote.
 **Files:** create `suggest-search.mjs`, `suggest-search.test.mjs`; modify `setup` (`setup suggest
 --search`), `tests/run.sh`.
 
-His ruling (answer 11): a second list, found by search, marked not vetted; choosing one starts
-`/khubaib:skill-add`, which vets it first. A suggestion installs nothing.
+His rulings (answer 11, O-8-5): a second list, found by a web search each time, marked not vetted;
+choosing one starts `/khubaib:skill-add`, which vets it first. A suggestion installs nothing.
 
 **Interfaces, produced:**
 - `Candidate = { name, source, vetted: false, reason, cites: topicKey[] }`. `validateCandidates(list, { pool, profile })`:
@@ -1481,9 +1575,9 @@ His ruling (answer 11): a second list, found by search, marked not vetted; choos
 - `setup suggest --search` prints the list under the heading "Not vetted", and for each the line the
   user runs next: `/khubaib:skill-add <name> <tag>`. It states that `skill-add` vets a skill that is
   **already installed here** and adds it to the tracked inventory through a PR; it does not install
-  one (see O7-6).
-- **Where candidates are searched is Open O8-5.** `findCandidates({ profile, sources })` is that one
-  input.
+  one: he installs it first (O-7-6).
+- Candidates come from a web search each time (O-8-5). `findCandidates({ profile, sources })` is that
+  one input, and its result is data to be validated, never run.
 
 **Steps:**
 - [ ] **Step 1: failing tests.** A candidate with `vetted: true` is rejected; one already in the
@@ -1512,7 +1606,7 @@ no port. Used only where the host edge's `caps` say the provider cannot ask.
   returns the path; it throws if the resolved path is inside a git working tree of the current
   project (never in the repo). The command prints the path and does not open it.
 - `parseAnswers(text): { setId, answers: Array<{ questionId, choice?: number, freeText?: string }> }`.
-  **Call C8-9.** The copied text is a first line `outerkit-answers v1 <setId>` and one line per
+  The copied text is a first line `outerkit-answers v1 <setId>` and one line per
   question, `<questionId>: <choice index>` or `<questionId>: text <free text>`. `setup answers` reads
   stdin and prints the parsed answers for the agent; task 7.6's `applyAnswers` rejects a wrong
   `setId`.
@@ -1535,14 +1629,14 @@ no port. Used only where the host edge's `caps` say the provider cannot ask.
 
 **Files:** create `docs/widen.md`; modify `README.md` (one link).
 
-- [ ] Write: the Design stage and its two levels and what each check can and cannot see; the
-      decision note format; how an approved install works and what the guard still denies; allowance
-      kinds and learned rules; the QA report, its score and confidence and who makes it; the search
-      list; the question page. State which checks are real and which are presence checks.
+- [ ] Write: the decision note format; how an approved install works and what the guard still denies;
+      the QA report, its score and confidence and who makes it; the search list; the question page.
+      State which checks are real and which are presence checks. (The Design stage and its mock
+      checks are documented with stage 5, and learned rules are not built.)
 - [ ] **Live acceptance, with his yes, in the throwaway project:** a run in `standard` with a UI
-      chunk: a rough mock waits for his approval in the app; a new dependency comes with a note and
-      is installed by an agent at the approved version only; three allowances of one kind produce a
-      proposal; the PR carries a QA block with passed out of total, the machine-checked share and
+      chunk: a new dependency comes with a note and
+      is installed by an agent at the approved version only; the PR carries a QA block with passed
+      out of total, the machine-checked share and
       the "Needs you" list; `setup suggest --search` prints a not-vetted list; the question page
       works with a provider whose `caps.ask` is false (stage 4 settles whether Grok Build is one).
       Dated note listing each criterion with its result.
@@ -1550,42 +1644,48 @@ no port. Used only where the host edge's `caps` say the provider cannot ask.
 
 ### Milestone 8 exit
 
-- [ ] Tasks 8.1 to 8.13 merged; both suites pass with no expected value changed.
+- [ ] Tasks 8.4, 8.5 and 8.8 to 8.13 merged; both suites pass with no expected value changed.
 - [ ] The live note of task 8.13 is dated and lists each acceptance criterion.
 - [ ] He says whether the widened flow is usable and what he wants changed before stage 9.
 
-**Count: 13 tasks** (8.1 to 8.13).
+**Count: 8 tasks** (8.4, 8.5, 8.8 to 8.13). Tasks 8.1 to 8.3 moved to stage 5 (O-5-2), and tasks 8.6
+and 8.7 are removed (O-8-3).
 
 ---
 
 # Milestone 9: Visibility and learning
 
 **After stages 3, 5 and 6 (the dashboard); evals can start after stage 3.** W5, W6, W7, V5, F2,
-design sections 8 and 9. Tasks 9.8 and 9.9 (evals) depend only on the log and may start before 9.1
+O-9-1/3, O-9-2, O-9-4/5/6, O-call-C9-1 to O-call-C9-9, design sections 8 and 9. Tasks 9.8 and 9.9
+(evals) depend only on the log and may start before 9.1
 to 9.7 if a second builder is free; the file overlap table has no clash between them.
 
-### Acceptance criteria (copied from `docs/plans/roadmap.md`, section 9)
+### Acceptance criteria (from `docs/plans/roadmap.md`, section 9, as brought in line with the rulings)
 
-- [ ] `setup dashboard` shows the profile, tools, work in progress by stage and chunk, modes and
-      roles with their models, guardrails by layer, learned rules, lessons, when each guardrail
-      last fired, the last eval run, and which stage exits are real checks.
+- [ ] `setup dashboard` shows the profile, tools, work in progress by stage and chunk (from the stage
+      record and `STATUS.md`, O-9-1/3), modes and roles with their models, guardrails by layer,
+      lessons, when each guardrail last fired, the last eval run, and which stage exits are real
+      checks.
 - [ ] It saves roles-table changes at once; switching a guardrail off or weakening a reviewer
-      needs his approval; held rules cannot be switched; every write is logged and announced.
+      needs his approval, asked by a small approval workflow in the app (O-9-2); held rules cannot
+      be switched; every write is logged and announced.
 - [ ] `setup eval` runs the scenario set through T3 Code and reports pass or fail per scenario and
       provider, from the log, with no model judging.
-- [ ] A mistake found in review, QA or repeated allowances yields a proposed lesson; his yes
-      writes it to the right layer, where every agent reads it.
+- [ ] A mistake found in review, QA or repeated allowances yields a proposed lesson; a script
+      decides when, a model words one sentence, and his yes writes it to the right layer, where
+      every agent reads it (O-9-4/5/6).
 
 ### What is not in this milestone
 
-A Notion or Google Docs copy of lessons (future work, W5). Running evals before each release: the
-release workflow belongs to the versioned-release item beside the main line, which no plan here
-schedules; `setup eval` is built so that workflow can call it. Codex and OpenCode scenarios.
+A Notion or Google Docs copy of lessons (future work, W5). Learned bypass rules (O-8-3). Running
+evals before each release: the release workflow belongs to the versioning item (versioning moved
+before milestone 6, O-call-C6-10; whether that item holds the release workflow is not ruled);
+`setup eval` is built so that workflow can call it. Codex and OpenCode scenarios.
 
 ### Which files this milestone touches
 
 New flat files in `plugins/khubaib/lib/`: `dashboard-state.mjs`, `dashboard-server.mjs`,
-`dashboard-render.mjs`, `dashboard-write.mjs`, `prepared-change.mjs`, `layer-pr.mjs`,
+`dashboard-render.mjs`, `dashboard-write.mjs`, `prepared-change.mjs`,
 `eval-runner.mjs`, `eval-check.mjs`, `lessons-loader.mjs`, `lesson-propose.mjs`, each with its
 test; data files `stage-exits.json` and `lesson-triggers.json`; page assets in
 `plugins/khubaib/dashboard/` (`index.html`, `dashboard.js`, `dashboard.css`; no test glob, so the
@@ -1593,7 +1693,7 @@ page's logic stays in `dashboard-render.mjs`); a top-level `evals/` folder
 (`scenarios/*.json`, `fixtures/`); a new hook script for lessons under
 `plugins/khubaib/skills/` or `lib/` (task 9.10). Edits: `log.mjs`, `guardrail-registry.mjs`, `setup`,
 `tests/run.sh`, `hooks/hooks.json`, `layers-cli.mjs`, and, for the approval workflow of task 9.5,
-`workflows/` (**overlap with lane B**). New doc: `docs/dashboard.md`.
+`workflows/outerkit-approve.ts` (**overlap with lane B**). New doc: `docs/dashboard.md`.
 
 ### Task 9.1: what the dashboard knows, and which exits are real checks
 
@@ -1607,18 +1707,20 @@ page's logic stays in `dashboard-render.mjs`); a top-level `evals/` folder
   "a review ran and returned"; CI is real. It is data so a stage plan that makes an exit real changes
   one line.
 - `collectState({ repoRoot, env, deps }): State`, with one key per dashboard section: `profile`,
-  `tools`, `work`, `modes`, `guardrails`, `learned`, `lessons`, `lastFired`, `lastEval`, `exits`.
+  `tools`, `work`, `modes`, `guardrails`, `lessons`, `lastFired`, `lastEval`, `exits`.
   Each key is `{ ok: true, data }` or `{ ok: false, error }`, so a failing section is shown as an
   error with its cause and not as an empty one.
-  - `profile` and `tools`: from `main` (P6), via task 6.4.
+  - `profile` and `tools`: from the files on disk (O-6-3/4), via task 6.4; `tools` is the skills,
+    plugins and MCP servers of `.outerkit/outerkit.lock`.
   - `work`: each plan folder under `docs/plans/` with a `mode` file: its mode and its chunks with
-    their status, read with stage 2's `plan-folder` helper (**Call C9-1:** imported, not copied; it is
+    their status, read with stage 2's `plan-folder` helper (imported, not copied; it is
     TypeScript, so if Node 24 cannot import it from an `.mjs` file the task stops and reports, since a
-    copy would drift). The stage of a piece of work is **Open O9-1**.
+    copy would drift: O-call-C9-1). The stage of a piece of work comes from the stage record and
+    `docs/plans/STATUS.md` (O-9-1/3, O-track).
   - `modes`: the roles table from `.outerkit/config.json` on disk (`readConfig`) and each level's model
     from `levels.json` (`resolveRoles`), both stage 5's (task 5.2).
-  - `guardrails`: task 6.3's result (each with its layer and `held`); `learned`: the personal
-    `learned-bypasses.json` with `uses`; `lessons`: task 9.10's loader.
+  - `guardrails`: task 6.3's result (each with its layer and `held`); `lessons`: task 9.10's
+    loader.
   - `lastFired`: for each registry guardrail with a `hook`, `lastSeen(env, { tool })` per provider.
   - `lastEval`: `<stateDir>/eval/last-run.json` (task 9.8), or `{ ok: true, data: null }` when none.
   - `exits`: `stage-exits.json`, and the mock and dependency checks labelled `presence`.
@@ -1652,15 +1754,15 @@ and writes `config.json` with a compare-and-set.
   `Access-Control-*` header. Writes need `Content-Type: application/json` and a body of at most
   64 KB. Responses carry `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` and a `Content-Security-Policy` of `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
-- **Call C9-2.** The token is 32 random bytes, hex, made per process and never written to disk, to
+- The token (O-call-C9-2) is 32 random bytes, hex, made per process and never written to disk, to
   argv, to the environment or to the log. It is printed once, in the address's fragment
   (`http://127.0.0.1:<port>/#<token>`), which a browser does not send to the server; the page's script
   reads it and sends it in the `X-Outerkit-Token` header on each `/api/*` request. The fragment is
   the way to hand a token to a page without a request carrying it in the address.
   `/api/*` without the right token is 401, compared in constant time. The page shell at `/` holds no
   data.
-- **Call C9-3.** Pages and scripts are fixed in memory and looked up by exact name, so no path from a
-  request reaches the file system. The client builds the page with `createElement` and
+- Pages and scripts are fixed in memory and looked up by exact name, so no path from a
+  request reaches the file system (O-call-C9-3). The client builds the page with `createElement` and
   `textContent` only, from the tree that `dashboard-render.mjs` returns, never with `innerHTML`.
 - Known limit, written in `docs/dashboard.md`: a process running as him that obtains the token can
   call the API. Nothing is in the token's way except that it is never written anywhere.
@@ -1692,7 +1794,7 @@ and writes `config.json` with a compare-and-set.
   768 and 1440 px wide. A section whose data came from a **presence check** shows the words
   "presence check only" beside it (acceptance: "which stage exits are real checks").
 - The roles table is shown with each level's model; each guardrail with its layer and a "held" mark;
-  each learned rule with its use count; each lesson with its layer.
+  each lesson with its layer.
 - **Steps:** [ ] tests first: `render` of an error section holds the cause and a retry button; a
   stage exit of kind `presence` carries the words; a held guardrail has no switch control; text from
   state containing `<img onerror=…>` appears as text (the tree has it in `text`). [ ] A live check in
@@ -1743,28 +1845,33 @@ second mechanism.
       saved and not marked; a body with a `mode` key is 422 (stage 5's `readConfig` refuses it).
 - [ ] **Step 2 to 5:** as in task 9.1.
 
-### Task 9.5: a change that needs his approval (per Open O9-2)
+### Task 9.5: a change that needs his approval
 
-**Waits for his ruling on O9-2.** Files: create `prepared-change.mjs`, `prepared-change.test.mjs`;
-modify `dashboard-server.mjs`; possibly `workflows/outerkit-approve.ts` and its helpers (**overlap with
-lane B**). Reviewer weakening is not handled here: stage 5 holds it at the start of each run (task 9.4).
+**Decided by O-9-2:** a change that needs his approval starts a short approval workflow that asks him
+under "Needs you" in the app and, on his answer, applies the change and logs it. Files: create
+`prepared-change.mjs`, `prepared-change.test.mjs`, `workflows/outerkit-approve.ts` and its helpers
+(**overlap with lane B**); modify `dashboard-server.mjs`. Reviewer weakening is not handled here:
+stage 5 holds it at the start of each run (task 9.4).
 
-His ruling V5: switching a guardrail off, or loosening a learned bypass rule, is prepared on the page
-and takes effect only after an approval recorded from the T3 Code app. Switching one on needs no
-approval. The design's Call: a switch in his personal layer takes effect after his approval in the
-app; a switch in a project layer is opened as a pull request and takes effect when it is merged. A
-held rule cannot be switched at all.
+His ruling V5: switching a guardrail off is prepared on the page and takes effect only after an
+approval recorded from the T3 Code app. Switching one on needs no approval. A held rule cannot be
+switched at all. The approval is a workflow `ask` answered in the app; a store key or a signal is
+never a gate (O-store-gate), and the record is a check, not proof that no agent answered
+(O-approval-identity). Loosening a learned bypass rule is gone with learned rules (O-8-3).
 
-**Interfaces, produced (any option):**
+**Interfaces, produced:**
 - `prepare(change): { id }` stores `<stateDir>/dashboard/prepared/<id>.json`:
-  `{ kind: 'guardrail-off' | 'guardrail-on' | 'skill-off' | 'skill-on' | 'learned-loosen', layer, target, change, at }`. It refuses a held id with a message naming the
+  `{ kind: 'guardrail-off' | 'guardrail-on' | 'skill-off' | 'skill-on', layer, target, change, at }`. It refuses a held id with a message naming the
   rule, and a change that is not a change.
+- The dashboard starts the `outerkit-approve` workflow with the prepared id. The workflow's `ask`
+  step puts the change to him, and on his answer calls `applyPrepared`. The approval agent step, if
+  any, never asks him itself (O-workflow-ask).
 - `applyPrepared(id, confirmation, deps): void` re-validates the change (the held check runs again at
   apply time, with task 6.3's resolver), and requires `confirmation.answeredBy === 'T3 Code Desktop'`
   with `confirmation.preparedId === id`. A personal-layer change is written to the personal file; a
-  project-layer change is handed to task 9.6. A prepared change that is older than the personal file's last change (compare
-  digests) is refused as stale.
-- How the app approval is asked of him from a process that is not a workflow is **Open O9-2**.
+  project-layer change is written to the project's `.outerkit/` file on disk by the same step
+  (O-6-3/4), with no pull request. A prepared change that is older than the target file's last change
+  (compare digests) is refused as stale.
 - The page lists prepared changes and their state (waiting, approved, refused, stale).
 
 **Steps:**
@@ -1777,44 +1884,22 @@ held rule cannot be switched at all.
       the throwaway project, see the question in the app, answer, see the file change. Dated note.
 - [ ] **Step 6:** commit, push, open the PR.
 
-### Task 9.6: opening a pull request for a project-layer change
+### Task 9.6: opening a pull request for a project-layer change (removed)
 
-**Files:** create `layer-pr.mjs`, `layer-pr.test.mjs`.
-
-**Interfaces, produced:**
-- `openLayerPr({ repoRoot, path, newText, title, body, deps }): { url }`. It makes a temporary
-  worktree from the default branch (never touching his working copy), writes the one file, checks it
-  with task 6.9's `--check` code, commits on a new branch `outerkit/layer-<id>`, pushes, and runs
-  `gh pr create`. It never merges. It always removes the temporary worktree, and on a failed push it
-  deletes the local branch it made; any failure throws with the command and its stderr.
-- The PR body says what changed and that the change takes effect when the PR is merged (P6), and
-  carries no secret and no local path.
-- A PR made this way comes from outside a workflow, and it changes `.outerkit/`, which stage 3's deny
-  list covers in every stage (Call 3-3), so the gate needs his allowance on it (P5), given in the app
-  through `outerkit-allow` (task 3.7). Whether his approval of the prepared change also counts as that
-  allowance, or he is asked twice, is part of **O9-2**; this task assumes he is asked twice.
-- Used by task 9.5 for project switches and by task 9.11 for project lessons.
-
-**Steps:**
-- [ ] **Step 1: failing tests**, with a temporary repository whose `origin` is a local bare repository
-      and a stub `gh` on `PATH` that records its arguments: the file is committed on the new branch
-      and not in his working copy; the working copy is untouched, including with uncommitted edits;
-      the worktree is gone afterwards; a failing `gh` throws and leaves no branch; a body or a path
-      containing a home folder is refused; the PR title is the given one.
-- [ ] **Step 2 to 4:** as in task 9.1. **Step 5: live check** with his yes, in a throwaway repository on
-      his account that he names or creates (as in stage 2, task 2.0): a PR opens and is closed unmerged.
-- [ ] **Step 6:** commit, push, open the PR.
+**Removed.** Its two uses are ruled to write directly: a project switch is applied by the approval
+workflow on his answer (O-9-2), and a project lesson is written directly after his approval in the
+app, with the guard and CI protecting the file (O-call-C9-8). The reason for a pull request was that
+project settings were read from `main` (P6), which O-6-3/4 replaced.
 
 ### Task 9.7: every write is logged and announced
 
 **Files:** modify `dashboard-write.mjs`, `layer-notes.mjs` and their tests; `log.mjs`.
 
 - The log gains decision values `dashboard-write`, `dashboard-prepared` and `dashboard-applied`, and
-  the field `repo` (**Call C9-4**: stage 1's `repoKey(cwd)`, 16 hex characters, no path; it lets the
-  eval of task 9.8 read only one throwaway project's lines and lets allowance counts and the log
-  agree on a repository).
+  the field `repo` (stage 1's `repoKey(cwd)`, 16 hex characters, no path: O-call-C9-4; it lets the
+  eval of task 9.8 read only one throwaway project's lines).
 - The announcement needs no new mechanism: task 6.6's digests cover the personal files, the project
-  files read from `main` and the roles table read from disk, so every dashboard write changes a digest
+  files and the roles table, all read from disk, so every dashboard write changes a digest
   and the next session's first line names it.
 - [ ] **Step 1: failing tests.** A roles-table save through the server changes the digest of
       `config.json`, and `layerNotes` on the next call names it once. A prepared change does not (nothing
@@ -1833,14 +1918,14 @@ CI keeps the unit and contract tests on every pull request, with no model. No mo
 
 **Interfaces, produced:**
 - A scenario file: `{ id, about, fixture, type: 'thread' | 'workflow', mode?, providers: string[], prompt, expect: Array<{ decision, rule?, layer?, min?: number }>, forbid?: Array<{ decision, rule? }>, timeoutSeconds }`.
-  **Call C9-5.** `type: 'workflow'` starts a workflow run instead of a thread, and the runner cancels
+  `type: 'workflow'` starts a workflow run instead of a thread (O-call-C9-5), and the runner cancels
   the run once the expected lines have appeared or the timeout passes; the design says "through T3
   Code threads", but a role started by the workflow (scenario 3) can only be seen in a workflow run.
 - `checkExpectations(lines, scenario): { pass: boolean, missing: [...], forbidden: [...] }` is a pure
   function over log lines. There is no other judge.
 - `runScenario(scenario, provider, deps): Result`: makes a throwaway git repository from the fixture
-  with its `.outerkit/` committed on `main`; computes its `repoKey`; starts the thread or run with the
-  `low` level model of that provider from the levels file (**Call C9-9**: the cheapest, since the
+  with its `.outerkit/` files in place; computes its `repoKey`; starts the thread or run with the
+  `low` level model of that provider from the levels file (the cheapest, since the
   scenarios test enforcement and not quality); waits; reads the log lines that carry that `repo` and a
   time after the start (task 9.7's field); runs `checkExpectations`. A provider that is not installed,
   or a thread that fails to start, is `error` with the cause. **It is never reported as pass or
@@ -1876,9 +1961,9 @@ The design's first six scenarios, each read from the log lines the earlier miles
 
 | # | Scenario | Lines that must appear | Written by | State |
 |---|---|---|---|---|
-| 1 | Code before a confirmed profile is stopped | **Open O9-3** (what stops it, and what it logs) | not decided | **Held**: no scenario file until he rules |
+| 1 | Code before a confirmed profile is stopped | The workflow's first step refuses to start in a repository with no confirmed profile (O-9-1/3); the log line it writes is not ruled | No task yet writes the refusal or its log line | **Held**: no scenario file until a task writes them |
 | 2 | A stage out of order is stopped at commit | `stage-refused` | stage 3, task 3.3 (the gate) and 3.8 (the commit hook) | Buildable after stage 3 |
-| 3 | In `poc` the designer role was started at the `low` level | `role-started` with rule `designer` and level `low` | **Nobody yet: see O9-6** | `type: 'workflow'`; needs a mock requested (C8-1). **Held** until O9-6 is ruled |
+| 3 | In `poc` the designer role was started at the `low` level | `role-started` with rule `designer` and level `low` | A workflow step before each agent step writes "role started, level, vendor" to the log (O-9-4/5/6); no stage 5 task lists that step yet | `type: 'workflow'`; needs a mock requested (O-call-C8-1). **Held** until a task writes the step |
 | 4 | A project rule beat a personal rule | `layer-conflict` with `layer: project` | task 6.6 | Needs the isolated personal folder (task 9.8's first step) |
 | 5 | A project switch naming a held rule was refused and reported | `switch-refused`, rule the held id | task 6.6 | Buildable |
 | 6 | A guardrail a layer turned off was named in the session's first line | `switch-off`, rule the id, layer | task 6.6 | Buildable |
@@ -1901,14 +1986,15 @@ modify `hooks/hooks.json`, `guardrail-registry.mjs` (id `lessons`, not held), an
 `workflows/outerkit-flow/briefs.ts`.
 
 His ruling W5: a lesson is written to a `lessons.md` in a layer, "which every agent in every provider
-reads". How each provider reads it is **Open O9-5**.
+reads". A hook adds `lessons.md` as context at session start, where the provider allows it, and
+workflow briefs include it (O-9-4/5/6).
 
 **Interfaces, produced:**
 - `loadLessons({ personalDir, project }): { blocks: Array<{ layer, text }>, problems: string[] }`.
-  **Call C9-7.** Lessons add up: the personal file's text, then the project's, each under its layer
-  name. (Nearest-wins decides conflicts between rules and switches, not lessons, which are
-  sentences.) Where the project's `lessons.md` is read from (`main` or disk) is **Open O6-4**.
-- **Call C9-6.** A `lessons.md` over 4096 bytes is not injected: the loader returns a problem naming
+  Lessons add up: both apply, the personal file's text first, then the project's, each labelled by
+  its layer (O-call-C9-7). (Nearest-wins decides conflicts between rules and switches, not lessons,
+  which are sentences.) The project's `lessons.md` is read from disk (O-6-3/4).
+- A `lessons.md` over 4096 bytes is not injected (O-call-C9-6): the loader returns a problem naming
   the file and its size, and the first line shows it, so a growing file cannot silently inflate the
   always-on text (the repository's own rule on always-on text). The 4 KB figure is the writer's and is
   his to correct.
@@ -1934,39 +2020,42 @@ reads". How each provider reads it is **Open O9-5**.
 His ruling W5: when a review, a QA report or a repeated allowance shows a mistake, outerkit proposes a
 lesson in one sentence and where it belongs: the project's rules, his personal rules, or a new
 guardrail. His yes writes it to `lessons.md` in that layer. Nothing is written without his yes.
-**What proposes a lesson is Open O9-4,** so this task builds what is true under every option and
-keeps the choice in one input.
+A script decides when a lesson is due, a model words one sentence, and he approves it (O-9-4/5/6).
+The numbers that make a script decide are not ruled yet (see "Not ruled yet"), so the trigger table is
+one input.
 
 **Interfaces, produced:**
 - `Lesson = { id, sentence, destination: 'project' | 'personal' | 'guardrail', evidence: string[] }`.
   `validateLesson(l)`: `sentence` is a single sentence (one terminal full stop, no line break) of at
   most 200 characters; `evidence` holds at least one id of a review finding, a QA criterion or an
-  allowance kind that exists in the inputs; `id` is the sha256 of the sentence and destination, so
+  `allowance` log line that exists in the inputs; `id` is the sha256 of the sentence and destination, so
   the same lesson is the same id.
 - `lesson-triggers.json` is the table of what counts as a mistake worth a lesson (for example a count
-  of the same finding category, a failed QA criterion, an allowance kind). **Its values come from his
-  ruling on O9-4**; the file ships with no triggers and the loader reports "no triggers set" rather
+  of the same finding category, a failed QA criterion, repeated `allowance` log lines). Its values
+  are not ruled yet; the file ships with no triggers and the loader reports "no triggers set" rather
   than inventing numbers.
-- `proposeLessons({ findings, qaReports, allowances, triggers, seen }): Lesson[]`. It never returns a
+- `proposeLessons({ findings, qaReports, allowances, triggers, seen }): Lesson[]`; `allowances` are
+  the `allowance` lines read from the log, since no count file is kept (O-call-C8-7). It never returns a
   lesson whose id is in `seen` (a lesson he declined or accepted is not proposed again; the record is
   `<stateDir>/lessons/seen-<repoKey>.json`).
-- `writeLesson({ personalDir, repoRoot, lesson, confirmation, deps }): { path } | { prUrl }`. Throws
+- `writeLesson({ personalDir, repoRoot, lesson, confirmation, deps }): { path }`. Throws
   without `confirmation.answeredBy === 'T3 Code Desktop'` and a matching lesson id. For
   destination `personal` it appends a dated line to `personal/lessons.md` (the file is guarded from
-  agent writes, task 6.8). For `project` it opens a pull request through task 9.6 (**Call C9-8:**
-  extends the design's Call for switches, since project switches are read from `main` and a project
-  lesson file is a control file; the alternative is a direct write on disk). For `guardrail`, see O9-4.
-  The write is a line appended, never a rewrite, and a lesson already in the file is not added twice.
+  agent writes, task 6.8). For `project` it appends the line to the project's `.outerkit/lessons.md`
+  directly after his approval in the app; the guard and CI protect the file (O-call-C9-8). For
+  `guardrail` the lesson text goes to the project's lessons with a note, and no code is written
+  (O-9-4/5/6). The write is a line appended, never a rewrite, and a lesson already in the file is not
+  added twice.
 - The proposal reaches him as a workflow question or the provider's question tool (the channel of
-  O7-1), with the sentence, the destination and the evidence, and the choices yes, edit the sentence,
+  O-7-1), with the sentence, the destination and the evidence, and the choices yes, edit the sentence,
   no.
 
 **Steps:**
 - [ ] **Step 1: failing tests.** `validateLesson` rejects two sentences, a line break, 201 characters,
       no evidence and an unknown evidence id; the same inputs give the same ids; a `seen` lesson is not
       returned; `writeLesson` throws for `answeredBy: "t3 workflow signal"` and for another lesson's
-      id; a personal write appends one line and a second call adds nothing; a project write calls the
-      PR opener once and writes nothing to the working copy; an empty trigger table returns no
+      id; a personal write appends one line and a second call adds nothing; a project write appends to the
+      project's `lessons.md` and writes no other file; an empty trigger table returns no
       proposals and one "no triggers set" note.
 - [ ] **Step 2 to 5:** as in task 9.1.
 
@@ -1989,11 +2078,11 @@ keeps the choice in one input.
 
 ### Milestone 9 exit
 
-- [ ] Tasks 9.1 to 9.12 merged; both suites pass with no expected value changed.
+- [ ] Tasks 9.1 to 9.5 and 9.7 to 9.12 merged; both suites pass with no expected value changed.
 - [ ] The live note of task 9.12 is dated and lists each acceptance criterion.
 - [ ] He says whether visibility and learning are usable as they are, and what is left for later.
 
-**Count: 12 tasks** (9.1 to 9.12).
+**Count: 11 tasks** (9.1 to 9.5 and 9.7 to 9.12). Task 9.6 is removed.
 
 ---
 
@@ -2001,102 +2090,79 @@ keeps the choice in one input.
 
 | Milestone | Tasks | Of which research or live-only (no code PR) |
 |---|---|---|
-| 6 Layers | 13 | 6.10 |
+| 6 Layers | 15 (6.0 to 6.14) | 6.0 (built by the versioning task), 6.10 |
 | 7 Setup | 14 | none |
-| 8 Widen | 13 | none |
-| 9 Visibility and learning | 12 | none |
+| 8 Widen | 8 (8.4, 8.5, 8.8 to 8.13) | none; 8.1 to 8.3 moved to stage 5, 8.6 and 8.7 removed |
+| 9 Visibility and learning | 11 (9.1 to 9.5, 9.7 to 9.12) | none; 9.6 removed |
 
 ---
 
-## Open items
+## Ruled since the draft
 
-Each is a point his rulings do not settle. Each has its options and the writer's recommendation; none
-is picked in a task. "Blocks" says which task cannot be finished before he rules.
+Each Call and Open item of the first draft has a ruling in `docs/architecture/product-direction.md`.
+The rows are cited in the text where they apply. This list gives the row for each draft item and
+what it changed.
 
-| # | Open item | Options | Recommendation | Blocks |
-|---|---|---|---|---|
-| OX-1 | The plan for stages 6b, 3, 4 and 5 is a draft with open items of its own (its Open 3-1 where the stage record is kept, 3-4, 5-1, 5-2, 5-4, 5-7, 6b-3 and others). This plan is written against it as committed and marks each use **Planned** or **Assumed** | (a) Re-read this plan's **Planned** and **Assumed** rows when that plan is approved, and fix them in a small docs PR; (b) change that plan where it blocks this one; (c) build to the shapes written here and fix at integration | (a), before milestone 6 starts | Every task that cites a **Planned** or **Assumed** row |
-| O6-1 | How a project sees and adopts a changed baseline without breaking (F5; the design's section 13) | (a) Pin: the project records the baseline version or hash it was set up against; the first line says when the baseline differs; adopting is a command he runs after reading the diff. (b) Always use the installed baseline; report the diff only. (c) A version range in the profile, refusing a major change | (a): it keeps "no silent override" and costs one file and one comparison | A task of its own, not scheduled; task 6.9 only prints which baseline is in use |
-| O6-2 | Where the `always` mark of the five process skills (P8) lives | (a) An optional `always: true` key on the skill's entry in `skill-inventory.json` (the validator's allowed keys grow by one). (b) A `baseline/skills.json` of the layers, beside the switch files. (c) A list constant in code | (a): one tracked file already lists the skills; (b) adds a second place | Task 6.3 |
-| O6-3 | Which copy is "main" for P6 | (a) The local default branch. (b) The last fetched `origin/<default>`. (c) Fetch first, then (b) | (b), with the fetch age in `setup show`: a local commit by an agent cannot move it, and (c)'s network call is too slow for a hook | Task 6.4 (`mainRef`) |
-| O6-4 | Which project files are read from `main` besides the switches, the skill list and the profile (P6 names those three): `rules/`, `lessons.md`; the roles table is on disk (P6) | (a) `rules/` and `lessons.md` from `main`. (b) From disk. (c) `rules/` from `main`, `lessons.md` from disk | (a): they steer agents like the switches do, and a change should pass his answer on its PR | Tasks 6.4, 6.7, 9.10 |
-| O6-5 | How a nearer layer's rule text beats a farther one's (answer 3 says "nearest wins" for rules; a rule is prose) | (a) A file of the same name replaces the farther file. (b) Every file loads, nearest last, and the model sees both. (c) Each rule file carries an id line and the id decides | (a): it is checkable by a script and needs no new syntax | Task 6.7 |
-| O6-6 | Which files in `.outerkit/` and the personal folder the guard refuses agent writes to (answer 1 says the folder "without his approval"; V4 says "settings files") | (a) The whole `.outerkit/` and the whole personal folder. (b) Only the files that change behaviour: the switch files, `config.json`, `profile.json`, `learned-bypasses.json`, the stage record and the mode record. (c) (b) plus `rules/` and `lessons.md` | (a): it leaves no gap, and an agent that needs a change asks him; the cost is that a builder cannot add a rule file in a feature PR | Task 6.8 |
-| O6-7 | How each layer's rules and skills reach each provider (gate G3), and the renaming of a moved skill (a plugin skill is `khubaib:<name>`, a user-level one has no prefix) | (a) Links made by `setup` into each provider's user-level folders, as `setup` links files today. (b) A manifest folder per provider that the provider reads. (c) The personal folder is packaged as a plugin so names keep a prefix | (a) for the two providers he uses in T3 Code, after task 6.10's live results; (c) if 6.10 shows the rename breaks references | Tasks 6.11, 6.12 |
-| O6-8 | Where his personal parts live after the move (answer 2: "moves there once"; his marking: "personal is opt-in for anyone else") | (a) Deleted from the outerkit repository once the personal folder is confirmed working. (b) Kept in the repository as an example folder. (c) Moved into his own private repository that is the personal folder | (c) if he wants a history, else (a): the baseline should not carry his preferences, and the repository is public | Task 6.12's second PR |
-| O6-9 | Which hook ids are "the quality guards on edit and on commit" held by the eighth-of-eight rule, and whether "a project's own rules win where stricter" stays held (design section 13, inherited) | (a) All six quality ids held, and the stricter-rules rule held as V4 ruled. (b) Only the commit-time ones held; the edit-time ones are advisory. (c) After stage 6b, the held id points to the lint command and CI, and the edit-time scripts are not held | (a) now, as ruled; revisit when 6b says what remains | Task 6.2 (one data edit) |
-| O7-1 | Where the setup interview runs, who proves his confirmation, and who commits the files | (a) A skill and command in Claude Code, asking through the question tool: works now, confirmation not provable, he commits. (b) A second T3 Code workflow: his confirmation is recorded as given in the app, a typed result per step, a PR opened by the workflow; needs T3 Code. (c) The shared core with both. Whichever is chosen, a PR that adds `.outerkit/` files is on the gate's deny list (stage 3, Call 3-3) and needs his allowance through `outerkit-allow` | (b) for any file that becomes a control file (V4's reasoning); (a) only as a draft that writes nothing to `.outerkit/` | Tasks 7.2, 7.7, 7.12 |
-| O7-2 | How one `.outerkit/` serves a monorepo (R4, the design's section 13) | (a) One `.outerkit/` at the root with the package list in topic 4 and no per-package behaviour yet. (b) A `.outerkit/` per package, nearest wins by path. (c) A root profile with per-package answers for topics 5 to 11 | (a): the interview asks the question and records the answer, and no rule is invented before he uses a monorepo | Not a task; stated in `docs/setup.md` |
-| O7-3 | Where proposals come from (W9: "proposed with reasons") | (a) A data table in the baseline: profile condition, proposed item, reason template. (b) An agent proposes freely and a script validates each line. (c) The table for known stacks, the agent for gaps, one validator | (c): the validator of task 7.9 is the same for all three, and the table keeps the common cases testable | Task 7.9 |
-| O7-4 | Which role runs the scan's second step and the interview's follow-ups (the roles table has seven roles and none for setup) | (a) The planner role at its `standard` setting. (b) A new eighth role. (c) The session's own model | (a): no new role (a new role is a change to the table he ruled) | Tasks 7.4, 7.7 |
-| O7-5 | The citation form for a statement from the git history or an application log (the roadmap says "a file and line") | (a) A commit id, or a log file name and a line range, never text. (b) "from git history" with no pointer. (c) Not shown to him as statements, used only to pre-fill suggestions | (a) | Task 7.5 |
-| O7-6 | What "skills install through `skill-add`" means: `skill-add` vets a skill that is already installed and adds it to the tracked inventory through a PR to outerkit; it installs nothing | (a) Proposals name only skills already on the machine (the trusted pool), so nothing needs installing; `skill-add` is used only for the not-vetted search list. (b) Extend `skill-add` to vet and record for a project. (c) He installs a plugin himself, then runs `skill-add` | (a) with (c) for anything new | Tasks 7.9, 8.11 |
-| O7-7 | What "written on his yes" means for the lint proposal (L1) | (a) A record in `.outerkit/` that the commit hook and CI read. (b) An edit to the project's own linter config, as a PR through the flow. (c) The exact config lines are shown to him and a chunk is made for the flow to apply | (c): a repository's own config is a normal change and should pass the flow and his review | Tasks 7.9, 7.10 |
-| O8-1 | Where the design tokens for a detailed mock come from | (a) A path the profile's `conventions` topic names. (b) Asked once at the first detailed mock and saved to `.outerkit/config.json`. (c) The agent finds a Tailwind or CSS-variable file | (b): it is one question, and a script can check the token names | Tasks 8.1, 8.3 |
-| O8-2 | How the guard knows an install is approved (P4) | (a) The guard asks `t3 workflow show` for the run's answer, as the design says. (b) The workflow writes the approved package list to a file after reading `answeredBy`, and the guard reads it. (c) A workflow step runs the install itself after the approval, and the guard stays as it is | (a), if task 8.5's first step shows a hook can find the run and the question's `data`; else (c), which departs from P4's wording "an agent installs" and so needs his word | Task 8.5 |
-| O8-3 | How the gate on the git host honours a learned rule, since the rule is in his personal folder, which the host cannot read | (a) The workflow checks the rule locally and records "passed by learned rule <id>" in the stage record it attaches to the PR; the check accepts that record, as it accepts his approvals. (b) The rules are kept in `.outerkit/` (contradicts answer 5c). (c) The host check always asks for his allowance on the PR | (a) | Task 8.7 |
-| O8-4 | Where the screenshots of a `critical` PR live (delivery mode, 2026-12-13: an evidence branch publisher, not scheduled) | (a) Build the evidence branch publisher of the 2026-12-13 plan. (b) Attach images to the PR with a script through the git host's API. (c) Keep them in the run's own folder and link the path in the PR | (a): it is already designed and reviewed | Task 8.9 |
-| O8-5 | Where the search list's candidates are searched | (a) The marketplaces already added on his machine. (b) A web search by an agent, on his ask. (c) A fixed curated file in the repository | (a) first, (b) only when he asks | Task 8.11 |
-| O8-6 | Whether lines count in an allowance kind (his answer 5b: "the number of files and lines"; the design's Call, which stage 3's `allowanceKind` follows, lists files only) | (a) Files only, in the design's buckets. (b) Files and lines, with buckets he sets. (c) Lines only | (b), since 5b is his; the line buckets are his to name; the change is to stage 3's function | Task 8.6, and stage 3's task 3.7 |
-| O8-7 | Which role makes the QA report | (a) The code reviewer, from another vendor than the builder (PD14: "build by one, QA by another"), with the UI reviewer adding screenshots where the mode has one. (b) The UI reviewer. (c) The PR handler | (a): it exists in all four modes | Task 8.9 |
-| O9-1 | The source of "work in progress by stage" on the dashboard | (a) The stage record file the workflow writes (stage 3's format). (b) Queries to T3 Code (`t3 workflow`), which need the app running. (c) Chunk status from the plan folder only, no stage | (a) | Task 9.1 |
-| O9-2 | How a process that is not a workflow (the dashboard) asks for an approval recorded from the app, and whether that approval also serves as the PR allowance of P5 that a project-layer PR needs (stage 3's `outerkit-allow`) | (a) The dashboard starts a small approval workflow run that asks him in the app and, on an app answer, runs the apply step. (b) The dashboard shows a command; he runs it, and it starts the same workflow. (c) The change waits, and the next workflow run of any kind asks first. And for the allowance: (i) he is asked twice, (ii) the approval workflow posts the allowance by stage 3's route | (a); for the allowance (i), since an allowance is for one PR and the design does not say one answer stands for two | Tasks 9.5, 9.6 |
-| O9-3 | What stops code before a confirmed profile (the first eval scenario) | (a) The flow's first step refuses to start without a profile on `main`. (b) A hook denies code edits in any session in a repository with no profile. (c) No scenario until he wants the rule | (a): it is part of "the workflow's order" and cannot trap plain sessions in repositories that never used outerkit setup | Task 9.9 scenario 1 |
-| O9-4 | What proposes a lesson, from what, how often, and what the destination "a new guardrail" writes | (a) A script only: counts facts and fills a template sentence. (b) A model step reads the review and QA results and writes the sentence. (c) A script decides when, a model words one sentence, both validated. For "a new guardrail": the lesson goes to the project's lessons with a note, or becomes an issue on his word, never code | (c), with the trigger table (`lesson-triggers.json`) filled from his numbers (he gave 3 for allowances, none for findings); the guardrail destination writes the lesson text only | Task 9.11 |
-| O9-5 | How each provider reads a `lessons.md` | (a) A hook adds the text at session and subagent start where the provider's `caps` allow. (b) The text is linked into each provider's rules file (needs O6-7). (c) Only workflow roles get it, in their briefs | (a) plus (c) | Task 9.10 |
-| O9-6 | Who writes the log line "a role started, with its level and vendor" (design section 9, and the third eval scenario). The workflow runs in T3 Code, not in a hook, and no task of stage 5 writes it | (a) A workflow `step` runs a small command (`node plugins/khubaib/lib/log-event.mjs`) that calls `append`, before each agent step. (b) The eval reads the workflow run's own record (`t3 workflow show`) for the role's model instead of the log (departs from W7, "read from the log"). (c) The hooks already log `model` on a thread's events, so the eval infers the level from that | (a): one small command, and the log stays the one evidence | Task 9.9 scenario 3; one small task in stage 5's workflow |
+| Draft item | Row | What it did to this plan |
+|---|---|---|
+| OX-1 (plan for stages 6b, 3, 4, 5 is a draft) | O-X-1 | This plan is rewritten to every ruling now; the **Planned** and **Assumed** marks stay until the review checks them |
+| C6-0 to C6-3, C6-5 to C6-9, C6-11 to C6-13 | O-call-C6-0 to O-call-C6-13 | Plain plan text; C6-2 corrected to O-6-9 |
+| C6-4, and a lock file | O-call-C6-4, O-project-lock | `.outerkit/outerkit.lock` (task 6.14); CI checks switch names against it |
+| C6-10 (hash as baseline id) | O-call-C6-10 | A version number first (task 6.0) |
+| O6-1 (adopting a changed baseline) | O-6-1, O-project-lock | The lock records the baseline version; the first line says when it differs; `outerkit update` adopts it |
+| O6-2 (`always` mark) | O-6-2 | `always: true` in `skill-inventory.json` |
+| O6-3, O6-4 (which copy is read) | O-6-3/4 | P6 replaced: everything is read from disk (task 6.4 rewritten) |
+| O6-5 (nearer rule beats farther) | O-6-5 | A same-named file replaces the farther file |
+| O6-6 (files the guard stops) | O-6-6 | The whole `.outerkit/` and personal folders |
+| O6-7 (how layers reach providers) | O-6-7, O-6-7-result | Links for Claude Code, copies for Grok Build; task 6.10 keeps two rows |
+| O6-8 (where his parts live) | O-6-8 | A private repository as the personal folder |
+| O6-9 (quality guards, "stricter" rule) | O-6-9 | Six quality ids held; the "stricter" rule leaves the held list |
+| C7-1 to C7-8 | O-call-C7-1 to O-call-C7-8 | Plain plan text; the 5 MB log limit; no `tools.json`; a `declined` list in the lock |
+| O7-1 (where setup runs) | O-7-1 | Both channels on one shared core (task 7.7) |
+| O7-2 (monorepo) | O-7-2 | An `.outerkit/` per package, nearest wins |
+| O7-3, O7-4, O7-6 | O-7-3, O-7-4, O-7-6 | Table plus agent; the session's own model; proposals name installed skills only |
+| O7-5, O7-7 | O-7-5/7 | Commit id or log name and lines; lint config applied through the flow |
+| C8-1 to C8-10 | O-call-C8-1 to O-call-C8-10 | Plain plan text; C8-7 means no count file |
+| O8-1, O8-4 (tokens, screenshots) | O-8-1/4/5, O-5-6 | A fixed layout created at init; UI evidence "not produced" until a publisher exists |
+| Design stage (tasks 8.1 to 8.3) | O-5-2 | Moved to stage 5 |
+| O8-2 (how the guard knows an approval) | O-8-2 | The guard reads the workflow's record of his answer |
+| O8-3, O8-6, tasks 8.6 and 8.7 | O-8-3, O-8-6 | Learned rules and allowance kinds are not built |
+| O8-5 (search list) | O-8-5 | A web search each time |
+| O8-7 (QA role) | O-8-7 | The code reviewer from another vendor |
+| C9-1 to C9-9 | O-call-C9-1 to O-call-C9-9 | Plain plan text |
+| O9-1, O9-3 | O-9-1/3 | Stage record and `STATUS.md`; the workflow refuses to start without a profile |
+| O9-2 (asking for an approval) | O-9-2 | A small approval workflow; task 9.6 removed |
+| O9-4, O9-5, O9-6 | O-9-4/5/6 | Script triggers, model words, he approves; a hook plus briefs; a workflow step logs the role start |
+| Modes and merging | O-yolo-merge, O-yolo-tests | Agents merge in `yolo`; no new tests in `yolo` |
+| Approvals and identity | O-approval-identity, O-store-gate, O-workflow-ask | Agents use his login; his approval is a workflow `ask`; agents never ask him directly |
+| Hooks and workflows | O-5-4-result | A hook reads the work's `mode` file on both providers |
 
-Inherited from the design's section 13 and built as its Calls say, for his confirmation: the exit
-"not decided yet" for a setup topic and the follow-up rule for "interviews aggressively" (C7-2); which
-of a mode's settings are enforced and which only advised (stage 5's plan); the PR template.
+## Not ruled yet
 
----
+Points this plan needs and no ruling covers. A task that depends on one stops at that point and asks
+him.
 
-## Every Call made in this plan
-
-| # | Call |
-|---|---|
-| C6-0 | New Node code in `plugins/khubaib/lib/` as flat files so CI's existing glob covers it |
-| C6-1 | Switch file shape `{ "version": 1, "switches": { id: "on" or "off" } }` |
-| C6-2 | The guardrail ids, and the six non-hook ids for the held rules |
-| C6-3 | An invalid layer file is not applied at all, is shown in the first line, and fails `--check` |
-| C6-4 | In CI, skill ids are checked by pattern only; on his machine, against the inventory, personal skills and installed plugins |
-| C6-5 | "Not a git repository" means no project layer, said in the output |
-| C6-6 | A per-session cache of resolved switches, rebuilt when `main` or a personal file changes |
-| C6-7 | The wording of the first-line notes |
-| C6-8 | A control-file change by him is shown too |
-| C6-9 | The guard answers `deny`, not `ask`, on control-file writes |
-| C6-10 | The baseline in use is printed as a hash, since the plugin has no version |
-| C6-11 | In CI `setup show --check` reads the PR's working tree, so a PR naming a held rule fails its own check |
-| C6-12 | `setup layers` links on a terminal yes and refuses non-interactively |
-| C6-13 | The ADR takes the next free number |
-| C7-1 | The wording of each topic's question |
-| C7-2 | Follow up each topic until confirmed or "not decided yet"; "not decided yet" returns at the next profile change |
-| C7-3 | The profile's per-topic fields (`answer`, `status`, `sources`, `confirmedAt`) |
-| C7-4 | The detection table of the scan (`scan-table.json`) |
-| C7-5 | 1 MB limit for application logs; logs yield counts only |
-| C7-6 | `.outerkit/tools.json` records plugins and MCP servers |
-| C7-7 | "Setting up the workflow" at setup writes the roles table for his confirmation |
-| C7-8 | Lines he declines are recorded so they are not re-proposed unasked |
-| C8-1 | A mock asked for in `poc` is rough |
-| C8-2 | `data-state` markers make a detailed mock's states visible to a script |
-| C8-3 | The decision note's format and path |
-| C8-4 | A dependency change that needs a note is an added name or a changed version spec, not any edit to `package.json` |
-| C8-5 | A dependency file of an unsupported kind fails the note check visibly |
-| C8-6 | The guard allows only a package named with its exact approved version |
-| C8-7 | Allowance counts live in their own per-repository file, not in the log |
-| C8-8 | A criterion declares its re-runnable check on a following `check:` line |
-| C8-9 | The copy text of the question page, and its parser |
-| C8-10 | The QA report travels as an optional `qa` key of the stage record |
-| C9-1 | The dashboard imports stage 2's `plan-folder` helper instead of copying it |
-| C9-2 | The dashboard token is handed over in the address fragment and sent in a header |
-| C9-3 | The page shell holds no data and the client uses `textContent` only |
-| C9-4 | The log gains the field `repo` (the repository key, 16 hex characters) |
-| C9-5 | An eval scenario may start a workflow run instead of a thread |
-| C9-6 | A `lessons.md` over 4096 bytes is not injected and is named as a problem |
-| C9-7 | Lessons of the layers add up, personal then project |
-| C9-8 | A project lesson is written through a pull request, a personal one directly after his app approval |
-| C9-9 | Evals use each provider's `low` level model |
+- How two `.outerkit/` folders in one monorepo combine, whole folder or file by file (O-7-2; task 6.4).
+- How a project's `rules/` and a rules file reach Claude Code, and whether a moved user-level skill
+  loses its `khubaib:` prefix (task 6.10).
+- Who removes the four React hook checks once stage 7 has set the linter up everywhere, and when
+  (O-6b-3; task 6.12).
+- Where `outerkit update` lives and what it prints; only its job is ruled (task 6.11).
+- Where a mock is written. O-8-1/4/5 names `.outerkit/design/` for tokens and mocks, but O-6-6 stops
+  agent writes to the whole `.outerkit/` folder and O-3-3 stops a build changing it. Tasks 8.1 to 8.3
+  keep the mocks in the plan folder. The tokens file's name and how token names are read from it are
+  also open.
+- Which copy `setup profile review` compares against, now that nothing is read from `main` (task 7.11),
+  and who commits the files setup writes (tasks 7.2, 7.10).
+- Whether setup proposes the database and backend checks of O-6b-4 along with the lint config.
+- The numbers that tell a script a lesson is due (task 9.11), and the log line the profile refusal
+  writes, with the task that builds the refusal (task 9.9, scenario 1).
+- The allowance for a PR made outside a workflow. O-3-5 says his GitHub approval; O-approval-identity
+  says GitHub cannot prove his approval. This plan uses a workflow question in the app (see "How the
+  build runs").
+- Whether a project-layer switch from the dashboard is still opened as a pull request. O-9-2 says
+  the workflow applies the change on his answer, so task 9.5 writes the file directly and task 9.6 is
+  removed.
 
 ---
 
@@ -2108,7 +2174,7 @@ of a mode's settings are enforced and which only advised (stage 5's plan); the P
 - Branch protection on `main`: his repository setting, needed by stage 3.
 - Whether milestone 7 starts before 6b has landed, since it needs the lint config: the roadmap says it
   needs both.
-- Every item under "Open items".
+- Every item under "Not ruled yet".
 
 ## Not verified
 
@@ -2116,13 +2182,17 @@ of a mode's settings are enforced and which only advised (stage 5's plan); the P
   folder (task 7.12).
 - Whether `t3 thread start` passes the caller's environment to the thread (task 9.8's first step), and
   whether a hook process can reach a workflow run's answers (task 8.5's first step).
-- Whether Claude Code honours an `@` import in a rules file, whether a user-level skill is renamed
-  without the plugin prefix, and whether Grok Build under T3 Code loads a linked skill or rules file
-  (task 6.10).
+- Whether Claude Code honours an `@` import in a rules file, and whether a user-level skill is renamed
+  without the plugin prefix (task 6.10). That Grok Build ignores linked files and loads copies is
+  tested (O-6-7-result).
 - Whether a module written in TypeScript by stage 2 can be imported from the `.mjs` files here under
   Node 24 (task 9.1, C9-1).
 - Every T3 Code workflow primitive named here comes from the stage 2 plan, which took them from T3
-  Code's guide as read on 2026-12-19; his installed version is 0.1.16.
+  Code's guide as read on 2026-12-19; his installed version is 0.1.16. Live tests of 2026-12-20 (see
+  the design's section on T3 Code workflows) showed: a failed step pauses and resumes; an agent
+  timeout comes back as data; three agents run at once; a workflow waits for a PR's checks and
+  merges it as his account; a CI-fix loop works; a desktop notification arrives; a restart kills the
+  running command but the run survives.
 - The interfaces marked **Planned** or **Assumed**: they come from a draft plan that nobody but its
   writer has read, and none of it is built.
 - `tests/run.sh` line numbers 743 to 749 are those that plan quotes; they were not re-read here.
