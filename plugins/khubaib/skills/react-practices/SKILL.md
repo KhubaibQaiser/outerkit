@@ -89,6 +89,7 @@ To clean up a codebase that already breaks the rules, follow [references/cleanup
 - Before you write a component, decide which hook holds its logic, and name the files.
 - When the guard blocks an edit or a commit, fix each reported line. Don't work around it with an arbitrary value or by adding a component to the same file.
 - If a design really needs a value the scale lacks, ask Khubaib before you add a bracket value.
+- No workarounds for a React, Next or library limit (`unstable_*` APIs, hand-written library features, `as any`, `@ts-ignore`). Use the documented pattern, cite the docs, or ask (`CLAUDE.md`, "No workarounds, ever").
 
 ## Limits
 

@@ -43,6 +43,8 @@ merged with history intact. The point is a legible history that Khubaib can defe
 
 - Dispatch a fresh reviewer agent (Sonnet by default) that did not write the code. Give it the diff and
   the relevant spec, not my conclusions, so its read isn't anchored on mine.
+- Tell it to flag any workaround (`unstable_*` or private API, hand-written library feature, `as any`,
+  `@ts-ignore`, `eslint-disable`) and any fix with no official doc cited (`CLAUDE.md`, "No workarounds, ever").
 - Fix everything real that it finds, then re-check. Push back with evidence on findings that are wrong.
 
 ## 6. Merge

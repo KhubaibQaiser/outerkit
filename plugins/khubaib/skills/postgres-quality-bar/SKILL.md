@@ -54,7 +54,8 @@ database notes for how its query builder and migration tool map onto these rules
 ## When reviewing
 
 List each finding as `file:line`, the must-have's number and the fix. Ask Khubaib when the fix is a
-decision, and say which must-haves you could not check.
+decision, and say which must-haves you could not check. Flag any workaround for a database or driver
+limit too (`CLAUDE.md`, "No workarounds, ever").
 
 ## Hand-offs
 

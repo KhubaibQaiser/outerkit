@@ -20,6 +20,8 @@ done roughly. Every state, every edge case and every affordance should look deli
     bug and security fixes that don't change the look going.
 - Read the project's design docs (DESIGN.md, PRODUCT.md, tokens file) and the framework's own docs
   for the installed version. Framework APIs change between majors.
+- No workarounds: no `unstable_*` or private API, no hand-written copy of a library feature, no cast or
+  suppression to hide an error. Find the documented pattern, cite it, or ask (`CLAUDE.md`, "No workarounds, ever").
 
 ## Fixing a UI bug
 
