@@ -69,9 +69,11 @@ Three places enforce, by his ruling V2 ("Workflow order + commit/CI decide + hoo
    when he chooses merge on the PR question in the app, the workflow records an approving review
    on that PR, which branch protection requires, and it attaches the stage record to the PR,
    listing his earlier approvals with their times. The check's own definition is read from the
-   main branch, so a PR cannot weaken the check that judges it. **Not tested:** that the workflow
-   can post that review, and under whose account. If it posts as a bot or with a token an agent
-   could use, he approves on the git host himself instead.
+   main branch, so a PR cannot weaken the check that judges it. **Tested on 2026-12-20:** T3 Code
+   workflows have no review action, and agents act with his GitHub login, so every agent PR is his
+   own and GitHub refuses his approval on it ("Can not approve your own pull request"). He ruled
+   to keep his login for agents (O-approval-identity), so this route is replaced in the rewrite
+   (O-X-1).
 3. **Hooks in each provider warn early** and block what they can see. They can be bypassed from
    the shell, so nothing rests on them alone.
 
@@ -356,8 +358,9 @@ Align -> Design -> Plan -> Tasks -> for each chunk, up to "agents at once":
 **What counts as his approval** (V2, V7). Only an answer recorded as given in the T3 Code app.
 Tested on his machine: an answer in the app is recorded as `answeredBy: "T3 Code Desktop"` with
 a session and a time; an answer typed by command is recorded as
-`answeredBy: "t3 workflow signal"`. The gate accepts only the first. **Not tested:** whether the
-app's record can be produced by another route.
+`answeredBy: "t3 workflow signal"`. The gate accepts only the first. Because agents act
+with his GitHub login and have the `t3` command (O-approval-identity), this record is not treated
+as proof that no agent answered.
 
 **How a thread is tied to its work** (the second reviewer's point that nothing did this). The
 workflow starts each role in its own git worktree on a branch it names for the work and the
@@ -465,11 +468,12 @@ by the server.
 agent past its time limit is stopped and `agent.try` returns that as data; three agents started at
 once, each in its own worktree; a workflow waited on a pull request's checks and merged it. A
 store key set by `t3 workflow store set` let a failed step go on, so a store key is never a gate
-for his approval (O-store-gate). **Not tested:** a restart during a run, posting a review, and the
-consent question per repository. In the test's workflow file both builders were set to Claude and the reviewer to
-Grok Build. Agents that T3 Code starts have the `t3` command: only `t3 workflow signal` was
-tried for imitating his answer. Whether an agent can start, cancel or withdraw a run or a
-question, or reach the app's server directly, is not tested.
+for his approval (O-store-gate). A workflow's own merge acts as his GitHub account. No consent
+question per repository appeared. He got a desktop notification for a pending question. Quitting
+and reopening T3 Code during an agent step killed the agent's running command; the run and the
+thread survived and the agent carried on in the same thread. A workflow cannot post a review: T3 Code has no review action. In the test's workflow file both builders were set to Claude and the reviewer to
+Grok Build. Agents that T3 Code starts have the `t3` command, and on 2026-12-20 an agent listed runs
+and open questions with it, so an agent can use every `t3 workflow` command.
 
 **What it costs to rely on it,** from T3 Code's documentation: workflows are a "Labs" feature
 and may change between versions; a workflow file lives in T3 Code's own folder, per machine, not
@@ -482,8 +486,9 @@ screen without directions the first time.
   its reply in that provider's shape.
 - Claude Code: outerkit's hooks, as today. Grok Build under T3 Code: the Cursor agent, hooks in
   `.cursor/hooks.json`, a `cursor` entry in the host edge. A hook was seen blocking a shell
-  command there. **Not tested:** whether a hook there can block a file write; the vendor page
-  and outerkit's own safety guard notes disagree, so it is the first check of that item.
+  command there, and on 2026-12-20 a `preToolUse` hook blocked a file write. A hook answering
+  `ask` was not honoured there (the write went through), so Grok Build gates deny with the reason
+  (O-4-2).
 - Codex and OpenCode: not used by him in T3 Code now. His stated assumption is that they follow
   the other two; the same live test is each one's first task.
 - In Codex a gate never returns "ask": it denies with the reason, unless it can prove Codex's
@@ -579,7 +584,7 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R7 | Existing repo: tech stack, log files, documents, major flows | Yes | Not built |
 | R8 | Do not assume; explain, get corrections, interview again | Yes | Not built |
 | R9 | Only then: suggestions, installing the skills, setting up the workflow | Yes: skills through `skill-add`; he installs plugins and MCP servers himself (P4) | Not built |
-| R10 | Skills that apply to every project | Yes: five process skills marked `always` (P8) | Not tested in Grok Build |
+| R10 | Skills that apply to every project | Yes: five process skills marked `always` (P8) | Grok Build loaded an always-on rule and a skill copied into its user folders (2026-12-20) |
 | R11 | Brainstorm, gather context, align | Yes | A planner step ran and returned a plan. Brainstorming and alignment were not run |
 | R12 | New dependency: 2-3 options, trade-offs, he decides | Yes: a decision note, then the agent installs exactly what he approved (P4) | Not built |
 | R13 | The plan: brief, problem, scope, requirements, acceptance criteria | Yes | Not built |
@@ -591,7 +596,7 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R19 | A reviewer from another provider, configurable | Partly: vendors are compared per model; how the levels file is written is for the modes stage | A Grok Build reviewer ran after Claude builders |
 | R20 | Review depth by mode | Yes | Not built |
 | R21 | A PR template that evolves | Partly: left open, as he said he will come back to it | Not built |
-| R22 | Wait for green CI, then tell him | Partly: the question is designed; he did not find "Needs you" without directions, and notifications are untested | A plan question reached him after 18 minutes; a PR-ready question was not run |
+| R22 | Wait for green CI, then tell him | Partly: the question is designed; he did not find "Needs you" without directions, and a desktop notification for a pending question arrived (2026-12-20) | A plan question reached him after 18 minutes; a PR-ready question was not run |
 | R23 | He signals; the agent merges or fixes | Yes | A workflow merge was tested on 2026-12-20 |
 | R24 | Several agents at once, set per mode | Yes: 3, 3, 4, 4 to start (P3) | Three at once tested on 2026-12-20 |
 | R25 | Planner and designer on a frontier model, any provider, by mode | Yes, by the table he called "fine": frontier in `critical`, lower in lighter modes | A model per step worked |
@@ -610,7 +615,7 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R38 | The builder assigns tickets to sub-agents | Yes: the workflow hands out chunks | Two chunks were handed to two agents |
 | R39 | "go find the right dependencies" | Yes: the planner researches in the Plan stage | Not built |
 | R40 | "I'll come back to it later": which model, flow and provider; the modes; the PR template | Left open, as he said | |
-| R41 | PR handling "listen to CI fixes" | Partly: a fixing step exists as a Call | Untested |
+| R41 | PR handling "listen to CI fixes" | Partly: a fixing step exists as a Call | Tested 2026-12-20: CI failed, the agent fixed on the same thread, the workflow merged only when green |
 | R42 | A plan "following the standard engineering principles" | Partly: the sections are required; nothing checks the principle | Not built |
 | R43 | "Interviews aggressively" as depth | Partly: the follow-up rule is a Call | Not built |
 | R44 | Code quality and anti-patterns, `useEffect` named, "must go through linters wherever possible" | Yes (L1, L2) | Not built |
