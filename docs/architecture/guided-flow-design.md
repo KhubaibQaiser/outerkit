@@ -1,8 +1,9 @@
 # Outerkit: product design, version 3
 
-**Status:** proposed, 2026-12-19. Written by the plan evaluation session from Khubaib's answers.
-Only he accepts it. Nothing here is built. By his ruling ("Nothing until the new design is
-reviewed") no build starts until he confirms this document.
+**Status:** accepted by Khubaib, 2026-12-19, in his words: "Confirm, and write plans for stages
+1 and 2 (Recommended)". Written by the plan evaluation session from his answers. Nothing here is
+built. Each roadmap stage gets its own implementation plan, which he approves before anything in
+it is built. Lines marked **Call** or **Open** below stay his to correct or decide.
 
 **What it must match:** `intended-direction.md`, his description in his own words. He said: "the
 plan needs to match it." Section 11 sets this design against it point by point.
