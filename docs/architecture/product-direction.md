@@ -243,6 +243,7 @@ interview ends.
 | O-call-3-2 | Whether PR code can influence the gate | "Two separate jobs (Recommended)" | The gate job only reads data; PR code runs only in a separate read-only job with no secrets |
 | O-call-3-3 | The paths a build may not change | "Add more protected paths" | Beyond `.outerkit/`, the gate, CI workflows and other chunks' files, more paths are protected; which ones is asked next |
 | O-call-3-4 | The stage record's field names | "Accept the drafted names (Recommended)" | As drafted, reviewed in the milestone's PR |
+| O-call-3-3b | Which more paths a build may not change | "Dependency manifests and lock files (Recommended), Environment and secrets files, Lint and test configuration" | Also protected: dependency manifests and lock files, environment and secrets files, and the project's lint and test configuration |
 
 ### The roles table (W3), as he corrected it
 
