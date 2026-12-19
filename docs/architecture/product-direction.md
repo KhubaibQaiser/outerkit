@@ -235,6 +235,9 @@ interview ends.
 | O-9-4/5/6 | Lessons and the role-started log line | "Script triggers, model words, you approve; hook + briefs; workflow step logs (Recommended)" | A script decides when a lesson is due, a model words one sentence, he approves it. A hook adds `lessons.md` at session start where the provider allows, and workflow briefs include it. A workflow step writes "role started, level, vendor" to the log before each agent step |
 | O-9-2 | How the dashboard asks for his approval in the app | "The dashboard starts a small approval workflow (Recommended)" | A change that needs his approval starts a short workflow that asks him in "Needs you"; on his answer it applies the change and logs it |
 | O-calls | How the drafters' 69 Calls are closed | "Ask every one of the 69" | Each Call in both milestone drafts is put to him as its own question, in batches of four with a brief. He chose this over the recommendation (only behaviour and rule Calls) |
+| O-call-6b-2 | React rule 8 (form building blocks) | "Keep as skill advice (Recommended)" | Stays advice in the skill; no lint rule |
+| O-call-6b-3 | Reply and question checks, and the skill router | "Keep them as hooks (Recommended)" | They stay hooks, since no linter or CI can see what an agent says |
+| O-call-6b-4 | Where the lint plugin's tests run in CI | "Separate workflow file (Recommended)" | Their own workflow file, `lint-plugin.yml`; `ci.yml` is unchanged |
 
 ### The roles table (W3), as he corrected it
 
