@@ -206,6 +206,10 @@ interview ends.
 | O-5-3 | Where `critical`'s design doc lives | "design.md in the plan folder (Recommended)" | `design.md` in the work's plan folder, written by the planner before `plan.md` |
 | O-5-4 | How a hook knows a thread belongs to a workflow run | His own answer: "Test and validate first the right options" | Not decided. The first task of stage 5 tests each way (a marker the workflow passes, the work's `mode` file); the results come back to him |
 | O-5-5 | When `poc` is reviewed | "Each slice PR gets one round" | Each slice PR in `poc` gets one review round. This replaces the delivery mode's `poc` value "once, at the end". He chose this over the recommendation |
+| O-5-6 | UI evidence images before a publisher exists | "PR says \"not produced\"; publisher as its own milestone (Recommended)" | Briefs name the setting; no images are published; the PR says "UI evidence: not produced". The evidence publisher is its own later milestone |
+| O-5-7 | What the session's first line lists as off before layers | "Roles set to none, and same-vendor reviews (Recommended)" | It lists roles set to none and reviews that ran same-vendor |
+| O-5-8 | How batched questions are asked in a workflow | "Consecutive questions, each with a short brief (Recommended)" | At slice end, one question after another, each its own entry with a short brief |
+| O-5-9 | Workflows by task type | "After you've used the flow on real work (Recommended)" | Nothing built now; decided after real use |
 
 ### The roles table (W3), as he corrected it
 
