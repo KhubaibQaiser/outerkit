@@ -107,7 +107,7 @@ entries are things a switch could touch. So each is named with where it is enfor
 | The secrets rules | A hook, with a fixed id |
 | The quality guards on edit and on commit | A hook after the edit (it reports, it cannot prevent), and the commit hook and CI (they block) |
 | Existing tests pass and CI is green before merge | The repository's branch protection, and the workflow's wait for checks |
-| Merge needs his word | The workflow's question, answered in the app (V7) |
+| Merge needs his word, in every mode except `yolo` (his ruling of 2026-12-19: "Agents merge into main in yolo") | The workflow's question, answered in the app (V7); in `yolo` the workflow merges once all checks and reviews pass |
 | No claim without a check | Text only. No script can check it |
 | Review findings are shared with him | Text, and the review step's typed result reaching his question |
 | Security findings go to him privately | Text only |

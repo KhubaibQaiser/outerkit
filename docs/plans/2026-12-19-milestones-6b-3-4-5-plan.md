@@ -1739,7 +1739,7 @@ what a linter cannot check", so the four checks move. Not ruled: when.
 - **Recommendation: A**, because it follows L1 as ruled and leaves one source. Removing a hook entry
   changes expected values in `tests/run.sh`; the PR asks for his approval of each.
 
-**Open 6b-4, research first (his answer 2026-12-19).** **The backend and Postgres checks** (acceptance criterion 5: "decided and done").
+**Open 6b-4, ruled 2026-12-19 after research:** established tools before commit and in CI, a database-backed row-security test in CI, and outerkit's row-security rule kept (O-6b-4 in `product-direction.md`). **The backend and Postgres checks** (acceptance criterion 5: "decided and done").
 - For the two backend checks (`sql-built-from-strings`, `swallowed-error`): A. move to ESLint rules of the
   plugin (own, or ESLint's `no-empty` plus an own rule for "returns a default"); B. stay hook scripts.
 - For the seven Postgres checks: A. move to a SQL migration linter (a new dependency and a binary,
