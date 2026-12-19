@@ -238,6 +238,7 @@ interview ends.
 | O-call-6b-2 | React rule 8 (form building blocks) | "Keep as skill advice (Recommended)" | Stays advice in the skill; no lint rule |
 | O-call-6b-3 | Reply and question checks, and the skill router | "Keep them as hooks (Recommended)" | They stay hooks, since no linter or CI can see what an agent says |
 | O-call-6b-4 | Where the lint plugin's tests run in CI | "Separate workflow file (Recommended)" | Their own workflow file, `lint-plugin.yml`; `ci.yml` is unchanged |
+| O-call-6b-1 | The lint plugin's scope, after he asked whether it makes outerkit language-dependent, whether a hook or a linter enforces better and costs fewer tokens, and whether an own plugin is needed | "Research first: map each rule to existing ones (Recommended)" | Outerkit's core stays language-neutral; a stack without rules of his gets its standard linter at setup. A research pass maps each React rule to a maintained ESLint rule or plugin; he then decides rule by rule what is configured and what is written; outerkit's own plugin holds only the gaps. The plugin's name and folder wait for that |
 
 ### The roles table (W3), as he corrected it
 
