@@ -213,6 +213,10 @@ interview ends.
 | O-6-1 | How a project adopts a changed baseline | "Pin the version; announce a change; adopt by command (Recommended)" | The project records the baseline version it was set up against; the session's first line says when the installed baseline differs; he adopts it with a command after reading the diff |
 | O-6-6 | Which files the guard stops agents writing | "The whole .outerkit/ and personal folders (Recommended)" | The whole `.outerkit/` folder and the whole personal folder |
 | O-6-3/4 | Which copy of project settings is read, after he asked "Why read from main?" and was given P6's reason | "Drop P6; read everything from disk" | P6 is replaced: every project setting, skill list, profile, `rules/` and `lessons.md` is read from the files on disk. Protection rests on the guard over the whole `.outerkit/` folder (O-6-6) and on the commit hook and CI. Stated to him before he chose: an agent's shell edit the guard does not see takes effect at once |
+| O-6-2 | Where the `always` mark is kept | "A key in the existing skill inventory (Recommended)" | An optional `always: true` on the skill's entry in `skill-inventory.json` |
+| O-6-5 | How a nearer layer's rule beats a farther one | "Same file name replaces the farther file (Recommended)" | A rule file in a nearer layer replaces the file of the same name in a farther layer |
+| O-6-7 | How layers reach each provider | His own answer: "run a test first for the competing options and then decide." | Not decided. A live test of each option (links made by `setup`, a manifest folder per provider, the personal folder packaged as a plugin), in Claude Code and Grok Build under T3 Code, comes first; the results go to him |
+| O-6-8 | Where his personal parts live after the move | "Your own private repo, as the personal folder (Recommended)" | `~/.config/outerkit/personal/` is a private git repository of his; his personal parts are removed from outerkit's public repository once it works |
 
 ### The roles table (W3), as he corrected it
 
