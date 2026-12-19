@@ -297,6 +297,10 @@ interview ends.
 | O-call-C8-3 | The dependency decision note | "That format and path (Recommended)" | `docs/plans/<work>/decisions/NN-<package>.md`, two or three options with trade-offs, ending `Chosen: name@version` |
 | O-call-C8-4 | When a dependency note is needed | "Added or changed packages (Recommended)" | Only for an added package or a changed version |
 | O-call-C8-5 | A dependency file the check cannot read | "Fail visibly until that kind is supported (Recommended)" | The check fails and says so; a project in that language adds support for its file first |
+| O-call-C8-6 | Installs the guard allows | "As you ruled (Recommended)" | Only the approved package at exactly the approved version |
+| O-call-C8-7 | Counting allowances | "Log only, no count file (Recommended)" | Each allowance is logged; no per-kind count file |
+| O-call-C8-8 | The re-runnable check format | "As you ruled (Recommended)" | The `check:` line from milestone 3; no second format |
+| O-call-C8-9 | The "Copy answers" text | "Simple line format (Recommended)" | A header line, then one line per answer; a wrong question set is rejected |
 
 ### The roles table (W3), as he corrected it
 
