@@ -311,6 +311,10 @@ interview ends.
 | O-call-C9-7 | Personal and project lessons together | "Both apply (Recommended)" | Both apply, personal first, each labelled by layer |
 | O-call-C9-8 | How a project lesson is written | "Write directly on approval (Recommended)" | Written directly after his approval in the app; guard and CI protect the file |
 | O-call-C9-9 | The eval model | "Use the low model (Recommended)" | Each provider's `low` level |
+| O-call-6b-5 | Names of the custom lint rules | "Use those five names (Recommended)" | `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the small-component allowance), `outerkit/effect-reason-comment`, `outerkit/effect-needs-outside-system`, `outerkit/no-barrel-index` (holds the exceptions) |
+| O-call-6b-6 | What a component file is | "The guard's definition (Recommended)" | The existing guard's definition, so the lint rules and the hook agree |
+| O-call-6b-7 | The "must call twMerge or cn" gap | "Add a sixth custom rule (Recommended)" | A sixth custom rule `outerkit/use-tw-merge`: classes joined only through `twMerge` or `cn`, others listed per project. Widens O-lint-shape to six custom rules |
+| O-call-6b-8 | Detecting an effect with no outside system | "Accept the syntax test (Recommended)" | Bad shapes from the existing plugin's strict config; the custom rule flags an effect that only calls setters, local functions and pure built-ins, by syntax |
 
 ### The roles table (W3), as he corrected it
 
