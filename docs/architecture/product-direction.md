@@ -293,6 +293,10 @@ interview ends.
 | O-call-C7-7 | What setup writes to the config | "Roles table, no mode (Recommended)" | The starting roles table, for his confirmation; no mode |
 | O-call-C7-8 | Declined proposals | "Remember them in the lock (Recommended)" | A `declined` list in `.outerkit/outerkit.lock`; not offered again unasked |
 | O-call-C8-1 | The `poc` mock level | "Rough by default (Recommended)" | Rough by default; detailed on request |
+| O-call-C8-2 | Screen states in detailed mocks | "Use data-state markers (Recommended)" | Loading, empty and error states carry `data-state` attributes a script checks |
+| O-call-C8-3 | The dependency decision note | "That format and path (Recommended)" | `docs/plans/<work>/decisions/NN-<package>.md`, two or three options with trade-offs, ending `Chosen: name@version` |
+| O-call-C8-4 | When a dependency note is needed | "Added or changed packages (Recommended)" | Only for an added package or a changed version |
+| O-call-C8-5 | A dependency file the check cannot read | "Fail visibly until that kind is supported (Recommended)" | The check fails and says so; a project in that language adds support for its file first |
 
 ### The roles table (W3), as he corrected it
 
