@@ -245,6 +245,10 @@ interview ends.
 | O-call-3-3 | The paths a build may not change | "Add more protected paths" | Beyond `.outerkit/`, the gate, CI workflows and other chunks' files, more paths are protected; which ones is asked next |
 | O-call-3-4 | The stage record's field names | "Accept the drafted names (Recommended)" | As drafted, reviewed in the milestone's PR |
 | O-call-3-3b | Which more paths a build may not change | "Dependency manifests and lock files (Recommended), Environment and secrets files, Lint and test configuration" | Also protected: dependency manifests and lock files, environment and secrets files, and the project's lint and test configuration |
+| O-call-3-5 | The gate re-runs when a review is submitted | "As you ruled (Recommended)" | The gate re-runs on each submitted review, so his GitHub approval clears the check |
+| O-call-4-1 | Where Grok Build input samples live | "Keep that folder (Recommended)" | `plugins/khubaib/lib/fixtures/cursor/` |
+| O-call-4-2 | The Grok Build hooks file | "One file with markers (Recommended)" | One committed hooks file in Grok Build's format, reusing the Claude Code scripts, each entry marked so `setup` adds and removes only its own |
+| O-call-4-3 | What blocks when a Grok Build hook breaks | "Commit gates block; edit and reply hooks warn (Recommended)" | A fault in a commit gate blocks; a fault in an edit check or a reply hook warns; CI repeats every check |
 
 ### The roles table (W3), as he corrected it
 
