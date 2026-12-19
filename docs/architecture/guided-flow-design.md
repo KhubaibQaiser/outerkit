@@ -249,9 +249,8 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
   different provider than the one that did the work. T3 Code's `--provider` takes an instance id
   (`claudeAgent`, `cursor`), which is not a vendor, and one instance can run models of several
   vendors. So the levels file records the vendor of each model, and "another provider" compares
-  vendors (Anthropic, OpenAI, Google and so on), not provider instances (O-call-5-8). **Call**, for his
-  confirmation: the code reviewer in every mode is from another vendor than the builder. This
-  follows delivery mode rulings 13 and 15 over the W3 table, which names no vendor.
+  vendors (Anthropic, OpenAI, Google and so on), not provider instances (O-call-5-8). The code reviewer in every mode,
+  `poc` included, is from another vendor than the builder (O-G1; delivery mode rulings 13 and 15).
 - **The level for a retry** is the next level above the builder's, on the same provider. At
   `frontier` there is none (O-call-5-4).
 
@@ -540,8 +539,8 @@ Outerkit starts a one-question workflow for that PR, and his answer in the app i
 **Tracking** (O-3-6, O-track, O-F1). Each feature has its own file, `docs/plans/status/<work>.md`,
 with its state (planned, in progress, shipped, blocked with the reason) and its PRs. Each chunk
 PR updates only its own row, and the file is written on merge, so parallel chunk PRs do not
-collide. `docs/plans/STATUS.md` lists every feature and is generated from those files by CI or
-the dashboard. Only the workflow writes the status files. The workflow puts the status into each
+collide. `docs/plans/STATUS.md` lists every feature and is generated from those files on read by a command the workflow and
+the dashboard run, and is never committed (O-G2). Only the workflow writes the status files. The workflow puts the status into each
 role's brief, so no agent has to remember to read it. It is built in stage 2, and stage 3's gate
 lists the status files as paths only the workflow writes (O-R10, O-F1).
 

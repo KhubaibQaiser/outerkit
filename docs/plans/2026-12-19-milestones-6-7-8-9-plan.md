@@ -256,12 +256,12 @@ nothing.
   network and no git call. `outerkit` is the `version` field of `plugin.json`. The lock (task 6.14),
   `setup show` (task 6.9) and the session's note (task 6.6) read it, and nothing else reads a
   version. It throws, naming the file, when the file or the field is missing or is not a version
-  string of the form `major.minor.patch`. Whether the baseline has a number of its own is not ruled:
-  until he rules it, `baseline` returns the same string as `outerkit`.
+  string of the form `major.minor.patch`. The baseline version is outerkit's version (O-G5), so
+  `baseline` returns the same string as `outerkit`.
 - The first number is proposed by the builder in the PR and chosen by him (O-R20).
 
 **Steps:**
-- [ ] **Step 1: failing tests.** `versions()` on the repository returns two version strings. On a
+- [ ] **Step 1: failing tests.** `versions()` on the repository returns two equal version strings (O-G5). On a
       fixture folder with no `plugin.json`, with no `version` and with `version: "latest"` it throws
       and the message names the file. A test fails if the module imports `node:child_process` or a
       network module. Two calls return equal values.
@@ -2202,10 +2202,8 @@ what it changed.
 Every point the rewrite left under "Not ruled yet" now has a ruling (O-R1 to O-R22), cited where it
 applies. What is left:
 
-- Whether the baseline has a version number of its own, or `versions()` returns one string for both
-  (task 6.0). Until he rules, `baseline` equals `outerkit`.
-- The marker file's field that names the main checkout (O-F7) is stage 2's to define; task 6.4 reads
-  it and does not name it.
+- Nothing. The baseline version is outerkit's version (O-G5). The marker file and its fields,
+  including the main checkout's path, are defined by stage 2 (O-G3); task 6.4 reads them.
 
 ---
 

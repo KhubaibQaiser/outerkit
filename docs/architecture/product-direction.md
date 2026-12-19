@@ -355,6 +355,15 @@ interview ends.
 | O-F6 | Personal guardrails and the React gate | "React gate stays in the plugin until 7.15 removes it (Recommended)" | No personal hook scripts for now; personal guardrails live as lint rules in his shared config. The React gate stays in the plugin until task 7.15 removes it |
 | O-F7 | Which copy of project settings hooks and the workflow read when builders run in worktrees | "The main checkout's .outerkit/, found via the marker (Recommended)" | Hooks and the workflow read the main checkout's `.outerkit/`, found through the marker file, committed or not; CI still reads the PR's files. Narrows O-6-3/4 |
 | O-F8 | What the versioning task before milestone 6 holds | "Version number only; release stays separate (Recommended)" | Task 6.0 adds the version number and `versions()`; the release workflow stays the separate Release item that needs his approval |
+| O-G1 | The `poc` code reviewer | "Yes, another vendor in every mode (Recommended)" | The code reviewer is from another vendor in every mode, `poc` included (delivery-mode rulings 13 and 15) |
+| O-G2 | What builds `STATUS.md` from the per-feature status files | "A command run by the workflow and the dashboard, never committed (Recommended)" | A command generates it on read for the workflow (into briefs) and the dashboard; it is never committed |
+| O-G3 | The marker file | "Accept as drafted (Recommended)" | `.outerkit-work.json` at the worktree root, kept out of git through `info/exclude`, holding the plan folder, the role and the main checkout's path; guarded from agent edits |
+| O-G4 | The ask-rule hook's events (task 2.8) | "Accept as drafted (Recommended)" | `UserPromptSubmit` and `SubagentStart` |
+| O-G5 | The baseline version a project pins | "Same as outerkit's version (Recommended)" | The baseline version is outerkit's version from task 6.0 |
+| O-G6 | How lane A takes other lanes' hook scripts (O-F4) | "One small wiring PR per hand-off (Recommended)" | One small wiring PR per hand-off |
+| O-G7 | Whether adding a value to `log.mjs` is lane A's wiring | "No, any lane may add a log value (Recommended)" | Any lane may add a log value; `hooks.json` and `guard.mjs` stay lane A's |
+| O-G8 | Which projects `setup install` covers for Grok Build hooks in milestone 4 | "The project you run it in, one at a time (Recommended)" | The current project, one at a time; milestone 7 folds it into the full setup |
+| O-G9 | The database CI checks | "Separate template setup proposes (Recommended)" | A separate CI template that setup proposes to projects with a database (O-R17); not part of the reusable gate |
 
 ### The roles table (W3), as he corrected it
 

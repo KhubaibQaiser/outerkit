@@ -118,12 +118,11 @@ to it, so he re-cut the shared files (O-F4): lane A alone owns `plugins/khubaib/
 `agent-guard/guard.mjs` and the wiring in `plugins/khubaib/lib/`. Another lane builds its script in
 its own folder and hands it to lane A to wire in. This keeps F6.
 
-**Call 6b-0.** "The wiring in `plugins/khubaib/lib/`" is read here as the edit points that several
+**Lane A's shared files (O-F4, O-G6, O-G7).** "The wiring in `plugins/khubaib/lib/`" is read here as the edit points that several
 lanes share: `hooks.json`, `guard.mjs` and the host edge (`host.mjs` and its fixtures). A new script
 that one task creates in that folder (for example `lint-commit-hook.mjs`) is the task's own file,
-and no other lane edits it. The adds to `plugins/khubaib/lib/log.mjs` are left as stage 1's plan has
-them (each stage adds its own decision values). This is the writer's reading of O-F4 and his to
-correct.
+and no other lane edits it. Any lane may add a value to `plugins/khubaib/lib/log.mjs` (O-G7). Lane A takes each hand-off in
+one small wiring PR (O-G6).
 
 A task that needs a hook entry or a guard rule ends with a **Hand-off to lane A** line: the script
 and its tests are the task's, and the entry (event, matcher, `if`, `onFailure`, timeout) or the
@@ -723,7 +722,8 @@ reusable workflow (`workflow_call`) that a project calls at a pinned commit, as 
 `lint-plugin/test/`. **Whom they serve:** a project's own repository. Outerkit has no database, so
 this task's tests run on fixtures and its live check (task 6b.16) runs in a throwaway repository
 with a migrated throwaway database. A project gets the checks through setup, which proposes them
-(O-R17). **Call 6b-15:** the reusable workflow is the writer's reading, his to correct. Any
+(O-R17). The checks are a separate CI template that setup proposes to projects with a database,
+not part of the reusable gate (O-G9). Any
 `hooks.json` edit this task needs is a hand-off to lane A (overlap 1).
 
 **Database and backend (O-6b-4, second row).** Before commit, run by a pre-commit hook runner, and
@@ -1392,8 +1392,7 @@ Base: 4.3. Lane A's file `setup`.
 - `setup install` merges the entries of `cursor-hooks.json` into a hooks file in the project it is
   run for, one project per run, not the user-level file (O-call-4-4: he chose this over the
   recommendation). The file is a change to that project's repository, so it goes through a PR he
-  merges (O-R18). Which projects `setup` knows before stage 7 is not ruled (see "Open after the
-  rewrite"). It backs the file up
+  merges (O-R18). Before stage 7 it covers the project it is run in, one at a time (O-G8). It backs the file up
   first and keeps everything the project has there; `setup uninstall` removes only entries that carry
   the marker and, if nothing else is left, leaves the file as it found it. Idempotent: install twice
   gives one set. The user-level `~/.cursor/hooks.json` is not touched by install.
@@ -2266,18 +2265,14 @@ Actions, a live test PR that edits the caller must fail: tasks 3.4, 3.9, 3.10), 
 
 # Open after the rewrite
 
-Rulings O-R1 to O-R22 and O-F1 to O-F8 settled the other points. One is deferred by his own ruling
-and three have no covering ruling:
+Rulings O-R1 to O-R22, O-F1 to O-F8 and O-G1 to O-G9 settled the other points. One is deferred
+by his own ruling:
 
 1. **Task 3.7, the skipped-stage allowance.** O-3-6 defers it. The question comes later.
-2. **Uncovered: who builds the wiring PRs.** O-F4 sends hook entries and guard rules to lane A.
-   No plan names the lane A task for each hand-off (tasks 5.3, 5.4a, 5.8, 6b.7, 6b.12, 6b.13). Also
-   not covered: whether the decision values that lane B adds to `log.mjs` count as "wiring" (Call
-   6b-0 reads them as not).
-3. **Uncovered: which projects `setup install` knows before stage 7** (task 4.4). It installs into
-   the project it is run for until the project list exists.
-4. **Uncovered: whether the database checks' CI job (task 6b.15) joins the gate's reusable
-   workflow** or is called on its own (Call 6b-15 reads it as called on its own).
+
+Ruled since: lane A takes each hand-off in one small wiring PR (O-G6); any lane may add a log value
+(O-G7); `setup install` covers the project it is run in, one at a time, until milestone 7 (O-G8);
+the database checks are a separate CI template setup proposes (O-G9).
 
 # What this plan does not decide
 
