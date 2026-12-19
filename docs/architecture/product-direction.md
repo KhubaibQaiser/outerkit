@@ -269,6 +269,10 @@ interview ends.
 | O-call-5-8 | What "another provider" compares | "Compare vendors (Recommended)" | Vendors (Anthropic, OpenAI, Google and so on), not provider instances |
 | O-call-5-9 | The first run's reviewer settings | "Ask once on first run (Recommended)" | The first run in a repository asks him once to approve the reviewer rows |
 | O-call-5-10 | What `/khubaib:mode` prints | "Levels and model names" | Each role's level and the model it maps to, read from the levels file. He chose this over the recommendation |
+| O-call-5-11 | What "the session's first line" means | "The per-prompt line (Recommended)" | The short line a hook adds to every prompt |
+| O-call-C6-0 | Where new code for milestones 6 to 9 goes | "Flat files in lib (Recommended)" | Flat files in `plugins/khubaib/lib/`; a task that needs its own folder says so and edits CI |
+| O-call-C6-1 | The switch file shape | "That shape (Recommended)" | `{"version": 1, "switches": {"<id>": "on" or "off"}}` |
+| O-call-C6-2 | The guardrail id list | "Follow your ruling (Recommended)" | Corrected to O-6-9: the six quality guards held, no "stricter" id |
 
 ### The roles table (W3), as he corrected it
 
