@@ -3,7 +3,8 @@
 **Status:** proposed, 2026-12-19, for Khubaib's review before he approves the plan for stages 1
 and 2. Built from the accepted design (`docs/architecture/guided-flow-design.md`, section 10) and
 his rulings in `docs/architecture/product-direction.md`, including those of 2026-12-19 and
-2026-12-20, brought in line in one docs change (O-X-1). Nothing here is built.
+2026-12-20, brought in line in one docs change (O-X-1), with his rulings O-R1 to O-R20 applied
+to every point that was open. Nothing here is built.
 
 **How to read it.** Each milestone says what he can do when it is done, and the acceptance
 criteria that decide it is done. Each criterion is something a person or a script can check.
@@ -13,8 +14,8 @@ as (O-call-C6-10), names the ruling behind a line.
 
 **Always true, in every milestone.** One task per pull request. Each PR is reviewed by another
 provider where one is available, else marked "not cross-reviewed". He merges; nothing merges
-without his word, in every mode except `yolo`, where agents merge once all checks and reviews
-pass (O-yolo-merge). Both test suites pass at every merge, with no existing expected value
+without his word, in every mode except `yolo`, where each slice PR merges once CI is green and
+the one review runs at the end of the run (O-yolo-merge, O-R2). Both test suites pass at every merge, with no existing expected value
 changed unless he approved the change. No secrets, personal data or local paths in the repository.
 
 ---
@@ -124,6 +125,11 @@ in one file by hand.
       and the workflow asks through its own `ask` step (O-workflow-ask).
 - [ ] A repository is asked once before code goes to another vendor; on no, the review falls back
       to the builder's vendor and the PR says "not cross-reviewed".
+- [ ] The workflow writes the plan folder's path into a git-ignored marker file at the worktree
+      root; a hook that finds no marker treats the thread as not part of a workflow (O-R11).
+- [ ] The hook that replaces the ask rule in workflow threads is built here, with the first
+      workflow (O-R9, O-workflow-ask).
+- [ ] The workflow writes `docs/plans/STATUS.md` at each stage change (O-R10, O-track).
 - [ ] The helper tests run and pass in CI.
 - [ ] He says the flow is usable, and what he wants changed before stage 3.
 
@@ -153,9 +159,12 @@ recorded answer in the app, and the required CI checks decide (O-approval-identi
       commit (O-3-8).
 - [ ] The local commit script binds his own commits too, and a fault in the gate blocks every
       commit with no override; CI with branch protection is the check nobody can skip (O-3-7).
-- [ ] A PR made outside a workflow passes only with an allowance, logged with its kind. Since
-      O-approval-identity, his GitHub approval cannot be required for it (O-3-5); the form of the
-      allowance is not yet ruled.
+- [ ] A PR made outside a workflow passes only with an allowance, logged with its kind. Outerkit
+      starts a one-question workflow for that PR, and his answer in the app is the allowance; it
+      replaces the GitHub-approval allowance of O-3-5 (O-R1).
+- [ ] A `yolo` stage record carries no merge approval; the gate reads the mode (O-R3). Plan-folder
+      `mode` files and `docs/plans/STATUS.md` are paths only the workflow writes, and CI flags a
+      change to a `mode` file the workflow did not make (O-R7, O-R10).
 
 ## 4. Grok Build guardrails
 
@@ -200,9 +209,11 @@ each of the seven roles, per mode, per project.
       JSON file with the mode and an optional deadline end time, which only the workflow writes
       (O-call-5-7). On both providers a hook knows a thread belongs to a workflow run by reading
       that file (O-5-4-result); in such a thread the ask rule is replaced and open questions go
-      in the returned result (O-workflow-ask).
+      in the returned result (O-workflow-ask). The workflow's marker file, not the `mode` file,
+      is how a hook finds the plan folder (O-R11).
 - [ ] A change that weakens a reviewer takes effect only after his approval in the app. The first
-      run in a repository asks him once to approve the reviewer rows (O-call-5-9). A project with
+      run in a repository asks him once to approve the reviewer rows (O-call-5-9); the store
+      holds the value only and his app answer is the approval (O-R4). A project with
       no config file stops the run, naming the file and how to create it (O-call-5-5). A retry
       runs on the next level above the builder's, same provider, and none at `frontier`
       (O-call-5-4).
@@ -215,16 +226,18 @@ each of the seven roles, per mode, per project.
       and it waits for his approval. `poc` is rough by default and detailed on request;
       detailed mocks carry `data-state` markers for loading, empty and error states that a
       script checks (O-call-C8-1, O-call-C8-2). `critical` writes `design.md` in the plan folder
-      before `plan.md` (O-5-3).
+      before `plan.md` (O-5-3). Mocks stay in `.outerkit/design/`; the `.outerkit/` guard has one
+      exception, the designer role, which may write there, and this milestone creates the folder
+      if setup has not (O-R8).
 - [ ] `yolo` asks for a deadline with four choices: none, 24h, 48h, or a typed end time
       (O-call-5-6). Its settings are the ones he ruled: questions batched at slice end, no new
       tests, main state of each screen with one end pass for UI evidence, local checks on touched
       packages, one review at the end of the run, docs and findings once at the end, high
       subagent effort, short question briefs (O-yolo-decisions, O-yolo-tests, O-yolo-ui,
       O-yolo-local, O-yolo-review, O-yolo-docs, O-yolo-findings, O-yolo-effort, O-yolo-brief).
-      Existing tests still pass before merge. Agents merge each PR once all checks and reviews
-      pass; the held rule reads "merge needs his word, in every mode except `yolo`"
-      (O-yolo-merge). In `critical`, `standard` and `poc` he reviews and merges each PR himself.
+      Existing tests still pass before merge. Each slice PR merges when CI is green; the one
+      review runs at the end of the run and its fixes go in a last PR (O-R2). The held rule
+      reads "merge needs his word, in every mode except `yolo`" (O-yolo-merge). In `critical`, `standard` and `poc` he reviews and merges each PR himself.
 - [ ] Each slice PR in `poc` gets one review round (O-5-5). Until a publisher exists, the PR says
       "UI evidence: not produced" (O-5-6). Questions batched at slice end are asked one after
       another, each with a short brief (O-5-8).
@@ -250,7 +263,8 @@ which nothing can switch off.
       personal files change on disk (O-call-C6-6).
 - [ ] A switch in `guardrails.json` or `skills.json`, shaped `{"version": 1, "switches":
       {"<id>": "on" or "off"}}`, turns a guardrail or skill on or off; one naming a held rule is
-      refused and reported (O-call-C6-1). The six quality guards are held; the "stricter" rule
+      refused and reported (O-call-C6-1). An unknown switch id is treated like an invalid file:
+      the file is ignored and the error shown (O-R13). The six quality guards are held; the "stricter" rule
       is not a guardrail id (O-6-9, O-call-C6-2). `always` is an optional `always: true` on a
       skill's entry in `skill-inventory.json` (O-6-2).
 - [ ] Every project setting, skill list, profile, `rules/` and `lessons.md` is read from the
@@ -261,8 +275,10 @@ which nothing can switch off.
       after reading the diff (O-6-1). A change to his own control files is shown next session
       like any other (O-call-C6-8).
 - [ ] The guard refuses agent writes it can see to the whole `.outerkit/` folder, the whole
-      personal folder, the stage record and the mode file (O-6-6). The refusal names the file
-      and says the change is his (O-call-C6-9).
+      personal folder, the stage record and the mode file (O-6-6); the plan-folder `mode` files
+      join the protected list, and only the workflow step writes them (O-R7). The one exception
+      is the designer role, which may write under `.outerkit/design/` (O-R8). The refusal names
+      the file and says the change is his (O-call-C6-9).
 - [ ] Each project commits `.outerkit/outerkit.lock`, written only by setup and update, and
       agents cannot write it. It records the outerkit and baseline versions and every skill,
       plugin and MCP server with source and version, plus a `declined` list. CI checks switch
@@ -272,7 +288,11 @@ which nothing can switch off.
       skills and rules are copied into Grok Build's user skills and rules folders. `outerkit
       update` rewrites the copies, and `setup` check flags a copy that has drifted
       (O-6-7-result). Links are made only after his yes at a terminal prompt, and refused from a
-      script or agent (O-call-C6-12).
+      script or agent (O-call-C6-12). A project's `rules/` reach providers the same way as
+      layers: links for Claude Code, copies for Grok Build (O-R16).
+- [ ] A skill moved to the personal layer takes a plain name, with references updated in the same
+      PR (O-R16). Where two `.outerkit/` folders exist in a monorepo, the nearest wins for the
+      whole folder (O-R15).
 - [ ] `setup show` prints what is in force and where each line came from.
 - [ ] His current personal parts have moved to `~/.config/outerkit/personal/`, a private git
       repository of his, and are removed from outerkit's public repository once it works;
@@ -305,10 +325,13 @@ gets its standard linter at setup (O-call-6b-1).
       script checks file placement over the whole repository (O-call-6b-10, O-6b-5).
 - [ ] The linter reports every violation, old and new; there is no baseline and no suppression
       list (O-6b-10).
-- [ ] An agent may never disable a lint rule, and a disable it adds is blocked. His own disables
-      need non-empty text after `--` (O-6b-1, O-call-6b-9).
+- [ ] An agent may never disable a lint rule: the Claude Code and Grok Build edit hooks deny any
+      agent edit that adds a disable comment, and CI checks that every disable carries a reason,
+      his own included, as non-empty text after `--` (O-6b-1, O-call-6b-9, O-R5).
 - [ ] The four React hook checks keep running until setup has installed the linter in every
-      project he uses, and both give the same verdicts (O-6b-3). The reply and question checks
+      project he uses, and both give the same verdicts (O-6b-3). A task after milestone 7 removes
+      them: once he confirms every project has the linter, one PR removes the hook checks
+      (O-R12). The reply and question checks
       stay hooks, and React rule 8 stays skill advice (O-call-6b-3, O-call-6b-2).
 - [ ] Each rule has tests with passing and failing examples, run in their own workflow file
       `lint-plugin.yml`; `ci.yml` is unchanged (O-call-6b-4).
@@ -318,6 +341,9 @@ gets its standard linter at setup (O-call-6b-1).
       Supabase's advisors. Outerkit's "new table without row security" rule stays at commit
       time. He picks each package and version; the swallowed-error rules are written and tested
       (O-6b-4, the second row).
+- [ ] The names and small numbers of this milestone (the shared ESLint config package and the
+      placement script) are proposed by the builder in the PR, and he adjusts them in review
+      (O-R20).
 
 ## 7. Project setup
 
@@ -353,7 +379,15 @@ profile and proposes the skills, guardrails, linter and workflow settings for th
       above the repository root's (O-7-2).
 - [ ] `outerkit init` creates a fixed layout: `.outerkit/design/` for tokens and mocks, the plan
       folder, and evidence screenshots under the work's plan folder (O-8-1/4/5).
-- [ ] `setup` installs the workflow into T3 Code's workflows folder with his yes.
+- [ ] `setup` installs the workflow into T3 Code's workflows folder with his yes, as a link to
+      outerkit's shipped copy (O-R14).
+- [ ] To a project with a database, setup proposes the database checks of O-6b-4 as proposals he
+      accepts or declines; declined ones go in the lock's `declined` list (O-R17).
+- [ ] `setup profile review` compares with the last committed profile, and the files setup writes
+      go through a PR he merges (O-R18).
+- [ ] The builder proposes in the PR, and he adjusts in review: the evidence screenshots folder
+      name, the design tokens file, where `outerkit update` lives and what it prints, the lesson
+      trigger numbers and the profile-refusal log line (O-R20).
 
 ## 8. Widen
 
@@ -368,8 +402,9 @@ milestone 5 (O-5-2). Learned shortcuts are not built (O-8-3).
       file the check cannot read fails visibly until that kind is supported (O-call-C8-3,
       O-call-C8-4, O-call-C8-5, P4).
 - [ ] Once he approves in the app, an agent may install exactly that package at exactly that
-      version. The guard reads the workflow's record of his answer; if a test shows a hook
-      cannot, this returns to him (O-8-2, O-call-C8-6).
+      version. The dependency-file protection lifts only for the package and version in the
+      approved note's `Chosen:` line (O-R6). The guard reads the workflow's record of his answer;
+      if a test shows a hook cannot, this returns to him (O-8-2, O-call-C8-6).
 - [ ] No learned bypass rule is built, locally or in CI; any change to a rule is made through
       `outerkit update` (O-8-3). His allowance for one piece of work stays; each allowance is
       logged and no count file is kept (O-call-C8-7).
@@ -399,8 +434,9 @@ that prove the rules are enforced; lessons that stop a mistake happening twice.
       (O-9-1/3).
 - [ ] It saves roles-table changes at once. Switching a guardrail off or weakening a reviewer
       starts a short approval workflow that asks him in "Needs you" and, on his answer, applies
-      the change and logs it (O-9-2). Held rules cannot be switched; every write is logged and
-      announced.
+      the change and logs it (O-9-2). A project switch change is written directly on his app
+      answer, like project lessons, shown next session, and CI checks held rules (O-R19). Held
+      rules cannot be switched; every write is logged and announced.
 - [ ] The dashboard runs on localhost only, with a per-run token handed over in the URL fragment
       and then sent in a header, never stored or logged, and an origin check. It serves a fixed
       set of pages with no path lookup, content built as text only (O-call-C9-2,

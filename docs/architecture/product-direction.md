@@ -338,13 +338,15 @@ interview ends.
 | O-R11 | How a hook finds the work's plan folder | "The workflow writes the plan folder path into a marker file in the worktree (Recommended)" | The workflow step writes the plan folder path into a git-ignored marker file at the worktree root; no marker means the thread is not part of a workflow |
 | O-R12 | Removing the React hook checks (O-6b-3) | "A task after milestone 7, on your word (Recommended)" | A task after milestone 7: once he confirms every project has the linter, one PR removes the hook checks |
 | O-R13 | An unknown switch id in a switch file | "Error: file ignored, error shown (Recommended)" | Treated like an invalid file (O-call-C6-3): the file is ignored and the error shown |
-| O-R14 | How setup installs the workflow file | "Link to the plugin's copy (Recommended)" | A link in T3 Code's workflows folder to the plugin's copy (tested to load on 2026-12-20) |
+| O-R14 | How setup installs the workflow file | "Link to the plugin's copy (Recommended)" | A link in T3 Code's workflows folder to outerkit's shipped copy of the file, wherever the plan places it (tested to load on 2026-12-20) |
 | O-R15 | Two `.outerkit/` folders in a monorepo | "Whole folder: the nearest .outerkit/ only (Recommended)" | Nearest wins for the whole folder (O-7-2) |
 | O-R16 | A skill moved to the personal layer, and a project's `rules/` (the question stated that rules reach providers the same way as layers) | "Plain name; references updated in the same PR (Recommended)" | The moved skill takes a plain name, with references updated in the same PR. A project's `rules/` reach providers as layers do: links for Claude Code, copies for Grok Build |
 | O-R17 | Database checks at setup | "Yes, as proposals you accept or decline (Recommended)" | Setup proposes the O-6b-4 checks to a project with a database; declined ones go in the lock's `declined` list |
 | O-R18 | What `setup profile review` compares against, and who commits setup's files | "Last commit; setup opens a PR you merge (Recommended)" | Review compares with the last committed profile; files setup writes go through a PR he merges |
 | O-R19 | Project switch changes from the dashboard | "Written directly on your app answer (Recommended)" | Written directly on his app answer, like project lessons (O-call-C9-8); shown next session; CI checks held rules |
 | O-R20 | Names and small numbers: evidence screenshots folder, shared ESLint config package and placement script, design tokens file, where `outerkit update` lives and what it prints, lesson trigger numbers, the profile-refusal log line | "The builder proposes in the PR; you adjust in review (Recommended)" | The builder proposes each in its PR; he adjusts in review |
+| O-R21 | Which rule owns the hook ban in component files with the small-component allowance (task 6b.4) | "outerkit/one-component-per-file owns it (Recommended)" | The custom rule applies the ban, the 40-line two-hook allowance and the `use-*` import exception itself; the core restriction is not used for component files |
+| O-R22 | Which task builds the workflow's refusal to start without a confirmed profile (task 9.9) | "Milestone 7's profile task (Recommended)" | Milestone 7's profile task (7.2) adds the refusal to the workflow's first step |
 
 ### The roles table (W3), as he corrected it
 

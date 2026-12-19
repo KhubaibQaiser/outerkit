@@ -6,8 +6,8 @@
 > decision it names is made.
 
 **Status:** proposed, drafted 2026-12-19 and rewritten 2026-12-20 to agree with every ruling in
-`docs/architecture/product-direction.md` (O-X-1). Khubaib approves it before any task starts.
-Nothing here is built.
+`docs/architecture/product-direction.md` (O-X-1), then brought in line with his rulings O-R1 to
+O-R20 of the same day. Khubaib approves it before any task starts. Nothing here is built.
 
 **Built from:** `docs/architecture/guided-flow-design.md` (design version 3, accepted by him on
 2026-12-19). His words are in `docs/architecture/intended-direction.md` and his rulings in
@@ -30,9 +30,10 @@ copied below. Where this plan and the design differ, the design wins and this pl
 
 Every Call and Open item of the first draft now has a ruling. Each became plain plan text with its
 row id in brackets, for example (O-call-3-1). "Ruled since the draft" at the end lists the ids. Two
-Calls have no ruling and stay marked **Call**: they are the writer's choice and his to correct. What
-is still open is listed in "Open after the rewrite", and a task that depends on it is marked
-**Blocked**.
+Calls have no ruling and stay marked **Call**: they are the writer's choice and his to correct. His
+rulings O-R1 to O-R20 then settled every point the rewrite left open except two. Those two are
+listed in "Open after the rewrite", and a task that depends on one is marked **Blocked**. Text that
+follows an O-R row carries its id in brackets.
 
 His instruction of 2026-12-19 (F5), which this plan follows: "make sure that no rules are
 invented. If there is any confusion, ask me. Don't invent rules or don't override any any rules
@@ -80,10 +81,12 @@ Four milestones, built in three lanes at the same time (F6), each adding ability
     a workflow `ask` answered in the app. A store key or a signal is never a gate (O-store-gate).
     The record of an answer is not treated as proof that no agent gave it.
   - A workflow agent never asks the person directly. Open questions go in its returned result and
-    the workflow asks through its own `ask` step (O-workflow-ask).
+    the workflow asks through its own `ask` step (O-workflow-ask). Milestone 2 builds the hook that
+    replaces the ask rule in workflow threads (O-R9).
   - A hook knows a thread belongs to a workflow run by reading the work's `mode` file, on both
     providers (O-5-4-result). The file is JSON with the mode and an optional `deadlineEnd`
-    (O-call-5-7).
+    (O-call-5-7). It finds the plan folder from a git-ignored marker file at the worktree root that
+    the workflow step writes; no marker means the thread is not part of a workflow (O-R11).
   - Project settings are read from the files on disk, never from `main` (O-6-3/4, O-call-C6-11).
   - Each deterministic check runs both in the local lint or pre-commit hook and in CI, whichever
     provider made the change. CI repeats it because a local check can be skipped (O-4-3).
@@ -135,7 +138,7 @@ Files each milestone creates or changes:
 | `plugins/khubaib/skills/react-practices/`, `backend-quality-bar/`, `postgres-quality-bar/` | changes, per O-6b-3 and O-6b-4 | | | |
 | `plugins/khubaib/skills/adhd-replies/scripts/` (send-back cap) | | | | changes |
 | `plugins/khubaib/skills/pr-pipeline/SKILL.md`, `fe-quality-bar/SKILL.md`, `home/CLAUDE.md` | | | | changes |
-| `agent-guard/guard.mjs` and its test | | | possibly | adds the `mode` file path |
+| `agent-guard/guard.mjs` and its test | | | possibly | adds the `mode` file path (O-R7) and the designer's `.outerkit/design/` exception (O-R8) |
 | `setup` | | | changes | |
 | `tests/run.sh` | own block, pins | own block | own block | own block, pins |
 | `docs/support.md` | | | creates or changes | |
@@ -148,8 +151,8 @@ Overlaps and how they are kept apart:
    rebases. The pins in `tests/run.sh` change with every such PR, so each PR states its own change
    to them for his approval.
 2. **`agent-guard/guard.mjs`** (stage 2's task 2.7 in lane B, milestone 4 in lane A, milestone 5 in
-   lane B). Milestone 4's edit starts only after task 2.7 is merged; milestone 5's task 5.3 starts
-   after milestone 4's edit is merged or when milestone 4 has none.
+   lane B). Milestone 4's edit starts only after task 2.7 is merged; milestone 5's tasks 5.3 and
+   5.4a start after milestone 4's edit is merged or when milestone 4 has none.
 3. **`plugins/khubaib/lib/log.mjs`** (3 and 5, both lane B, sequential). Each adds only its own
    decision values, as stage 1's plan says ("added by the stage that first writes them").
 4. **`.github/workflows/ci.yml`** (stage 2, 3, 5). Each changes one `node --test` line. The new
@@ -178,17 +181,19 @@ The failure modes most likely to bite. Each has its test in the named task.
    Tasks 3.2, 3.3, 3.6.
 4. **A disable comment gets around the lint**, including an `eslint-disable-line` on the very line
    the rule reports, a block disable, and inline `/* eslint outerkit/x: off */`. An agent may never
-   disable a rule at all (O-6b-1). Task 6b.7.
+   disable a rule at all (O-6b-1): the edit hooks of both providers deny an agent edit that adds a
+   disable comment, and CI requires a reason on every disable, his included (O-R5). Task 6b.7.
 5. **A check is removed from the hooks before its lint rule has the same verdicts**, so coverage
-   drops. The hooks stay until setup has installed the linter everywhere (O-6b-3), and both must give
-   the same verdicts meanwhile. Task 6b.15 runs every case of the old test file against the new rule.
+   drops. The hooks stay until the removal task after milestone 7, which runs on his word once every
+   project has the linter (O-6b-3, O-R12), and both must give the same verdicts meanwhile. Task 6b.15 runs every case of the old test file against the new rule.
 6. **Grok Build fails open.** A hook that crashes lets the action through unless `failClosed` is
    set, and `ask` is not honoured, so a gate that would ask must deny with the reason. Tasks 4.3
    and 4.11.
 7. **`user_email` reaches a log or a fixture.** Tasks 4.1, 4.2.
 8. **A question asked inside a workflow thread** (a mode question, or any question to the person)
    because a hook did not know it was in one. The hook reads the work's `mode` file and open
-   questions go in the returned result (O-5-4-result, O-workflow-ask). Tasks 5.0, 5.8.
+   questions go in the returned result (O-5-4-result, O-workflow-ask). Milestone 2's hook (O-R9)
+   and tasks 5.0, 5.8.
 9. **A reviewer is weakened by editing a file on disk** and the weaker setting takes effect
    unasked. Task 5.6.
 10. **The mode table exists twice and drifts** (workflow and plugin). Task 5.1.
@@ -210,14 +215,15 @@ comes right after stage 2), O-lint-shape (one shared ESLint config of existing r
 outerkit plugin of custom rules; 12 of the 15 React rules have an exact, close or partial match),
 O-call-6b-5 and O-call-6b-7 (six custom rules), O-6b-1 (his own rules are written in outerkit,
 generic checks come from a maintained import plugin, he picks each package and version, and an agent
-may never disable a lint rule: a disable added by an agent is blocked), O-6b-2 (the plugin is
+may never disable a lint rule: a disable added by an agent is blocked; O-R5 says how), O-6b-2 (the plugin is
 published to npm, a public package; publishing needs a release process and his go for each
-release), O-6b-3 (the React hook checks stay until stage 7 has set the linter up in every project he
-uses; until then each rule exists in two places and both give the same verdicts), O-6b-4 (the
+release), O-6b-3 (the React hook checks stay until the linter is set up in every project he uses,
+and then a task after milestone 7 removes them on his word, O-R12; until then each rule exists in
+two places and both give the same verdicts), O-6b-4 (the
 second row: database and backend checks), O-6b-5 (placement is a CI script over the whole
 repository, not shown in the editor), O-6b-6/7, O-6b-8/9, O-6b-10 (the linter reports every
 violation, old and new; no baseline, no suppression list), O-call-6b-1 to O-call-6b-12, O-4-3
-(each deterministic check runs locally and in CI).
+(each deterministic check runs locally and in CI), O-R5, O-R12, O-R17 and O-R20.
 
 **Accepted when** (from `roadmap.md`, as brought in line with the rulings):
 
@@ -226,8 +232,8 @@ violation, old and new; no baseline, no suppression list), O-call-6b-1 to O-call
       hook only with a reason; known bad shapes flagged anywhere).
 - [ ] The commit hook and CI run the project's lint command; a failure blocks. Every violation is
       reported, with no baseline.
-- [ ] A disable comment without a reason fails the lint. An agent may never disable a rule, and a
-      disable it adds is blocked.
+- [ ] A disable comment without a reason fails the lint, in CI too. An agent may never disable a
+      rule: the edit hooks of both providers deny an agent edit that adds a disable comment (O-R5).
 - [ ] Each custom rule has tests with passing and failing examples.
 - [ ] The database and backend checks run before commit and in CI as O-6b-4 rules.
 - [ ] A CI script checks file placement across the repository, and `knip` reports dead exports in CI
@@ -242,8 +248,12 @@ rule task. 5: 6b.15. 6: 6b.8 and 6b.9.
 `lint-config/` folder as `eslint-config-outerkit`, and is published to npm the same way, since a
 project installs both. The design's Call names ESLint for a TypeScript and React project (section
 4, "Linters"). Outerkit's core stays language-neutral; a stack without rules of his gets its
-standard linter at setup (O-call-6b-1). No ruling names these folders or package names (O-call-6b-1
-left them for after the research), so this Call is the writer's and his to correct.
+standard linter at setup (O-call-6b-1). No ruling names the plugin's folder or package name (O-call-6b-1
+left them for after the research), so for the plugin this Call is the writer's and his to correct.
+The shared config package and the placement script are named by their builders: task 6b.1's PR
+proposes the config package's name and folder, task 6b.9's PR proposes the script's, and he adjusts
+them in review (O-R20). `lint-config/` and `eslint-config-outerkit` above are the draft's starting
+proposal.
 
 **Call 6b-1b.** The `lint-plugin.yml` workflow (O-call-6b-4) tests both folders, since both are lane
 C's. This is the writer's reading of O-call-6b-4, which names the file and not what it runs.
@@ -252,12 +262,13 @@ C's. This is the writer's reading of O-call-6b-4, which names the file and not w
 
 His ruling L1 says outerkit's hook scripts "stay only for what a linter cannot check". L3 says what
 can be enforced deterministically goes to a linter or CI. O-6b-3 says the hook checks stay until
-stage 7 has set the linter up in every project he uses. Applying all three to what exists in
+the linter is set up in every project he uses, and O-R12 makes removing them a task after
+milestone 7, on his word. Applying all three to what exists in
 `plugins/khubaib/` today:
 
 | Check today | Runs as | Plan |
 |---|---|---|
-| react-practices `tailwind-arbitrary` (rule 3) | post-edit hook, commit hook | Existing Tailwind lint rule, configured. Task 6b.3. The hook stays until stage 7 (O-6b-3) |
+| react-practices `tailwind-arbitrary` (rule 3) | post-edit hook, commit hook | Existing Tailwind lint rule, configured. Task 6b.3. The hook stays until the removal task after milestone 7 (O-6b-3, O-R12) |
 | react-practices `one-component-per-file` (rule 1) | same | Custom rules `outerkit/one-component-per-file` and `outerkit/component-file-name`. Task 6b.2 |
 | react-practices `logic-hook-in-component` (rule 2) | same | Configured from the matched existing rule. Task 6b.4 |
 | react-practices `barrel-index` (rule 9, barrel part) | same | Custom rule `outerkit/no-barrel-index`, which holds the exceptions. Task 6b.8 |
@@ -343,6 +354,17 @@ not components).
   allowance (O-call-6b-5). Test files, `.d.ts` files and `*.config.*` files are never checked (the
   skill's "When this applies"). An unnamed default export is not counted.
 - `component-file-name`: reports a component file whose name is not the name of its component.
+- **What exists for rule 1** (the rule-mapping research of 2026-12-19; documentation read that day,
+  no plugin run against code). The closest existing rule is `react/no-multi-comp` of
+  `eslint-plugin-react` (7.37.5, MIT): it disallows more than one React component in a file, and
+  with its `ignoreStateless` option off (the default) it matches "one per file", since plain helpers
+  are not components. Its npm peer range lists ESLint 3 to 9.7 and no 10, which he weighs when he
+  picks the package (O-6b-1). No existing rule ties a file's name to its component:
+  `check-file/filename-naming-convention` (`eslint-plugin-check-file` 3.3.2, flat config only)
+  enforces kebab-case by glob but not that the name matches the component. That gap is why
+  `component-file-name` is custom. O-call-6b-5 ruled `one-component-per-file` custom as well, since
+  it is the rule that holds the small-component allowance; the PR body says where its verdicts
+  differ from `react/no-multi-comp`.
 - Rule 13 (named exports) is not custom: it is the matched existing rule, configured in task 6b.10
   with the skill's list of required defaults (Next's `page`, `layout`, `loading`, `error`,
   `not-found`, `forbidden`, `unauthorized`, `global-error`, `template`, `default`, its metadata
@@ -382,12 +404,21 @@ Base: 6b.3.
 
 **Files:** none of its own; the rule is configured in task 6b.10 and tested here.
 
-- Rule 2 is configured from the matched existing rule, which the research map names. In a component
-  file, a hook call other than `useState`, `useId`, `useContext` and `useRef`, and other than a hook
+- Rule 2 is owned by the custom rule `outerkit/one-component-per-file` (O-R21). It applies the hook
+  ban in component files and the small-component allowance itself, so one rule gives one verdict.
+  The core restriction below is not used for component files. The rule-mapping research of
+  2026-12-19 had named the closest existing rule: the core rule `no-restricted-imports` (with `importNames`) or `no-restricted-syntax` on hook
+  calls, scoped by `files` to `**/*.tsx`. It needs no plugin. It bans a fixed set of hooks in
+  component files. It cannot count lines, count hooks, or let through a hook imported from a `use-*`
+  module. The research rated the match partial and did not test the core rule in detail. In a
+  component file, a hook call other than `useState`, `useId`, `useContext` and `useRef`, and other than a hook
   imported from a module whose file name starts with `use-`, is reported. The guard allows a "very
   small component" up to two other hooks: the file has 40 non-blank lines or fewer, comments
-  included (`SMALL_COMPONENT_LINES`, `SMALL_COMPONENT_HOOKS`, ruled by him on 2026-11-27). Whether
-  the existing rule can hold that allowance is not ruled (see "Open after the rewrite").
+  included (`SMALL_COMPONENT_LINES`, `SMALL_COMPONENT_HOOKS`, ruled by him on 2026-11-27). The
+  research found that no existing rule holds that allowance. O-lint-shape and O-call-6b-5 give the
+  small-component allowance to the custom rule `outerkit/one-component-per-file`, so no seventh rule
+  is added. Because the custom rule owns the whole ban (O-R21), it also holds the exception for a
+  hook imported from a `use-*` module.
 - `useEffect` and `useLayoutEffect` are not reported by this rule: the effect rules own them, so one
   line never gets two messages. Test: a component file with an effect gets exactly one report.
 
@@ -406,9 +437,16 @@ Base: 6b.4.
   that has no comment on its line or on the line directly above (O-6b-6/7: formatters move
   trailing comments). The comment's text is not judged, only that it is there and not empty. His
   words: "with a comment on that line saying what outside system it keeps in step with".
-- An effect in any file other than a `use-*.ts` hook fails (O-6b-6/7), components included. Which
-  rule carries this (an existing rule scoped by file name, or this one) is decided by the research
-  map; the tests below hold either way.
+- An effect in any file other than a `use-*.ts` hook fails (O-6b-6/7), components included. An
+  existing rule carries this, not `effect-reason-comment`. The rule-mapping research of 2026-12-19
+  names the core rule `no-restricted-imports` (`importNames`: `useEffect` and `useLayoutEffect` from
+  `react`) or `no-restricted-syntax`, switched on for every file and off for `**/use-*.ts` by a
+  `files` override. That gives "any other file fails" and "component files fail" with config only
+  (task 6b.10). The research did not run it, so step 1's cases, `React.useEffect` among them, show
+  whether it holds; a case it misses goes to him, since no seventh rule is ruled. A custom rule is
+  still needed for the reason comment: the research found no existing rule that checks a comment on
+  the effect's line or the line above (`eslint-comments/require-description` covers
+  `eslint-disable` directives only). So `effect-reason-comment` reports only in `use-*.ts` files.
 - The effect rules still obey task 6b.7: every disable of either needs a reason, and an agent may
   not disable them at all.
 
@@ -451,7 +489,11 @@ line, this one skips it (one message per line).
 
 Base: 6b.6.
 
-**Files:** modify `lint-config/index.mjs` and add the config test `lint-config/test/disables.test.mjs`.
+Base: 6b.6. Touches the shared hooks file (overlap 1).
+
+**Files:** modify `lint-config/index.mjs` and add the config test `lint-config/test/disables.test.mjs`;
+create `plugins/khubaib/lib/lint-disable-hook.mjs` and its test; modify `plugins/khubaib/hooks/hooks.json`
+(a `PreToolUse` `Edit|Write` entry) and `tests/run.sh` (the pins, quoted for his approval).
 
 - No custom rule. The shared config turns on `eslint-comments/require-description` (O-call-6b-9):
   any text after `--` is a reason, and its quality is not judged, since no rule can judge it. The
@@ -459,20 +501,28 @@ Base: 6b.6.
   fails too (L1: "the linter reports unexplained or unused disables"). A reason on his own disable
   of a rule from another plugin counts too, since L1 does not limit it to outerkit's rules.
 - **An agent may never disable a lint rule itself, and a disable an agent adds is blocked**
-  (O-6b-1). The reason rule above applies to his own disables only. How the block works is not
-  ruled (see "Open after the rewrite"); the lint hooks of tasks 6b.12 and 6b.13 are where an agent's
-  commit and edit pass.
+  (O-6b-1). CI and the commit hook cannot tell an agent from him, so (O-R5): the Claude Code and
+  Grok Build edit hooks deny any agent edit that adds a disable comment, and CI checks that every
+  disable carries a reason, his included, which the `require-description` rule above does. This task
+  builds the Claude Code edit hook, `lint-disable-hook.mjs`, through the host edge. It denies an
+  `Edit` or `Write` whose new text adds a disable comment of any form in the traps below. Task 4.9
+  wires the same script for Grok Build. Provider hooks see an agent's edit and not his, so the hook
+  needs no test for who is writing.
 - **The traps, each a config test:** (1) `// eslint-disable-line` with no reason must fail even
   though it disables the line it sits on; (2) a disable that names the reason rule itself, or all
   rules, without a reason; (3) a block `/* eslint-disable */` and its end; (4) inline
   `/* eslint outerkit/effect-reason-comment: off */` (a rule switched off by an inline config
   comment) fails the same way.
 - Not covered, stated in the README: `noInlineConfig`, a rule set to `off` in the project's own
-  config file (that is the project's layer, "nearest wins"), and a config file that `ignores`
-  the folder.
+  config file (that is the project's layer, "nearest wins"), a config file that `ignores`
+  the folder, and a disable an agent adds through the shell (a script or `sed`), which the edit
+  hooks do not see; CI then still requires a reason on it.
 
-- [ ] **Step 1: failing tests** for each trap. **Step 2:** run, expected FAIL. **Step 3:**
-      implement. **Step 4:** run, expected PASS. **Step 5:** commit, push, open the PR.
+- [ ] **Step 1: failing tests** for each trap, and for the edit hook: an edit that adds each form of
+      disable comment is denied with the reason; an edit that removes one, or adds none, passes.
+      **Step 2:** run, expected FAIL. **Step 3:** implement. **Step 4:** run, expected PASS (the
+      pins of `tests/run.sh` change, each old and new value quoted for his approval). **Step 5:**
+      commit, push, open the PR.
 
 ## Task 6b.8: the rules across files: barrel, cycles, downhill imports, dead exports
 
@@ -502,8 +552,8 @@ add the `knip` step to CI.
 
 Base: 6b.8.
 
-**Files:** create the placement script and its test (folder not ruled: see "Open after the
-rewrite"); modify the CI workflow of lane C.
+**Files:** create the placement script and its test (its name and folder are proposed in this
+task's PR, and he adjusts them in review, O-R20); modify the CI workflow of lane C.
 
 The skill's rules 4 (a unit with more than one file is a folder), 5 (a hook lives with its users), 7
 (place a file by who uses it) and the lazy-code part of 9 decide where a file sits from who imports
@@ -620,7 +670,9 @@ Base: `main`. Blocked on pull request #42 being merged or parked. Touches the sh
 in CI: squawk, sqlfluff, a secrets scanner, and Semgrep and typescript-eslint rules for string-built
 SQL and swallowed errors. In CI against a migrated database: a pgTAP row-security test and
 Supabase's advisors. Outerkit's "new table without row security" rule stays for commit time. He
-picks each package and version. The swallowed-error rules have to be written and tested.
+picks each package and version. The swallowed-error rules have to be written and tested. Setup
+proposes these checks to a project with a database, and he accepts or declines each; declined ones
+go in the lock's `declined` list (O-R17). That proposal belongs to setup and is not built here.
 
 - [ ] Each tool's rule set is run against every case of the old checks' test files
       (`sql-built-from-strings`, `swallowed-error`, the seven Postgres checks). A case with a
@@ -630,9 +682,9 @@ picks each package and version. The swallowed-error rules have to be written and
 - [ ] The guard's waiver comment `allow <rule>: <why>` is not understood by the new tools. Search the
       repo and give each waiver its matching form. A project that carries old waivers gets the list.
 
-**React hook checks (O-6b-3).** The four React hook checks keep running until stage 7 has set the
-linter up in every project he uses. This task does not remove them. It proves parity so that stage 7
-can:
+**React hook checks (O-6b-3).** The four React hook checks keep running until a task after
+milestone 7 removes them: once he confirms every project has the linter, one PR removes the hook
+checks (O-R12). This task does not remove them. It proves parity so that the removal task can:
 
 - [ ] **Parity first.** Every case of the old check's test file runs against the new lint rule (one
       `node --test` file in `lint-plugin/test/`, reading the old cases from the old test file at
@@ -672,12 +724,14 @@ O-approval-identity (agents act on GitHub with his login; branch protection requ
 and cannot require an approving review; his approval is a workflow `ask` answered in the app, and
 GitHub cannot prove it; this replaces F1's route and the approval claims in V2, V7 and O-3-5),
 O-store-gate (a store key is never a gate), P5 (every PR needs a stage record or his allowance;
-its route is changed by O-3-5 and O-approval-identity), O-6-3/4 (settings read from disk, which
+its route is O-R1: a one-question workflow answered in the app, which replaces O-3-5 and
+O-call-3-5 after O-approval-identity), O-6-3/4 (settings read from disk, which
 replaces P6), V4 (control files guarded; the check enforces the held rules that can be checked
 there), answer 1 (a gate stops an agent from editing `.outerkit/` without his approval, in every
 mode), answer 5b (an allowance for a single piece of work stays, O-8-3), O-3-1 to O-3-8, O-track,
-O-4-3 (each deterministic check runs locally and in CI), O-yolo-merge (in `yolo` agents merge), and
-O-call-3-1 to O-call-3-5.
+O-4-3 (each deterministic check runs locally and in CI), O-yolo-merge (in `yolo` agents merge),
+O-call-3-1 to O-call-3-5 (O-call-3-5's re-run on a submitted review is replaced by O-R1), and O-R1,
+O-R3, O-R6 and O-R10.
 
 **Accepted when** (copied from `roadmap.md`):
 
@@ -690,8 +744,8 @@ O-call-3-1 to O-call-3-5.
 - [ ] CI re-runs each chunk's acceptance checks instead of reading results an agent wrote.
 - [ ] The gate's own workflow and script are read from `main`, so a PR cannot weaken the check that
       judges it.
-- [ ] A PR made outside a workflow passes only with his allowance, logged (its route: see "Open
-      after the rewrite").
+- [ ] A PR made outside a workflow passes only with his allowance, logged. The allowance is his
+      answer in the app to a one-question workflow for that PR (O-R1).
 
 **Which acceptance criterion each task serves:** 1: 3.9. 2: 3.6. 3: 3.1 to 3.4. 4: 3.5. 5: 3.4
 and the live run 3.10. 6: 3.7. The git pre-commit script (3.8) is named in the design and the
@@ -702,7 +756,8 @@ roadmap's "He gets", not in the list above.
 the plan PR from branch `work/<slug>` merged on his answer, a chunk PR per chunk, his answers as
 workflow questions recorded as `answeredBy: "T3 Code Desktop"`, and `t3 workflow show <run> --json`.
 **There is no stage record yet** (stage 2 kept chunk states in the run, not in files), no check on
-the git host, and no branch protection.
+the git host, and no branch protection. Milestone 2 also built the hook that replaces the ask rule in
+workflow threads (O-R9) and writes `docs/plans/STATUS.md` at each stage change (O-R10).
 
 **Facts tested on 2026-12-20** (see the design's section on T3 Code workflows) that this milestone
 builds on: a failed step pauses and resumes; a workflow merge acts as his account; agents push and
@@ -743,17 +798,30 @@ Base: stage 2 done.
 - Build: anything except the deny list (O-3-3), and a chunk PR may change its own chunk file only
   on the status line.
 - **The deny list, for every stage** (O-3-3, O-call-3-3, O-call-3-3b): `.outerkit/` (answer 1: "A
-  gate stops an agent from editing it without his approval, in every mode"), the gate, CI workflows
+  gate stops an agent from editing it without his approval, in every mode"; `.outerkit/design/` is
+  the one exception, where the designer role may write mocks, O-R8; the gate sees paths and not
+  roles, so the guard holds the role limit), the gate, CI workflows
   (`.github/workflows/` and `gate/`, so that a PR cannot change the check that judges it), other
   chunks' files, dependency manifests and lock files, environment and secrets files, and the
-  project's lint and test configuration. A PR to outerkit's own repository that must change one of
+  project's lint and test configuration. Two paths have a rule of their own:
+  - A dependency manifest or lock file may change for exactly the approved package and version: the
+    gate checks the change against the `Chosen:` line of that package's approved decision note
+    (`docs/plans/<work>/decisions/NN-<package>.md`, read as data from `main`; O-R6, O-call-C8-3).
+  - `docs/plans/STATUS.md` is a path only the workflow writes (O-R10, O-track): a change to it passes
+    only in a PR that carries the workflow's stage record.
+
+  A PR to outerkit's own repository that must change one of
   these (including the PRs that build this milestone) is therefore a PR "outside the flow" and
   needs his allowance, task 3.7.
 
 - [ ] **Step 1: failing tests:** a plan-stage change to `src/app.ts` is outside; to the plan folder
       is inside; a chunk PR that edits another chunk's file is outside; a change to
       `.github/workflows/gate.yml`, `gate/gate.mjs`, `.outerkit/config.json`, `package.json`, a lock
-      file, `.env` or the lint configuration is outside in every stage; a path with `..` or a symlink that escapes the repo is outside (paths come from the
+      file, an environment file or the lint configuration is outside in every stage; a `package.json`
+      change for a package or version other than the note's `Chosen:` line is outside, and for
+      exactly that one is inside; a change under `.outerkit/design/` is inside and any other
+      `.outerkit/` change is outside; a change to `docs/plans/STATUS.md` with no stage record is
+      outside; a path with `..` or a symlink that escapes the repo is outside (paths come from the
       git host's file list and are checked as given, never resolved on the runner's disk).
 - [ ] **Steps 2 to 5:** `node --test gate/paths.test.mjs` FAIL, implement, PASS, PR.
 
@@ -816,7 +884,8 @@ rules: no-record-no-allowance, path-outside-stage, record-invalid, approval-not-
 ```
 
 - A PR with a valid record whose files are inside its stage's allowed paths passes. In `yolo`
-  (milestone 5) the record carries no `merge` approval, since agents merge (O-yolo-merge). A PR with no
+  (milestone 5) the record carries no `merge` approval, since agents merge (O-yolo-merge), and the gate
+  reads the work's `mode` file to know the mode (O-R3). A PR with no
   record and no allowance fails with `no-record-no-allowance`. A PR with a record and a file outside
   fails with `path-outside-stage` and names the file.
 - The gate's own failure (unreadable input, an exception) exits 2 and fails the required check; it
@@ -840,9 +909,9 @@ Base: 3.3. The lint step needs task 6b.11 merged (overlap 8); until then the ste
 
 - **How the gate's own definition is read from `main`.** This covers the gate's workflow and script
   only. Project settings are read from disk (O-6-3/4). The gate workflow triggers on
-  `pull_request_target` (and `pull_request_review`: the gate re-runs on each submitted review,
-  O-call-3-5, though a review is no longer how he approves, O-approval-identity). That event
-  runs the workflow file and the script from the base branch, so a PR cannot change them. The job
+  `pull_request_target`. O-call-3-5's re-run on each submitted review is replaced by O-R1, since his
+  allowance is no longer a GitHub review; how the check re-runs once his answer is recorded is
+  settled in task 3.7. That event runs the workflow file and the script from the base branch, so a PR cannot change them. The job
   checks out `main`, fetches the PR's head as data (`git fetch` of the head ref, `git diff
   --name-only`), and never builds or runs anything from it (O-call-3-2). The job's token has
   `contents: read` and `pull-requests: read`.
@@ -860,7 +929,8 @@ Base: 3.3. The lint step needs task 6b.11 merged (overlap 8); until then the ste
 
 - [ ] **Step 1: failing tests.** A workflow cannot be run on a developer's machine, so the tests
       are `gate.test.mjs` cases that read `gate.yml` as text and assert it triggers only on
-      `pull_request_target`, `pull_request_review` and `workflow_call`, has no `actions/checkout` of the head ref
+      `pull_request_target` and `workflow_call` (task 3.7 changes this case if it adds an event, and
+      names it in its PR), has no `actions/checkout` of the head ref
       with `ref:` set to the PR head, has `permissions` read-only, and runs no `npm`, `node` or
       `bash` command from a path that is inside the PR's checkout.
 - [ ] **Step 2:** `node --test gate/*.test.mjs`. Expected: FAIL, then PASS.
@@ -913,7 +983,7 @@ Base: 3.5.
   answered, and `docs/gate.md` and `docs/workflows.md` say so plainly, with the two consequences:
   branch protection cannot require an approving review, and GitHub cannot prove his approval.
 - In `critical`, `standard` and `poc` he reviews and merges each PR himself (O-3-2). In `yolo`
-  agents merge (O-yolo-merge, milestone 5).
+  agents merge each slice PR on green CI (O-yolo-merge, O-R2, milestone 5).
 
 - [ ] **Step 1: failing tests:** the helper that decides whether the run may merge returns no
       for a record with an approval that was not answered in the app, for a `store` key standing in
@@ -922,28 +992,37 @@ Base: 3.5.
 
 ## Task 3.7: an allowance for a PR outside the flow (P5)
 
-Base: 3.6. **Blocked: the route that carries the allowance to the gate is not ruled.**
+Base: 3.6.
+
+**Files:** create the one-question workflow file under `workflows/`, `gate/allowance.mjs` and
+`gate/allowance.test.mjs`; modify `gate/gate.mjs` (the `allowance` input of `checkPr`) and
+`docs/gate.md`.
 
 **What is ruled.** A PR made outside a workflow has no stage record, so it passes the required check
-only with his allowance (P5). O-3-5 ruled that his approval on GitHub is the allowance. O-approval-identity
-then changed that: agents act with his login, so GitHub cannot show that an approval came from him
-and cannot require one on a PR he authored. How the allowance reaches the gate now is not ruled.
-Files, the workflow and the marker are therefore not fixed here. What stays:
+only with his allowance (P5). The route (O-R1): outerkit starts a one-question workflow for that PR,
+and his answer in the app is the allowance. This replaces the GitHub-approval allowance of O-3-5 and
+O-call-3-5, which O-approval-identity made impossible: agents act with his login, so GitHub cannot
+show that an approval came from him and cannot require one on a PR he authored. The record the
+workflow leaves for the gate is drafted in this task's PR and reviewed there, as O-call-3-4 does for
+the stage record. It has the stage record's limit: a record of an answer is not proof that no agent
+gave it (O-approval-identity), and `docs/gate.md` says so. What stays:
 
 - The gate treats an allowance as valid only for the PR number and the head commit it names. A later
   commit invalidates it, so an allowed PR cannot be changed afterwards.
 - Each allowance is logged as `decision: 'allowance'` (O-call-C8-7: log only, no count file). No kind
   is stored and no count is kept, since learned rules are not built (O-8-3, O-8-6). The allowance
   for a single piece of work stays (answer 5b).
-- A question that times out is never an allowance.
+- A question that times out is never an allowance. A store key or a signal is never one (O-store-gate).
 - Control paths (the deny list of task 3.1) need an allowance too.
 - The question of a skipped stage comes later (O-3-6). The allowance record carries no
   `stageSkipped` field now.
 
-- [ ] **Step 1: failing tests** once the route is ruled: an allowance for another PR or an older
-      commit does not count; an allowance from a source the route does not trust does not count; a
-      timed-out question allows nothing.
-- [ ] **Steps 2 to 5** are written when the route is ruled.
+- [ ] **Step 1: failing tests:** an allowance for another PR or an older commit does not count; an
+      allowance that is not an answer recorded from the app (a store key, a signal, an answer by
+      command) does not count; a timed-out question allows nothing; a PR with a valid allowance
+      passes and logs one line.
+- [ ] **Steps 2 to 5:** `node --test gate/allowance.test.mjs` FAIL, implement, PASS, PR. The PR names
+      how the check re-runs once his answer is recorded, and the live proof is task 3.10.
 
 ## Task 3.8: the git pre-commit script and ADR 0007
 
@@ -999,13 +1078,14 @@ as in stage 2 with his yes. Dated note with each result:
       runs and fails.
 - [ ] An answer given by command (`t3 workflow signal`): the workflow stops the chunk (stage 2) and
       the gate rejects a record that lists it.
-- [ ] A hand-made PR with his allowance (by the route he rules for task 3.7): passes, one log line.
+- [ ] A hand-made PR with his allowance (his answer in the app to a one-question workflow, O-R1):
+      passes, one log line.
 - [ ] An allowance for an older commit: fails once a new commit is pushed.
 - [ ] A commit from his own terminal with a gate fault is refused by `gate/pre-commit.sh`, with no
       override.
 - [ ] A store key set by command does not stand in for his answer (O-store-gate).
 
-**Not verified at the base of this milestone:** that `pull_request_target` and `pull_request_review` behave as described for a PR from a
+**Not verified at the base of this milestone:** that `pull_request_target` behaves as described for a PR from a
 branch of the same repository (task 3.4's live step); whether the app's record of an answer can be
 produced by another route (the design lists it as not tested); whether an agent can start, cancel or
 withdraw a run or a question with its `t3` command.
@@ -1064,6 +1144,7 @@ with the reason (O-4-2).
 | Skill router (adds context) | `UserPromptSubmit`, `SubagentStart` | `beforeSubmitPrompt`, `subagentStart`, or `sessionStart` |
 | Safety guard (`agent-guard`: secrets, force-push, push to `main`, installs, guard files) | `PreToolUse` Bash and the file tools | `beforeShellExecution`, `preToolUse` |
 | Lint hooks (milestone 6b), if merged by then | `PreToolUse` Bash, `PostToolUse` | as the commit gates and post-edit checks |
+| Lint-disable edit block (task 6b.7, O-R5), if merged by then | `PreToolUse` Edit and Write | `preToolUse`, if task 4.1 shows a hook can block a file write |
 
 ## Task 4.0: preflight
 
@@ -1267,6 +1348,9 @@ Base: 4.8 and task 2.7 merged. Edits `agent-guard/guard.mjs` (overlap 2).
   `.claude` and `.cursor` folders), with tests. If it does not: the row for file writes reads "shell
   writes only", as the README says today, and the commit gate and branch protection (milestone 3)
   are what decide.
+- The lint-disable edit hook of task 6b.7 (O-R5) is wired here too, on `preToolUse`, if it is merged
+  and task 4.1 showed a hook can block a file write. If not, its row says it cannot block, and CI's
+  reason check on every disable is what holds.
 - The entries are wired by `setup` (4.4) into the project's hooks file. If his user-level
   `~/.cursor/hooks.json` already wires the guard (it is his own), task 4.1's result says whether both
   files fire, and the row says so (a test with his entry present).
@@ -1337,7 +1421,8 @@ design section 12 (what changes). Also: O-3-2 (in `critical`, `standard` and `po
 merges each PR himself), O-yolo-merge (in `yolo` agents merge into `main` once all checks pass, with
 no question to him; the held rule becomes "merge needs his word, in every mode except `yolo`"),
 the O-yolo-* rows, O-yolo-tests, O-5-1 to O-5-9, O-5-4-result, O-call-5-1 to O-call-5-11,
-O-workflow-ask, O-store-gate, and O-8-3 (no learned rules).
+O-workflow-ask, O-store-gate, O-8-3 (no learned rules), and O-R2, O-R3, O-R4, O-R7, O-R8, O-R9, O-R11
+and O-R20.
 
 **Accepted when** (copied from `roadmap.md`):
 
@@ -1362,7 +1447,9 @@ O-workflow-ask, O-store-gate, and O-8-3 (no learned rules).
 roles file `roles.json` shipped with the workflow, the helper interfaces named under "Reuses", the
 `mode` file in the plan folder, which stage 2 already writes as JSON, `{"mode": "standard"}`
 (O-call-5-7); milestone 3's stage record and gate; stage 1's state folder (with `checkSessionId`, `setAside`, `prune`, `repoKey`, built in
-stage 1 "though their first user is stage 5"), host edge and log.
+stage 1 "though their first user is stage 5"), host edge and log. Milestone 2 also built the hook
+that replaces the ask rule in workflow threads (O-R9) and writes `docs/plans/STATUS.md` at each stage
+change (O-R10).
 
 ## The tables this milestone implements
 
@@ -1379,9 +1466,8 @@ stage 1 "though their first user is stage 5"), host edge and log.
 | Review | UI and code, up to 3 rounds, each PR | UI and code, 2 rounds, each PR | UI and code, 1 round, one review over everything at the end of the run (O-yolo-review) | Code only, 1 round, each slice PR (O-5-5) |
 | His answer | Each PR (he reviews and merges it, O-3-2) | Each PR | None: agents merge into `main` once all checks pass (O-yolo-merge) | Each PR |
 
-On `yolo`, O-yolo-merge and O-yolo-review read together as follows: slice PRs merge once checks pass,
-and the one review runs at the end of the run, after them. O-yolo-merge says "once all checks and
-reviews pass"; the two rows are not reconciled further here.
+On `yolo`, O-R2 reconciles O-yolo-merge with O-yolo-review: each slice PR merges when CI is green,
+the one review runs at the end of the run, and its fixes go in a last PR.
 
 **The roles table** (W3, as he corrected it; columns in the order he saw them):
 
@@ -1414,7 +1500,7 @@ differences come from P2 and design section 12, not from this plan:
 | `prSize` | task | task | slice | slice | |
 | `tests` | test-first-edges | test-first | breakable-logic | none | yolo: builders write no new tests (O-yolo-tests). The writer's reading, his to correct: the held rule "existing tests pass and CI is green before merge" still applies |
 | `reviews` | 3 | 2 | 1 | 1 | |
-| `reviewAt` | each-pr | each-pr | each-pr | end | poc: each slice PR gets one round (O-5-5). yolo: one review over everything at the end of the run, and slice PRs merge before it (O-yolo-review) |
+| `reviewAt` | each-pr | each-pr | each-pr | end | poc: each slice PR gets one round (O-5-5). yolo: one review over everything at the end of the run, slice PRs merge before it (O-yolo-review), and its fixes go in a last PR (O-R2) |
 | `uiEvidence` | all | main | none | main-then-end-pass | yolo: the main state of each screen, and one pass for viewports and themes at the end (O-yolo-ui) |
 | `docs` | per-pr-adr | per-pr | end | end | yolo: only at the end (O-yolo-docs) |
 | `brief` | full | two-sizes | short | short | yolo: short (O-yolo-brief). Until the two sizes ship, `two-sizes` uses `full` (delivery mode Call) |
@@ -1443,9 +1529,10 @@ as in stage 2's task 2.0.
       the mode's `effort` then does nothing for that provider and the first line says so.
 - [ ] **A workflow thread's identity:** decided and tested on 2026-12-20 (O-5-4-result). A workflow
       Claude Code thread carries `T3CODE_THREAD_ID=workflow:...`; a Grok Build thread carries no
-      thread id. On both providers the hook reads the work's `mode` file. This step records how a
-      hook finds the work's plan folder from the thread's working folder, which the ruling does not
-      say.
+      thread id. On both providers the hook reads the work's `mode` file. How a hook finds the work's
+      plan folder is ruled (O-R11): the workflow step writes the plan folder path into a git-ignored
+      marker file at the worktree root, and no marker means the thread is not part of a workflow.
+      This step records that a hook in a workflow thread of each provider finds and reads the marker.
 - [ ] **The `store`:** a write inside a `step` is still there after a T3 Code restart, and a `step`
       can read it; the key is the repository key stage 2 uses for consent.
 - [ ] **`ask`** with three choices and a typed reason (for the reviewer-weakening question and the
@@ -1557,8 +1644,9 @@ Base: 5.2. May touch `agent-guard/guard.mjs` (overlap 2).
   mode's own Call: "The cut list lives in the plan file").
 - **Only the workflow can write it:** the gate (milestone 3) already denies a chunk PR any change
   to the plan folder but its own chunk file, and the plan PR is the one the workflow made. The
-  safety guard also refuses an agent's write to a path `docs/plans/*/mode` that it can see (V4, the
-  stage record and the mode). The shell can get around the guard; the gate is what holds. Hooks on
+  safety guard also refuses an agent's write to a path `docs/plans/*/mode` that it can see: plan-folder
+  `mode` files join the guard's protected list (V4, O-R7). The shell can get around the guard, so CI
+  flags a change to a `mode` file that the workflow did not make, and the gate holds (O-R7). Hooks on
   both providers read this file to know a thread belongs to a run (O-5-4-result).
 - The mode is read once per run, in a `step` (replay-safe), and fixes the run's roles, stage plan and
   agents at once.
@@ -1604,10 +1692,11 @@ read from `modes.json` (task 5.1), so the table is data and the function has no 
 
 ## Task 5.4a: the Design stage (moved from stage 8)
 
-Base: 5.4. He moved the Design stage forward to this milestone (O-5-2).
+Base: 5.4. He moved the Design stage forward to this milestone (O-5-2). May touch
+`agent-guard/guard.mjs` for the designer exception (overlap 2).
 
 **Files:** create `workflows/outerkit-flow/design-stage.ts` and its test; modify `workflows/outerkit-flow.ts`,
-`briefs.ts`, `docs/workflows.md`.
+`briefs.ts`, `docs/workflows.md`, and `agent-guard/guard.mjs` with its test.
 
 - The mock levels are those of answer 12: **rough** is one static HTML file per screen with real
   labels, copy and layout, grey boxes, no colours, no design tokens, no motion, the main state
@@ -1623,13 +1712,17 @@ Base: 5.4. He moved the Design stage forward to this milestone (O-5-2).
   script checks (O-call-C8-2).
 - The files live in the fixed layout created at init: `.outerkit/design/` for tokens and mocks, and
   evidence screenshots under the work's plan folder. Nothing is asked or searched for later
-  (O-8-1/4/5).
+  (O-8-1/4/5). Mocks stay in `.outerkit/design/` (O-R8). This task creates the folder if setup has
+  not. The `.outerkit/` guard has one exception: the designer role may write under
+  `.outerkit/design/` (O-R8). The names of the evidence screenshots folder and the design tokens file
+  are proposed by the builder in the PR, and he adjusts them in review (O-R20).
 - The designer is the role of the roles table, at the level the mode gives it (W3).
 
 - [ ] **Step 1: failing tests:** the helper returns the required level per mode; a `poc` run with no
       request has no Design step; a detailed mock without `data-state` markers fails the check;
-      approval counts only as an answer recorded from the app. **Steps 2 to 5.** The live proof is
-      task 5.11.
+      approval counts only as an answer recorded from the app; a write under `.outerkit/design/` by the
+      designer is allowed and any other `.outerkit/` write is refused (how the guard knows the
+      designer is proposed in the PR and tested). **Steps 2 to 5.** The live proof is task 5.11.
 
 ## Task 5.5: the workflow follows the stage plan
 
@@ -1652,12 +1745,13 @@ Base: 5.4.
   `critical` the builder is already at `frontier`, so after two tries he is asked.
 - **Review timing:** `critical` and `standard` review each PR. `poc` reviews each slice PR once, one
   round (O-5-5), which replaces the delivery mode's "once, at the end". `yolo` runs one review over
-  everything at the end of the run, and its slice PRs merge before it (O-yolo-review).
+  everything at the end of the run, its slice PRs merge before it (O-yolo-review), and the review's
+  fixes go in a last PR (O-R2).
 - **His answer on each PR:** in `critical`, `standard` and `poc` the workflow asks him in the app and
   merges on his answer, as in stage 2's step 5. In `yolo` the workflow merges each PR into `main`
-  once all checks pass, with no question to him (O-yolo-merge). The record of a `yolo` chunk PR
+  once CI is green, with no question to him (O-yolo-merge, O-R2). The record of a `yolo` chunk PR
   carries no `merge` approval, and the gate's `validateRecord` reads the work's `mode` file to know
-  that (a test in `gate/` for both).
+  that (O-R3; a test in `gate/` for both).
 - **Questions:** batched questions (`poc`, `yolo`) are asked at slice end, one question after
   another, each its own entry with a short brief (O-5-8, O-yolo-decisions). Agents return open
   questions as data (O-workflow-ask).
@@ -1694,7 +1788,7 @@ weakens(approved, proposed): { weakened: boolean, reasons: string[] }
   approved" to fall back to. Otherwise an agent that edited the file before the first run would set
   the baseline.
 - The approval is his `ask` answer in the app. The store key holds the last approved rows as a
-  value and is never the gate for an approval (O-store-gate).
+  value and is never the gate for an approval (O-store-gate, O-R4).
 - Every approval and every refusal is logged (`decision: 'reviewer-approval'`, the reasons as the rule;
   the value is added to `log.mjs` here).
 - **Not covered:** an agent that bypasses the safety guard and writes the `store` through the `t3`
@@ -1748,8 +1842,9 @@ line per run, the fault behaviour (one line on stderr and exit 1).
   reviews that ran same-vendor (O-5-7). With stage 6 later it also names each guardrail switched
   off and its layer.
 - Where a thread belongs to a workflow run, known from the work's `mode` file on both providers
-  (O-5-4-result), the line does not ask for a mode, and it replaces the ask rule: open questions go
-  in the returned result and the workflow asks him through its own `ask` step (O-workflow-ask).
+  (O-5-4-result), the line does not ask for a mode. The hook that replaces the ask rule there (open
+  questions go in the returned result and the workflow asks him through its own `ask` step,
+  O-workflow-ask) is built in milestone 2 with the first workflow (O-R9), not in this task.
 - `sprint` is `yolo`; the knob list is task 5.1's.
 
 - [ ] **Steps 1 to 7** as DM-3's, adapted: one test per row of the line's table; with
@@ -1828,8 +1923,9 @@ which runs were done.
       most.
 - [ ] `standard`: the same with a rough mock, a plan and two rounds.
 - [ ] `yolo` with a deadline: a rough mock he approves; a short plan with a cut list; one PR per
-      slice; no new tests, and the existing ones pass; agents merge each PR once checks pass, with no
-      question to him; one review at the end of the run; docs and findings at the end; four at once;
+      slice; no new tests, and the existing ones pass; agents merge each PR once CI is green, with no
+      question to him; one review at the end of the run, its fixes in a last PR; docs and findings at
+      the end; four at once;
       the deadline appears in the first line.
 - [ ] `poc`: a short plan that is not reviewed; no mock unless he asks; no UI reviewer; code only,
       one round on each slice PR; four at once.
@@ -1844,7 +1940,7 @@ which runs were done.
 - [ ] The log has a line for each decision with no path or prompt text.
 
 **Not verified at the base of this milestone:** four agents at once (three were tested on
-2026-12-20), a model option for effort per provider, how a hook finds the work's folder, the
+2026-12-20), a model option for effort per provider, that a hook finds the marker file in a workflow thread of each provider, the
 durability of the `store` across a restart (a restart kills the running command but the run
 survives, tested 2026-12-20) (all in task 5.0); whether Grok Build has a per-turn id for the cap (milestone 4's note); that
 the mode question's pre-selection of the last mode works in the app's question card.
@@ -1882,29 +1978,28 @@ slice PR), O-5-6 (UI evidence "not produced"), O-5-7, O-5-8, O-5-9, O-yolo-merge
 O-yolo-tests, O-yolo-ui, O-yolo-local, O-yolo-review, O-yolo-docs, O-yolo-findings, O-yolo-effort,
 O-yolo-brief, O-workflow-ask, O-call-5-1 to O-call-5-11.
 
-**Edited by a ruling:** O-3-2, O-3-5, O-8-3 (no learned rules), O-6-3/4 (settings read from disk).
+**Edited by a ruling:** O-3-2, O-3-5 (its route replaced by O-R1), O-8-3 (no learned rules),
+O-6-3/4 (settings read from disk).
+
+**Ruled after the rewrite (2026-12-20):** O-R1 (a PR outside a workflow gets its allowance from a
+one-question workflow answered in the app), O-R2 (`yolo` slice PRs merge on green CI; the one review
+runs at the end and its fixes go in a last PR), O-R3 (the gate reads the mode for `yolo`), O-R4 (the
+store holds the last approved reviewer rows as a value; his app answer approves), O-R5 (edit hooks
+block an agent's disable comment; CI requires a reason on every disable), O-R6 (an approved package
+and version lifts the dependency-file protection, checked against the note's `Chosen:` line), O-R7
+(`mode` files join the guard's protected list; CI flags a change the workflow did not make), O-R8
+(mocks stay in `.outerkit/design/`, with an exception for the designer), O-R9 (the hook replacing the
+ask rule is milestone 2's), O-R10 (`STATUS.md` is milestone 2's, and a path only the workflow writes),
+O-R11 (a marker file in the worktree), O-R12 (a task after milestone 7 removes the React hook
+checks), O-R17 (setup proposes the database checks), O-R20 (the builder proposes names and small
+numbers in its PR). O-R13 to O-R16, O-R18 and O-R19 concern setup, layers, switches and the dashboard
+and change nothing in this plan.
 
 # Open after the rewrite
 
-These have no ruling. No task picks an option. The text above leaves each as the writer found it, or
-marks the task **Blocked**.
+Rulings O-R1 to O-R21 settled the other points. One is left, deferred by his own ruling.
 
-1. **Task 3.7, the allowance route.** O-3-5 ruled "you approve the PR on GitHub". O-approval-identity
-   says GitHub cannot prove his approval or require one on a PR he authored. How a PR made outside
-   a workflow gets its allowance, and how the gate reads it, is not ruled.
-2. **Task 3.7, the skipped-stage allowance.** O-3-6 defers it. The question comes later.
-3. **Task 6b.7, how an agent's lint disable is blocked** (O-6b-1 says it is blocked, not how).
-4. **Task 6b.4, rule 2's 40-line small-component allowance.** Whether the matched existing rule can
-   hold it, or a custom rule is needed beyond the six.
-5. **Task 6b.5, which rule fails an effect in a file other than a `use-*.ts` hook.** The research
-   map decides.
-6. **Names and folders of the shared config and the placement script** (Call 6b-1, Call 6b-1b).
-7. **Task 5.4a, who creates `.outerkit/design/` before init exists** (stage 7).
-8. **How a hook finds the work's plan folder from a thread** (task 5.0 records it).
-9. **How an approved dependency change passes the build path rule.** O-call-3-3b protects dependency
-   manifests and lock files, and P4 and O-8-2 later let an agent add an approved package.
-10. **Where `docs/plans/STATUS.md`, which only the workflow writes (O-track), sits in the allowed
-    paths of task 3.1.**
+1. **Task 3.7, the skipped-stage allowance.** O-3-6 defers it. The question comes later.
 
 # What this plan does not decide
 
@@ -1923,8 +2018,7 @@ marks the task **Blocked**.
   running command but the run survives; T3 Code follows a link in its workflows folder; workflow
   merges act as his account.
 - That GitHub gives a `pull_request_target` workflow the base branch's file and script for a PR from
-  a branch of the same repository, and re-runs it on a review event: from general knowledge, tested in
-  task 3.4's live step.
+  a branch of the same repository: from general knowledge, tested in task 3.4's live step.
 - That ESLint's flat config and `RuleTester` under `node:test` behave as assumed: task 6b.0.
 - Everything about Grok Build's hooks beyond the 2026-12-18 and 2026-12-20 notes: task 4.1.
 - Sizes and durations are not estimated, and no token cost is stated.
