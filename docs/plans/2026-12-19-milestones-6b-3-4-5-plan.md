@@ -296,7 +296,7 @@ and 6b.6. 3: 6b.11 to 6b.14. 4: 6b.8 to 6b.10. 5: 6b.11 and 6b.14. 6: 6b.7. 7: 6
 test that fails when a custom rule lacks a passing and a failing case) and each rule task. 9:
 6b.15. 10: 6b.1 and 6b.9. Task 6b.16 is the live proof of all of them.
 
-**Call 6b-1.** The plugin lives in a new top-level `lint-plugin/` folder as an ESLint plugin named
+**Lint folders (O-C17).** The plugin lives in a new top-level `lint-plugin/` folder as an ESLint plugin named
 `eslint-plugin-outerkit` for ESLint's flat config. The shared config lives in a sibling
 `lint-config/` folder as `eslint-config-outerkit`, and is published to npm the same way, since a
 project installs both. The design's Call names ESLint for a TypeScript and React project (section
@@ -308,8 +308,8 @@ proposes the config package's name and folder, task 6b.9's PR proposes the scrip
 them in review (O-R20). `lint-config/` and `eslint-config-outerkit` above are the draft's starting
 proposal.
 
-**Call 6b-1b.** The `lint-plugin.yml` workflow (O-call-6b-4) tests both folders, since both are lane
-C's. This is the writer's reading of O-call-6b-4, which names the file and not what it runs.
+**Lint CI (O-C18).** The `lint-plugin.yml` workflow (O-call-6b-4) tests both folders, since both are lane
+C's.
 
 ## What the existing checks do, and where they go
 

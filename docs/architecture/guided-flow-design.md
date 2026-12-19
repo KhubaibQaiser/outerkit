@@ -108,8 +108,8 @@ Three places enforce, by his ruling V2 ("Workflow order + commit/CI decide + hoo
   described below.
 - His current personal parts (his marking of 2026-12-17) move to the personal folder once. A
   moved skill takes a plain name, and references to it are updated in the same PR (O-R16).
-- **Call.** Removing a file from the personal folder and running `setup` removes it from every
-  provider.
+- Removing a file from the personal folder and running `setup` removes it from every
+  provider (O-C1).
 - Links into the personal folder are created only after his yes at a terminal prompt, and are
   refused from a script or an agent (O-call-C6-12).
 - Outerkit's code for layers is flat files in `plugins/khubaib/lib/` (O-call-C6-0).
@@ -273,9 +273,9 @@ questions are asked one after another at slice end, each its own entry with a sh
 "UI evidence: not produced"; the publisher is its own later milestone (O-5-6). The session's
 first line lists roles set to none and reviews that ran with the same vendor (O-5-7).
 
-- **Call.** The review of a plan or a design doc by the other provider (ruling 15) is done by
-  the code reviewer role, at that role's level for the mode.
-- **Call.** A fixing step, after a review finding, a failed check or his "changes needed", runs
+- The review of a plan or a design doc by the other provider (ruling 15) is done by
+  the code reviewer role, at that role's level for the mode (O-C2).
+- A fixing step (O-C3), after a review finding, a failed check or his "changes needed", runs
   at the Builder row's level. Its limit is the mode's number of review rounds; past it, he is
   asked.
 
@@ -357,7 +357,7 @@ the PR (O-call-C7-1).
 11. Testing.
 12. Conventions already in force.
 
-- He said it "interviews aggressively", twice. **Call:** each topic is followed up until he
+- He said it "interviews aggressively", twice. Each topic is followed up until he
   confirms an answer or says himself that it is not decided yet. A topic left "not decided yet"
   is asked again at the next change to the profile (O-call-C7-2).
 
@@ -549,7 +549,7 @@ non-functional requirements "following the standard engineering principles", and
 end result going to look like", which is the acceptance criteria. Diagrams are used
 "aggressively where they fit": architecture, flow, user journey, class.
 
-- **Call.** The check is that each section exists and that the plan holds at least one diagram.
+- The check (O-C4) is that each section exists and that the plan holds at least one diagram.
   A plan with headings and an empty diagram would pass. It is a presence check, and the
   dashboard labels it so.
 
@@ -572,14 +572,14 @@ options, the trade-offs of each, and his choice. The note is
   change with no new package needs no note.
 
 **The plan folder** (W4, "A plan folder in the repo"). He named the complete plan and its
-breakdown. The other entries are the writer's (**Call**) unless a row is cited:
+breakdown. Each entry cites its row:
 
 ```
 docs/plans/2026-12-20-export-feature/
   plan.md                   the approved plan, with its diagrams          (his)
   tasks/                    one file per chunk: criteria, status, PR      (his)
     01-export-endpoint.md
-  alignment.md              what was agreed in Align                      (Call)
+  alignment.md              what was agreed in Align                      (O-C5)
   design.md                 the design doc, in critical                   (O-5-3)
   decisions/                one note per new dependency                   (O-call-C8-3)
   mode                      JSON: the mode, an optional deadline          (V6, O-call-5-7)
@@ -608,7 +608,7 @@ Confidence is the share checked by something a machine ran; the rest is listed a
 reading, or not checked and needing him. It is returned as typed data, so the gate reads fields
 and CI re-runs the checks that can be re-run. The code reviewer, from another vendor than the
 builder, makes the QA report on each PR; the UI reviewer adds screenshots where the mode has one
-(O-8-7). **Call:** one report per PR, made in the Review stage, since his answer is given per
+(O-8-7). One report per PR (O-C6), made in the Review stage, since his answer is given per
 PR. It is what his requirements of 2026-12-17 on QA (PD12 to PD14 in `product-direction.md`)
 ask for; in `critical` it comes with screenshots in the PR and a notice to him to test by hand.
 
@@ -725,7 +725,7 @@ is a real check or a presence check.
   project lessons (O-call-C9-8); it is shown next session, and CI checks the held rules (O-R19).
 - Every write is logged and shown in the next session's first line. A section lists every
   change to a control file, from the digests of task 6.6, his own changes included.
-- **Call, from the second reviewer's list.** The server binds to localhost only; checks the
+- From the second reviewer's list (O-C7): the server binds to localhost only; checks the
   `Host` header; takes its token in a request header; allows no cross-origin requests; validates
   every write with the same code the command line uses; and writes `config.json` with a
   compare-and-set so two writers cannot overwrite each other. The token is made per run, never
@@ -752,9 +752,9 @@ result. The first scenarios:
 **The log.** One line per decision, local, with ids and rule names and never prompt text or
 paths. It gains decision values for: a stage refused, an allowance, a switched-off guardrail, a
 refused switch, and a role started with its level and vendor. Each line carries a 16-character
-repository key, with no path, so one project's lines can be picked out (O-call-C9-4). **Call:**
-with several threads in one run, the send-back cap's marker and the allowance counter are keyed
-by thread and by piece of work.
+repository key, with no path, so one project's lines can be picked out (O-call-C9-4).
+With several threads in one run, the send-back cap's marker and the allowance counter are keyed
+by thread and by piece of work (O-C8).
 
 ## 10. Roadmap
 

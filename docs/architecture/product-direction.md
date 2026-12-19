@@ -364,6 +364,24 @@ interview ends.
 | O-G7 | Whether adding a value to `log.mjs` is lane A's wiring | "No, any lane may add a log value (Recommended)" | Any lane may add a log value; `hooks.json` and `guard.mjs` stay lane A's |
 | O-G8 | Which projects `setup install` covers for Grok Build hooks in milestone 4 | "The project you run it in, one at a time (Recommended)" | The current project, one at a time; milestone 7 folds it into the full setup |
 | O-G9 | The database CI checks | "Separate template setup proposes (Recommended)" | A separate CI template that setup proposes to projects with a database (O-R17); not part of the reusable gate |
+| O-C1 | Removing a file from the personal folder (a writer's Call) | "Accept (Recommended)" | Running `setup` after removing a file from the personal folder removes it from every provider |
+| O-C2 | Who reviews a plan or design doc across vendors (ruling 15) (a writer's Call) | "Accept (Recommended)" | The code reviewer role, at that role's level for the mode |
+| O-C3 | The fixing step (a writer's Call) | "Accept (Recommended)" | Runs at the builder's level; its limit is the mode's number of review rounds; past it, he is asked |
+| O-C4 | The plan check (a writer's Call) | "Accept (Recommended)" | A presence check (each section exists, at least one diagram), labelled so on the dashboard |
+| O-C5 | `alignment.md` (a writer's Call) | "Accept (Recommended)" | The plan folder's `alignment.md` holds what was agreed in Align |
+| O-C6 | The QA report (a writer's Call) | "Accept (Recommended)" | One per PR, made in the Review stage; in `critical` with screenshots and a notice to him to test by hand |
+| O-C7 | Dashboard hardening (a writer's Call) | "Accept (Recommended)" | Localhost only, `Host` header check, token in a request header, no cross-origin requests, writes validated by the command line's code, `config.json` written with compare-and-set |
+| O-C8 | Send-back cap marker and allowance counter with several threads (a writer's Call) | "Accept (Recommended)" | Keyed by thread and by piece of work |
+| O-C9 | The old plan's friction tasks W1-2 and W1-1a (a writer's Call) | "Accept (Recommended)" | Wait until H1 is merged |
+| O-C10 | Branch protection timing (a writer's Call) | "Accept (Recommended)" | On (his setting) before stage 2's live run |
+| O-C11 | F1's mode-store parts (a writer's Call) | "Accept (Recommended)" | Built in stage 1 as written, though first used in stage 5 |
+| O-C12 | Log decision values (a writer's Call) | "Accept (Recommended)" | Added by the stage that first writes them |
+| O-C13 | Stage 1's end (a writer's Call) | "Accept (Recommended)" | A T3 Code check: each plugin hook logs once or "never" in a dated note |
+| O-C14 | Where stage 2's workflow lives (a writer's Call) | "Accept (Recommended)" | A top-level `workflows/` folder, not inside the plugin |
+| O-C15 | Workflow helper language (a writer's Call) | "Accept (Recommended)" | TypeScript; `.mjs` with JSDoc types if `node --test` cannot run them on Node 24 |
+| O-C16 | `builderUp` in stage 2 (a writer's Call) | "Accept (Recommended)" | A stored row until milestone 5 works it out from the levels file (O-call-5-4) |
+| O-C17 | Lint folders and package names (a writer's Call) | "Accept (Recommended)" | `lint-plugin/` as `eslint-plugin-outerkit` and `lint-config/` as `eslint-config-outerkit`, both published to npm |
+| O-C18 | What `lint-plugin.yml` tests (a writer's Call) | "Accept (Recommended)" | Both `lint-plugin/` and `lint-config/` |
 
 ### The roles table (W3), as he corrected it
 
