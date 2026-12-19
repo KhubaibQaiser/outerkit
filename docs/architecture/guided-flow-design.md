@@ -650,6 +650,9 @@ Not decided:
   modes.
 - How a layer's rules and skills are linked into each provider (gate G3, after research).
 - What proposes a lesson (a model step or a script).
+- Workflows by task type (bug fix, feature, refactor, incident) beside the mode: whether a
+  task type gets its own stage shape (stage 5) (F5).
+- How a project sees and adopts a changed baseline without breaking (stage 6) (F5).
 - The exit "not decided yet" for a setup topic, and the follow-up rule for "interviews
   aggressively": both are the writer's and are his to confirm.
 
