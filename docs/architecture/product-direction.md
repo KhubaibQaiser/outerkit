@@ -301,6 +301,10 @@ interview ends.
 | O-call-C8-7 | Counting allowances | "Log only, no count file (Recommended)" | Each allowance is logged; no per-kind count file |
 | O-call-C8-8 | The re-runnable check format | "As you ruled (Recommended)" | The `check:` line from milestone 3; no second format |
 | O-call-C8-9 | The "Copy answers" text | "Simple line format (Recommended)" | A header line, then one line per answer; a wrong question set is rejected |
+| O-call-C8-10 | How the QA report travels | "Optional qa key (Recommended)" | An optional `qa` key in the stage record; CI re-runs its checks and its results are what count |
+| O-call-C9-1 | The dashboard reusing stage 2's plan-folder code | "Import, never copy (Recommended)" | Imported; if that cannot work the task stops and reports |
+| O-call-C9-2 | The dashboard token handover | "Fragment handover (Recommended)" | Made per run, never stored or logged, handed over in the URL fragment, then sent in a header |
+| O-call-C9-3 | What the dashboard serves | "Fixed pages, text only (Recommended)" | A fixed set of pages with no path lookup; content built as text only |
 
 ### The roles table (W3), as he corrected it
 
