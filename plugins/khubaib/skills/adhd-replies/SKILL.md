@@ -72,14 +72,17 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
         result, a measurement, a quote), not a guess.
      2. `## Cause in code`: the cause traced to `file:line`, or where in the code the decision lands.
      3. `## Standard fix and reference`: the standard fix with a quoted official reference and its
-        link, or a plain "none found" after looking.
+        http(s) link to the library's official docs, or "none found, <reason>" saying why no clean
+        way exists (at least three words). A repo file path alone is not enough, and a bare "none
+        found" does not pass. Never ship a workaround to fill this section:
+        see `khubaib:no-workarounds`.
      4. `## Exact change`: the exact change, with sample code or the exact text.
      5. `## Question and recommendation`: the question, with the recommendation first and why.
    - Each question names the brief's path, and its first option ends in "(Recommended)".
    - Never assume. When unsure, stop and report in this same format instead of guessing.
    - A `PreToolUse` guard checks this before he sees the dialog (`scripts/ask-evidence.mjs`). It sends
      the question back when a question names no brief, the brief doesn't exist, a section is missing
-     or empty or a one-line "n/a", "none", "TBD" or "-" (with or without a reason after it), or the
+     or empty or a one-line "n/a", "none", "TBD" or "-" (with or without a reason after it), or the standard fix has no http(s) link and no "none found" with a reason, or the
      first option doesn't end in "(Recommended)". If the guard itself fails, it prints one line and
      lets the question through.
    - The reply around it reports; it doesn't repeat the question in prose. Don't end a reply with a

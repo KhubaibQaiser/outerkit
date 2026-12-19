@@ -124,6 +124,12 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   swallowed error. A reason comment waives one hit (Khubaib's call, 2026-12-09). The hook plumbing
   is shared in `plugins/khubaib/lib/quality-guard.mjs`, which reuses the React gate's reader for
   `git commit` commands.
+- **No-workarounds guard.** `khubaib:no-workarounds` (Khubaib's pick, 2026-12-19: "Guard + docs-link
+  check") has its own script on the same two hooks and shared plumbing. It reads JavaScript and
+  TypeScript source files and blocks only what a change adds: `unstable_` names, `as any`,
+  `as unknown as`, `@ts-ignore`, `@ts-nocheck`, `eslint-disable` and `@ts-expect-error` with no
+  reason. `// allow no-workaround: <why> <docs URL>` waives one hit; the comment must hold an
+  http(s) link. Tests, generated files, type declarations and config are skipped.
 - **Postgres quality bar guard.** `khubaib:postgres-quality-bar` has its own script on the same two
   hooks and the same shared plumbing. It reads `.sql` files and blocks only what a change adds:
   unsafe migration statements on a table the file did not create, three discouraged column types,
@@ -161,7 +167,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   the run is headless, and when the hook itself fails.
 - **Brief before every question.** Ruled on 2026-12-13 (`khubaib:adhd-replies` rule 5): before any
   `AskUserQuestion`, the agent sends a brief file with five filled sections (problem and evidence,
-  cause in code, standard fix and reference or "none found", exact change, question and
+  cause in code, standard fix and reference, exact change, question and
   recommendation), and each question names its path. No "n/a". The brief is a file, not reply text,
   because a `PreToolUse` hook cannot see the same turn's reply text (3 of 3 runs of a local probe);
   a file it can read before he sees the dialog. A `PreToolUse` guard on `AskUserQuestion`

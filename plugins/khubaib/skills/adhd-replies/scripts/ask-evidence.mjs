@@ -3,7 +3,7 @@
 // (khubaib:adhd-replies rule 5; his ruling of 2026-12-13). It runs before he sees the dialog, which a
 // Stop hook cannot. It checks the brief's shape only, never whether its content is true.
 // - Each question must name a brief file (.md) that exists, with the five sections filled ("n/a" is not
-//   allowed; "none found" is allowed for the standard fix), and its first option must end in
+//   allowed; "none found" is allowed for the standard fix when it gives a reason of a few words; otherwise that section needs an http(s) link), and its first option must end in
 //   "(Recommended)".
 // - A fault in the guard itself (unreadable input) prints one line and exits 1, so the question still
 //   goes through: a guard bug must not stop him from being asked.
@@ -18,6 +18,9 @@ const KEYS = new Set(SECTIONS.map((x) => x.toLowerCase()));
 // reason: "N/A.", "n/a - because ...", "TBD: later". Glued text ("None-of-the-callers", "TBD.md") is content.
 const FILLER = /^(n\/?a|none|tbd|todo|-+)[ \t]*(?:[.,:;][ \t]*|[ \t][-\u2013\u2014][ \t]+.*|[.,:;][ \t]+.*)?$/i;
 const NONE_FOUND = /^none found\b/i;
+// The standard fix needs a docs link, or "none found" and why no clean way exists (no-workarounds rule).
+const DOCS_LINK = /https?:\/\/[^\s/)\]>]+/i;
+const MIN_REASON_WORDS = 3;
 // A .md path: in double quotes or backticks (may hold spaces), or bare, without the quotes, backticks,
 // brackets or bold and italic marks around it. No single-quote form: an apostrophe ("Don't") would open it.
 const PATHS = /"([^"\n]+\.md)"|`([^`\n]+\.md)`|([^\s`'"()[\]<>*]+\.md)(?![A-Za-z0-9])/g;
@@ -46,6 +49,11 @@ function briefFile(raw, cwd) {
   return existsSync(path) && statSync(path).isFile() ? path : null;
 }
 
+function noneFoundWithReason(text) {
+  if (!NONE_FOUND.test(text)) return false;
+  return text.replace(NONE_FOUND, '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length >= MIN_REASON_WORDS;
+}
+
 function sectionProblems(path) {
   const body = sections(readFileSync(path, 'utf8').slice(0, MAX_BYTES));
   const problems = [];
@@ -63,6 +71,9 @@ function sectionProblems(path) {
     const one = plain.length === 1 ? plain[0] : null;
     const filler = one !== null && (fix && NONE_FOUND.test(one) ? false : FILLER.test(one) || NONE_FOUND.test(one));
     if (!content || filler) problems.push(`the section "${name}" is empty or says n/a`);
+    else if (fix && !DOCS_LINK.test(content) && !noneFoundWithReason(plain.join(' '))) {
+      problems.push(`the section "${name}" needs an http(s) link to the library official docs, or "none found, <reason>" with at least ${MIN_REASON_WORDS} words saying why no clean way exists. A repo file path alone is not enough`);
+    }
   }
   return problems;
 }
