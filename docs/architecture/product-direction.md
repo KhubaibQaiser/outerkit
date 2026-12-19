@@ -253,6 +253,10 @@ interview ends.
 | O-call-4-5 | The support table if it does not exist yet | "Create it with Grok rows (Recommended)" | Milestone 4 creates it with Grok Build rows and "not supported yet" for the others |
 | O-call-5-1 | The `yolo` settings beyond his rulings | "Review each yolo setting" | Each setting of `yolo` is put to him one by one |
 | O-call-5-2 | The old builder and reviewer settings per mode | "Remove, keep effort (Recommended)" | Removed; the roles table is the one place; `effort` stays |
+| O-yolo-decisions | `yolo`: when questions are asked | "Batched at slice end (Recommended)" | Questions are collected and asked at the end of each slice |
+| O-yolo-tests | `yolo`: what testing builders do | His own answer: "No tests its YOLO" | Builders write no new tests in `yolo`. The writer's reading, his to correct: the held rule "existing tests pass and CI is green before merge" still applies, so tests that already exist must pass |
+| O-yolo-ui | `yolo`: UI evidence | "Main state per screen, one end pass (Recommended)" | The main state of each screen, and one pass for viewports and themes at the end |
+| O-yolo-local | `yolo`: local checks before push | "Touched packages (Recommended)" | Touched packages only; CI checks everything |
 
 ### The roles table (W3), as he corrected it
 
