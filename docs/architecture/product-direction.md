@@ -239,6 +239,10 @@ interview ends.
 | O-call-6b-3 | Reply and question checks, and the skill router | "Keep them as hooks (Recommended)" | They stay hooks, since no linter or CI can see what an agent says |
 | O-call-6b-4 | Where the lint plugin's tests run in CI | "Separate workflow file (Recommended)" | Their own workflow file, `lint-plugin.yml`; `ci.yml` is unchanged |
 | O-call-6b-1 | The lint plugin's scope, after he asked whether it makes outerkit language-dependent, whether a hook or a linter enforces better and costs fewer tokens, and whether an own plugin is needed | "Research first: map each rule to existing ones (Recommended)" | Outerkit's core stays language-neutral; a stack without rules of his gets its standard linter at setup. A research pass maps each React rule to a maintained ESLint rule or plugin; he then decides rule by rule what is configured and what is written; outerkit's own plugin holds only the gaps. The plugin's name and folder wait for that |
+| O-call-3-1 | The gate's folder and check name | "Keep gate/ and outerkit-gate (Recommended)" | Folder `gate/`, check name `outerkit-gate` |
+| O-call-3-2 | Whether PR code can influence the gate | "Two separate jobs (Recommended)" | The gate job only reads data; PR code runs only in a separate read-only job with no secrets |
+| O-call-3-3 | The paths a build may not change | "Add more protected paths" | Beyond `.outerkit/`, the gate, CI workflows and other chunks' files, more paths are protected; which ones is asked next |
+| O-call-3-4 | The stage record's field names | "Accept the drafted names (Recommended)" | As drafted, reviewed in the milestone's PR |
 
 ### The roles table (W3), as he corrected it
 
