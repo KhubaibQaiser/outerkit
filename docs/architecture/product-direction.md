@@ -289,6 +289,10 @@ interview ends.
 | O-call-C7-3 | Kinds of profile source | "Allow all three kinds (Recommended)" | A file and line, a commit id, or a log file and line range; never quoted text |
 | O-call-C7-4 | Where the scan's detection rules live | "Data table, drafted rows (Recommended)" | A reviewable data table, starting with the drafted rows |
 | O-call-C7-5 | The log size limit | His own answer: "5 MB" | Logs above 5 MB are skipped and named with their size |
+| O-call-C7-6 | Where installed plugins and MCP servers are recorded | "Only in the lock (Recommended)" | Only in `.outerkit/outerkit.lock`; no `tools.json` |
+| O-call-C7-7 | What setup writes to the config | "Roles table, no mode (Recommended)" | The starting roles table, for his confirmation; no mode |
+| O-call-C7-8 | Declined proposals | "Remember them in the lock (Recommended)" | A `declined` list in `.outerkit/outerkit.lock`; not offered again unasked |
+| O-call-C8-1 | The `poc` mock level | "Rough by default (Recommended)" | Rough by default; detailed on request |
 
 ### The roles table (W3), as he corrected it
 
