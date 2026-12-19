@@ -44,6 +44,16 @@ contradict each other or the shipped code.
 Build what the brief or ticket asks for, to a high bar, with every edge case handled. Extras become
 "future work" in the README, not code. Propose cuts rather than making them.
 
+## No workarounds, ever
+
+- No agent ships a workaround. Find the right way to fix the problem, or rethink it from a fresh angle.
+- A workaround is: an unstable, experimental or private API (`unstable_*`, `_internal`) used to get
+  past a limit; hand-writing what a library already provides; app code that steers around a library
+  bug; a cast or suppression to silence an error (`as any`, `@ts-ignore`, `eslint-disable`).
+- Before proposing a fix, read the related official docs for the installed version and cite them.
+  Then use the established pattern the docs show.
+- If no clean way exists, stop and ask Khubaib, with the docs you read. Never ship it quietly.
+
 ## Findings outside the current work become GitHub issues
 
 - A bug, issue, performance finding or tech-debt item that isn't part of the current task, sprint or

@@ -48,7 +48,8 @@ it prevents. Read the project's own backend notes first: they map these rules on
 ## When reviewing
 
 List each finding as `file:line`, the must-have's number and the fix. Ask Khubaib when the fix is a
-decision, and say which must-haves you could not check.
+decision, and say which must-haves you could not check. Flag any workaround for a library limit too
+(`CLAUDE.md`, "No workarounds, ever").
 
 ## Hand-offs
 
