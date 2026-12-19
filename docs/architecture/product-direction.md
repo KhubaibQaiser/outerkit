@@ -202,6 +202,10 @@ interview ends.
 | O-4-2 | Grok Build and `ask` when nobody is there | "ask only where proven, else deny with reason (Recommended)" | `ask` is used only where the test shows it works; otherwise deny with the reason, as for Codex (G8) |
 | O-4-3 | Guardrails that cannot be enforced inside a provider | His own answer: "The flow needs to be consistent. It shouldn't be like one thing runs in CI just for Grok build, what other runs in pre-commit hooks or lengths. The implementation needs to be consistent. If there is a chance that something can skip the length, that should be enforced in the CI as well. I believe both should be there, because for example length can be overridden but CI can't." | One consistent rule for every provider: each deterministic check runs both in the local lint or pre-commit hook and in CI, whichever provider made the change. A local check can be skipped; CI cannot, so CI always repeats it. No provider-specific enforcement path. ("length" in his dictated words reads as "lint") |
 | O-5-1 | Where the mode table lives | "One modes.json, copied, with a CI sameness test (Recommended)" | One `modes.json` in the repository, copied beside the installed workflow; a CI test fails if the copies differ |
+| O-5-2 | The Design stage before stage 8 | "Move stage 8's Design forward" | The Design stage (mock levels and his mock approval) is built with modes in stage 5, not in stage 8. He chose this over the recommendation |
+| O-5-3 | Where `critical`'s design doc lives | "design.md in the plan folder (Recommended)" | `design.md` in the work's plan folder, written by the planner before `plan.md` |
+| O-5-4 | How a hook knows a thread belongs to a workflow run | His own answer: "Test and validate first the right options" | Not decided. The first task of stage 5 tests each way (a marker the workflow passes, the work's `mode` file); the results come back to him |
+| O-5-5 | When `poc` is reviewed | "Each slice PR gets one round" | Each slice PR in `poc` gets one review round. This replaces the delivery mode's `poc` value "once, at the end". He chose this over the recommendation |
 
 ### The roles table (W3), as he corrected it
 
