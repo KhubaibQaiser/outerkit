@@ -265,6 +265,10 @@ interview ends.
 | O-call-5-4 | The level used for a retry | "Work it out (Recommended)" | The next level above the builder's, same provider; none at frontier |
 | O-call-5-5 | A project with no config file | "Stop with a message (Recommended)" | The run stops, naming the file and how to create it |
 | O-call-5-6 | The `yolo` deadline question | "Those four choices (Recommended)" | No deadline, 24h, 48h, or other with a typed end time |
+| O-call-5-7 | The work's mode file | "Switch to JSON (Recommended)" | A small JSON file with the mode and an optional deadline end time; older readers still accept the bare word |
+| O-call-5-8 | What "another provider" compares | "Compare vendors (Recommended)" | Vendors (Anthropic, OpenAI, Google and so on), not provider instances |
+| O-call-5-9 | The first run's reviewer settings | "Ask once on first run (Recommended)" | The first run in a repository asks him once to approve the reviewer rows |
+| O-call-5-10 | What `/khubaib:mode` prints | "Levels and model names" | Each role's level and the model it maps to, read from the levels file. He chose this over the recommendation |
 
 ### The roles table (W3), as he corrected it
 
