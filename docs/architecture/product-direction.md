@@ -212,6 +212,7 @@ interview ends.
 | O-5-9 | Workflows by task type | "After you've used the flow on real work (Recommended)" | Nothing built now; decided after real use |
 | O-6-1 | How a project adopts a changed baseline | "Pin the version; announce a change; adopt by command (Recommended)" | The project records the baseline version it was set up against; the session's first line says when the installed baseline differs; he adopts it with a command after reading the diff |
 | O-6-6 | Which files the guard stops agents writing | "The whole .outerkit/ and personal folders (Recommended)" | The whole `.outerkit/` folder and the whole personal folder |
+| O-6-3/4 | Which copy of project settings is read, after he asked "Why read from main?" and was given P6's reason | "Drop P6; read everything from disk" | P6 is replaced: every project setting, skill list, profile, `rules/` and `lessons.md` is read from the files on disk. Protection rests on the guard over the whole `.outerkit/` folder (O-6-6) and on the commit hook and CI. Stated to him before he chose: an agent's shell edit the guard does not see takes effect at once |
 
 ### The roles table (W3), as he corrected it
 
