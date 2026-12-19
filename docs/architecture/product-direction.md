@@ -281,6 +281,10 @@ interview ends.
 | O-call-C6-8 | His own control-file changes | "As you ruled (Recommended)" | Shown next session like any other change |
 | O-call-C6-9 | An agent writing a protected control file | "Deny with the reason (Recommended)" | Denied with the file named and that the change is his |
 | O-call-C6-10 | How the baseline version is identified | "Add a version number first" | Outerkit gets a version number before layers; the project lock records it. Versioning, planned beside the main line, moves before milestone 6. He chose this over the recommendation (a hash until then) |
+| O-call-C6-11 | What the CI check reads | "As you ruled (Recommended)" | The PR's own files in CI; the working files locally |
+| O-call-C6-12 | Creating links to his personal folder | "Terminal yes only (Recommended)" | Only after his yes at a terminal prompt; refused from a script or agent |
+| O-call-C6-13 | The layers ADR number | "Next free number (Recommended)" | The next free number, stated in the PR |
+| O-call-C7-1 | Wording of the twelve setup questions | "Use the drafted wording (Recommended)" | As drafted, adjusted in the PR |
 
 ### The roles table (W3), as he corrected it
 
