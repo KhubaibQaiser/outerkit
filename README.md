@@ -115,7 +115,7 @@ Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-prog
 session and each agent it started. It changes no file, starts no agent and sends no message.
 
 Every question to the owner comes after a brief file the agent sends first: the problem with
-evidence, the cause in code, the standard fix with a docs link (or "none found" and why no clean way
+evidence, the cause in code, the standard fix with a link to the official docs (or "none found" and why no clean way
 exists), the exact change, and the question with the recommendation first (`khubaib:adhd-replies`
 rule 5). A `PreToolUse` guard sends back a question whose brief is missing or incomplete, before the
 owner sees it.

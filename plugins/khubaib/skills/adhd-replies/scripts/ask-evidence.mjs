@@ -72,7 +72,7 @@ function sectionProblems(path) {
     const filler = one !== null && (fix && NONE_FOUND.test(one) ? false : FILLER.test(one) || NONE_FOUND.test(one));
     if (!content || filler) problems.push(`the section "${name}" is empty or says n/a`);
     else if (fix && !DOCS_LINK.test(content) && !noneFoundWithReason(plain.join(' '))) {
-      problems.push(`the section "${name}" needs an http(s) docs link, or "none found" followed by why no clean way exists (at least ${MIN_REASON_WORDS} words)`);
+      problems.push(`the section "${name}" needs an http(s) link to the library official docs, or "none found, <reason>" with at least ${MIN_REASON_WORDS} words saying why no clean way exists. A repo file path alone is not enough`);
     }
   }
   return problems;

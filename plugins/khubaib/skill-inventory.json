@@ -442,6 +442,12 @@
       ]
     },
     {
+      "name": "khubaib:no-workarounds",
+      "tags": [
+        "coding"
+      ]
+    },
+    {
       "name": "khubaib:design-doc",
       "tags": [
         "design-docs"

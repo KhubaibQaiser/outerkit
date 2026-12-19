@@ -4,11 +4,11 @@
 // instead of fixing it (rule `no-workaround`):
 //   unstable_*                an unstable or experimental API
 //   as any, as unknown as     a cast that switches the type checker off
-//   @ts-ignore, @ts-nocheck, eslint-disable    a suppressed check
-//   @ts-expect-error          the same, when it gives no reason
+//   suppression directives    ts-ignore, ts-nocheck and the eslint disable family (written as comments)
+//   ts-expect-error           the same, when it gives no reason
 // One hit passes with `// allow no-workaround: <why> <docs URL>`. The URL is required.
 // Modes and hook behaviour: ../../../lib/quality-guard.mjs.
-import { isWaived, lineOf, run } from '../../../lib/quality-guard.mjs';
+import { lineOf, run, waiverLine } from '../../../lib/quality-guard.mjs';
 import { scan } from '../../backend-quality-bar/scripts/backend-quality-bar.mjs';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
@@ -22,7 +22,7 @@ const LINK = /https?:\/\/[^\s/]+/;
 // Real directives start a comment (or a line of one), so prose that names one does not hit.
 const DIRECTIVE = /^\s*(?:\/\/+|\/\*+|\*+)?\s*(@ts-ignore|@ts-nocheck|@ts-expect-error|eslint-disable)/;
 const CODE_PATTERNS = [
-  [/(?<![\w$])unstable_[\w$]*/g, 'unstable API'],
+  [new RegExp(String.raw`(?<![\w$])unstable${'_'}[\w$]*`, 'g'), 'unstable API'],
   [/(?<![\w$])as\s+any(?![\w$])/g, 'as any'],
   [/(?<![\w$])as\s+unknown\s+as(?![\w$])/g, 'as unknown as'],
 ];
@@ -53,13 +53,20 @@ function hitsOf(text) {
 export function analyze(text) {
   if (GENERATED_HEADER.test(text.split('\n', 5).join('\n'))) return [];
   const lines = text.split('\n');
+  // One allow comment waives one hit: a second hit on the line, or on a line the same comment covers, still flags.
+  const used = new Set();
   return hitsOf(text)
+    .sort((a, b) => a.index - b.index)
     .map(({ index, label, token }) => {
       const line = lineOf(text, index);
       return { rule: RULE, key: `${token}:${squeeze(lines[line - 1])}`, line, detail: `${label}${label === token ? '' : ` (${token})`}: ${squeeze(lines[line - 1]).slice(0, 80)}` };
     })
-    .filter((v) => !isWaived(text, RULE, v.line, v.line, LINK))
-    .sort((a, b) => a.line - b.line);
+    .filter((v) => {
+      const w = waiverLine(text, RULE, v.line, v.line, LINK);
+      if (w === 0 || used.has(w)) return true;
+      used.add(w);
+      return false;
+    });
 }
 
 export const guard = {

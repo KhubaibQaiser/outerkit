@@ -30,11 +30,17 @@ const COMMENT_LINE = /^\s*(--|\/\/|\/\*|\*)/;
  * `needs` (a RegExp) makes the waiver count only when the same line also holds a match after the colon.
  */
 export function isWaived(text, rule, fromLine, toLine = fromLine, needs = null) {
+  return waiverLine(text, rule, fromLine, toLine, needs) > 0;
+}
+
+/** The line number of the comment that waives the violation, or 0. A guard uses it to let one comment waive one hit. */
+export function waiverLine(text, rule, fromLine, toLine = fromLine, needs = null) {
   const lines = text.split('\n');
   let start = fromLine;
   while (start > 1 && COMMENT_LINE.test(lines[start - 2])) start -= 1;
   const waiver = new RegExp(`allow\\s+${rule}\\s*:(?=\\s*\\S)${needs ? `[^\\n]*?${needs.source}` : ''}`);
-  return lines.slice(start - 1, toLine).some((line) => waiver.test(line));
+  for (let n = start; n <= toLine; n += 1) if (waiver.test(lines[n - 1])) return n;
+  return 0;
 }
 
 /** Violations in `after` that `before` did not already have. `before` null means a new file. */

@@ -809,7 +809,7 @@ for how in "via copy/khubaib" "via link"; do
   printf '#!/bin/sh\ncat "%s"\n' "$T/rows.json" >"$T/r bin/claude"
   chmod +x "$T/r bin/claude"
   out=$(echo '{"hook_event_name":"UserPromptSubmit","prompt":"fix the react code"}' | PATH="$T/r bin:$NODE_BIN:$PATH" sh -c "$(hookcmd UserPromptSubmit)") || out=FAILED
-  check "the router names the react skills on a prompt via $how" 'echo "$out" | jq -r .hookSpecificOutput.additionalContext 2>/dev/null | grep -q "^Skill router (react): .*khubaib:react-practices, khubaib:fe-quality-bar\."'
+  check "the router names the react skills on a prompt via $how" 'echo "$out" | jq -r .hookSpecificOutput.additionalContext 2>/dev/null | grep -q "^Skill router (react, coding): .*khubaib:react-practices, khubaib:fe-quality-bar, khubaib:no-workarounds\."'
   out=$(echo '{"hook_event_name":"SubagentStart","agent_id":"a","agent_type":"Explore"}' | PATH="$T/r bin:$NODE_BIN:$PATH" sh -c "$(hookcmd SubagentStart)") || out=FAILED
   check "the router gives a subagent the tags via $how" 'echo "$out" | jq -r .hookSpecificOutput.additionalContext 2>/dev/null | grep -q "Tags: ui: khubaib:fe-quality-bar; react: khubaib:react-practices, khubaib:fe-quality-bar; review-pr: khubaib:pr-pipeline"'
   unset CLAUDE_PLUGIN_DATA

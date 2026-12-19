@@ -72,8 +72,9 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
         result, a measurement, a quote), not a guess.
      2. `## Cause in code`: the cause traced to `file:line`, or where in the code the decision lands.
      3. `## Standard fix and reference`: the standard fix with a quoted official reference and its
-        http(s) docs link, or "none found" followed by why no clean way exists (at least three
-        words). A bare "none found" does not pass. Never ship a workaround to fill this section:
+        http(s) link to the library's official docs, or "none found, <reason>" saying why no clean
+        way exists (at least three words). A repo file path alone is not enough, and a bare "none
+        found" does not pass. Never ship a workaround to fill this section:
         see `khubaib:no-workarounds`.
      4. `## Exact change`: the exact change, with sample code or the exact text.
      5. `## Question and recommendation`: the question, with the recommendation first and why.

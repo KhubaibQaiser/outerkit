@@ -1,7 +1,7 @@
 // Tests for the no-workarounds guard. Run: node --test plugins/khubaib/skills/no-workarounds/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -142,4 +142,16 @@ test('as a commit gate it denies a commit that adds a hit, ignores markdown and 
   assert.match(out.permissionDecisionReason, /a\.ts:1 no-workaround: @ts-ignore/);
   assert.equal(gate(JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command: 'git status' } })).stdout, '');
   assert.equal(gate('not json').status, 2);
+});
+
+test('one allow comment waives one hit', () => {
+  const ok = 'https://example.com/docs';
+  assert.deepEqual(lines(`const a = (x as any) && (y as any); // allow no-workaround: why ${ok}`), [1], 'the second hit on a line still flags');
+  assert.deepEqual(analyze(`// allow no-workaround: why ${ok}\nconst a = (x as any) && (y as any);`).length, 1);
+  assert.deepEqual(lines(`// allow no-workaround: why ${ok}\n// @ts-ignore\n// eslint-disable-next-line foo\nf();`), [3], 'one comment, one of two directive lines');
+});
+
+test('the guard source passes its own check', () => {
+  assert.deepEqual(analyze(readFileSync(script, 'utf8')), []);
+  assert.equal(spawnSync(process.execPath, [script, '--files', script], { encoding: 'utf8' }).status, 0);
 });

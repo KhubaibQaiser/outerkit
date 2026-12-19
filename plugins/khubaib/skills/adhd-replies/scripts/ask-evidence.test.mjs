@@ -152,7 +152,7 @@ test('review round 3: a brief whose name starts with an underscore is found', ()
 });
 
 const withFix = (body) => GOOD.replace(/## Standard fix and reference\n[^\n]*\n/, `## Standard fix and reference\n${body}\n`);
-const fixProblem = /the section "Standard fix and reference" needs an http\(s\) docs link/;
+const fixProblem = /the section "Standard fix and reference" needs an http\(s\) link to the library official docs/;
 
 test('"none found" with a reason is a valid standard fix', () => {
   const d = dir();
@@ -165,6 +165,11 @@ test('the standard fix needs a docs link, or "none found" and a reason', () => {
   for (const body of ['None found', 'None found.', 'none found: no docs', 'Use the usual pattern.', 'See the Next.js docs.', 'ftp://example.com/docs', 'https://']) {
     assert.match(denied(run(ask([q(`Go? ${brief(d, withFix(body))}`)]))), fixProblem, body);
   }
+});
+
+test('the deny text says a repo file path alone is not enough', () => {
+  const d = dir();
+  assert.match(denied(run(ask([q(`Go? ${brief(d, withFix('See packages/db/migrations/0042.sql:3'))}`)]))), /official docs, or "none found, <reason>".*repo file path alone is not enough/);
 });
 
 test('any http(s) link satisfies the standard fix, anywhere in the section', () => {
