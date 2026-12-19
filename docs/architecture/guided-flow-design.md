@@ -461,9 +461,12 @@ stop for his approval and its record; two builders started in the same milliseco
 own worktree and branch; a reviewer on Grok Build that saw both builders' commits; the run held
 by the server.
 
-**Not tested:** a failed step, a timeout, a restart during a run, more than two agents at once,
-the wait for a pull request's checks, a merge, posting a review, and the consent question per
-repository. In the test's workflow file both builders were set to Claude and the reviewer to
+**Tested on 2026-12-20:** a failed step pauses the run and goes on after `t3 workflow resume`; an
+agent past its time limit is stopped and `agent.try` returns that as data; three agents started at
+once, each in its own worktree; a workflow waited on a pull request's checks and merged it. A
+store key set by `t3 workflow store set` let a failed step go on, so a store key is never a gate
+for his approval (O-store-gate). **Not tested:** a restart during a run, posting a review, and the
+consent question per repository. In the test's workflow file both builders were set to Claude and the reviewer to
 Grok Build. Agents that T3 Code starts have the `t3` command: only `t3 workflow signal` was
 tried for imitating his answer. Whether an agent can start, cancel or withdraw a run or a
 question, or reach the app's server directly, is not tested.
@@ -589,8 +592,8 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R20 | Review depth by mode | Yes | Not built |
 | R21 | A PR template that evolves | Partly: left open, as he said he will come back to it | Not built |
 | R22 | Wait for green CI, then tell him | Partly: the question is designed; he did not find "Needs you" without directions, and notifications are untested | A plan question reached him after 18 minutes; a PR-ready question was not run |
-| R23 | He signals; the agent merges or fixes | Yes | The merge is untested |
-| R24 | Several agents at once, set per mode | Yes: 3, 3, 4, 4 to start (P3) | Two at once; more is untested |
+| R23 | He signals; the agent merges or fixes | Yes | A workflow merge was tested on 2026-12-20 |
+| R24 | Several agents at once, set per mode | Yes: 3, 3, 4, 4 to start (P3) | Three at once tested on 2026-12-20 |
 | R25 | Planner and designer on a frontier model, any provider, by mode | Yes, by the table he called "fine": frontier in `critical`, lower in lighter modes | A model per step worked |
 | R26 | Mocks by a low-end model in a light mode | Yes | Not built |
 | R27 | `sprint` renamed YOLO | Yes (P1) | Not built |
