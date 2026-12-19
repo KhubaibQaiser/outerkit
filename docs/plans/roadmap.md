@@ -36,6 +36,46 @@ Beside the main line: the router's measured test set, two sizes of brief, `setup
 a versioned release. Later, when he uses them: Codex and OpenCode in T3 Code, a Linear mirror, a
 Notion copy of lessons.
 
+## Proposed for his review: lanes, so it is usable sooner and built in parallel
+
+His instruction of 2026-12-19 (F5): usable as soon as possible, more ability with each milestone,
+and milestones built in parallel where they can be. His ruling L3: the lint plugin comes right
+after stage 2, and any guardrail that can be enforced deterministically goes to a linter or CI.
+**This lane plan is the writer's proposal and needs his approval;** it changes no milestone's
+content, only when each starts.
+
+What each milestone needs, from the design and the stage 1-2 review:
+
+| Milestone | Needs before it can start |
+|---|---|
+| 1 Foundations | nothing |
+| 2 First usable flow | nothing: its code (the workflow and its helpers) uses nothing from stage 1 |
+| 6b Lint plugin | stage 2 done (his ruling L3) |
+| 3 Gate | stage 2 (the stage record and approvals it checks); branch protection on |
+| 4 Grok Build guardrails | stage 1 (the host edge) |
+| 5 Modes and roles | stage 2 (the flow it configures) |
+| 6 Layers | stage 1 (state folder, host edge); stage 5 (the project config format) |
+| 7 Setup | stages 5, 6 and 6b (it writes the roles table, the layers and the lint config) |
+| 8 Widen | stage 7, and stage 3 for approved installs |
+| 9 Visibility | stages 3, 5 and 6 for the dashboard; evals can start after stage 3 |
+
+```
+Lane A (hooks)   1 Foundations ---> 4 Grok Build guardrails ---------> 6 Layers --+
+Lane B (flow)    2 First flow ---> 3 Gate ---> 5 Modes and roles ------^          +--> 7 Setup --> 8 Widen --> 9 Visibility
+Lane C (lint)                 \--> 6b Lint plugin --------------------------------+
+```
+
+- **First real use** moves from "after stage 1 and 2" to "when stage 2 is done", because stage 1
+  and stage 2 run at the same time in lanes A and B.
+- **Each lane's next milestone adds ability he can use:** lint feedback in his editor and CI
+  (6b), the gate on `main` (3), Grok Build guarded (4), modes and model choice (5), his own
+  layers (6), setup in any repository (7).
+- **At most three lanes at once**, one builder each, so his review of PRs stays manageable. Two
+  lanes never edit the same files: lane A works in `plugins/khubaib/` and `agent-guard/`, lane B
+  in `workflows/` and CI, lane C in a new lint plugin folder.
+- **Open:** whether running stage 1 and stage 2 at the same time is acceptable to him; his ruling
+  V3 ordered stage 1 before stage 2.
+
 ---
 
 ## 1. Foundations
