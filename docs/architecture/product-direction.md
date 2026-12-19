@@ -261,6 +261,10 @@ interview ends.
 | O-yolo-docs | `yolo`: docs | "Only at the end" | Documentation is written at the end of the run |
 | O-yolo-findings | `yolo`: findings outside the task | "Listed once at the end of the run" | Listed once at the end |
 | O-yolo-effort | `yolo`: subagent effort | "High" | High effort |
+| O-call-5-3 | The levels file | "As you ruled (Recommended)" | One `levels.json`, an entry per provider instance |
+| O-call-5-4 | The level used for a retry | "Work it out (Recommended)" | The next level above the builder's, same provider; none at frontier |
+| O-call-5-5 | A project with no config file | "Stop with a message (Recommended)" | The run stops, naming the file and how to create it |
+| O-call-5-6 | The `yolo` deadline question | "Those four choices (Recommended)" | No deadline, 24h, 48h, or other with a typed end time |
 
 ### The roles table (W3), as he corrected it
 
