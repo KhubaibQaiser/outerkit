@@ -221,6 +221,10 @@ interview ends.
 | O-7-1 | Where the setup interview runs | "Both, on one shared core" | A Claude Code skill and command for plain sessions, and a T3 Code workflow inside T3 Code, both on one shared core. In the workflow his confirmation is recorded as given in the app; in a plain session it is not provable. He chose this over the recommendation (the workflow only) |
 | O-7-3 | Where proposals come from | "A table for known stacks, an agent for gaps (Recommended)" | A data table maps profile facts to proposals with reasons; an agent proposes for gaps; one validator checks every line |
 | O-7-6 | What "skills install through skill-add" means | "Propose only installed skills; new ones: you install, then skill-add (Recommended)" | Proposals name skills already on the machine. For a new skill, he installs it and `skill-add` then vets and records it |
+| O-X-1 | When the layers-to-visibility plan is brought in line with his rulings | "Now, in one docs change with all your rulings (Recommended)" | Both milestone plan files are rewritten to every ruling of 2026-12-19 in one docs change, before the review |
+| O-7-2 | How a monorepo is served | "One .outerkit/ per package, nearest wins" | Each package may have its own `.outerkit/`; the nearest one by path wins, above the repository root's. He chose this over the recommendation |
+| O-7-4 | Which role runs setup's scan and follow-up questions | "The session's own model" | Setup uses the model of the session it runs in; no role from the roles table. He chose this over the recommendation (the planner role) |
+| O-7-5/7 | Citing git history and logs; the lint proposal | "Commit id or log name + lines; lint config through the flow (Recommended)" | Git history is cited by commit id, a log by file name and line range, never quoted text. The proposed lint config lines are shown to him and applied through the flow as a normal reviewed change |
 
 ### The roles table (W3), as he corrected it
 
