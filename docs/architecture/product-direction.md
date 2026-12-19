@@ -217,6 +217,10 @@ interview ends.
 | O-6-5 | How a nearer layer's rule beats a farther one | "Same file name replaces the farther file (Recommended)" | A rule file in a nearer layer replaces the file of the same name in a farther layer |
 | O-6-7 | How layers reach each provider | His own answer: "run a test first for the competing options and then decide." | Not decided. A live test of each option (links made by `setup`, a manifest folder per provider, the personal folder packaged as a plugin), in Claude Code and Grok Build under T3 Code, comes first; the results go to him |
 | O-6-8 | Where his personal parts live after the move | "Your own private repo, as the personal folder (Recommended)" | `~/.config/outerkit/personal/` is a private git repository of his; his personal parts are removed from outerkit's public repository once it works |
+| O-6-9 | The held quality guards and the "stricter" rule | "All six quality guards held; drop the \"stricter\" rule (Recommended)" | The six quality guard ids are held. "A project's own rules win where they are stricter" leaves the held list, since no script can judge it |
+| O-7-1 | Where the setup interview runs | "Both, on one shared core" | A Claude Code skill and command for plain sessions, and a T3 Code workflow inside T3 Code, both on one shared core. In the workflow his confirmation is recorded as given in the app; in a plain session it is not provable. He chose this over the recommendation (the workflow only) |
+| O-7-3 | Where proposals come from | "A table for known stacks, an agent for gaps (Recommended)" | A data table maps profile facts to proposals with reasons; an agent proposes for gaps; one validator checks every line |
+| O-7-6 | What "skills install through skill-add" means | "Propose only installed skills; new ones: you install, then skill-add (Recommended)" | Proposals name skills already on the machine. For a new skill, he installs it and `skill-add` then vets and records it |
 
 ### The roles table (W3), as he corrected it
 
