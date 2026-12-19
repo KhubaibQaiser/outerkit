@@ -249,6 +249,10 @@ interview ends.
 | O-call-4-1 | Where Grok Build input samples live | "Keep that folder (Recommended)" | `plugins/khubaib/lib/fixtures/cursor/` |
 | O-call-4-2 | The Grok Build hooks file | "One file with markers (Recommended)" | One committed hooks file in Grok Build's format, reusing the Claude Code scripts, each entry marked so `setup` adds and removes only its own |
 | O-call-4-3 | What blocks when a Grok Build hook breaks | "Commit gates block; edit and reply hooks warn (Recommended)" | A fault in a commit gate blocks; a fault in an edit check or a reply hook warns; CI repeats every check |
+| O-call-4-4 | Where outerkit installs the Grok Build hooks | "A file in each project" | A hooks file in each project, not the user-level file. He chose this over the recommendation. The user-level test of O-4-1 still runs |
+| O-call-4-5 | The support table if it does not exist yet | "Create it with Grok rows (Recommended)" | Milestone 4 creates it with Grok Build rows and "not supported yet" for the others |
+| O-call-5-1 | The `yolo` settings beyond his rulings | "Review each yolo setting" | Each setting of `yolo` is put to him one by one |
+| O-call-5-2 | The old builder and reviewer settings per mode | "Remove, keep effort (Recommended)" | Removed; the roles table is the one place; `effort` stays |
 
 ### The roles table (W3), as he corrected it
 
