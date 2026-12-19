@@ -257,6 +257,10 @@ interview ends.
 | O-yolo-tests | `yolo`: what testing builders do | His own answer: "No tests its YOLO" | Builders write no new tests in `yolo`. The writer's reading, his to correct: the held rule "existing tests pass and CI is green before merge" still applies, so tests that already exist must pass |
 | O-yolo-ui | `yolo`: UI evidence | "Main state per screen, one end pass (Recommended)" | The main state of each screen, and one pass for viewports and themes at the end |
 | O-yolo-local | `yolo`: local checks before push | "Touched packages (Recommended)" | Touched packages only; CI checks everything |
+| O-yolo-review | `yolo`: review timing | "Once at the end of the run" | One review over everything at the end of the run; slice PRs merge before it |
+| O-yolo-docs | `yolo`: docs | "Only at the end" | Documentation is written at the end of the run |
+| O-yolo-findings | `yolo`: findings outside the task | "Listed once at the end of the run" | Listed once at the end |
+| O-yolo-effort | `yolo`: subagent effort | "High" | High effort |
 
 ### The roles table (W3), as he corrected it
 
