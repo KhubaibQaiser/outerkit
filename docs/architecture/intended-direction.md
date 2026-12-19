@@ -44,6 +44,10 @@ he later answered a question that settles a detail of it, the answer is in
 
 > And then having enforcement, and also inside AutoKit having evals to test whether all of these flows are being tested, because obviously for this we might need telemetry or events being tracked to make sure that these workflows are enforced, the modes are enforced, the precedence order of the rules are enforced. So all of this needs to have some visibility either inside AutoKit or it's CI or something. But all of this matters for the future direction of AutoKit. And if you still have any confusion, go ahead and interview me.
 
+## Part four, added on 2026-12-19 while the plans were being started
+
+> One more thing to ensure is that code quality and avoiding code antipatterns e.g. not using useEffect in React and avoid as much as possible and any other thing related to codebase quality to avoid slop must go through linters wherever possible
+
 ---
 
 ## Earlier statements of direction

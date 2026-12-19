@@ -19,7 +19,7 @@ fixed in this text. **These last fixes have been read by nobody but their writer
 
 **Sources.** His answers, in his words, in `product-direction.md`: the design interview (1 to
 14), the workflow interview (W1 to W12), the rulings after the reviews (V1 to V8), the open
-points he settled (P1 to P8), the fixes after the scoped review (F1 to F3), the roles table. His earlier rulings in `owner-decisions.md` and `docs/delivery-mode.md`. Live tests on his
+points he settled (P1 to P8), the fixes after the scoped review (F1 to F3), the linter rulings (L1, L2), the roles table. His earlier rulings in `owner-decisions.md` and `docs/delivery-mode.md`. Live tests on his
 Mac on 2026-12-18 and 2026-12-19, recorded in `owner-decisions.md`.
 
 **How to read the marks.** A line marked **Call** is the writer's own choice and is his to
@@ -295,6 +295,28 @@ change to the profile brings the affected lines back.
   instructions name the one for its stage. A layer can still switch one off. They are a third
   party's skills, so `setup doctor` reports a provider where the plugin is missing.
 
+**Linters** (L1, "Lint config proposed at setup, plus outerkit rules as a lint plugin"). His
+words: code quality and anti-patterns "must go through linters wherever possible". In the same
+list as the skills and guardrails, setup proposes the project's linter and its rules from the
+stack, each with a reason, and writes them on his yes. His own code rules become rules of an
+outerkit lint plugin: the React structure rules, and the `useEffect` rule below. They run in the
+editor, the project's lint command, the commit hook and CI, for anyone who clones the repo. The
+commit hook and CI run the project's lint command, which is part of the gate (section 1). Hooks
+in each provider run it on the changed file after an edit as early feedback. Outerkit's hook
+scripts stay only for what a linter cannot check. A disable comment needs a reason, and the
+linter reports unexplained or unused disables.
+
+- **`useEffect`** (L2, "Banned in components; only in a custom hook, with a reason"). The rule
+  fails any `useEffect` or `useLayoutEffect` in a component file. Inside a `use-*.ts` hook file
+  it is allowed only with a comment on that line saying what outside system it keeps in step
+  with. A second rule flags known bad shapes anywhere: state set from props or other state, and
+  an effect with no outside system in it.
+- **Call.** For a TypeScript and React project the proposed linter is ESLint, since the React
+  and React Hooks rule sets and custom rules are written for it. Which linter fits other stacks
+  is proposed per stack at setup.
+- **Open.** Which of outerkit's current backend and Postgres checks can move into a linter (a SQL
+  linter for migrations, for example), and which stay as hook scripts.
+
 **Asking him.** The provider's question tool where it has one. Where it has none: a
 self-contained HTML file per set of questions in outerkit's state folder, never in the repo,
 with no server and no port, and a "Copy answers" button (answer 13). Inside a workflow, a
@@ -529,6 +551,7 @@ acceptance criteria, which he approves before it is built.
 | 4. Grok Build guardrails | The same gates in Grok Build under T3 Code | Moved from second to fourth by V3 |
 | 5. Config and modes | `config.json`, four modes, seven roles on three levels with vendors, agents at once, the mode question per piece of work, the session's first line, the send-back cap | Replaces tasks DM-1 to DM-4 of the plan of 2026-12-17. The second reviewer judged this to be two plans |
 | 6. Layers | Baseline, personal folder, project folder; nearest wins; switches; held rules fixed; control files guarded; `setup show` | |
+| 6b. Lint plugin | Outerkit's lint plugin with the React structure rules and the `useEffect` rules; the commit hook and CI run the project's lint command | From L1 and L2. **Call:** placed after layers so the plugin's rules can be switched like any guardrail. It can move earlier, since it does not need the flow |
 | 7. Setup | The interview on twelve topics, the scan, the profile, the proposals; `setup` installs the workflow | |
 | 8. Widen | The Design stage and mock levels, the typed QA report, dependency notes, learned rules, the search list, the question page | |
 | 9. Visibility and learning | Dashboard, scenario evals, lessons | |
@@ -539,7 +562,7 @@ acceptance criteria, which he approves before it is built.
 
 Each point of `intended-direction.md` against this design. R1 to R35 are numbered as in
 `product-direction.md`. R36 to R43 are requirements the first reviewer found in his words that
-the numbering had missed. "Designed" means written here, not built. "Shown to work" says what a
+the numbering had missed. R44 is his part four, added on 2026-12-19. "Designed" means written here, not built. "Shown to work" says what a
 live test on his machine has proven, so that "Yes" is not read as "will work".
 
 | # | His point | Designed | Shown to work |
@@ -587,8 +610,9 @@ live test on his machine has proven, so that "Yes" is not read as "will work".
 | R41 | PR handling "listen to CI fixes" | Partly: a fixing step exists as a Call | Untested |
 | R42 | A plan "following the standard engineering principles" | Partly: the sections are required; nothing checks the principle | Not built |
 | R43 | "Interviews aggressively" as depth | Partly: the follow-up rule is a Call | Not built |
+| R44 | Code quality and anti-patterns, `useEffect` named, "must go through linters wherever possible" | Yes (L1, L2) | Not built |
 
-Count over the 43: 29 designed, 13 partly, 1 left open by his own words. The scoped review of
+Count over the 44: 30 designed, 13 partly, 1 left open by his own words. The scoped review of
 version 3 read it as about 28, 14 and 1; the rows it called overstated are now marked partly.
 
 ## 12. Earlier rulings this design changes
