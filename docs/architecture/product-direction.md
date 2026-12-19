@@ -315,6 +315,10 @@ interview ends.
 | O-call-6b-6 | What a component file is | "The guard's definition (Recommended)" | The existing guard's definition, so the lint rules and the hook agree |
 | O-call-6b-7 | The "must call twMerge or cn" gap | "Add a sixth custom rule (Recommended)" | A sixth custom rule `outerkit/use-tw-merge`: classes joined only through `twMerge` or `cn`, others listed per project. Widens O-lint-shape to six custom rules |
 | O-call-6b-8 | Detecting an effect with no outside system | "Accept the syntax test (Recommended)" | Bad shapes from the existing plugin's strict config; the custom rule flags an effect that only calls setters, local functions and pure built-ins, by syntax |
+| O-call-6b-9 | Reasons on his own lint disables | "Non-empty text is enough (Recommended)" | `eslint-comments/require-description`: any text after `--`; agents cannot disable rules at all |
+| O-call-6b-10 | Lint severity | "Lint errors; knip reports only (Recommended)" | Every ESLint rule fails the build; knip reports dead exports in CI without failing |
+| O-call-6b-11 | The lint runner | "As you ruled (Recommended)" | One runner: the nearest `package.json` `lint` script, in the commit hook, the after-edit hook and CI |
+| O-call-6b-12 | Lint hook conventions | "Keep the existing conventions (Recommended)" | An agent's commit is blocked when lint fails or the hook breaks; after an edit it warns |
 
 ### The roles table (W3), as he corrected it
 
