@@ -1,5 +1,6 @@
 // Tests for the host edge. Run: node --test plugins/khubaib/lib/
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
@@ -165,4 +166,24 @@ test('no script but lib/host.mjs names a tool\'s field names or its variables', 
     for (const word of BANNED) if (text.includes(word)) offenders.push(`${rel}: ${word}`);
   }
   assert.deepEqual(offenders, []);
+});
+
+test('each guard mode behaves the same with and without --tool claude', () => {
+  const guards = ['skills/react-practices/scripts/react-practices.mjs', 'skills/backend-quality-bar/scripts/backend-quality-bar.mjs'];
+  const clean = JSON.stringify({ hook_event_name: 'PostToolUse', cwd: '/', tool_name: 'Read', tool_input: {} });
+  const run = (script, args, input) => {
+    const r = spawnSync(process.execPath, [join(PLUGIN, script), ...args], { input, encoding: 'utf8' });
+    return { stdout: r.stdout, stderr: r.stderr, status: r.status };
+  };
+  for (const script of guards) {
+    for (const [mode, faultExit] of [['--hook', 1], ['--commit-hook', 2]]) {
+      for (const input of ['not json', clean]) {
+        const plain = run(script, [mode], input);
+        assert.deepEqual(run(script, ['--tool', 'claude', mode], input), plain, `${script} ${mode} ${input}`);
+        assert.equal(plain.status, input === clean ? 0 : faultExit, `${script} ${mode} ${input}`);
+      }
+    }
+    assert.equal(run(script, ['--tool', 'nope', '--commit-hook'], clean).status, 2, `${script}: a bad --tool on a commit gate fails closed`);
+    assert.equal(run(script, ['--tool', 'nope', '--hook'], clean).status, 1, `${script}: a bad --tool on an edit check warns`);
+  }
 });

@@ -7,28 +7,28 @@
           {
             "type": "command",
             "if": "Bash(git *)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs\" --commit-hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs\" --tool claude --commit-hook",
             "timeout": 60,
             "onFailure": "block"
           },
           {
             "type": "command",
             "if": "Bash(git *)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/backend-quality-bar/scripts/backend-quality-bar.mjs\" --commit-hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/backend-quality-bar/scripts/backend-quality-bar.mjs\" --tool claude --commit-hook",
             "timeout": 60,
             "onFailure": "block"
           },
           {
             "type": "command",
             "if": "Bash(git *)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs\" --commit-hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs\" --tool claude --commit-hook",
             "timeout": 60,
             "onFailure": "block"
           },
           {
             "type": "command",
             "if": "Bash(git *)",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs\" --commit-hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs\" --tool claude --commit-hook",
             "timeout": 60,
             "onFailure": "block"
           }
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/ask-evidence.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/ask-evidence.mjs\" --tool claude",
             "timeout": 10
           }
         ]
@@ -50,12 +50,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/summary-block.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/summary-block.mjs\" --tool claude",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/ask-via-tool.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/ask-via-tool.mjs\" --tool claude",
             "timeout": 10
           }
         ]
@@ -67,22 +67,22 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs\" --hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/react-practices/scripts/react-practices.mjs\" --tool claude --hook",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/backend-quality-bar/scripts/backend-quality-bar.mjs\" --hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/backend-quality-bar/scripts/backend-quality-bar.mjs\" --tool claude --hook",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs\" --hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs\" --tool claude --hook",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs\" --hook",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs\" --tool claude --hook",
             "timeout": 10
           }
         ]
@@ -93,7 +93,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/skill-router/scripts/route.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/skill-router/scripts/route.mjs\" --tool claude",
             "timeout": 30
           }
         ]
@@ -104,7 +104,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/skill-router/scripts/route.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/skill-router/scripts/route.mjs\" --tool claude",
             "timeout": 30
           }
         ]
