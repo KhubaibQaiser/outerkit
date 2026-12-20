@@ -194,6 +194,16 @@ export function toolVersion(tool, env = process.env) {
 }
 
 /**
+ * The tool a command line names, and the arguments without the `--tool` pair. Never throws, so a
+ * fault path can still say which tool and mode a bad command line meant.
+ */
+export function withoutTool(argv) {
+  const i = argv.indexOf('--tool');
+  if (i === -1) return { named: 'claude', args: [...argv] };
+  return { named: argv[i + 1], args: [...argv.slice(0, i), ...argv.slice(i + 2)] };
+}
+
+/**
  * Which program started the tool: `t3-code` when T3 Code's variables are present, for every tool;
  * otherwise, for claude, its entrypoint when that is lower-case letters, digits and hyphens.
  * It reads the T3 Code variables' presence, never their values.

@@ -12,7 +12,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
-import { hookName, record } from '../../../lib/log.mjs';
+import { record } from '../../../lib/log.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -203,7 +203,7 @@ function main() {
     decision = { kind: 'fault', how: 'notice', text: `ask-via-tool guard failed, so this reply was not checked: ${err.message}` };
   }
   const out = reply(tool, 'Stop', decision);
-  record({ tool, event: 'Stop', hook: hookName(import.meta.url, []), decision, input });
+  record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event: 'Stop', decision, input });
   emit(out);
 }
 

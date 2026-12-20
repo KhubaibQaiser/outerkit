@@ -143,7 +143,7 @@ fresh
 export OUTERKIT_STATE_DIR="$T/state"
 mkdir -p "$OUTERKIT_STATE_DIR"
 : >"$OUTERKIT_STATE_DIR/.outerkit-state"
-echo "{}" >"$OUTERKIT_STATE_DIR/events.jsonl"
+echo "{}" >"$OUTERKIT_STATE_DIR/some-state.json"
 "$S" install >/dev/null
 "$S" uninstall >/dev/null
 check "a state folder with the marker is gone" '[ ! -e "$OUTERKIT_STATE_DIR" ]'
@@ -156,9 +156,10 @@ out=$("$S" uninstall)
 check "a folder with no marker keeps its files" '[ "$(cat "$OUTERKIT_STATE_DIR/file")" = keep ]'
 check "one line names the folder left" '[ "$(grep -c "left $OUTERKIT_STATE_DIR, it has no outerkit marker" <<<"$out")" = 1 ]'
 fresh
+# install ends with doctor, which reports the home folder as a refused state folder, so it runs first.
+"$S" install >/dev/null
 export OUTERKIT_STATE_DIR="$HOME"
 : >"$HOME/.outerkit-state"
-"$S" install >/dev/null
 "$S" uninstall >/dev/null
 check "the home folder is never removed, even with the marker" '[ -d "$HOME" ] && [ -f "$HOME/.outerkit-state" ]'
 fresh
@@ -243,7 +244,26 @@ chmod 700 "$OUTERKIT_STATE_DIR"
 check "a log folder that can't be written is one problem row" '[ "$code" = 1 ] && [ "$(grep -c "FAIL the log folder .* can.t be written" <<<"$out")" = 1 ]'
 echo "{bad" >>"$OUTERKIT_STATE_DIR/events.jsonl"
 out=$("$S" doctor 2>&1) && code=0 || code=$?
-check "a log line that does not parse is a problem, not a silent never" '[ "$code" = 1 ] && grep -q "has a line that doesn.t parse" <<<"$out"'
+check "a log line that does not parse is a problem, not a silent never" '[ "$code" = 1 ] && grep -q "has a line that isn.t a decision log line" <<<"$out"'
+printf '{"ts":5,"hook":"route"}\n' >"$OUTERKIT_STATE_DIR/events.jsonl"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a line without a string ts is the same problem" '[ "$code" = 1 ] && grep -q "has a line that isn.t a decision log line" <<<"$out"'
+: >"$OUTERKIT_STATE_DIR/events.jsonl"
+chmod 400 "$OUTERKIT_STATE_DIR/events.jsonl"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+chmod 600 "$OUTERKIT_STATE_DIR/events.jsonl"
+check "a read-only log file in a writable folder is a problem" '[ "$code" = 1 ] && grep -q "FAIL the log .*events.jsonl can.t be written" <<<"$out"'
+export OUTERKIT_STATE_DIR="$HOME"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a state folder outerkit refuses is a problem" '[ "$code" = 1 ] && grep -q "which outerkit refuses" <<<"$out"'
+export OUTERKIT_STATE_DIR="$T/a-file"
+: >"$OUTERKIT_STATE_DIR"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a state folder that is a file is a problem" '[ "$code" = 1 ] && grep -q "is not a folder" <<<"$out"'
+jq '.hooks.Stop[0].hooks[0].command = "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/summary-block.mjs\""' "$REPO/plugins/khubaib/hooks/hooks.json" >"$T/h.json" && cp "$T/h.json" "$REPO/plugins/khubaib/hooks/hooks.json"
+export OUTERKIT_STATE_DIR="$T/state"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a hook command without --tool is a problem, not a missing row" '[ "$code" = 1 ] && grep -q "doesn.t name its script and --tool as expected" <<<"$out"'
 unset OUTERKIT_STATE_DIR
 
 echo "doctor checks every path in a hook command"

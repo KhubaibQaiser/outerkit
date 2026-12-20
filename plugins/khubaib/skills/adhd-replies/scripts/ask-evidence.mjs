@@ -13,7 +13,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
-import { hookName, record } from '../../../lib/log.mjs';
+import { record } from '../../../lib/log.mjs';
 
 // The rule id this hook logs when it sends a question back.
 export const RULES = ['question-brief'];
@@ -133,7 +133,7 @@ function main() {
     decision = { kind: 'fault', how: 'warn', text: `ask-evidence: guard could not check this question, so it goes through unchecked: ${err.message}` };
   }
   const out = reply(tool, 'PreToolUse', decision);
-  record({ tool, event: 'PreToolUse', hook: hookName(import.meta.url, []), decision, input });
+  record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event: 'PreToolUse', decision, input });
   emit(out);
 }
 

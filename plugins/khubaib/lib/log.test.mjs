@@ -125,7 +125,7 @@ test('lastSeen of an empty or missing log is empty, and a line that does not par
 test('record builds the line from the host edge input: ids and names only', () => {
   const dir = tmp();
   const input = { tool: 'claude', event: 'Stop', sessionId: 's', promptId: 'p', agentId: undefined, model: 'm', lastMessage: 'the reply text', raw: {} };
-  record({ tool: 'claude', event: 'Stop', hook: 'summary-block', decision: { kind: 'sendback', text: 'model text', notice: 'user notice', rule: 'no-block', attended: { state: 'unknown', source: 'unknown' } }, input }, { OUTERKIT_STATE_DIR: dir, CLAUDE_CODE_ENTRYPOINT: 'cli', AI_AGENT: 'claude-code_2-1-345_agent' });
+  record({ metaUrl: 'file:///x/summary-block.mjs', argv: ['--tool', 'claude'], event: 'Stop', decision: { kind: 'sendback', text: 'model text', notice: 'user notice', rule: 'no-block', attended: { state: 'unknown', source: 'unknown' } }, input }, { OUTERKIT_STATE_DIR: dir, CLAUDE_CODE_ENTRYPOINT: 'cli', AI_AGENT: 'claude-code_2-1-345_agent' });
   const [line] = lines(dir);
   assert.equal(line.decision, 'sendback');
   assert.equal(line.rule, 'no-block');
@@ -140,7 +140,7 @@ test('record builds the line from the host edge input: ids and names only', () =
 
 test('record logs a fault as error', () => {
   const dir = tmp();
-  record({ tool: 'claude', event: 'PreToolUse', hook: 'ask-evidence', decision: { kind: 'fault', how: 'warn', text: 'x' }, input: undefined }, { OUTERKIT_STATE_DIR: dir });
+  record({ metaUrl: 'file:///x/ask-evidence.mjs', argv: [], event: 'PreToolUse', decision: { kind: 'fault', how: 'warn', text: 'x' }, input: undefined }, { OUTERKIT_STATE_DIR: dir });
   assert.equal(lines(dir)[0].decision, 'error');
 });
 
@@ -225,3 +225,33 @@ test('a hook with a relative OUTERKIT_STATE_DIR still writes its own answer unch
   assert.deepEqual(hook('summary-block', [], input, { OUTERKIT_STATE_DIR: 'relative' }), hook('summary-block', [], input, { OUTERKIT_STATE_DIR: tmp() }));
 });
 
+
+test('a bad --tool still logs one error line under the hook\'s own name and the tool it named', () => {
+  const dir = tmp();
+  spawnSync(process.execPath, [join(PLUGIN, SCRIPTS['react-practices']), '--tool', 'bogus', '--commit-hook'], { input: '{}', encoding: 'utf8', env: { ...process.env, OUTERKIT_STATE_DIR: dir } });
+  const [line] = lines(dir);
+  assert.equal(line.hook, 'react-practices:commit-hook');
+  assert.equal(line.tool, 'bogus');
+  assert.equal(line.decision, 'error');
+  assert.equal(line.launcher, undefined);
+});
+
+test('a command-line run of a guard (--files) logs nothing: it is not a hook', () => {
+  const dir = tmp();
+  spawnSync(process.execPath, [join(PLUGIN, SCRIPTS['react-practices']), '--files', join(dir, 'missing.tsx')], { encoding: 'utf8', env: { ...process.env, OUTERKIT_STATE_DIR: dir } });
+  assert.ok(!existsSync(join(dir, 'events.jsonl')));
+});
+
+test('an id longer than 200 characters is dropped, so a line stays short', () => {
+  const dir = tmp();
+  append({ ...full, sessionId: 'x'.repeat(201), model: 'y'.repeat(200) }, { OUTERKIT_STATE_DIR: dir });
+  const [line] = lines(dir);
+  assert.equal(line.sessionId, undefined);
+  assert.equal(line.model.length, 200);
+});
+
+test('lastSeen refuses a line without a string hook and ts, naming the file and line', () => {
+  const dir = tmp();
+  writeFileSync(join(dir, 'events.jsonl'), `${JSON.stringify(full)}\n${JSON.stringify({ ...full, ts: 5 })}\n`);
+  assert.throws(() => lastSeen({ OUTERKIT_STATE_DIR: dir }), /events\.jsonl line 2 is not a decision log line/);
+});

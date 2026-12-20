@@ -22,8 +22,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
-import { hookName, record } from '../../../lib/log.mjs';
+import { emit, fields, read, reply, toolFromArgs, withoutTool } from '../../../lib/host.mjs';
+import { record } from '../../../lib/log.mjs';
 
 // Every rule id this check reports: the fixed set the decision log takes.
 export const RULES = ['one-component-per-file', 'logic-hook-in-component', 'barrel-index', 'tailwind-arbitrary', 'reanimated-on-web'];
@@ -969,9 +969,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   let tool = 'claude'; // until --tool is read, so a bad flag still fails the way its mode fails
   let rest = argv;
   const seen = {};
+  // Only a hook run is logged; --files and --all are command-line runs.
+  const hookRun = ['--hook', '--commit-hook'].includes(withoutTool(argv).args[0]);
   const answer = (event, decision) => {
     const out = reply(tool, event, decision);
-    record({ tool, event, hook: hookName(import.meta.url, rest), decision, input: seen.input });
+    if (hookRun) record({ metaUrl: import.meta.url, argv, event, decision, input: seen.input });
     emit(out);
   };
   try {

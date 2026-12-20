@@ -20,8 +20,8 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { findCommits } from '../skills/react-practices/scripts/react-practices.mjs';
-import { emit, fields, read, reply, toolFromArgs } from './host.mjs';
-import { hookName, record } from './log.mjs';
+import { emit, fields, read, reply, toolFromArgs, withoutTool } from './host.mjs';
+import { record } from './log.mjs';
 
 export const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
@@ -244,9 +244,11 @@ export async function run(guard, metaUrl) {
   let tool = 'claude'; // until --tool is read, so a bad flag still fails the way its mode fails
   let rest = argv;
   const seen = {};
+  // Only a hook run is logged; --files is a command-line run.
+  const hookRun = ['--hook', '--commit-hook'].includes(withoutTool(argv).args[0]);
   const answer = (event, decision) => {
     const out = reply(tool, event, decision);
-    record({ tool, event, hook: hookName(metaUrl, rest), decision, input: seen.input });
+    if (hookRun) record({ metaUrl, argv, event, decision, input: seen.input });
     emit(out);
   };
   try {

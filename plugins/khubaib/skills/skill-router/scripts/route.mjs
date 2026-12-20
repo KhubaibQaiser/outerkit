@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, toolFromArgs } from '../../../lib/host.mjs';
-import { hookName, record } from '../../../lib/log.mjs';
+import { record } from '../../../lib/log.mjs';
 import { INVENTORY, installedPlugins, loadInventory, skillDir } from './inventory.mjs';
 
 export const MAX_SKILLS = 5; // a prompt that matches many tags still gets a short note
@@ -92,7 +92,7 @@ function main() {
     decision = { kind: 'fault', how: 'warn', text: `skill-router hook failed: ${err.message}`, notice };
   }
   const out = reply(tool, event, decision);
-  record({ tool, event, hook: hookName(import.meta.url, []), decision, input });
+  record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event, decision, input });
   emit(out);
 }
 

@@ -28,8 +28,12 @@ can learn it). `append` drops every other key and every value that is not a stri
 - `rule` is an id from the fixed set each hook script exports. `append` drops one holding a `/` or a
   space, because the guards' descriptions hold `file:line`.
 - `launcher` is dropped unless it is lower-case letters, digits and hyphens.
-- `toolVersion` for Claude Code comes from `AI_AGENT`, which Claude Code sets but does not document
-  (seen live on 2.1.345, task 1.2). It is logged, never used to decide anything.
+- A value longer than 200 characters is dropped, so a line stays one short write.
+- A bad `--tool` is logged under the tool it named, with no launcher or version. A guard run from
+  the command line (`--files`, `--all`) is not a hook and is not logged.
+- `toolVersion` for Claude Code comes from `AI_AGENT`, which Claude Code sets but does not document;
+  no official source names it (seen live on 2.1.345, task 1.2). The plan's L1 logs it when a hook
+  can learn it. It is never used to decide anything, and it may vanish in any release.
 - `outerkitVersion` is left out until the plugin has a version.
 
 **Never logged**: prompt text, command text, file contents, a reply's text, a guard's description, or
