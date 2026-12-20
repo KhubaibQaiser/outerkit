@@ -166,9 +166,8 @@ The other must-haves need judgement. It shares the hook plumbing in
 follows the backend guard: a `PostToolUse` hook on `Edit` and `Write`, and a commit gate, on
 JavaScript and TypeScript source files. Tests, generated files and config files get the ESLint disable
 check only. It blocks only the lines a change adds: `unstable_` names, `as any`, `as unknown as`,
-`@ts-ignore`, `@ts-nocheck`, `eslint-disable`, and `@ts-expect-error` with no reason. One hit passes with
-`// allow no-workaround: <why> <docs URL>`; the comment needs an http(s) link or it does not count. An ESLint
-disable, `@ts-ignore` or `@ts-nocheck` is never waived this way (Khubaib, 2026-12-20).
+`@ts-ignore`, `@ts-nocheck`, `eslint-disable`, and `@ts-expect-error`. There is no waiver: no comment passes a hit
+(ruling of 2026-12-20).
 A hand-written copy of a library feature, or code that steers around a library bug, needs
 judgement, so the reviewer in `khubaib:pr-pipeline` checks it.
 
