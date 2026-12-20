@@ -25,10 +25,15 @@ JavaScript and TypeScript source files and blocks only the lines a change adds (
 
 One hit passes with a comment on its line or right above it:
 `// allow no-workaround: <why> <docs URL>`. The comment must hold an http(s) link, or it does not count.
+Never this way: an ESLint disable, `@ts-ignore` or `@ts-nocheck`. No comment waives those. An agent
+never disables an ESLint rule, even for a temporary fix; it takes the correct fix, even if that is a
+bigger change (Khubaib, 2026-12-20: "always the correct fix ... Don't shy away from doing a bigger
+change if it is the right move").
 
-It skips test and spec files, `.d.ts`, config files, generated files (a `.generated.` or `.gen.` name,
-a `generated` folder, or a header saying so) and installed or built code. Markdown, lockfiles and
-anything that is not JavaScript or TypeScript are never read.
+Test and spec files, config files (`eslint.config.*`, `*.config.*`) and generated files (a `.generated.`
+or `.gen.` name, a `generated` folder, or a header saying so) get the ESLint disable check only, so a
+disable in a config or test file is blocked too. Type declarations, minified files and installed or
+built code are skipped. Markdown, lockfiles and anything that is not JavaScript or TypeScript are never read.
 
 Check files by hand:
 
