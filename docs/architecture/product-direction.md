@@ -383,6 +383,8 @@ interview ends.
 | O-C17 | Lint folders and package names (a writer's Call) | "Accept (Recommended)" | `lint-plugin/` as `eslint-plugin-outerkit` and `lint-config/` as `eslint-config-outerkit`, both published to npm |
 | O-C18 | What `lint-plugin.yml` tests (a writer's Call) | "Accept (Recommended)" | Both `lint-plugin/` and `lint-config/` |
 | O-approve-plans | Approval of the design, roadmap and three plans for building, after every ruling, the final review's fixes and the last writer Calls were applied | "Approve the plans (Recommended)" | The design, `roadmap.md` and the plans for stages 1 and 2, milestones 6b, 3, 4 and 5, and milestones 6 to 9 are approved for building. Merging PR #59 stays his. Open: only the skipped-stage allowance (O-3-6) |
+| O-S1-1 | An empty `OUTERKIT_STATE_DIR` (task 1.1, PR #62) | "Throw (Recommended)" | Set to `""`, it throws like a relative value, in `state.mjs` and `setup`; only `XDG_STATE_HOME` reads empty as not set |
+| O-S1-2 | Whether `prune` deletes the state marker (task 1.1, PR #62) | "Keep the marker (Recommended)" | `prune` skips `.outerkit-state`, so `setup uninstall` can still tell the folder is outerkit's |
 
 ### The roles table (W3), as he corrected it
 

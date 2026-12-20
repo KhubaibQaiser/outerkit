@@ -53,7 +53,7 @@ rename. A clone made under the old name keeps working from its old folder.
 | `./setup install` | Removes the old skill and command links (see below), backs up and links the managed files, then runs `doctor` |
 | `./setup doctor` | Checks links, the plugin files and whether the plugin is installed and enabled, tools, `settings.json` and the managed guard. Prints a fix per problem, exits non-zero if any. |
 | `./setup adopt <path>` | When an app replaced a link with a real file, moves that file into the repo and relinks it |
-| `./setup uninstall` | Removes the links and puts back each original from the earliest backup that has it |
+| `./setup uninstall` | Removes the links and puts back each original from the earliest backup that has it. Also removes outerkit's state folder (`$OUTERKIT_STATE_DIR`, else `$XDG_STATE_HOME/outerkit`, else `~/.local/state/outerkit`), but only when it holds the `.outerkit-state` marker |
 | `sudo /bin/bash ./setup managed-install` | Installs the guard at Claude Code's managed level (macOS), see below |
 | `sudo /bin/bash ./setup managed-uninstall` | Removes what `managed-install` added and nothing else |
 
