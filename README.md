@@ -135,6 +135,11 @@ the `catch`) lets one hit pass. The other must-haves need judgement, so the skil
 proves each one and the project's CI holds them. The shared hook plumbing is
 `plugins/khubaib/lib/quality-guard.mjs`.
 
+Every hook script reads its input and writes its reply through one host edge,
+`plugins/khubaib/lib/host.mjs`, the only file that knows Claude Code's hook field names and
+variables. Set `OUTERKIT_UNATTENDED=1` in a run nobody watches and the reply hooks leave it alone,
+as they already do for a headless (`sdk-*`) run.
+
 ### Postgres quality bar
 
 `khubaib:postgres-quality-bar` is a short checklist for PostgreSQL work: ten must-haves (parameters,

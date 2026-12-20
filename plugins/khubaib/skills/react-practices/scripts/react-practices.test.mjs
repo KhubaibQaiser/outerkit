@@ -7,8 +7,9 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { read } from '../../../lib/host.mjs';
 import {
-  checkHookInput,
+  checkHookInput as checkHook,
   findArbitraryClasses,
   findComponentHookViolations,
   findMultipleComponents,
@@ -16,6 +17,9 @@ import {
   isReactTarget,
   newViolations,
 } from './react-practices.mjs';
+
+// The check takes the input as the host edge reads it; these tests build Claude Code's raw input.
+const checkHookInput = (raw) => checkHook(read('claude', JSON.stringify(raw)));
 
 const script = fileURLToPath(new URL('./react-practices.mjs', import.meta.url));
 const REACT_PKG = JSON.stringify({ dependencies: { react: '19.0.0' } });
@@ -322,8 +326,13 @@ test('a file in a folder whose name starts with two dots is still shown relative
 test('the hook runs from a plain copy of the script, as in the plugin cache', () => {
   const text = 'export function A() { return <p className="text-[11px]" />; }\n';
   const root = tempRepo({ 'package.json': REACT_PKG, 'a.tsx': text });
-  const copy = join(mkdtempSync(join(tmpdir(), 'rp-copy-')), 'react-practices.mjs');
+  // The plugin cache copies the whole plugin, so the copy keeps the host edge at its relative path.
+  const dir = mkdtempSync(join(tmpdir(), 'rp-copy-'));
+  mkdirSync(join(dir, 'skills', 'react-practices', 'scripts'), { recursive: true });
+  mkdirSync(join(dir, 'lib'));
+  const copy = join(dir, 'skills', 'react-practices', 'scripts', 'react-practices.mjs');
   copyFileSync(script, copy);
+  copyFileSync(fileURLToPath(new URL('../../../lib/host.mjs', import.meta.url)), join(dir, 'lib', 'host.mjs'));
   const run = spawnSync(process.execPath, [copy, '--hook'], {
     input: JSON.stringify(writeCall(root, 'a.tsx', text, null)),
     encoding: 'utf8',

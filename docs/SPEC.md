@@ -118,6 +118,13 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   `index.tsx`, `index.js` or `index.jsx` that re-exports, because rule 9 bans barrel files (Khubaib's
   call, 2026-12-04). A package's public entry passes: the file its `package.json` names in `main`,
   `module`, `types`, `typings`, `browser` or `exports`, with build-output entries (`dist/`, `lib/`, `build/`, `out/`, `esm/`, `cjs/`, and `dist/esm/` or `dist/cjs/`) mapped to `src/`.
+- **Host edge.** Every plugin hook script reads its input and writes its reply through
+  `plugins/khubaib/lib/host.mjs` (stage 1, task 1.2). It alone names a tool's hook field names,
+  output shapes and variables (`CLAUDE_CODE_ENTRYPOINT`, `T3CODE_*`); a test greps the other
+  scripts for them. Each command in `hooks.json` names its tool with `--tool claude` right after the
+  script path; with no `--tool` a script reads as `claude`. A run counts as headless when
+  `OUTERKIT_UNATTENDED=1` (outerkit's own signal, ruling O3) or, for Claude Code, when the
+  entrypoint starts with `sdk`; the reply hooks leave headless runs alone.
 - **Backend quality bar guard.** `khubaib:backend-quality-bar` has its own script on the same two
   hooks (after `Edit` and `Write`, and before an agent's `git commit`). It reads JavaScript and
   TypeScript source files and blocks only what a change adds: SQL text built from strings, and a

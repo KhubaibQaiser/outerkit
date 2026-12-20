@@ -12,6 +12,8 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+
 const SECTIONS = ['Problem and evidence', 'Cause in code', 'Standard fix and reference', 'Exact change', 'Question and recommendation'];
 const KEYS = new Set(SECTIONS.map((x) => x.toLowerCase()));
 // A filler word ("n/a", "none", "TBD", "todo", "-") standing alone or followed by a spaced separator and a
@@ -95,35 +97,36 @@ export function briefProblems(question, cwd) {
   return problems;
 }
 
+/** The decision for an input read by the host edge, or null to let the question through. */
 export function check(input) {
-  if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'AskUserQuestion') return null;
-  const questions = input.tool_input?.questions;
+  // Before the host edge, a null input failed reading the event field, with V8's TypeError text. Kept word for word.
+  if (input.raw === null) throw new TypeError(`Cannot read properties of null (reading '${fields[input.tool].event}')`);
+  if (input.event !== 'PreToolUse' || input.toolName !== 'AskUserQuestion') return null;
+  const questions = input.toolInput?.questions;
   if (!Array.isArray(questions) || questions.length === 0) throw new Error('AskUserQuestion input has no questions array');
   const lines = questions.flatMap((q) => briefProblems(q, input.cwd ?? process.cwd()).map((p) => `- "${q.header ?? q.question}": ${p}`));
   if (lines.length === 0) return null;
   return {
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
-      permissionDecisionReason: [
+    kind: 'deny',
+    text: [
         "Khubaib's rule (khubaib:adhd-replies rule 5): before asking, write a brief file with five filled sections",
         `(${SECTIONS.map((s) => `## ${s}`).join(', ')}), send it to him with SendUserFile (or print its path), name its path in each`,
         'question, and put the recommended option first, ending in "(Recommended)". "n/a" is not allowed. Not asked:',
-        ...lines,
-      ].join('\n'),
-    },
+      ...lines,
+    ].join('\n'),
   };
 }
 
 function main() {
-  let out;
+  let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault line
+  let decision;
   try {
-    out = check(JSON.parse(readFileSync(0, 'utf8')));
+    ({ tool } = toolFromArgs(process.argv.slice(2)));
+    decision = check(read(tool, readFileSync(0, 'utf8'))) ?? { kind: 'allow' };
   } catch (err) {
-    process.stderr.write(`ask-evidence: guard could not check this question, so it goes through unchecked: ${err.message}\n`);
-    process.exit(1);
+    decision = { kind: 'fault', how: 'warn', text: `ask-evidence: guard could not check this question, so it goes through unchecked: ${err.message}` };
   }
-  if (out) process.stdout.write(JSON.stringify(out));
+  emit(reply(tool, 'PreToolUse', decision));
 }
 
 // Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy.

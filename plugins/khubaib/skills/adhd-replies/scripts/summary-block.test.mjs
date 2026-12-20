@@ -1,7 +1,7 @@
 // Tests for the summary-block Stop hook. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -201,8 +201,12 @@ test('runs when invoked through a symlink to the script', () => {
 test('runs from a plain copy of the script, as in the plugin cache', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sb-copy-'));
   try {
-    const copy = join(dir, 'summary-block.mjs');
+    // The plugin cache copies the whole plugin, so the copy keeps the host edge at its relative path.
+    const copy = join(dir, 'skills', 'adhd-replies', 'scripts', 'summary-block.mjs');
+    mkdirSync(join(dir, 'skills', 'adhd-replies', 'scripts'), { recursive: true });
+    mkdirSync(join(dir, 'lib'));
     copyFileSync(script, copy);
+    copyFileSync(fileURLToPath(new URL('../../../lib/host.mjs', import.meta.url)), join(dir, 'lib', 'host.mjs'));
     const r = spawnSync(process.execPath, [copy], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli' } });
     assert.equal(r.status, 0);
     assert.ok(sentBack(r));
