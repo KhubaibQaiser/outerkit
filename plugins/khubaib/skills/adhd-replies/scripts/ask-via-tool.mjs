@@ -7,8 +7,11 @@
 //   is headless (no question tool there).
 // - Every match shows Khubaib a warning naming the rule and sentence, so false positives can be tuned
 //   in RULES below. If the hook itself fails, it warns and lets the reply stand.
+// Input and output go through lib/host.mjs.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -151,46 +154,46 @@ function askedThisTurn(transcriptPath) {
   return false;
 }
 
-/** The hook's JSON output for a Stop input, or null to let the reply stand silently. */
+/** The decision for a Stop input read by the host edge, or null to let the reply stand silently. */
 export function check(input, env = process.env) {
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('Stop input is not an object');
-  if (typeof input.last_assistant_message !== 'string') throw new Error('Stop input has no last_assistant_message string');
-  const hit = findPlainAsk(input.last_assistant_message);
+  if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('Stop input is not an object');
+  if (typeof input.lastMessage !== 'string') throw new Error(`Stop input has no ${fields[input.tool].lastMessage} string`);
+  const hit = findPlainAsk(input.lastMessage);
   if (!hit) return null;
   const matched = `rule "${hit.rule}" matched "${hit.sentence}"`;
   const tune = `If that is not a request for your input, it is a false positive: tune the rules in ${SELF}.`;
-  if ((env.CLAUDE_CODE_ENTRYPOINT ?? '').startsWith('sdk')) {
-    return { systemMessage: `ask-via-tool guard: ${matched}, but this is a headless run with no question tool, so the reply stands. ${tune}` };
+  if (attended(input.tool, env).state === 'unattended') {
+    return { kind: 'stand', notice: `ask-via-tool guard: ${matched}, but this is a headless run with no question tool, so the reply stands. ${tune}` };
   }
   let transcriptNote = '';
-  if (typeof input.transcript_path === 'string' && input.transcript_path) {
+  if (typeof input.transcriptPath === 'string' && input.transcriptPath) {
     try {
-      if (askedThisTurn(input.transcript_path)) {
-        return { systemMessage: `ask-via-tool guard: ${matched}, but this turn already asked through AskUserQuestion, so the reply stands. ${tune}` };
+      if (askedThisTurn(input.transcriptPath)) {
+        return { kind: 'stand', notice: `ask-via-tool guard: ${matched}, but this turn already asked through AskUserQuestion, so the reply stands. ${tune}` };
       }
     } catch (err) {
       transcriptNote = ` It could not read the transcript to see whether this turn already asked (${err.message}).`;
     }
   }
-  const again = input.stop_hook_active === true;
+  const again = input.stopActive === true;
   return {
-    hookSpecificOutput: {
-      hookEventName: 'Stop',
-      additionalContext: `Khubaib's rule: every request for his input goes through the AskUserQuestion tool, one question per decision, with the recommendation first and marked "(Recommended)" and two to four options, and the tool adds a free-text field. This reply asked in plain text: "${hit.sentence}". A reply that follows the rule asks that through the tool and doesn't repeat it in prose.`,
-    },
-    systemMessage: `ask-via-tool guard sent back${again ? ' again (a repeat in this turn)' : ''} a reply: ${matched}.${transcriptNote} ${tune}`,
+    kind: 'sendback',
+    text: `Khubaib's rule: every request for his input goes through the AskUserQuestion tool, one question per decision, with the recommendation first and marked "(Recommended)" and two to four options, and the tool adds a free-text field. This reply asked in plain text: "${hit.sentence}". A reply that follows the rule asks that through the tool and doesn't repeat it in prose.`,
+    notice: `ask-via-tool guard sent back${again ? ' again (a repeat in this turn)' : ''} a reply: ${matched}.${transcriptNote} ${tune}`,
   };
 }
 
 function main() {
-  let out;
+  let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault notice
+  let decision;
   try {
-    out = check(JSON.parse(readFileSync(0, 'utf8')));
+    ({ tool } = toolFromArgs(process.argv.slice(2)));
+    decision = check(read(tool, readFileSync(0, 'utf8'))) ?? { kind: 'allow' };
   } catch (err) {
     // A broken check must not trap the agent, but the gap must be visible: warn and let the reply stand.
-    out = { systemMessage: `ask-via-tool guard failed, so this reply was not checked: ${err.message}` };
+    decision = { kind: 'fault', how: 'notice', text: `ask-via-tool guard failed, so this reply was not checked: ${err.message}` };
   }
-  if (out) process.stdout.write(JSON.stringify(out));
+  emit(reply(tool, 'Stop', decision));
 }
 
 // Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy,
