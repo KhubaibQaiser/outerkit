@@ -18,6 +18,9 @@ import {
   newViolations,
 } from './react-practices.mjs';
 
+// Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
+process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+
 // The check takes the input as the host edge reads it; these tests build Claude Code's raw input.
 const checkHookInput = (raw) => checkHook(read('claude', JSON.stringify(raw)));
 
@@ -332,7 +335,7 @@ test('the hook runs from a plain copy of the script, as in the plugin cache', ()
   mkdirSync(join(dir, 'lib'));
   const copy = join(dir, 'skills', 'react-practices', 'scripts', 'react-practices.mjs');
   copyFileSync(script, copy);
-  copyFileSync(fileURLToPath(new URL('../../../lib/host.mjs', import.meta.url)), join(dir, 'lib', 'host.mjs'));
+  for (const f of ['host.mjs', 'log.mjs', 'state.mjs']) copyFileSync(fileURLToPath(new URL(`../../../lib/${f}`, import.meta.url)), join(dir, 'lib', f));
   const run = spawnSync(process.execPath, [copy, '--hook'], {
     input: JSON.stringify(writeCall(root, 'a.tsx', text, null)),
     encoding: 'utf8',

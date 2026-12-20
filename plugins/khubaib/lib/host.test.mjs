@@ -1,12 +1,16 @@
 // Tests for the host edge. Run: node --test plugins/khubaib/lib/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { attended, caps, fields, launcher, read, reply, toolFromArgs } from './host.mjs';
+
+// Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
+process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
 
 const LIB = fileURLToPath(new URL('.', import.meta.url));
 const PLUGIN = join(LIB, '..');

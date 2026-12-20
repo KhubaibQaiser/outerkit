@@ -133,6 +133,7 @@ export function analyze(text) {
 
 export const guard = {
   name: 'khubaib:backend-quality-bar',
+  rules: ['sql-built-from-strings', 'swallowed-error'],
   files: (name, path) => SOURCE_FILE.test(name) && !SKIP_FILE.test(name) && !SKIP_FOLDER.test(path),
   analyze,
   guidance: [

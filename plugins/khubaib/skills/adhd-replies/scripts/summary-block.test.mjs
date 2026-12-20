@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+// Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
+process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+
 const script = fileURLToPath(new URL('./summary-block.mjs', import.meta.url));
 const lines = (n) => Array.from({ length: n }, (_, i) => `Line ${i + 1} of prose.`).join('\n');
 
@@ -206,7 +209,7 @@ test('runs from a plain copy of the script, as in the plugin cache', () => {
     mkdirSync(join(dir, 'skills', 'adhd-replies', 'scripts'), { recursive: true });
     mkdirSync(join(dir, 'lib'));
     copyFileSync(script, copy);
-    copyFileSync(fileURLToPath(new URL('../../../lib/host.mjs', import.meta.url)), join(dir, 'lib', 'host.mjs'));
+    for (const f of ['host.mjs', 'log.mjs', 'state.mjs']) copyFileSync(fileURLToPath(new URL(`../../../lib/${f}`, import.meta.url)), join(dir, 'lib', f));
     const r = spawnSync(process.execPath, [copy], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli' } });
     assert.equal(r.status, 0);
     assert.ok(sentBack(r));

@@ -12,6 +12,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+import { hookName, record } from '../../../lib/log.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -52,6 +53,9 @@ const STATEMENT_RULES = [
   { id: 'needs-your', re: /^((this|that|it) needs|need) your (input|ok|okay|approval|decision|call|yes|word|answer|go-ahead)\b|\bi need your\b/i, start: true },
   { id: 'for-you-statement', re: /\b(decision|decisions|question|questions) for you\b(?!\s+(?:is|are|was|were) (?:recorded|listed|open|in)\b)/i },
 ];
+
+// The rule ids this hook logs: every question and statement rule, and the label rule.
+export const RULES = [...QUESTION_RULES, ...STATEMENT_RULES].map((r) => r.id).concat('ask-label');
 
 // A label that introduces someone else's words: "The reviewer wrote:", "Error:", "Q:".
 const REPORTED_LABEL = /\b(wrote|said|says|asks|asked|reads|prints|printed|shows|error|warning|output|message|q)$/i;
@@ -154,22 +158,23 @@ function askedThisTurn(transcriptPath) {
   return false;
 }
 
-/** The decision for a Stop input read by the host edge, or null to let the reply stand silently. */
+/** The decision for a Stop input read by the host edge. `rule` and `attended` ride along for the log. */
 export function check(input, env = process.env) {
   if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('Stop input is not an object');
   if (typeof input.lastMessage !== 'string') throw new Error(`Stop input has no ${fields[input.tool].lastMessage} string`);
   const hit = findPlainAsk(input.lastMessage);
-  if (!hit) return null;
+  if (!hit) return { kind: 'allow' };
   const matched = `rule "${hit.rule}" matched "${hit.sentence}"`;
   const tune = `If that is not a request for your input, it is a false positive: tune the rules in ${SELF}.`;
-  if (attended(input.tool, env).state === 'unattended') {
-    return { kind: 'stand', notice: `ask-via-tool guard: ${matched}, but this is a headless run with no question tool, so the reply stands. ${tune}` };
+  const seen = attended(input.tool, env);
+  if (seen.state === 'unattended') {
+    return { kind: 'stand', rule: hit.rule, attended: seen, notice: `ask-via-tool guard: ${matched}, but this is a headless run with no question tool, so the reply stands. ${tune}` };
   }
   let transcriptNote = '';
   if (typeof input.transcriptPath === 'string' && input.transcriptPath) {
     try {
       if (askedThisTurn(input.transcriptPath)) {
-        return { kind: 'stand', notice: `ask-via-tool guard: ${matched}, but this turn already asked through AskUserQuestion, so the reply stands. ${tune}` };
+        return { kind: 'stand', rule: hit.rule, attended: seen, notice: `ask-via-tool guard: ${matched}, but this turn already asked through AskUserQuestion, so the reply stands. ${tune}` };
       }
     } catch (err) {
       transcriptNote = ` It could not read the transcript to see whether this turn already asked (${err.message}).`;
@@ -178,6 +183,8 @@ export function check(input, env = process.env) {
   const again = input.stopActive === true;
   return {
     kind: 'sendback',
+    rule: hit.rule,
+    attended: seen,
     text: `Khubaib's rule: every request for his input goes through the AskUserQuestion tool, one question per decision, with the recommendation first and marked "(Recommended)" and two to four options, and the tool adds a free-text field. This reply asked in plain text: "${hit.sentence}". A reply that follows the rule asks that through the tool and doesn't repeat it in prose.`,
     notice: `ask-via-tool guard sent back${again ? ' again (a repeat in this turn)' : ''} a reply: ${matched}.${transcriptNote} ${tune}`,
   };
@@ -185,15 +192,19 @@ export function check(input, env = process.env) {
 
 function main() {
   let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault notice
+  let input;
   let decision;
   try {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
-    decision = check(read(tool, readFileSync(0, 'utf8'))) ?? { kind: 'allow' };
+    input = read(tool, readFileSync(0, 'utf8'));
+    decision = check(input);
   } catch (err) {
     // A broken check must not trap the agent, but the gap must be visible: warn and let the reply stand.
     decision = { kind: 'fault', how: 'notice', text: `ask-via-tool guard failed, so this reply was not checked: ${err.message}` };
   }
-  emit(reply(tool, 'Stop', decision));
+  const out = reply(tool, 'Stop', decision);
+  record({ tool, event: 'Stop', hook: hookName(import.meta.url, []), decision, input });
+  emit(out);
 }
 
 // Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy,

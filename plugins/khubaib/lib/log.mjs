@@ -1,0 +1,108 @@
+// The decision log: one JSON line per hook decision in <state folder>/events.jsonl. No dependencies.
+// It is evidence for debugging, not an audit record (ADR 0008). It holds ids and rule names only:
+// never prompt text, command text, file contents or a path from a secrets file. append() drops
+// every key not in FIELDS and every value that is not a string, so a caller can't log content by
+// mistake.
+import { appendFileSync, existsSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { launcher, toolVersion } from './host.mjs';
+import { stateDir, statePath } from './state.mjs';
+
+export const FIELDS = ['ts', 'tool', 'event', 'hook', 'decision', 'rule', 'sessionId', 'promptId', 'agentId', 'model', 'attended', 'attendedSource', 'launcher', 'toolVersion'];
+// The host edge's decision kinds, plus `error` for a fault path. A later stage adds the values it first writes (O-C12).
+export const DECISIONS = ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error'];
+export const MAX_BYTES = 5 * 1024 * 1024; // O10: 5 MB, then one older file
+const FILE = 'events.jsonl';
+const OLD = 'events.1.jsonl';
+const NAME = /^[a-z0-9-]+$/;
+
+/** The line to write, or null when the decision is not one of DECISIONS. */
+function clean(entry) {
+  if (!DECISIONS.includes(entry?.decision)) return null;
+  const line = {};
+  for (const key of FIELDS) if (typeof entry[key] === 'string') line[key] = entry[key];
+  if (line.rule !== undefined && /[/\s]/.test(line.rule)) delete line.rule; // guard descriptions hold file:line
+  if (line.launcher !== undefined && !NAME.test(line.launcher)) delete line.launcher;
+  return line;
+}
+
+/** Appends one line and returns true; returns false on any failure. Never throws, never prints. */
+export function append(entry, env = process.env) {
+  try {
+    const line = clean(entry);
+    if (line === null) return false;
+    const file = join(stateDir(env), FILE);
+    // Two checks rotating at once can leave the older file nearly empty: an accepted limit (ADR 0008).
+    if (existsSync(file) && statSync(file).size > MAX_BYTES) renameSync(file, join(stateDir(env), OLD));
+    appendFileSync(file, `${JSON.stringify(line)}\n`);
+    return true;
+  } catch {
+    // On purpose, no rethrow and no output: on an edit check or a commit gate stderr is the text the
+    // model reads, so a line there would change the hook's answer. setup doctor reports a log
+    // folder it can't write, which keeps the failure visible.
+    return false;
+  }
+}
+
+/** Logs one hook run from its host edge input and decision. Never throws. */
+export function record({ tool, event, hook, decision, input }, env = process.env) {
+  try {
+    const d = decision ?? {};
+    return append(
+      {
+        ts: new Date().toISOString(),
+        tool,
+        event,
+        hook,
+        decision: d.kind === 'fault' ? 'error' : d.kind,
+        rule: d.rule,
+        sessionId: input?.sessionId,
+        promptId: input?.promptId,
+        agentId: input?.agentId,
+        model: input?.model,
+        attended: d.attended?.state,
+        attendedSource: d.attended?.source,
+        launcher: launcher(tool, env),
+        toolVersion: toolVersion(tool, env),
+      },
+      env,
+    );
+  } catch {
+    // As append: logging must never change what the hook writes. Only an unknown tool can throw here.
+    return false;
+  }
+}
+
+/** A hook's name in the log: the script's name, and the mode for the two-mode guards. */
+export function hookName(metaUrl, rest) {
+  const name = basename(fileURLToPath(metaUrl), '.mjs');
+  return rest[0] === '--hook' || rest[0] === '--commit-hook' ? `${name}:${rest[0].slice(2)}` : name;
+}
+
+/** The newest ts per hook across both files, among the lines that match the filter. */
+export function lastSeen(env = process.env, filter = {}) {
+  const dir = statePath(env);
+  const seen = {};
+  for (const name of [OLD, FILE]) {
+    const file = join(dir, name);
+    if (!existsSync(file)) continue;
+    readFileSync(file, 'utf8')
+      .split('\n')
+      .forEach((text, i) => {
+        if (text === '') return;
+        let line;
+        try {
+          line = JSON.parse(text);
+        } catch (error) {
+          throw new Error(`${name} line ${i + 1} does not parse: ${error.message}`, { cause: error });
+        }
+        if (filter.tool !== undefined && line.tool !== filter.tool) return;
+        if (filter.launcher !== undefined && line.launcher !== filter.launcher) return;
+        if (filter.since !== undefined && !(Date.parse(line.ts) >= filter.since.getTime())) return;
+        if (!Object.hasOwn(seen, line.hook) || line.ts > seen[line.hook]) seen[line.hook] = line.ts;
+      });
+  }
+  return seen;
+}

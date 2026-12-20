@@ -14,8 +14,8 @@ export const STATE_VERSION = 1;
 export const MARKER = '.outerkit-state';
 const DAY = 86_400_000;
 
-/** The state folder, created with mode 0700 when missing. Throws for a value it must not use. */
-export function stateDir(env = process.env) {
+/** The state folder's path, without creating it. Throws for a value it must not use. */
+export function statePath(env = process.env) {
   let dir;
   if (env.OUTERKIT_STATE_DIR !== undefined) {
     // A relative value would make one state folder per project folder.
@@ -29,6 +29,12 @@ export function stateDir(env = process.env) {
   }
   dir = resolve(dir);
   if (dir === '/' || dir === resolve(homedir())) throw new Error(`refusing ${dir} as the state folder: uninstall would delete it`);
+  return dir;
+}
+
+/** The state folder, created with mode 0700 when missing. Throws for a value it must not use. */
+export function stateDir(env = process.env) {
+  const dir = statePath(env);
   // mkdirSync returns the first folder it made, so a folder made here gets the marker even if a
   // file lands in it before the marker does. Flag 'a' creates the marker without truncating one.
   const created = mkdirSync(dir, { recursive: true, mode: 0o700 });

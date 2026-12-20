@@ -157,6 +157,7 @@ export function repoUsesRowSecurity(abs) {
 
 export const guard = {
   name: 'khubaib:postgres-quality-bar',
+  rules: ['constraint-without-not-valid', 'index-not-concurrent', 'table-without-row-security', 'volatile-default', ...TYPES.map(([rule]) => rule)],
   files: (name) => name.endsWith('.sql'),
   analyze: (text, abs) => analyze(text, repoUsesRowSecurity(abs)),
   guidance: [
