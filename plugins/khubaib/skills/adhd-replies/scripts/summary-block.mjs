@@ -9,9 +9,11 @@
 //   stop-hook continuations in a row.
 // - Each send-back shows Khubaib a warning naming what was missing, so the rule can be tuned here.
 //   If the hook itself fails, it warns and lets the reply stand.
-// Input fields (Claude Code hooks reference, Stop): stop_hook_active, last_assistant_message.
+// Input and output go through lib/host.mjs: the reply's text, whether a send-back is already active.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -99,12 +101,12 @@ export function analyze(text) {
   return { lines: n, block };
 }
 
-/** The hook's JSON output for a Stop input, or null to let the reply stand silently. */
+/** The decision for a Stop input read by the host edge, or null to let the reply stand silently. */
 export function check(input, env = process.env) {
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('Stop input is not an object');
-  if (typeof input.last_assistant_message !== 'string') throw new Error('Stop input has no last_assistant_message string');
-  if ((env.CLAUDE_CODE_ENTRYPOINT ?? '').startsWith('sdk')) return null; // headless: nobody reads a recap
-  const { lines, block } = analyze(input.last_assistant_message);
+  if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('Stop input is not an object');
+  if (typeof input.lastMessage !== 'string') throw new Error(`Stop input has no ${fields[input.tool].lastMessage} string`);
+  if (attended(input.tool, env).state === 'unattended') return null; // headless: nobody reads a recap
+  const { lines, block } = analyze(input.lastMessage);
   if (lines <= THRESHOLD) return null;
   const missing = !block
     ? 'no block'
@@ -116,25 +118,25 @@ export function check(input, env = process.env) {
           ? `a block that is too long (${block.prose} prose lines after the label, the most is ${MAX_AFTER_LABEL})`
           : null;
   if (!missing) return null;
-  const again = input.stop_hook_active === true ? ' again (a repeat in this turn)' : '';
+  const again = input.stopActive === true ? ' again (a repeat in this turn)' : '';
   return {
-    hookSpecificOutput: {
-      hookEventName: 'Stop',
-      additionalContext: `Khubaib's rule: a reply over ${THRESHOLD} prose lines ends with an "At a glance" block, and the block comes last. It is the label (**At a glance**, ### At a glance or "At a glance:" on its own line), up to 3 short lines (what happened, what is risky or open, what comes next, each a statement, because questions go through AskUserQuestion) and one visual when one fits: a table for comparisons or status, an ASCII flow or tree in a code fence, a progress bar or done/blocked marks, a Mermaid diagram in a code fence, or a chart for numbers. This reply has ${lines} prose lines and ${missing}. Send only the block now, and don't repeat the body.`,
-    },
-    systemMessage: `summary-block guard sent back${again} a reply: ${lines} prose lines and ${missing}. If that is wrong, tune the rule in ${SELF}.`,
+    kind: 'sendback',
+    text: `Khubaib's rule: a reply over ${THRESHOLD} prose lines ends with an "At a glance" block, and the block comes last. It is the label (**At a glance**, ### At a glance or "At a glance:" on its own line), up to 3 short lines (what happened, what is risky or open, what comes next, each a statement, because questions go through AskUserQuestion) and one visual when one fits: a table for comparisons or status, an ASCII flow or tree in a code fence, a progress bar or done/blocked marks, a Mermaid diagram in a code fence, or a chart for numbers. This reply has ${lines} prose lines and ${missing}. Send only the block now, and don't repeat the body.`,
+    notice: `summary-block guard sent back${again} a reply: ${lines} prose lines and ${missing}. If that is wrong, tune the rule in ${SELF}.`,
   };
 }
 
 function main() {
-  let out;
+  let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault notice
+  let decision;
   try {
-    out = check(JSON.parse(readFileSync(0, 'utf8')));
+    ({ tool } = toolFromArgs(process.argv.slice(2)));
+    decision = check(read(tool, readFileSync(0, 'utf8'))) ?? { kind: 'allow' };
   } catch (err) {
     // A broken check must not trap the agent, but the gap must be visible: warn and let the reply stand.
-    out = { systemMessage: `summary-block guard failed, so this reply was not checked: ${err.message}` };
+    decision = { kind: 'fault', how: 'notice', text: `summary-block guard failed, so this reply was not checked: ${err.message}` };
   }
-  if (out) process.stdout.write(JSON.stringify(out));
+  emit(reply(tool, 'Stop', decision));
 }
 
 // Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy,
