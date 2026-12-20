@@ -50,19 +50,22 @@ launcher(tool, env)          -> string | undefined
 fields[tool]                 -> the tool's field name for each neutral name
 ```
 
-- `read` throws for an unknown tool, for input that is not JSON, and for input carrying another
-  tool's field names. A missing field is `undefined`, never a default. JSON that is not an object
-  comes back as `raw` alone, so each script reports it in its own words.
+- `read` throws for an unknown tool, for input that is not JSON (JSON.parse's own error), and for
+  input carrying the camelCase form of one of the tool's field names, as Grok Build sends them. A
+  missing field is `undefined`, never a default. JSON that is not an object comes back as
+  `{ tool, raw }` with no fields, so each script reports it in its own words.
 - `reply` kinds: `allow`, `context`, `deny`, `ask`, `feedback`, `sendback`, `stand`, `fault`. A
   fault says how it fails (`warn`: one line, exit 1, the action goes ahead; `block`: a commit gate
   fails closed, exit 2; `notice`: a reply hook warns and the reply stands). `reply` writes exactly
   what the scripts wrote before the edge, byte for byte, and refuses a kind its event can't carry.
-  `weakened` is set when a tool can't do a kind and a weaker one is written; never for `claude`.
+  `weakened` is to be set when a tool can't do a kind and a weaker one is written. `claude` weakens
+  nothing, so the code sets it once a second tool exists.
 - `caps` is data, and every value names its source (a vendor page, or a live result).
 - Each hook command names its tool with `--tool <name>` right after the script path. With no
   `--tool` a script reads as `claude`, because the plugin's `hooks.json` is Claude Code's own file.
 - `launcher` returns `t3-code` when T3 Code's variables are present, for every tool, reading their
-  presence and never their values; otherwise, for `claude`, the entrypoint. The log records it.
+  presence and never their values; otherwise, for `claude`, the entrypoint when it is lower-case
+  letters, digits and hyphens; otherwise `undefined`. The log records it.
 
 ### Attended detection (O3, O3a)
 
@@ -79,16 +82,21 @@ not rest on undocumented variables.
 
 ### The path for new providers (D1, read as "Tables and a recipe", confirmed 2026-12-17)
 
-Three one-entry tables and nothing more: the tool entries in `lib/host.mjs`, the model tiers (a
-later stage's roles file), and the state folder function in `lib/state.mjs`, which needs no entry
-because it is tool-neutral. Adding a tool or provider:
+The ruling, as written: three one-entry tables and nothing more, "the tool entries in
+`lib/host.mjs` (H1), the model tiers in `lib/tiers.json` (DM-2), and the state folder function in
+`lib/state.mjs` (F1). Adding a tool or a provider is one entry in each, its recorded fixtures and a
+row in `docs/support.md`." Two notes from this ADR's writer, his to correct: the stages 1-2 plan
+keeps model names in one roles file from stage 2, and this ADR does not decide whether that file is
+the tiers table; and `stateDir` is tool-neutral today, so its entry for a new tool is the folder
+rule it already has. The recipe, the writer's reading of the ruling:
 
 1. Record one hook input per event from the real tool, in a throwaway folder; scrub ids, paths and
    text; commit them under `lib/fixtures/<tool>/`.
 2. Add the tool's entry to `fields` in `host.mjs`, and its output shapes to `reply`.
 3. Add its `caps` row, each value with its source; `reply` sets `weakened` where a kind is missing.
 4. Add its branch to `attended` only if the tool has a documented hint; otherwise it uses outerkit's
-   signal alone. Add it to `launcher` the same way.
+   signal alone. In `launcher` the T3 Code check already covers every tool; only a tool's own
+   launcher hint (as Claude Code's entrypoint) is added per tool.
 5. Wire its hook file with `--tool <name>`, prove each hook fires with a dated live result, and add
    its row to the support table once that table exists.
 
@@ -102,14 +110,17 @@ because it is tool-neutral. Adding a tool or provider:
 ## Status states (D13, O9)
 
 A provider's support row reads one of four states, `verified`, `configured`, `unsupported` or
-`failed`, and has two more columns: strength, and "last seen firing" from the log. `verified` needs
-a dated live result, never only a file that exists.
+`failed` (D13), and O9 ("Live result, two columns") adds two columns: strength, and "last seen
+firing" from the log. `verified` needs a live result, never only a file that exists; how that result
+is taken is the "Proof: one rule" ruling of 2026-12-18 (`setup doctor --live`), in the
+[implementation plan](../plans/2026-12-17-implementation-plan.md), Part 1.
 
 ## Order
 
-The redesign's roadmap sets the order: stage 1 is these foundations; stage 2 the first usable flow;
-Grok Build's guardrails build on this edge in milestone 4
-([roadmap](../plans/roadmap.md)). It replaced the earlier order of O2 and D3.
+O2, "Foundations, tools, friction beside": the foundations come first. D3, "Codex hooks first",
+holds inside that order among the tools. The roadmap runs stage 1 (these foundations) and stage 2
+(the first usable flow) at the same time (F6), and milestone 4, Grok Build's guardrails, builds on
+this edge ([roadmap](../plans/roadmap.md)).
 
 ## Rejected
 
@@ -127,4 +138,4 @@ Grok Build's guardrails build on this edge in milestone 4
   expected value changed.
 - A new tool costs one entry per table and its fixtures, not edits to every script.
 - A tool that can't do a kind gets a weaker one, and the weakening is reported, never silent.
-- Hook time rises by no more than a few milliseconds per run (measured in task 1.2).
+- Hook time rises by no more than 5 ms per run (criterion M1-h, measured in task 1.2).
