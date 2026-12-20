@@ -166,6 +166,58 @@ check_plugin() {
   fi
 }
 
+# The decision log (plugins/khubaib/lib/log.mjs): when each plugin hook last fired, read with the same
+# rule as lastSeen() there. "Last seen" only: it never makes a provider verified.
+check_log() {
+  local dir probe parent hooks seen h tool last t3 shown f
+  local -a logs
+  echo "Decision log"
+  command -v jq >/dev/null || return 0 # check_tools already reported jq missing
+  if ! dir=$(state_dir 2>&1); then
+    problem "${dir#setup: }" "set OUTERKIT_STATE_DIR to an absolute path, or unset it"
+    return 0
+  fi
+  case $dir in "$HOME"/*) shown=$(short "$dir") ;; *) shown=$dir ;; esac
+  # One write where a hook would write. A folder not made yet is judged by the folder it would go in.
+  if [ -d "$dir" ]; then
+    if probe=$(mktemp "$dir/.doctor-XXXXXX" 2>/dev/null) && rm "$probe"; then
+      good "the log folder $shown can be written"
+    else
+      problem "the log folder $shown can't be written, so hook decisions are not logged" "give yourself write access to it, or set OUTERKIT_STATE_DIR"
+    fi
+  else
+    parent=$(dirname "$dir")
+    while [ ! -d "$parent" ]; do parent=$(dirname "$parent"); done
+    if [ -w "$parent" ]; then
+      good "no log yet; the first hook creates $shown"
+    else
+      problem "the log folder $shown can't be created, so hook decisions are not logged" "give yourself write access to $parent, or set OUTERKIT_STATE_DIR"
+    fi
+  fi
+  # Each hook: the script name, and the mode for the two-mode guards, as hookName() in log.mjs names it.
+  hooks=$(jq -r '.hooks[][].hooks[].command' "$REPO/plugins/khubaib/hooks/hooks.json" 2>/dev/null |
+    sed -n 's|.*/\([^/]*\)\.mjs" --tool \([a-z0-9-]*\)\( --\([a-z-]*\)\)\{0,1\}$|\1 \2 \4|p' |
+    awk '{ print ($3 == "" ? $1 : $1 ":" $3) " " $2 }' | awk '!seen[$0]++')
+  # The newest line per hook, and per hook and tool among T3 Code lines of the last 30 days.
+  logs=()
+  for f in "$dir/events.1.jsonl" "$dir/events.jsonl"; do [ -f "$f" ] && logs+=("$f"); done
+  # jq -s with no file would read stdin, so an empty log reads /dev/null.
+  [ ${#logs[@]} -gt 0 ] || logs=(/dev/null)
+  if ! seen=$(jq -cs '
+      def newest(f): reduce .[] as $l ({}; ($l | f) as $k | if $k == null then . elif (.[$k].ts // "") < $l.ts then .[$k] = $l else . end);
+      { all: newest(.hook), t3: newest(if .launcher == "t3-code" and ((.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= (now - 2592000)) then "\(.hook) \(.tool)" else null end) }' "${logs[@]}"); then
+    problem "the log in $shown has a line that doesn't parse" "move events.jsonl aside; the next hook starts a new one"
+    return 0
+  fi
+  while read -r h tool; do
+    [ -n "$h" ] || continue
+    last=$(printf '%s' "$seen" | jq -r --arg h "$h" '.all[$h] | if . == null then "never" else (.ts[0:10] + (if .toolVersion then " (" + .tool + " " + .toolVersion + ")" else " (version not recorded)" end)) end')
+    t3=$(printf '%s' "$seen" | jq -r --arg k "$h $tool" '.t3[$k] | if . == null then "never" else .ts[0:10] end')
+    echo "  $h: last seen firing $last"
+    echo "       $tool under T3 Code, last 30 days: $t3"
+  done <<<"$hooks"
+}
+
 check_tools() {
   local t v
   echo "Tools"
@@ -620,6 +672,7 @@ cmd_doctor() {
   problems=0
   check_links
   check_plugin
+  check_log
   check_tools
   check_settings
   check_managed
