@@ -165,6 +165,32 @@ fresh
 export OUTERKIT_STATE_DIR="relative/state"
 "$S" install >/dev/null
 check "a relative OUTERKIT_STATE_DIR fails uninstall" '! "$S" uninstall >/dev/null 2>&1'
+check "and fails before removing any link" '[ -L "$HOME/.claude/CLAUDE.md" ]'
+fresh
+export OUTERKIT_STATE_DIR="$T/home-parent"
+mkdir -p "$OUTERKIT_STATE_DIR"
+: >"$OUTERKIT_STATE_DIR/.outerkit-state"
+export HOME="$OUTERKIT_STATE_DIR/me"
+mkdir -p "$HOME"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "a folder above the home folder is never removed" '[ -d "$HOME" ] && [ -f "$OUTERKIT_STATE_DIR/.outerkit-state" ]'
+fresh
+export OUTERKIT_STATE_DIR="$T/link"
+mkdir -p "$T/target"
+: >"$T/target/.outerkit-state"
+ln -s "$T/target" "$OUTERKIT_STATE_DIR"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "a linked state folder is removed with its link" '[ ! -e "$T/target" ] && [ ! -L "$OUTERKIT_STATE_DIR" ]'
+unset OUTERKIT_STATE_DIR
+fresh
+export XDG_STATE_HOME="relative/xdg"
+mkdir -p "$HOME/.local/state/outerkit"
+: >"$HOME/.local/state/outerkit/.outerkit-state"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "a relative XDG_STATE_HOME is ignored" '[ ! -e "$HOME/.local/state/outerkit" ]'
 fresh
 export XDG_STATE_HOME="$T/xdg"
 mkdir -p "$XDG_STATE_HOME/outerkit"

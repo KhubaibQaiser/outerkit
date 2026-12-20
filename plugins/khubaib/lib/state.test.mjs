@@ -1,7 +1,7 @@
 // Tests for the one state folder. Run: node --test plugins/khubaib/lib/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -99,6 +99,38 @@ test('readJson throws StateError version for v: 0 or no v', () => {
     writeFileSync(join(dir, name), JSON.stringify(body));
     assert.throws(() => readJson(join(dir, name)), (err) => err instanceof StateError && err.reason === 'version' && err.message.includes(name));
   }
+});
+
+test('readJson throws for a file it cannot read, rather than reading it as missing', { skip: process.getuid?.() === 0 && 'root reads any file' }, () => {
+  // A folder without search permission: stat fails with EACCES, which existsSync would read as missing.
+  const dir = tmp();
+  const file = join(dir, 'locked.json');
+  writeFileSync(file, JSON.stringify({ v: 1 }));
+  chmodSync(dir, 0o000);
+  try {
+    assert.throws(() => readJson(file), { code: 'EACCES' });
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+});
+
+test('writeJsonAtomic refuses a value that carries its own v', () => {
+  assert.throws(() => writeJsonAtomic(join(tmp(), 'x.json'), { v: 9 }), /\bv\b/);
+});
+
+test('setAside refuses to overwrite an earlier set-aside file', () => {
+  const dir = tmp();
+  const file = join(dir, 'mode.json');
+  const now = new Date('2026-12-20T10:11:12.000Z');
+  writeFileSync(file, 'first');
+  setAside(file, now);
+  writeFileSync(file, 'second');
+  assert.throws(() => setAside(file, now), /exists/);
+  assert.ok(existsSync(file));
+});
+
+test('prune refuses an age that is not a non-negative number', () => {
+  for (const days of [-1, Number.NaN, '30']) assert.throws(() => prune(tmp(), days, new Date()), /days/);
 });
 
 test('writeJsonAtomic then readJson round-trips without v and leaves no temp file', () => {

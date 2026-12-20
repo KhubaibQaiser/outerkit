@@ -29,8 +29,10 @@ export function stateDir(env = process.env) {
   }
   dir = resolve(dir);
   if (dir === '/' || dir === resolve(homedir())) throw new Error(`refusing ${dir} as the state folder: uninstall would delete it`);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (readdirSync(dir).length === 0) writeFileSync(join(dir, MARKER), '');
+  // mkdirSync returns the first folder it made, so a folder made here gets the marker even if a
+  // file lands in it before the marker does. Flag 'a' creates the marker without truncating one.
+  const created = mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (created !== undefined || readdirSync(dir).length === 0) writeFileSync(join(dir, MARKER), '', { flag: 'a' });
   return dir;
 }
 
@@ -52,27 +54,32 @@ export class StateError extends Error {
 
 /** The file's object without `v`, or null when the file does not exist. */
 export function readJson(file) {
-  if (!existsSync(file)) return null;
-  const text = readFileSync(file, 'utf8');
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null; // nothing saved yet; any other read error (EACCES, EISDIR) is real
+    throw err;
+  }
   let value;
   try {
     value = JSON.parse(text);
   } catch (err) {
     throw new StateError('parse', file, `does not parse: ${err.message}`, { cause: err });
   }
-  if (value === null || typeof value !== 'object' || Array.isArray(value) || value.v !== STATE_VERSION) {
-    throw new StateError('version', file, `has version ${JSON.stringify(value?.v)}, expected ${STATE_VERSION}`);
-  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new StateError('version', file, `is not a versioned JSON object, expected { "v": ${STATE_VERSION}, ... }`);
+  if (value.v !== STATE_VERSION) throw new StateError('version', file, `has version ${JSON.stringify(value.v)}, expected ${STATE_VERSION}`);
   const { v: _v, ...rest } = value;
   return rest;
 }
 
 /** Writes `{ v, ...value }` through a temp file in the same folder, then renames it into place. */
 export function writeJsonAtomic(file, value) {
+  if (Object.hasOwn(value, 'v')) throw new Error(`refusing to write ${basename(file)}: the value has its own v, which is the state version field`);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ v: STATE_VERSION, ...value }));
   try {
+    writeFileSync(tmp, JSON.stringify({ v: STATE_VERSION, ...value }));
     renameSync(tmp, file);
   } catch (err) {
     rmSync(tmp, { force: true }); // the temp file is ours and useless now; the rename error is what gets reported
@@ -83,12 +90,14 @@ export function writeJsonAtomic(file, value) {
 /** Renames a file that could not be read to `<name>.bad-<timestamp>` and returns that path. */
 export function setAside(file, now) {
   const moved = `${file}.bad-${now.toISOString().replace(/[:.]/g, '-')}`;
+  if (existsSync(moved)) throw new Error(`cannot set ${basename(file)} aside: ${basename(moved)} already exists`);
   renameSync(file, moved);
   return moved;
 }
 
 /** Deletes files in `dir` modified more than `days` ago and returns how many. Keeps the marker. */
 export function prune(dir, days, now) {
+  if (typeof days !== 'number' || !(days >= 0)) throw new Error(`prune needs days as a number of 0 or more, got ${JSON.stringify(days)}`);
   if (!existsSync(dir)) return 0;
   let removed = 0;
   for (const name of readdirSync(dir)) {

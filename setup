@@ -655,6 +655,8 @@ cmd_adopt() {
 
 cmd_uninstall() {
   local d src dst rel from
+  # Check the state folder setting first, so a bad value can't stop uninstall halfway.
+  state_dir >/dev/null || exit 1
   while IFS=$TAB read -r src dst; do
     if ! is_ours "$src" "$dst"; then
       if [ -e "$dst" ]; then echo "left $(short "$dst"), it isn't a setup link"; fi
@@ -693,17 +695,20 @@ state_dir() {
   fi
 }
 
-# Removes the state folder only when it holds outerkit's marker, and never / or the home folder.
+# Removes the state folder only when it holds outerkit's marker, and never /, the home folder or a folder above it.
 remove_state_dir() {
-  local dir real shown
+  local dir real shown home
   dir=$(state_dir) || exit 1
   [ -d "$dir" ] || return 0
   real=$(cd "$dir" && pwd -P)
+  home=$(cd "$HOME" && pwd -P)
   case $dir in "$HOME"/*) shown=$(short "$dir") ;; *) shown=$dir ;; esac
-  if [ "$real" = / ] || [ "$real" = "$(cd "$HOME" && pwd -P)" ]; then
-    echo "left the state folder $shown, it is / or the home folder"
+  if [ "$real" = / ] || [ "$real" = "$home" ] || [ "${home#"$real"/}" != "$home" ]; then
+    echo "left the state folder $shown, it is /, the home folder or a folder above it"
   elif [ -f "$dir/.outerkit-state" ]; then
-    rm -rf "$dir"
+    # A link goes with the folder it points to, which is the one holding the marker.
+    rm -rf "$real"
+    if [ -L "$dir" ]; then rm "$dir"; fi
     echo "removed the state folder $shown"
   else
     echo "left $shown, it has no outerkit marker"
