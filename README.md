@@ -140,6 +140,10 @@ Every hook script reads its input and writes its reply through one host edge,
 variables. Set `OUTERKIT_UNATTENDED=1` in a run nobody watches and the reply hooks leave it alone,
 as they already do for a headless (`sdk-*`) run.
 
+Each hook run also writes one line to a decision log, `events.jsonl` in outerkit's state folder: ids,
+the decision and the rule name, never prompt text, commands or paths (ADR 0008). `./setup doctor`
+shows when each plugin hook last fired, and when it last fired under T3 Code.
+
 ### Postgres quality bar
 
 `khubaib:postgres-quality-bar` is a short checklist for PostgreSQL work: ten must-haves (parameters,
