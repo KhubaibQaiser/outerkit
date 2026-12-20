@@ -51,6 +51,8 @@ fresh() {
   commit_repo
   stub_tools "$T/bin"
   export PATH="$T/bin:/usr/bin:/bin"
+  # The state folder goes under the throwaway HOME, never a real one.
+  unset OUTERKIT_STATE_DIR XDG_STATE_HOME
   S="$REPO/setup"
   # The managed install goes to a temp folder, never the system one. The space matches macOS.
   export OUTERKIT_MANAGED_DIR="$T/system dir/ClaudeCode"
@@ -135,6 +137,48 @@ sleep 1
 "$S" uninstall >/dev/null
 check "CLAUDE.md comes from the first backup" '[ "$(cat "$HOME/.claude/CLAUDE.md")" = "old rules" ]'
 check "settings.json comes from the later backup" '[ "$(cat "$HOME/.claude/settings.json")" = "mine" ]'
+
+echo "uninstall removes the state folder only when it holds the marker"
+fresh
+export OUTERKIT_STATE_DIR="$T/state"
+mkdir -p "$OUTERKIT_STATE_DIR"
+: >"$OUTERKIT_STATE_DIR/.outerkit-state"
+echo "{}" >"$OUTERKIT_STATE_DIR/events.jsonl"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "a state folder with the marker is gone" '[ ! -e "$OUTERKIT_STATE_DIR" ]'
+fresh
+export OUTERKIT_STATE_DIR="$T/not-ours"
+mkdir -p "$OUTERKIT_STATE_DIR"
+echo "keep" >"$OUTERKIT_STATE_DIR/file"
+"$S" install >/dev/null
+out=$("$S" uninstall)
+check "a folder with no marker keeps its files" '[ "$(cat "$OUTERKIT_STATE_DIR/file")" = keep ]'
+check "one line names the folder left" '[ "$(grep -c "left $OUTERKIT_STATE_DIR, it has no outerkit marker" <<<"$out")" = 1 ]'
+fresh
+export OUTERKIT_STATE_DIR="$HOME"
+: >"$HOME/.outerkit-state"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "the home folder is never removed, even with the marker" '[ -d "$HOME" ] && [ -f "$HOME/.outerkit-state" ]'
+fresh
+export OUTERKIT_STATE_DIR="relative/state"
+"$S" install >/dev/null
+check "a relative OUTERKIT_STATE_DIR fails uninstall" '! "$S" uninstall >/dev/null 2>&1'
+fresh
+export XDG_STATE_HOME="$T/xdg"
+mkdir -p "$XDG_STATE_HOME/outerkit"
+: >"$XDG_STATE_HOME/outerkit/.outerkit-state"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "XDG_STATE_HOME/outerkit is removed" '[ ! -e "$XDG_STATE_HOME/outerkit" ] && [ -d "$XDG_STATE_HOME" ]'
+fresh
+mkdir -p "$HOME/.local/state/outerkit"
+: >"$HOME/.local/state/outerkit/.outerkit-state"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "the default ~/.local/state/outerkit is removed" '[ ! -e "$HOME/.local/state/outerkit" ]'
+unset OUTERKIT_STATE_DIR XDG_STATE_HOME
 
 echo "adopt a directory keeps the repo copy if the move fails"
 fresh

@@ -674,7 +674,40 @@ cmd_uninstall() {
       echo "removed $(short "$dst")"
     fi
   done < <(links; legacy_links)
+  remove_state_dir
   echo "Backups stay in $(short "$BACKUPS"). Delete them once you're sure."
+}
+
+# The same rule as stateDir() in plugins/khubaib/lib/state.mjs.
+state_dir() {
+  if [ -n "${OUTERKIT_STATE_DIR+set}" ]; then
+    case $OUTERKIT_STATE_DIR in
+      /*) echo "$OUTERKIT_STATE_DIR" ;;
+      *) die "OUTERKIT_STATE_DIR must be an absolute path, got '$OUTERKIT_STATE_DIR'" ;;
+    esac
+  else
+    case ${XDG_STATE_HOME:-} in
+      /*) echo "$XDG_STATE_HOME/outerkit" ;;
+      *) echo "$HOME/.local/state/outerkit" ;; # the XDG spec says to ignore an empty or relative value
+    esac
+  fi
+}
+
+# Removes the state folder only when it holds outerkit's marker, and never / or the home folder.
+remove_state_dir() {
+  local dir real shown
+  dir=$(state_dir) || exit 1
+  [ -d "$dir" ] || return 0
+  real=$(cd "$dir" && pwd -P)
+  case $dir in "$HOME"/*) shown=$(short "$dir") ;; *) shown=$dir ;; esac
+  if [ "$real" = / ] || [ "$real" = "$(cd "$HOME" && pwd -P)" ]; then
+    echo "left the state folder $shown, it is / or the home folder"
+  elif [ -f "$dir/.outerkit-state" ]; then
+    rm -rf "$dir"
+    echo "removed the state folder $shown"
+  else
+    echo "left $shown, it has no outerkit marker"
+  fi
 }
 
 case "${1:-}" in
