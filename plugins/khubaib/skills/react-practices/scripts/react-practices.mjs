@@ -22,6 +22,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+
 const SIMPLE_HOOKS = new Set(['useState', 'useId', 'useContext', 'useRef']);
 // A component this small may call a couple of logic hooks itself (ruled by Khubaib, 2026-11-27).
 const SMALL_COMPONENT_LINES = 40;
@@ -327,24 +329,24 @@ function shown(abs, cwd) {
   return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? abs : rel;
 }
 
-/** Check an Edit or Write call. Returns whether the rules apply and what the call added. */
+/** Check an Edit or Write call, as read by the host edge. Returns whether the rules apply and what the call added. */
 export function checkHookInput(input) {
-  if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a JSON object');
-  if (input.tool_name !== 'Edit' && input.tool_name !== 'Write') return { applies: false, violations: [] };
-  const path = input.tool_input?.file_path;
-  if (typeof path !== 'string' || path === '') throw new Error(`${input.tool_name} call has no file_path`);
+  if (typeof input.raw !== 'object' || input.raw === null) throw new Error('the hook input is not a JSON object');
+  if (input.toolName !== 'Edit' && input.toolName !== 'Write') return { applies: false, violations: [] };
+  const path = input.toolInput?.file_path;
+  if (typeof path !== 'string' || path === '') throw new Error(`${input.toolName} call has no file_path`);
   const abs = isAbsolute(path) ? path : resolve(input.cwd ?? process.cwd(), path);
   const name = basename(abs);
   if (SKIP_FILE.test(name) || !SOURCE_FILE.test(name)) return { applies: false, violations: [] };
   const after = readFileSync(abs, 'utf8');
   if (!isReactTarget(abs, after, () => inReactProject(abs))) return { applies: false, violations: [] };
   // Claude Code sends the file as it was before the call: a string, or null for a new file.
-  const response = input.tool_response;
+  const response = input.toolResponse;
   if (typeof response !== 'object' || response === null || !('originalFile' in response)) {
-    throw new Error(`${input.tool_name} result has no tool_response.originalFile, so old and new violations cannot be told apart. Update Claude Code.`);
+    throw new Error(`${input.toolName} result has no ${fields[input.tool].toolResponse}.originalFile, so old and new violations cannot be told apart. Update Claude Code.`);
   }
   const before = response.originalFile;
-  if (before !== null && typeof before !== 'string') throw new Error('tool_response.originalFile is neither text nor null');
+  if (before !== null && typeof before !== 'string') throw new Error(`${fields[input.tool].toolResponse}.originalFile is neither text nor null`);
   const violations = newViolations(shown(abs, input.cwd ?? process.cwd()), before, after, abs);
   return { applies: true, violations };
 }
@@ -881,9 +883,9 @@ function commitViolations({ dir, worktree, amend }) {
 
 /** Check a Bash call. Returns the violations its commits would add; empty when it commits nothing. */
 export function checkCommitInput(input) {
-  if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a JSON object');
-  if (input.tool_name !== 'Bash') return [];
-  const command = input.tool_input?.command;
+  if (typeof input.raw !== 'object' || input.raw === null) throw new Error('the hook input is not a JSON object');
+  if (input.toolName !== 'Bash') return [];
+  const command = input.toolInput?.command;
   if (typeof command !== 'string') throw new Error('Bash call has no command');
   if (!/\bgit\b/.test(command) || !/\bcommit\b/.test(command)) return [];
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
@@ -913,32 +915,22 @@ async function readStdin() {
   return text;
 }
 
-async function main(argv) {
-  if (argv[0] === '--hook') {
-    let input;
-    try {
-      input = JSON.parse(await readStdin());
-    } catch (error) {
-      throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
-    }
+/** The decision of a hook mode (--hook or --commit-hook) for its input. */
+async function hookDecision(mode, tool) {
+  const input = read(tool, await readStdin());
+  if (mode === '--hook') {
     const result = checkHookInput(input);
-    if (result.violations.length === 0) return 0;
-    console.error(`${GUIDANCE}\n${result.violations.map(describe).join('\n')}`);
-    return 2;
+    if (result.violations.length === 0) return { kind: 'allow' };
+    return { kind: 'feedback', text: `${GUIDANCE}\n${result.violations.map(describe).join('\n')}` };
   }
-  if (argv[0] === '--commit-hook') {
-    let input;
-    try {
-      input = JSON.parse(await readStdin());
-    } catch (error) {
-      throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
-    }
-    const violations = checkCommitInput(input);
-    if (violations.length === 0) return 0;
-    const reason = `This commit adds React practice violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${GUIDANCE}\n${violations.map(describe).join('\n')}`;
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
-    return 0;
-  }
+  const violations = checkCommitInput(input);
+  if (violations.length === 0) return { kind: 'allow' };
+  const reason = `This commit adds React practice violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${GUIDANCE}\n${violations.map(describe).join('\n')}`;
+  return { kind: 'deny', text: reason, newline: true };
+}
+
+/** The command-line modes, which are not hooks. Returns the exit code. */
+async function main(argv) {
   if (argv[0] === '--all') return scanAll(process.cwd());
   if (argv[0] === '--files') {
     let found = 0;
@@ -961,18 +953,26 @@ async function main(argv) {
 // Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy,
 // and Node resolves the symlink in import.meta.url but not in argv[1].
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const argv = process.argv.slice(2);
+  let tool = 'claude'; // until --tool is read, so a bad flag still fails the way its mode fails
+  let rest = argv;
   try {
-    process.exitCode = await main(process.argv.slice(2));
+    ({ tool, rest } = toolFromArgs(argv));
+    if (rest[0] === '--hook' || rest[0] === '--commit-hook') {
+      emit(reply(tool, rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(rest[0], tool)));
+    } else {
+      process.exitCode = await main(rest);
+    }
   } catch (error) {
-    if (process.argv[2] === '--commit-hook') {
+    // The mode is the first argument after --tool; if --tool itself was bad, any --commit-hook counts.
+    const gate = rest === argv ? argv.includes('--commit-hook') : rest[0] === '--commit-hook';
+    if (gate) {
       // Fail closed (Khubaib's call, 2026-12-02): exit 2 blocks the commit and hands the reason to Claude.
-      console.error(`khubaib:react-practices commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.`);
-      process.exitCode = 2;
+      emit(reply(tool, 'PreToolUse', { kind: 'fault', how: 'block', text: `khubaib:react-practices commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.` }));
     } else {
       // Exit 1, not 2: Claude Code shows exit 1 to the user without blocking the edit, while exit 2
       // would hand a guard failure to Claude as if it were a rule violation.
-      console.error(`khubaib:react-practices: ${error.message}`);
-      process.exitCode = 1;
+      emit(reply(tool, 'PostToolUse', { kind: 'fault', how: 'warn', text: `khubaib:react-practices: ${error.message}` }));
     }
   }
 }
