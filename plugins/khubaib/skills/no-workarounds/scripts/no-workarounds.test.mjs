@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { newViolations } from '../../../lib/quality-guard.mjs';
 import { analyze, guard } from './no-workarounds.mjs';
 
+// Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
+process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+
 const script = fileURLToPath(new URL('./no-workarounds.mjs', import.meta.url));
 const lines = (text) => analyze(text).map((v) => v.line);
 

@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 import { analyze, guard, scan } from './backend-quality-bar.mjs';
 
+// Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
+process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+
 const script = fileURLToPath(new URL('./backend-quality-bar.mjs', import.meta.url));
 const rules = (text) => analyze(text).map((v) => `${v.line} ${v.rule}`);
 

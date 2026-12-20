@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+import { record } from '../../../lib/log.mjs';
 import { INVENTORY, installedPlugins, loadInventory, skillDir } from './inventory.mjs';
 
 export const MAX_SKILLS = 5; // a prompt that matches many tags still gets a short note
@@ -68,11 +69,12 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
 function main() {
   let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault line
   let event;
+  let input;
   let notice; // said once and not fatal: the other skills can still be suggested
   let decision;
   try {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
-    const input = read(tool, readFileSync(0, 'utf8'));
+    input = read(tool, readFileSync(0, 'utf8'));
     event = input.event;
     const inv = loadInventory();
     let plugins;
@@ -89,7 +91,9 @@ function main() {
     // Exit 1 shows the error and lets the prompt or subagent go ahead. Exit 2 would block a prompt, so it is never used.
     decision = { kind: 'fault', how: 'warn', text: `skill-router hook failed: ${err.message}`, notice };
   }
-  emit(reply(tool, event, decision));
+  const out = reply(tool, event, decision);
+  record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event, decision, input });
+  emit(out);
 }
 
 // Compare real paths: Node resolves a symlink in import.meta.url but not in argv[1].

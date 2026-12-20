@@ -183,6 +183,27 @@ export function toolFromArgs(argv) {
 }
 
 /**
+ * The tool's version when a hook can learn it, else undefined. For claude it comes from AI_AGENT
+ * (`claude-code_2-1-345_agent`), which Claude Code sets but does not document: seen live on
+ * 2.1.345 (task 1.2, step 6). It is logged only, never used to decide anything.
+ */
+export function toolVersion(tool, env = process.env) {
+  entry(tool);
+  const m = tool === 'claude' ? /^claude-code_(\d+)-(\d+)-(\d+)(?:_|$)/.exec(env.AI_AGENT ?? '') : null;
+  return m ? `${m[1]}.${m[2]}.${m[3]}` : undefined;
+}
+
+/**
+ * The tool a command line names, and the arguments without the `--tool` pair. Never throws, so a
+ * fault path can still say which tool and mode a bad command line meant.
+ */
+export function withoutTool(argv) {
+  const i = argv.indexOf('--tool');
+  if (i === -1) return { named: 'claude', args: [...argv] };
+  return { named: argv[i + 1], args: [...argv.slice(0, i), ...argv.slice(i + 2)] };
+}
+
+/**
  * Which program started the tool: `t3-code` when T3 Code's variables are present, for every tool;
  * otherwise, for claude, its entrypoint when that is lower-case letters, digits and hyphens.
  * It reads the T3 Code variables' presence, never their values.

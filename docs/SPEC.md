@@ -125,6 +125,12 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   script path; with no `--tool` a script reads as `claude`. A run counts as headless when
   `OUTERKIT_UNATTENDED=1` (outerkit's own signal, ruling O3) or, for Claude Code, when the
   entrypoint starts with `sdk`; the reply hooks leave headless runs alone.
+- **Decision log.** Each plugin hook run appends one line to `events.jsonl` in the state folder
+  through `plugins/khubaib/lib/log.mjs` (stage 1, task 1.3; ADR 0008): its decision, or `error` from
+  a fault path, with ids, the rule id, the attended state where used, the launcher and the tool
+  version. A failed write changes nothing the hook writes. Over 5 MB the file is rotated to
+  `events.1.jsonl`. `setup doctor` prints when each hook last fired, and under T3 Code in the last 30
+  days, and reports a log folder it can't write. The safety guard is not logged yet.
 - **Backend quality bar guard.** `khubaib:backend-quality-bar` has its own script on the same two
   hooks (after `Edit` and `Write`, and before an agent's `git commit`). It reads JavaScript and
   TypeScript source files and blocks only what a change adds: SQL text built from strings, and a

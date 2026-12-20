@@ -143,7 +143,7 @@ fresh
 export OUTERKIT_STATE_DIR="$T/state"
 mkdir -p "$OUTERKIT_STATE_DIR"
 : >"$OUTERKIT_STATE_DIR/.outerkit-state"
-echo "{}" >"$OUTERKIT_STATE_DIR/events.jsonl"
+echo "{}" >"$OUTERKIT_STATE_DIR/some-state.json"
 "$S" install >/dev/null
 "$S" uninstall >/dev/null
 check "a state folder with the marker is gone" '[ ! -e "$OUTERKIT_STATE_DIR" ]'
@@ -156,14 +156,16 @@ out=$("$S" uninstall)
 check "a folder with no marker keeps its files" '[ "$(cat "$OUTERKIT_STATE_DIR/file")" = keep ]'
 check "one line names the folder left" '[ "$(grep -c "left $OUTERKIT_STATE_DIR, it has no outerkit marker" <<<"$out")" = 1 ]'
 fresh
+# install ends with doctor, which reports the home folder as a refused state folder, so it runs first.
+"$S" install >/dev/null
 export OUTERKIT_STATE_DIR="$HOME"
 : >"$HOME/.outerkit-state"
-"$S" install >/dev/null
 "$S" uninstall >/dev/null
 check "the home folder is never removed, even with the marker" '[ -d "$HOME" ] && [ -f "$HOME/.outerkit-state" ]'
 fresh
-export OUTERKIT_STATE_DIR="relative/state"
+# install ends with doctor, which reports a relative value, so the value is set after it.
 "$S" install >/dev/null
+export OUTERKIT_STATE_DIR="relative/state"
 check "a relative OUTERKIT_STATE_DIR fails uninstall" '! "$S" uninstall >/dev/null 2>&1'
 check "and fails before removing any link" '[ -L "$HOME/.claude/CLAUDE.md" ]'
 fresh
@@ -215,6 +217,54 @@ echo "new" >"$HOME/.agent-guard/new.md"
 "$S" adopt "$HOME/.agent-guard" >/dev/null
 check "the repo directory is the adopted one" '[ -f "$REPO/agent-guard/new.md" ] && [ ! -e "$REPO/agent-guard/guard.mjs" ]'
 check "no leftover copy in the repo" '[ ! -e "$REPO/agent-guard.adopt-old" ]'
+
+echo "doctor shows when each plugin hook last fired"
+fresh
+"$S" install >/dev/null
+export OUTERKIT_STATE_DIR="$T/state"
+mkdir -p "$OUTERKIT_STATE_DIR"
+now=$(jq -rn 'now | todate')
+old=$(jq -rn 'now - 31 * 86400 | todate')
+{
+  printf '{"ts":"%s","tool":"claude","hook":"summary-block","decision":"allow","launcher":"t3-code","toolVersion":"2.1.345"}\n' "$now"
+  printf '{"ts":"%s","tool":"claude","hook":"route","decision":"allow","launcher":"t3-code"}\n' "$old"
+  printf '{"ts":"%s","tool":"claude","hook":"ask-evidence","decision":"deny","launcher":"cli"}\n' "$now"
+} >"$OUTERKIT_STATE_DIR/events.jsonl"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+hooks=$(jq -r '.hooks[][].hooks[].command' "$REPO/plugins/khubaib/hooks/hooks.json" | sed -n 's|.*/\([^/]*\)\.mjs" --tool claude\( --\([a-z-]*\)\)\{0,1\}$|\1:\3|p' | sed 's/:$//' | sort -u)
+check "doctor prints a last seen firing row for each plugin hook" '[ -n "$hooks" ] && for h in $hooks; do grep -q "^  $h: last seen firing " <<<"$out" || exit 1; done'
+check "a hook that never fired reads never" 'grep -q "^  react-practices:hook: last seen firing never$" <<<"$out"'
+check "a hook's date shows its version, or that none was recorded" 'grep -q "^  summary-block: last seen firing ${now:0:10} (claude 2.1.345)$" <<<"$out" && grep -q "^  ask-evidence: last seen firing ${now:0:10} (version not recorded)$" <<<"$out"'
+check "the T3 Code line is a date inside 30 days" '[ "$(grep -A1 "^  summary-block: " <<<"$out" | tail -1)" = "       claude under T3 Code, last 30 days: ${now:0:10}" ]'
+check "the T3 Code line reads never for a line 31 days old or from another launcher" '[ "$(grep -A1 "^  route: " <<<"$out" | tail -1)" = "       claude under T3 Code, last 30 days: never" ] && [ "$(grep -A1 "^  ask-evidence: " <<<"$out" | tail -1)" = "       claude under T3 Code, last 30 days: never" ]'
+check "the log rows are not problems" '[ "$code" = 0 ]'
+chmod 500 "$OUTERKIT_STATE_DIR"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+chmod 700 "$OUTERKIT_STATE_DIR"
+check "a log folder that can't be written is one problem row" '[ "$code" = 1 ] && [ "$(grep -c "FAIL the log folder .* can.t be written" <<<"$out")" = 1 ]'
+echo "{bad" >>"$OUTERKIT_STATE_DIR/events.jsonl"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a log line that does not parse is a problem, not a silent never" '[ "$code" = 1 ] && grep -q "has a line that isn.t a decision log line" <<<"$out"'
+printf '{"ts":5,"hook":"route"}\n' >"$OUTERKIT_STATE_DIR/events.jsonl"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a line without a string ts is the same problem" '[ "$code" = 1 ] && grep -q "has a line that isn.t a decision log line" <<<"$out"'
+: >"$OUTERKIT_STATE_DIR/events.jsonl"
+chmod 400 "$OUTERKIT_STATE_DIR/events.jsonl"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+chmod 600 "$OUTERKIT_STATE_DIR/events.jsonl"
+check "a read-only log file in a writable folder is a problem" '[ "$code" = 1 ] && grep -q "FAIL the log .*events.jsonl can.t be written" <<<"$out"'
+export OUTERKIT_STATE_DIR="$HOME"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a state folder outerkit refuses is a problem" '[ "$code" = 1 ] && grep -q "which outerkit refuses" <<<"$out"'
+export OUTERKIT_STATE_DIR="$T/a-file"
+: >"$OUTERKIT_STATE_DIR"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a state folder that is a file is a problem" '[ "$code" = 1 ] && grep -q "is not a folder" <<<"$out"'
+jq '.hooks.Stop[0].hooks[0].command = "node \"${CLAUDE_PLUGIN_ROOT}/skills/adhd-replies/scripts/summary-block.mjs\""' "$REPO/plugins/khubaib/hooks/hooks.json" >"$T/h.json" && cp "$T/h.json" "$REPO/plugins/khubaib/hooks/hooks.json"
+export OUTERKIT_STATE_DIR="$T/state"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "a hook command without --tool is a problem, not a missing row" '[ "$code" = 1 ] && grep -q "doesn.t name its script and --tool as expected" <<<"$out"'
+unset OUTERKIT_STATE_DIR
 
 echo "doctor checks every path in a hook command"
 fresh

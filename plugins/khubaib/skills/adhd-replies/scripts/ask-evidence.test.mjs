@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 import { briefProblems } from './ask-evidence.mjs';
 
+// Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
+process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+
 const script = fileURLToPath(new URL('./ask-evidence.mjs', import.meta.url));
 const run = (input) => spawnSync(process.execPath, [script], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8' });
 

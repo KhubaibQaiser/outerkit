@@ -13,7 +13,10 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+import { record } from '../../../lib/log.mjs';
 
+// The rule id this hook logs when it sends a question back.
+export const RULES = ['question-brief'];
 const SECTIONS = ['Problem and evidence', 'Cause in code', 'Standard fix and reference', 'Exact change', 'Question and recommendation'];
 const KEYS = new Set(SECTIONS.map((x) => x.toLowerCase()));
 // A filler word ("n/a", "none", "TBD", "todo", "-") standing alone or followed by a spaced separator and a
@@ -108,6 +111,7 @@ export function check(input) {
   if (lines.length === 0) return null;
   return {
     kind: 'deny',
+    rule: 'question-brief',
     text: [
         "Khubaib's rule (khubaib:adhd-replies rule 5): before asking, write a brief file with five filled sections",
         `(${SECTIONS.map((s) => `## ${s}`).join(', ')}), send it to him with SendUserFile (or print its path), name its path in each`,
@@ -119,14 +123,18 @@ export function check(input) {
 
 function main() {
   let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault line
+  let input;
   let decision;
   try {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
-    decision = check(read(tool, readFileSync(0, 'utf8'))) ?? { kind: 'allow' };
+    input = read(tool, readFileSync(0, 'utf8'));
+    decision = check(input) ?? { kind: 'allow' };
   } catch (err) {
     decision = { kind: 'fault', how: 'warn', text: `ask-evidence: guard could not check this question, so it goes through unchecked: ${err.message}` };
   }
-  emit(reply(tool, 'PreToolUse', decision));
+  const out = reply(tool, 'PreToolUse', decision);
+  record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event: 'PreToolUse', decision, input });
+  emit(out);
 }
 
 // Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy.

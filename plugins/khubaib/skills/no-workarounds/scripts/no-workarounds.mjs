@@ -71,6 +71,7 @@ export function analyze(text) {
 
 export const guard = {
   name: 'khubaib:no-workarounds',
+  rules: [RULE],
   files: (name, path) => SOURCE_FILE.test(name) && !SKIP_FILE.test(name) && !SKIP_FOLDER.test(path),
   analyze,
   guidance: [

@@ -14,9 +14,12 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+import { record } from '../../../lib/log.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
+// The rule ids this hook logs.
+export const RULES = ['no-block', 'empty-block', 'heading-after-label', 'block-too-long'];
 export const THRESHOLD = 6;
 export const MAX_AFTER_LABEL = 5;
 const LINE_WIDTH = 100;
@@ -101,26 +104,30 @@ export function analyze(text) {
   return { lines: n, block };
 }
 
-/** The decision for a Stop input read by the host edge, or null to let the reply stand silently. */
+/** The decision for a Stop input read by the host edge. `attended` rides along for the log. */
 export function check(input, env = process.env) {
   if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('Stop input is not an object');
   if (typeof input.lastMessage !== 'string') throw new Error(`Stop input has no ${fields[input.tool].lastMessage} string`);
-  if (attended(input.tool, env).state === 'unattended') return null; // headless: nobody reads a recap
+  const seen = attended(input.tool, env);
+  const allow = { kind: 'allow', attended: seen };
+  if (seen.state === 'unattended') return allow; // headless: nobody reads a recap
   const { lines, block } = analyze(input.lastMessage);
-  if (lines <= THRESHOLD) return null;
-  const missing = !block
-    ? 'no block'
+  if (lines <= THRESHOLD) return allow;
+  const [rule, missing] = !block
+    ? ['no-block', 'no block']
     : block.empty
-      ? 'an empty block'
+      ? ['empty-block', 'an empty block']
       : block.heading
-        ? 'a heading after the label'
+        ? ['heading-after-label', 'a heading after the label']
         : block.prose > MAX_AFTER_LABEL
-          ? `a block that is too long (${block.prose} prose lines after the label, the most is ${MAX_AFTER_LABEL})`
-          : null;
-  if (!missing) return null;
+          ? ['block-too-long', `a block that is too long (${block.prose} prose lines after the label, the most is ${MAX_AFTER_LABEL})`]
+          : [undefined, null];
+  if (!missing) return allow;
   const again = input.stopActive === true ? ' again (a repeat in this turn)' : '';
   return {
     kind: 'sendback',
+    rule,
+    attended: seen,
     text: `Khubaib's rule: a reply over ${THRESHOLD} prose lines ends with an "At a glance" block, and the block comes last. It is the label (**At a glance**, ### At a glance or "At a glance:" on its own line), up to 3 short lines (what happened, what is risky or open, what comes next, each a statement, because questions go through AskUserQuestion) and one visual when one fits: a table for comparisons or status, an ASCII flow or tree in a code fence, a progress bar or done/blocked marks, a Mermaid diagram in a code fence, or a chart for numbers. This reply has ${lines} prose lines and ${missing}. Send only the block now, and don't repeat the body.`,
     notice: `summary-block guard sent back${again} a reply: ${lines} prose lines and ${missing}. If that is wrong, tune the rule in ${SELF}.`,
   };
@@ -128,15 +135,19 @@ export function check(input, env = process.env) {
 
 function main() {
   let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault notice
+  let input;
   let decision;
   try {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
-    decision = check(read(tool, readFileSync(0, 'utf8'))) ?? { kind: 'allow' };
+    input = read(tool, readFileSync(0, 'utf8'));
+    decision = check(input);
   } catch (err) {
     // A broken check must not trap the agent, but the gap must be visible: warn and let the reply stand.
     decision = { kind: 'fault', how: 'notice', text: `summary-block guard failed, so this reply was not checked: ${err.message}` };
   }
-  emit(reply(tool, 'Stop', decision));
+  const out = reply(tool, 'Stop', decision);
+  record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event: 'Stop', decision, input });
+  emit(out);
 }
 
 // Compare real paths: the plugin may be reached through a symlink (a dev checkout) or a cache copy,

@@ -166,6 +166,77 @@ check_plugin() {
   fi
 }
 
+# The decision log (plugins/khubaib/lib/log.mjs): when each plugin hook last fired, read with the same
+# rule as lastSeen() there. "Last seen" only: it never makes a provider verified.
+check_log() {
+  local dir probe parent hooks seen h tool last t3 shown f commands parsed
+  local -a logs
+  echo "Decision log"
+  if ! command -v jq >/dev/null; then
+    warn "skipped: jq is missing (see Tools), so the log can't be read"
+    return 0
+  fi
+  if ! dir=$(state_dir 2>&1); then
+    problem "${dir#setup: }" "set OUTERKIT_STATE_DIR to an absolute path, or unset it"
+    return 0
+  fi
+  case $dir in "$HOME"/*) shown=$(short "$dir") ;; *) shown=$dir ;; esac
+  # The refusals of statePath() in state.mjs: a hook would log nothing there.
+  f=${dir%/}
+  if [ -z "$f" ] || [ "$f" = "${HOME%/}" ]; then
+    problem "the state folder would be $dir, which outerkit refuses, so hook decisions are not logged" "set OUTERKIT_STATE_DIR to a folder of its own"
+  elif [ -e "$dir" ] && [ ! -d "$dir" ]; then
+    problem "the state folder $shown is not a folder, so hook decisions are not logged" "move it aside, or set OUTERKIT_STATE_DIR"
+  # One write where a hook would write: the log itself when it exists, else a probe in its folder.
+  elif [ -d "$dir" ]; then
+    if [ -e "$dir/events.jsonl" ] && [ ! -w "$dir/events.jsonl" ]; then
+      problem "the log $shown/events.jsonl can't be written, so hook decisions are not logged" "give yourself write access to it, or move it aside"
+    elif probe=$(mktemp "$dir/.doctor-XXXXXX" 2>/dev/null) && rm "$probe"; then
+      good "the log folder $shown can be written"
+    else
+      problem "the log folder $shown can't be written, so hook decisions are not logged" "give yourself write access to it, or set OUTERKIT_STATE_DIR"
+    fi
+  else
+    parent=$(dirname "$dir")
+    while [ ! -d "$parent" ]; do parent=$(dirname "$parent"); done
+    if [ -w "$parent" ]; then
+      good "no log yet; the first hook creates $shown"
+    else
+      problem "the log folder $shown can't be created, so hook decisions are not logged" "give yourself write access to $parent, or set OUTERKIT_STATE_DIR"
+    fi
+  fi
+  # Each hook: the script name, and the mode for the two-mode guards, as hookName() in log.mjs names it.
+  if ! commands=$(jq -r '.hooks[][].hooks[].command' "$REPO/plugins/khubaib/hooks/hooks.json" 2>/dev/null); then
+    problem "plugins/khubaib/hooks/hooks.json can't be read, so no hook rows" "git -C $REPO status, then restore it"
+    return 0
+  fi
+  parsed=$(printf '%s\n' "$commands" | sed -n 's|.*/\([^/]*\)\.mjs" --tool \([a-z0-9-]*\)\( --\([a-z-]*\)\)\{0,1\}$|\1 \2 \4|p')
+  # Every command must give a row: one that doesn't match the pattern would drop out silently.
+  if [ "$(printf '%s\n' "$parsed" | grep -c .)" != "$(printf '%s\n' "$commands" | grep -c .)" ]; then
+    problem "a hook command in hooks.json doesn't name its script and --tool as expected, so it has no row" "each command is: node \"\${CLAUDE_PLUGIN_ROOT}/.../<name>.mjs\" --tool <tool> [--hook|--commit-hook]"
+  fi
+  hooks=$(printf '%s\n' "$parsed" | awk 'NF { print ($3 == "" ? $1 : $1 ":" $3) " " $2 }' | awk '!seen[$0]++')
+  # The newest line per hook, and per hook and tool among T3 Code lines of the last 30 days.
+  logs=()
+  for f in "$dir/events.1.jsonl" "$dir/events.jsonl"; do [ -f "$f" ] && logs+=("$f"); done
+  # jq -s with no file would read stdin, so an empty log reads /dev/null.
+  [ ${#logs[@]} -gt 0 ] || logs=(/dev/null)
+  if ! seen=$(jq -cs '
+      map(if (.hook | type) == "string" and (.ts | type) == "string" then . else error("not a decision log line") end) |
+      def newest(f): reduce .[] as $l ({}; ($l | f) as $k | if $k == null then . elif (.[$k].ts // "") < $l.ts then .[$k] = $l else . end);
+      { all: newest(.hook), t3: newest(if .launcher == "t3-code" and ((.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= (now - 2592000)) then "\(.hook) \(.tool)" else null end) }' "${logs[@]}" 2>/dev/null); then
+    problem "the log in $shown has a line that isn't a decision log line (not JSON, or no string hook and ts)" "move events.jsonl aside; the next hook starts a new one"
+    return 0
+  fi
+  while read -r h tool; do
+    [ -n "$h" ] || continue
+    last=$(printf '%s' "$seen" | jq -r --arg h "$h" '.all[$h] | if . == null then "never" else (.ts[0:10] + (if .toolVersion then " (" + .tool + " " + .toolVersion + ")" else " (version not recorded)" end)) end')
+    t3=$(printf '%s' "$seen" | jq -r --arg k "$h $tool" '.t3[$k] | if . == null then "never" else .ts[0:10] end')
+    echo "  $h: last seen firing $last"
+    echo "       $tool under T3 Code, last 30 days: $t3"
+  done <<<"$hooks"
+}
+
 check_tools() {
   local t v
   echo "Tools"
@@ -620,6 +691,7 @@ cmd_doctor() {
   problems=0
   check_links
   check_plugin
+  check_log
   check_tools
   check_settings
   check_managed

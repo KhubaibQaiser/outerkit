@@ -2,7 +2,8 @@
 // No dependencies. It follows the khubaib:react-practices guard: the same two hooks, the same
 // "block only what the change adds" rule, and that guard's own reader for `git commit` commands.
 //
-// A guard is { name, files(basename, path), analyze(text, abs), guidance }.
+// A guard is { name, files(basename, path), analyze(text, abs), guidance, rules }.
+//   rules     every rule id analyze can report: the fixed set the decision log takes.
 //   files     says whether a file is one the guard reads.
 //   analyze   returns every violation in one file's text: { rule, key, line, detail }.
 //             `key` is what makes two violations "the same one" before and after a change.
@@ -19,7 +20,8 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { findCommits } from '../skills/react-practices/scripts/react-practices.mjs';
-import { emit, fields, read, reply, toolFromArgs } from './host.mjs';
+import { emit, fields, read, reply, toolFromArgs, withoutTool } from './host.mjs';
+import { record } from './log.mjs';
 
 export const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
@@ -189,11 +191,15 @@ async function readStdin() {
 
 const WAIVE = 'A line that is safe as it stands passes with a comment on it or right above it: allow <rule>: <why>.';
 
-/** The decision of a hook mode (--hook or --commit-hook) for its input. */
-async function hookDecision(guard, mode, tool) {
+// The log takes a rule only from the guard's fixed set.
+const ruleOf = (guard, violations) => (guard.rules.includes(violations[0].rule) ? violations[0].rule : undefined);
+
+/** The decision of a hook mode (--hook or --commit-hook) for its input. `seen.input` keeps the input for the log. */
+async function hookDecision(guard, mode, tool, seen) {
   let input;
   try {
     input = read(tool, await readStdin());
+    seen.input = input;
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
@@ -201,12 +207,12 @@ async function hookDecision(guard, mode, tool) {
   if (mode === '--hook') {
     const violations = checkHookInput(guard, input);
     if (violations.length === 0) return { kind: 'allow' };
-    return { kind: 'feedback', text: `Fix these before you go on (${guard.name}):\n${guard.guidance}\n${WAIVE}\n${violations.map(describe).join('\n')}` };
+    return { kind: 'feedback', rule: ruleOf(guard, violations), text: `Fix these before you go on (${guard.name}):\n${guard.guidance}\n${WAIVE}\n${violations.map(describe).join('\n')}` };
   }
   const violations = checkCommitInput(guard, input);
   if (violations.length === 0) return { kind: 'allow' };
   const reason = `This commit adds ${guard.name} violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${guard.guidance}\n${WAIVE}\n${violations.map(describe).join('\n')}`;
-  return { kind: 'deny', text: reason, newline: true };
+  return { kind: 'deny', rule: ruleOf(guard, violations), text: reason, newline: true };
 }
 
 /** The command-line modes, which are not hooks. Returns the exit code. */
@@ -237,22 +243,30 @@ export async function run(guard, metaUrl) {
   const argv = process.argv.slice(2);
   let tool = 'claude'; // until --tool is read, so a bad flag still fails the way its mode fails
   let rest = argv;
+  const seen = {};
+  // Only a hook run is logged; --files is a command-line run.
+  const hookRun = ['--hook', '--commit-hook'].includes(withoutTool(argv).args[0]);
+  const answer = (event, decision) => {
+    const out = reply(tool, event, decision);
+    if (hookRun) record({ metaUrl, argv, event, decision, input: seen.input });
+    emit(out);
+  };
   try {
     ({ tool, rest } = toolFromArgs(argv));
     if (rest[0] !== '--hook' && rest[0] !== '--commit-hook') {
       process.exitCode = cli(guard, rest);
       return;
     }
-    emit(reply(tool, rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(guard, rest[0], tool)));
+    answer(rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(guard, rest[0], tool, seen));
   } catch (error) {
     // The mode is the first argument after --tool; if --tool itself was bad, any --commit-hook counts.
     const gate = rest === argv ? argv.includes('--commit-hook') : rest[0] === '--commit-hook';
     if (gate) {
       // Fail closed, as the React commit gate does: exit 2 blocks the commit and hands the reason to Claude.
-      emit(reply(tool, 'PreToolUse', { kind: 'fault', how: 'block', text: `${guard.name} commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.` }));
+      answer('PreToolUse', { kind: 'fault', how: 'block', text: `${guard.name} commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.` });
     } else {
       // Exit 1, not 2: Claude Code shows exit 1 to the user without blocking the edit.
-      emit(reply(tool, 'PostToolUse', { kind: 'fault', how: 'warn', text: `${guard.name}: ${error.message}` }));
+      answer('PostToolUse', { kind: 'fault', how: 'warn', text: `${guard.name}: ${error.message}` });
     }
   }
 }

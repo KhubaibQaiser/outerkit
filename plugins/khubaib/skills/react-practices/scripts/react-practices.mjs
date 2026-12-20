@@ -22,7 +22,12 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+import { emit, fields, read, reply, toolFromArgs, withoutTool } from '../../../lib/host.mjs';
+import { record } from '../../../lib/log.mjs';
+
+// Every rule id this check reports: the fixed set the decision log takes.
+export const RULES = ['one-component-per-file', 'logic-hook-in-component', 'barrel-index', 'tailwind-arbitrary', 'reanimated-on-web'];
+const ruleOf = (violations) => (RULES.includes(violations[0].rule) ? violations[0].rule : undefined);
 
 const SIMPLE_HOOKS = new Set(['useState', 'useId', 'useContext', 'useRef']);
 // A component this small may call a couple of logic hooks itself (ruled by Khubaib, 2026-11-27).
@@ -915,11 +920,12 @@ async function readStdin() {
   return text;
 }
 
-/** The decision of a hook mode (--hook or --commit-hook) for its input. */
-async function hookDecision(mode, tool) {
+/** The decision of a hook mode (--hook or --commit-hook) for its input. `seen.input` keeps the input for the log. */
+async function hookDecision(mode, tool, seen) {
   let input;
   try {
     input = read(tool, await readStdin());
+    seen.input = input;
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
@@ -927,12 +933,12 @@ async function hookDecision(mode, tool) {
   if (mode === '--hook') {
     const result = checkHookInput(input);
     if (result.violations.length === 0) return { kind: 'allow' };
-    return { kind: 'feedback', text: `${GUIDANCE}\n${result.violations.map(describe).join('\n')}` };
+    return { kind: 'feedback', rule: ruleOf(result.violations), text: `${GUIDANCE}\n${result.violations.map(describe).join('\n')}` };
   }
   const violations = checkCommitInput(input);
   if (violations.length === 0) return { kind: 'allow' };
   const reason = `This commit adds React practice violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${GUIDANCE}\n${violations.map(describe).join('\n')}`;
-  return { kind: 'deny', text: reason, newline: true };
+  return { kind: 'deny', rule: ruleOf(violations), text: reason, newline: true };
 }
 
 /** The command-line modes, which are not hooks. Returns the exit code. */
@@ -962,10 +968,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   const argv = process.argv.slice(2);
   let tool = 'claude'; // until --tool is read, so a bad flag still fails the way its mode fails
   let rest = argv;
+  const seen = {};
+  // Only a hook run is logged; --files and --all are command-line runs.
+  const hookRun = ['--hook', '--commit-hook'].includes(withoutTool(argv).args[0]);
+  const answer = (event, decision) => {
+    const out = reply(tool, event, decision);
+    if (hookRun) record({ metaUrl: import.meta.url, argv, event, decision, input: seen.input });
+    emit(out);
+  };
   try {
     ({ tool, rest } = toolFromArgs(argv));
     if (rest[0] === '--hook' || rest[0] === '--commit-hook') {
-      emit(reply(tool, rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(rest[0], tool)));
+      answer(rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(rest[0], tool, seen));
     } else {
       process.exitCode = await main(rest);
     }
@@ -974,11 +988,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     const gate = rest === argv ? argv.includes('--commit-hook') : rest[0] === '--commit-hook';
     if (gate) {
       // Fail closed (Khubaib's call, 2026-12-02): exit 2 blocks the commit and hands the reason to Claude.
-      emit(reply(tool, 'PreToolUse', { kind: 'fault', how: 'block', text: `khubaib:react-practices commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.` }));
+      answer('PreToolUse', { kind: 'fault', how: 'block', text: `khubaib:react-practices commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.` });
     } else {
       // Exit 1, not 2: Claude Code shows exit 1 to the user without blocking the edit, while exit 2
       // would hand a guard failure to Claude as if it were a rule violation.
-      emit(reply(tool, 'PostToolUse', { kind: 'fault', how: 'warn', text: `khubaib:react-practices: ${error.message}` }));
+      answer('PostToolUse', { kind: 'fault', how: 'warn', text: `khubaib:react-practices: ${error.message}` });
     }
   }
 }
