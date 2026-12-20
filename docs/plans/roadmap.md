@@ -348,7 +348,7 @@ gets its standard linter at setup (O-call-6b-1).
       agent edit that adds a disable comment, and CI checks that every disable carries a reason,
       his own included, as non-empty text after `--` (O-6b-1, O-call-6b-9, O-R5).
       Until that edit hook exists, the no-workarounds guard already blocks agents' ESLint disables,
-      `@ts-ignore` and `@ts-nocheck` (PR #66, Khubaib's ruling of 2026-12-20).
+      `@ts-ignore` and `@ts-nocheck` (PR #66, ruling of 2026-12-20).
 - [ ] The four React hook checks keep running until setup has installed the linter in every
       project he uses, and both give the same verdicts (O-6b-3). A task after milestone 7 removes
       them: once he confirms every project has the linter, one PR removes the hook checks
