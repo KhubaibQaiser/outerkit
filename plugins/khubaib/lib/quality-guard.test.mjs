@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { checkCommitInput, checkHookInput, isWaived, newViolations } from './quality-guard.mjs';
+import { read } from './host.mjs';
+import { checkCommitInput as checkCommit, checkHookInput as checkHook, isWaived, newViolations } from './quality-guard.mjs';
+
+// The checks take the input as the host edge reads it; these tests build Claude Code's raw input.
+const checkHookInput = (guard, raw) => checkHook(guard, read('claude', JSON.stringify(raw)));
+const checkCommitInput = (guard, raw) => checkCommit(guard, read('claude', JSON.stringify(raw)));
 
 // Flags each line that holds the word BAD, in .txt files.
 const toy = {

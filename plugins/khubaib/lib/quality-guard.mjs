@@ -19,6 +19,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { findCommits } from '../skills/react-practices/scripts/react-practices.mjs';
+import { emit, fields, read, reply, toolFromArgs } from './host.mjs';
 
 export const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
@@ -62,23 +63,23 @@ function shown(abs, cwd) {
   return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? abs : rel;
 }
 
-/** Check an Edit or Write call. Returns the violations the call added. */
+/** Check an Edit or Write call, as read by the host edge. Returns the violations the call added. */
 export function checkHookInput(guard, input) {
-  if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a JSON object');
-  if (input.tool_name !== 'Edit' && input.tool_name !== 'Write') return [];
-  const path = input.tool_input?.file_path;
-  if (typeof path !== 'string' || path === '') throw new Error(`${input.tool_name} call has no file_path`);
+  if (typeof input.raw !== 'object' || input.raw === null) throw new Error('the hook input is not a JSON object');
+  if (input.toolName !== 'Edit' && input.toolName !== 'Write') return [];
+  const path = input.toolInput?.file_path;
+  if (typeof path !== 'string' || path === '') throw new Error(`${input.toolName} call has no file_path`);
   const cwd = input.cwd ?? process.cwd();
   const abs = isAbsolute(path) ? path : resolve(cwd, path);
   if (!guard.files(basename(abs), abs)) return [];
   const after = readFileSync(abs, 'utf8');
   // Claude Code sends the file as it was before the call: a string, or null for a new file.
-  const response = input.tool_response;
+  const response = input.toolResponse;
   if (typeof response !== 'object' || response === null || !('originalFile' in response)) {
-    throw new Error(`${input.tool_name} result has no tool_response.originalFile, so old and new violations cannot be told apart. Update Claude Code.`);
+    throw new Error(`${input.toolName} result has no ${fields[input.tool].toolResponse}.originalFile, so old and new violations cannot be told apart. Update Claude Code.`);
   }
   const before = response.originalFile;
-  if (before !== null && typeof before !== 'string') throw new Error('tool_response.originalFile is neither text nor null');
+  if (before !== null && typeof before !== 'string') throw new Error(`${fields[input.tool].toolResponse}.originalFile is neither text nor null`);
   return newViolations(guard, shown(abs, cwd), before, after, abs);
 }
 
@@ -167,11 +168,11 @@ function commitViolations(guard, { dir, worktree, amend }) {
   }
 }
 
-/** Check a Bash call. Returns the violations its commits would add; empty when it commits nothing. */
+/** Check a Bash call, as read by the host edge. Returns the violations its commits would add; empty when it commits nothing. */
 export function checkCommitInput(guard, input) {
-  if (typeof input !== 'object' || input === null) throw new Error('the hook input is not a JSON object');
-  if (input.tool_name !== 'Bash') return [];
-  const command = input.tool_input?.command;
+  if (typeof input.raw !== 'object' || input.raw === null) throw new Error('the hook input is not a JSON object');
+  if (input.toolName !== 'Bash') return [];
+  const command = input.toolInput?.command;
   if (typeof command !== 'string') throw new Error('Bash call has no command');
   if (!/\bgit\b/.test(command) || !/\bcommit\b/.test(command)) return [];
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
@@ -183,28 +184,27 @@ const describe = (v) => `${v.file}:${v.line} ${v.rule}: ${v.detail}`;
 async function readStdin() {
   let text = '';
   for await (const chunk of process.stdin) text += chunk;
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
-  }
+  return text;
 }
 
-async function main(guard, argv) {
-  const waive = 'A line that is safe as it stands passes with a comment on it or right above it: allow <rule>: <why>.';
-  if (argv[0] === '--hook') {
-    const violations = checkHookInput(guard, await readStdin());
-    if (violations.length === 0) return 0;
-    console.error(`Fix these before you go on (${guard.name}):\n${guard.guidance}\n${waive}\n${violations.map(describe).join('\n')}`);
-    return 2;
+const WAIVE = 'A line that is safe as it stands passes with a comment on it or right above it: allow <rule>: <why>.';
+
+/** The decision of a hook mode (--hook or --commit-hook) for its input. */
+async function hookDecision(guard, mode, tool) {
+  const input = read(tool, await readStdin());
+  if (mode === '--hook') {
+    const violations = checkHookInput(guard, input);
+    if (violations.length === 0) return { kind: 'allow' };
+    return { kind: 'feedback', text: `Fix these before you go on (${guard.name}):\n${guard.guidance}\n${WAIVE}\n${violations.map(describe).join('\n')}` };
   }
-  if (argv[0] === '--commit-hook') {
-    const violations = checkCommitInput(guard, await readStdin());
-    if (violations.length === 0) return 0;
-    const reason = `This commit adds ${guard.name} violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${guard.guidance}\n${waive}\n${violations.map(describe).join('\n')}`;
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
-    return 0;
-  }
+  const violations = checkCommitInput(guard, input);
+  if (violations.length === 0) return { kind: 'allow' };
+  const reason = `This commit adds ${guard.name} violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${guard.guidance}\n${WAIVE}\n${violations.map(describe).join('\n')}`;
+  return { kind: 'deny', text: reason, newline: true };
+}
+
+/** The command-line modes, which are not hooks. Returns the exit code. */
+function cli(guard, argv) {
   if (argv[0] === '--files') {
     let found = 0;
     for (const f of argv.slice(1)) {
@@ -215,7 +215,7 @@ async function main(guard, argv) {
         console.log(describe({ ...v, file: shown(abs, process.cwd()) }));
       }
     }
-    if (found) console.log(`${guard.guidance}\n${waive}`);
+    if (found) console.log(`${guard.guidance}\n${WAIVE}`);
     return found ? 1 : 0;
   }
   console.error('usage: --hook | --commit-hook | --files <paths...>');
@@ -228,17 +228,25 @@ async function main(guard, argv) {
  */
 export async function run(guard, metaUrl) {
   if (!process.argv[1] || metaUrl !== pathToFileURL(realpathSync(process.argv[1])).href) return;
+  const argv = process.argv.slice(2);
+  let tool = 'claude'; // until --tool is read, so a bad flag still fails the way its mode fails
+  let rest = argv;
   try {
-    process.exitCode = await main(guard, process.argv.slice(2));
+    ({ tool, rest } = toolFromArgs(argv));
+    if (rest[0] !== '--hook' && rest[0] !== '--commit-hook') {
+      process.exitCode = cli(guard, rest);
+      return;
+    }
+    emit(reply(tool, rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(guard, rest[0], tool)));
   } catch (error) {
-    if (process.argv[2] === '--commit-hook') {
+    // The mode is the first argument after --tool; if --tool itself was bad, any --commit-hook counts.
+    const gate = rest === argv ? argv.includes('--commit-hook') : rest[0] === '--commit-hook';
+    if (gate) {
       // Fail closed, as the React commit gate does: exit 2 blocks the commit and hands the reason to Claude.
-      console.error(`${guard.name} commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.`);
-      process.exitCode = 2;
+      emit(reply(tool, 'PreToolUse', { kind: 'fault', how: 'block', text: `${guard.name} commit gate failed, so the commit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib to commit from his own terminal.` }));
     } else {
       // Exit 1, not 2: Claude Code shows exit 1 to the user without blocking the edit.
-      console.error(`${guard.name}: ${error.message}`);
-      process.exitCode = 1;
+      emit(reply(tool, 'PostToolUse', { kind: 'fault', how: 'warn', text: `${guard.name}: ${error.message}` }));
     }
   }
 }
