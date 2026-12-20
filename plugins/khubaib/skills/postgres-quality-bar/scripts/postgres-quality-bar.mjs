@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { isWaived, lineOf, run } from '../../../lib/quality-guard.mjs';
+import { lineOf, run } from '../../../lib/quality-guard.mjs';
 
 /**
  * Blank comments, string contents and dollar-quoted bodies to spaces, so offsets and lines still
@@ -127,7 +127,6 @@ export function analyze(text, usesRowSecurity = false) {
   }
   return hits
     .map(({ s, ...v }) => ({ ...v, line: lineOf(text, s.index), to: lineOf(text, s.end) }))
-    .filter((v) => !isWaived(text, v.rule, v.line, v.to))
     .map(({ to, ...v }) => v)
     .sort((a, b) => a.line - b.line);
 }
@@ -164,7 +163,7 @@ export const guard = {
     '- index-not-concurrent, constraint-without-not-valid, volatile-default: on a table that already holds rows these block writes or rewrite the table. Use the form named on each line.',
     '- timestamp-without-time-zone, serial-column, money-type: use timestamptz, an identity column and numeric.',
     '- table-without-row-security: enable row security on the new table in the same file and add its policies.',
-    'In SQL the waiver comment starts with --, for example when the table is new and empty or the migration tool must run in one transaction.',
+    'There is no waiver: no comment passes a statement. A statement that needs a different approach is changed in code, or the owner approves an exception.',
   ].join('\n'),
 };
 

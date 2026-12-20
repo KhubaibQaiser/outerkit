@@ -62,10 +62,10 @@ test('a new table needs row security where the repo uses it', () => {
   assert.deepEqual(rules('CREATE TEMP TABLE scratch (id bigint);\nCREATE TABLE p1 PARTITION OF notes FOR VALUES IN (1);', true), []);
 });
 
-test('a waiver comment with a reason lets one statement pass', () => {
-  assert.deepEqual(rules('-- allow index-not-concurrent: the migration tool runs in one transaction, table has 40 rows\nCREATE INDEX i ON users (email);'), []);
-  assert.deepEqual(rules('CREATE INDEX i ON users (email) -- allow index-not-concurrent: tiny lookup table\n;'), []);
-  assert.deepEqual(rules('-- allow table-without-row-security: public lookup data\nCREATE TABLE countries (code text);', true), []);
+test('a waiver comment waives nothing', () => {
+  assert.deepEqual(rules('-- allow index-not-concurrent: the migration tool runs in one transaction, table has 40 rows\nCREATE INDEX i ON users (email);'), ['2 index-not-concurrent']);
+  assert.deepEqual(rules('CREATE INDEX i ON users (email) -- allow index-not-concurrent: tiny lookup table\n;'), ['1 index-not-concurrent']);
+  assert.deepEqual(rules('-- allow table-without-row-security: public lookup data\nCREATE TABLE countries (code text);', true), ['2 table-without-row-security']);
   assert.deepEqual(rules('-- allow index-not-concurrent:\nCREATE INDEX i ON users (email);'), ['2 index-not-concurrent']);
   assert.deepEqual(rules('-- allow money-type: no\nCREATE INDEX i ON users (email);'), ['2 index-not-concurrent']);
 });
