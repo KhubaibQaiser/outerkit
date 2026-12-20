@@ -39,6 +39,10 @@ A decision that changes scope, design or the task list goes into the project doc
 decision log) in a small docs PR right away. Notes in my own scratch files don't count. Docs must not
 contradict each other or the shipped code.
 
+## Code comments
+
+No comments in code until the project owner lifts the rule. The rule and its guard are in `khubaib:engineering-principles`.
+
 ## Scope
 
 Build what the brief or ticket asks for, to a high bar, with every edge case handled. Extras become
