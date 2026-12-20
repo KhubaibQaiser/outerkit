@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // UserPromptSubmit and SubagentStart hook: adds a short note naming the skills to load first.
 // It only ever adds context. It never blocks and never changes the prompt.
-// Input fields (Claude Code hooks reference): hook_event_name on both events, prompt on UserPromptSubmit.
-// SubagentStart carries agent_id and agent_type but not the subagent's brief, so a subagent gets the tags and picks one.
-// Output on both: hookSpecificOutput.additionalContext.
+// Input and output go through lib/host.mjs: the event on both, the prompt on UserPromptSubmit.
+// SubagentStart carries the agent's id and type but not the subagent's brief, so a subagent gets the tags and picks one.
+// Output on both: text added to the model's context.
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
+
+import { emit, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { INVENTORY, installedPlugins, loadInventory, skillDir } from './inventory.mjs';
 
 export const MAX_SKILLS = 5; // a prompt that matches many tags still gets a short note
@@ -27,7 +29,7 @@ export function triggerRegex(trigger) {
  * isInstalled() is asked only once a note is likely, so a bare "yes" or a slash command costs nothing.
  */
 export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
-  if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('hook input is not an object');
+  if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('hook input is not an object');
   // The tags that still have a skill once the skills not installed here are dropped, in inventory order.
   // A built-in skill ships inside Claude Code and has no file to find, so it counts as installed.
   const usable = () => {
@@ -35,13 +37,13 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
     return inv.tags.map((t) => ({ ...t, skills: skills.filter((s) => s.tags.includes(t.tag)).map((s) => s.name) })).filter((t) => t.skills.length > 0);
   };
 
-  if (input.hook_event_name === 'SubagentStart') {
+  if (input.event === 'SubagentStart') {
     const tags = usable();
     if (tags.length === 0) return null;
     // A subagent cannot ask the owner, so it says it is unsure and tells its parent.
     return `Skill router: first load the skills tagged for your task. ${CLASH} First line: ${VISIBLE} Unsure? Say so there and tell your parent; do not guess. Tags: ${tags.map((t) => `${t.tag}: ${t.skills.join(', ')}`).join('; ')}.`;
   }
-  if (input.hook_event_name !== 'UserPromptSubmit') throw new Error(`unsupported hook event ${JSON.stringify(input.hook_event_name)}`);
+  if (input.event !== 'UserPromptSubmit') throw new Error(`unsupported hook event ${JSON.stringify(input.event)}`);
   if (typeof input.prompt !== 'string') throw new Error('UserPromptSubmit input has no prompt string');
 
   const prompt = input.prompt.trim();
@@ -64,25 +66,30 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
 }
 
 function main() {
+  let tool = 'claude'; // until --tool is read, so a bad flag still gets the fault line
+  let event;
+  let notice; // said once and not fatal: the other skills can still be suggested
+  let decision;
   try {
-    const input = JSON.parse(readFileSync(0, 'utf8'));
+    ({ tool } = toolFromArgs(process.argv.slice(2)));
+    const input = read(tool, readFileSync(0, 'utf8'));
+    event = input.event;
     const inv = loadInventory();
     let plugins;
     const lookUp = () => {
       // Which plugins are enabled depends on the folder, so the session's folder is passed on.
-      const found = installedPlugins(process.env, Date.now(), typeof input?.cwd === 'string' ? input.cwd : process.cwd()).plugins;
-      // Said once and not fatal: the other skills can still be suggested.
-      if (!found.khubaib) process.stderr.write('skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.\n');
+      const found = installedPlugins(process.env, Date.now(), typeof input.cwd === 'string' ? input.cwd : process.cwd()).plugins;
+      if (!found.khubaib) notice = 'skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.';
       return found;
     };
     const isInstalled = (name) => skillDir(name, homedir(), (plugins ??= lookUp())) !== null;
     const note = route(input, inv, isInstalled);
-    if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: note } }));
+    decision = note ? { kind: 'context', text: note, notice } : { kind: 'allow', notice };
   } catch (err) {
     // Exit 1 shows the error and lets the prompt or subagent go ahead. Exit 2 would block a prompt, so it is never used.
-    process.stderr.write(`skill-router hook failed: ${err.message}\n`);
-    process.exit(1);
+    decision = { kind: 'fault', how: 'warn', text: `skill-router hook failed: ${err.message}`, notice };
   }
+  emit(reply(tool, event, decision));
 }
 
 // Compare real paths: Node resolves a symlink in import.meta.url but not in argv[1].
