@@ -145,5 +145,5 @@ Build what the brief or ticket asks for, to a high bar, with every edge case han
 - Failures stay visible and traceable. Log them with enough context to debug (operation, ids, cause,
   never secrets) and send them to the project's error tracking if it has one. In UI, show an error
   state with a retry, don't render as if it worked.
-- Scripts and CI exit non-zero on failure (`set -euo pipefail`, no `|| true` without a comment saying why).
-- If a failure really is safe to ignore, say why in a one-line comment at that spot.
+- Scripts and CI exit non-zero on failure (`set -euo pipefail`; `|| true` only where the code handles the failure on purpose).
+- If a failure really is safe to ignore, handle it in code at that spot, on purpose. No comment makes it safe.
