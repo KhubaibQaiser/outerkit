@@ -95,7 +95,7 @@ test('read leaves a missing field undefined and gives non-object JSON back as ra
 });
 
 test('read throws for input that is not JSON, an unknown tool, and another tool\'s field names', () => {
-  assert.throws(() => read('claude', 'not json'), /could not read the tool call on stdin/);
+  assert.throws(() => read('claude', 'not json'), SyntaxError);
   assert.throws(() => read('codex', '{}'), /unknown tool "codex": known tools are claude/);
   assert.throws(() => read('claude', '{"hookEventName":"Stop"}'), /hookEventName, which is not a claude field \(claude sends hook_event_name\)/);
 });
@@ -143,6 +143,7 @@ test('no fixture holds a local path or an id other than the fixed dummy values',
     const raw = JSON.parse(text);
     for (const key of ['session_id', 'prompt_id', 'agent_id', 'tool_use_id']) if (key in raw) assert.ok(ids.has(raw[key]), `${name}: ${key}`);
     for (const key of ['prompt', 'last_assistant_message']) if (key in raw) assert.match(raw[key], /^Fixture /, `${name}: ${key}`);
+    if ('model' in raw) assert.equal(raw.model, 'fixture-model', `${name}: no vendor model name outside the tiers file`);
   }
 });
 
@@ -169,7 +170,7 @@ test('no script but lib/host.mjs names a tool\'s field names or its variables', 
 });
 
 test('each guard mode behaves the same with and without --tool claude', () => {
-  const guards = ['skills/react-practices/scripts/react-practices.mjs', 'skills/backend-quality-bar/scripts/backend-quality-bar.mjs'];
+  const guards = ['react-practices', 'backend-quality-bar', 'postgres-quality-bar', 'no-workarounds'].map((n) => `skills/${n}/scripts/${n}.mjs`);
   const clean = JSON.stringify({ hook_event_name: 'PostToolUse', cwd: '/', tool_name: 'Read', tool_input: {} });
   const run = (script, args, input) => {
     const r = spawnSync(process.execPath, [join(PLUGIN, script), ...args], { input, encoding: 'utf8' });
@@ -186,4 +187,20 @@ test('each guard mode behaves the same with and without --tool claude', () => {
     assert.equal(run(script, ['--tool', 'nope', '--commit-hook'], clean).status, 2, `${script}: a bad --tool on a commit gate fails closed`);
     assert.equal(run(script, ['--tool', 'nope', '--hook'], clean).status, 1, `${script}: a bad --tool on an edit check warns`);
   }
+});
+
+test('a script writes its fault for non-JSON input in the words it used before the host edge', () => {
+  const run = (script, args = []) => spawnSync(process.execPath, [join(PLUGIN, script), ...args], { input: 'not json', encoding: 'utf8' });
+  const parse = (() => {
+    try {
+      JSON.parse('not json');
+    } catch (error) {
+      return error.message;
+    }
+    throw new Error('unreachable: "not json" parsed');
+  })();
+  assert.equal(run('skills/adhd-replies/scripts/ask-evidence.mjs').stderr, `ask-evidence: guard could not check this question, so it goes through unchecked: ${parse}\n`);
+  assert.equal(JSON.parse(run('skills/adhd-replies/scripts/summary-block.mjs').stdout).systemMessage, `summary-block guard failed, so this reply was not checked: ${parse}`);
+  assert.equal(run('skills/react-practices/scripts/react-practices.mjs', ['--hook']).stderr, `khubaib:react-practices: could not read the tool call on stdin (${parse})\n`);
+  assert.equal(spawnSync(process.execPath, [join(PLUGIN, 'skills/adhd-replies/scripts/ask-evidence.mjs')], { input: 'null', encoding: 'utf8' }).stderr, "ask-evidence: guard could not check this question, so it goes through unchecked: Cannot read properties of null (reading 'hook_event_name')\n");
 });

@@ -12,7 +12,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { emit, read, reply, toolFromArgs } from '../../../lib/host.mjs';
+import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 
 const SECTIONS = ['Problem and evidence', 'Cause in code', 'Standard fix and reference', 'Exact change', 'Question and recommendation'];
 const KEYS = new Set(SECTIONS.map((x) => x.toLowerCase()));
@@ -99,7 +99,8 @@ export function briefProblems(question, cwd) {
 
 /** The decision for an input read by the host edge, or null to let the question through. */
 export function check(input) {
-  if (input.raw === null) throw new Error('the hook input is null'); // the one non-object input that faulted before the host edge
+  // Before the host edge, a null input failed reading the event field, with V8's TypeError text. Kept word for word.
+  if (input.raw === null) throw new TypeError(`Cannot read properties of null (reading '${fields[input.tool].event}')`);
   if (input.event !== 'PreToolUse' || input.toolName !== 'AskUserQuestion') return null;
   const questions = input.toolInput?.questions;
   if (!Array.isArray(questions) || questions.length === 0) throw new Error('AskUserQuestion input has no questions array');

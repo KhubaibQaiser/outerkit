@@ -66,12 +66,8 @@ const camel = (name) => name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
  */
 export function read(tool, stdinText) {
   const map = entry(tool);
-  let raw;
-  try {
-    raw = JSON.parse(stdinText);
-  } catch (error) {
-    throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
-  }
+  // Input that is not JSON throws JSON.parse's own SyntaxError, so each script words it as before.
+  const raw = JSON.parse(stdinText);
   const out = { tool, raw };
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const snake of Object.values(map)) {
@@ -156,8 +152,9 @@ export function reply(tool, event, decision) {
 
 /** Writes a reply and sets the exit code. */
 export function emit({ stdout, stderr, exitCode }) {
-  if (stdout) process.stdout.write(stdout);
+  // stderr first: the router wrote its warning before its note, which a merged capture shows.
   if (stderr) process.stderr.write(stderr);
+  if (stdout) process.stdout.write(stdout);
   process.exitCode = exitCode;
 }
 

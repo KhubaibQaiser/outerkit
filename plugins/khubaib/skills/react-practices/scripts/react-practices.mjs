@@ -917,7 +917,13 @@ async function readStdin() {
 
 /** The decision of a hook mode (--hook or --commit-hook) for its input. */
 async function hookDecision(mode, tool) {
-  const input = read(tool, await readStdin());
+  let input;
+  try {
+    input = read(tool, await readStdin());
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
+  }
   if (mode === '--hook') {
     const result = checkHookInput(input);
     if (result.violations.length === 0) return { kind: 'allow' };
