@@ -59,7 +59,7 @@ test('lookalikes, strings and prose pass', () => {
 test('an allow comment with a docs link lets one hit pass, on the line or right above', () => {
   assert.deepEqual(lines('const a = x as any; // allow no-workaround: lib types lag https://example.com/docs/types'), []);
   assert.deepEqual(lines('// allow no-workaround: documented opt-out http://example.com/docs\nconst a = x as any;'), []);
-  assert.deepEqual(lines('// allow no-workaround: https://example.com/docs\n// eslint-disable-next-line foo\nf();'), []);
+  assert.deepEqual(lines('// allow no-workaround: https://example.com/docs\n// eslint-disable-next-line foo\nf();'), [2], 'an ESLint disable is never waived');
   assert.deepEqual(lines('// allow no-workaround: why https://example.com\nconst a = x as any;\nconst b = y as any;'), [3], 'it covers one line only');
 });
 
@@ -72,26 +72,50 @@ test('an allow comment without a link does not count', () => {
   assert.deepEqual(lines('// see https://example.com\n// allow no-workaround: why\nconst a = x as any;'), [3], 'the link must be on the allow line');
 });
 
-test('test, generated and non-source files are skipped', () => {
+test('test, config and generated files are read for ESLint disables; declarations, folders and non-source files are skipped', () => {
   for (const [name, path, read] of [
     ['a.ts', '/p/src/a.ts', true],
     ['a.tsx', '/p/src/a.tsx', true],
     ['a.mjs', '/p/a.mjs', true],
-    ['a.test.ts', '/p/a.test.ts', false],
-    ['a.spec.tsx', '/p/a.spec.tsx', false],
-    ['a.generated.ts', '/p/a.generated.ts', false],
-    ['a.gen.ts', '/p/a.gen.ts', false],
+    ['a.test.ts', '/p/a.test.ts', true],
+    ['a.spec.tsx', '/p/a.spec.tsx', true],
+    ['a.generated.ts', '/p/a.generated.ts', true],
+    ['a.gen.ts', '/p/a.gen.ts', true],
     ['a.d.ts', '/p/a.d.ts', false],
+    ['a.min.js', '/p/a.min.js', false],
     ['a.ts', '/p/__tests__/a.ts', false],
     ['a.ts', '/p/__mocks__/a.ts', false],
     ['a.ts', '/p/src/generated/a.ts', false],
     ['a.ts', '/p/node_modules/x/a.ts', false],
-    ['eslint.config.js', '/p/eslint.config.js', false],
+    ['eslint.config.js', '/p/eslint.config.js', true],
     ['pnpm-lock.yaml', '/p/pnpm-lock.yaml', false],
     ['package-lock.json', '/p/package-lock.json', false],
     ['README.md', '/p/README.md', false],
     ['rule.md', '/p/docs/rule.md', false],
   ]) assert.equal(guard.files(name, path), read, path);
+});
+
+test('an ESLint disable is never waived, even with an allow comment and a docs link', () => {
+  const ok = 'https://react.dev/reference/react/useEffect';
+  assert.deepEqual(lines(`// allow no-workaround: effect needs its deps omitted ${ok}\n// eslint-disable-next-line react-hooks/exhaustive-deps\nf();`), [2]);
+  assert.deepEqual(lines(`// allow no-workaround: why ${ok}\n/* eslint-disable */\nf();`), [2]);
+  assert.deepEqual(lines(`f(); // allow no-workaround: why ${ok}\nf(); // eslint-disable-line no-console`), [2]);
+});
+
+test('@ts-ignore and @ts-nocheck are never waived either', () => {
+  const ok = 'https://www.typescriptlang.org/docs/handbook/2/type-checking-javascript-files.html';
+  assert.deepEqual(lines(`// allow no-workaround: lib types lag ${ok}\n// @ts-ignore\nf();`), [2]);
+  assert.deepEqual(lines(`// allow no-workaround: lib types lag ${ok}\n// @ts-nocheck\nf();`), [2]);
+});
+
+test('test, config and generated files get the ESLint disable check only', () => {
+  const disable = '// eslint-disable-next-line no-console\nf();';
+  assert.deepEqual(analyze(disable, '/p/src/a.test.ts').map((v) => v.line), [1], 'a test file');
+  assert.deepEqual(analyze(disable, '/p/eslint.config.ts').map((v) => v.line), [1], 'an ESLint config');
+  assert.deepEqual(analyze('/* eslint-disable */', '/p/eslint.config.mjs').map((v) => v.line), [1], 'a file-wide disable');
+  assert.deepEqual(analyze('// @ts-ignore\nf();', '/p/src/a.test.ts'), [], 'other rules still skip a test file');
+  assert.deepEqual(analyze('const a = x as any;', '/p/eslint.config.ts'), [], 'other rules still skip a config');
+  assert.deepEqual(analyze('const a = x as any;', '/p/src/a.ts').map((v) => v.line), [1], 'source files get every rule');
 });
 
 test('a file that says it is generated is skipped', () => {
@@ -151,7 +175,7 @@ test('one allow comment waives one hit', () => {
   const ok = 'https://example.com/docs';
   assert.deepEqual(lines(`const a = (x as any) && (y as any); // allow no-workaround: why ${ok}`), [1], 'the second hit on a line still flags');
   assert.deepEqual(analyze(`// allow no-workaround: why ${ok}\nconst a = (x as any) && (y as any);`).length, 1);
-  assert.deepEqual(lines(`// allow no-workaround: why ${ok}\n// @ts-ignore\n// eslint-disable-next-line foo\nf();`), [3], 'one comment, one of two directive lines');
+  assert.deepEqual(lines(`// allow no-workaround: why ${ok}\n// @ts-ignore\n// eslint-disable-next-line foo\nf();`), [2, 3], 'a disable is never waived, so both directive lines still flag');
 });
 
 test('the guard source passes its own check', () => {

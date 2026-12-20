@@ -142,7 +142,9 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   TypeScript source files and blocks only what a change adds: `unstable_` names, `as any`,
   `as unknown as`, `@ts-ignore`, `@ts-nocheck`, `eslint-disable` and `@ts-expect-error` with no
   reason. `// allow no-workaround: <why> <docs URL>` waives one hit; the comment must hold an
-  http(s) link. Tests, generated files, type declarations and config are skipped.
+  http(s) link, except for an ESLint disable, `@ts-ignore` or `@ts-nocheck`, which no comment waives
+  (Khubaib, 2026-12-20). Tests, generated files and config files are read for the ESLint disable check
+  only; type declarations and minified files are skipped.
 - **Postgres quality bar guard.** `khubaib:postgres-quality-bar` has its own script on the same two
   hooks and the same shared plumbing. It reads `.sql` files and blocks only what a change adds:
   unsafe migration statements on a table the file did not create, three discouraged column types,
