@@ -27,7 +27,7 @@ One hit passes with a comment on its line or right above it:
 `// allow no-workaround: <why> <docs URL>`. The comment must hold an http(s) link, or it does not count.
 Never this way: an ESLint disable, `@ts-ignore` or `@ts-nocheck`. No comment waives those. An agent
 never disables an ESLint rule, even for a temporary fix; it takes the correct fix, even if that is a
-bigger change (Khubaib, 2026-12-20: "always the correct fix ... Don't shy away from doing a bigger
+bigger change (ruling of 2026-12-20: "always the correct fix ... Don't shy away from doing a bigger
 change if it is the right move").
 
 Test and spec files, config files (`eslint.config.*`, `*.config.*`) and generated files (a `.generated.`

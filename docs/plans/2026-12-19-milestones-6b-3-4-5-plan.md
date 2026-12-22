@@ -555,7 +555,7 @@ the `PreToolUse` `Edit|Write` entry in `hooks.json` and the changes to the pins 
   needs no test for who is writing.
 - **Until this hook exists:** the `khubaib:no-workarounds` guard already blocks agents' ESLint disables,
   `@ts-ignore` and `@ts-nocheck`, in source, tests and config files, and no allow comment waives them
-  (PR #66, Khubaib's ruling of 2026-12-20). This task replaces that interim check with the edit hook.
+  (PR #66, ruling of 2026-12-20). This task replaces that interim check with the edit hook.
 - **The traps, each a config test:** (1) `// eslint-disable-line` with no reason must fail even
   though it disables the line it sits on; (2) a disable that names the reason rule itself, or all
   rules, without a reason; (3) a block `/* eslint-disable */` and its end; (4) inline
