@@ -76,10 +76,8 @@ It reads `.sql` files and blocks only what the change adds:
 - `table-without-row-security` (must-have 7): a new table with no `ENABLE ROW LEVEL SECURITY` in the
   same file, when this file or another `.sql` file beside it already enables row security.
 
-A statement that is safe as it stands passes with a comment in it or right above it:
-`-- allow <rule>: <why>`. Use it when a table is new and empty, when the migration tool must run in
-one transaction, or for a table that holds no tenant data. If the edit hook itself fails it exits 1
-and does not block. If the commit gate fails, the commit is blocked.
+There is no waiver. No comment passes a statement. If the edit hook itself fails it exits 1 and does not
+block. If the commit gate fails, the commit is blocked.
 
 Check files by hand:
 
@@ -99,6 +97,6 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/postgres-quality-bar/scripts/postgres-quality
   column, and constraint or index statements inside a `DO` block, are not seen.
 - "Uses row security" is judged from `.sql` files in the same folder and, inside a git repository,
   the folders beside it. Policies are not checked for being correct or even present.
-- A waiver is as honest as its reason. Read them in review.
+- There is no waiver to review. A statement that needs a different approach is changed in code, or the owner approves an exception.
 - The commit gate has the limits listed in `khubaib:react-practices`: it is a seatbelt for agents, not
   a git hook.
