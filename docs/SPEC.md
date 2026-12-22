@@ -134,7 +134,7 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 - **Backend quality bar guard.** `khubaib:backend-quality-bar` has its own script on the same two
   hooks (after `Edit` and `Write`, and before an agent's `git commit`). It reads JavaScript and
   TypeScript source files and blocks only what a change adds: SQL text built from strings, and a
-  swallowed error. A reason comment waives one hit (Khubaib's call, 2026-12-09). The hook plumbing
+  swallowed error. There is no waiver: no comment passes a hit (ruling of 2026-12-20). The hook plumbing
   is shared in `plugins/khubaib/lib/quality-guard.mjs`, which reuses the React gate's reader for
   `git commit` commands.
 - **No-workarounds guard.** `khubaib:no-workarounds` (Khubaib's pick, 2026-12-19: "Guard + docs-link

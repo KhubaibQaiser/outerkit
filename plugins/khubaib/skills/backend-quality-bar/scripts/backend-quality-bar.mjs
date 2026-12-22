@@ -2,9 +2,9 @@
 // Guard for Khubaib's backend quality bar (see ../SKILL.md). No dependencies.
 // It reads JavaScript and TypeScript source and blocks two things a change adds:
 //   sql-built-from-strings   a query put together by interpolation or concatenation
-//   swallowed-error          a catch that is empty or only returns a default, with no reason given
+//   swallowed-error          a catch that is empty or only returns a default
 // Modes and hook behaviour: ../../../lib/quality-guard.mjs.
-import { isWaived, lineOf, run } from '../../../lib/quality-guard.mjs';
+import { lineOf, run } from '../../../lib/quality-guard.mjs';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const SKIP_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$|\.config\.[cm]?[jt]s$|\.min\.js$/;
@@ -101,8 +101,7 @@ const ONLY_RETURNS_DEFAULT = new RegExp(String.raw`^return(?:\s+${DEFAULT_VALUE}
 const TRY_CATCH = /(?<![.\w$])catch\s*(?:\([^)]*\))?\s*\{/g;
 const PROMISE_CATCH = new RegExp(String.raw`\.catch\(\s*(?:async\s*)?(?:\(\s*[\w$]*\s*\)|[\w$]+)\s*=>\s*(?:\{\s*\}|${DEFAULT_VALUE})\s*\)`, 'g');
 
-function swallowHits({ code, comments }) {
-  const commented = (from, to) => comments.some(([a]) => a >= from && a < to);
+function swallowHits({ code }) {
   const hits = [];
   for (const m of code.matchAll(TRY_CATCH)) {
     const open = m.index + m[0].length - 1;
@@ -110,13 +109,9 @@ function swallowHits({ code, comments }) {
     if (close === -1) continue;
     const body = code.slice(open + 1, close).trim();
     if (body !== '' && !ONLY_RETURNS_DEFAULT.test(body)) continue;
-    // His fail-fast rule: a failure that is safe to ignore says why in a comment at that spot.
-    if (commented(open, close)) continue;
     hits.push({ rule: 'swallowed-error', key: `swallow:catch:${body}`, index: m.index, detail: body === '' ? 'empty catch' : `catch only does "${body}"` });
   }
   for (const m of code.matchAll(PROMISE_CATCH)) {
-    const lineEnd = code.indexOf('\n', m.index + m[0].length);
-    if (commented(m.index, lineEnd === -1 ? code.length : lineEnd)) continue;
     hits.push({ rule: 'swallowed-error', key: `swallow:promise:${squeeze(m[0])}`, index: m.index, detail: squeeze(m[0]) });
   }
   return hits;
@@ -127,7 +122,6 @@ export function analyze(text) {
   const scanned = scan(text);
   return [...sqlHits(text, scanned), ...swallowHits(scanned)]
     .map(({ index, ...v }) => ({ ...v, line: lineOf(text, index) }))
-    .filter((v) => !isWaived(text, v.rule, v.line))
     .sort((a, b) => a.line - b.line);
 }
 
@@ -138,7 +132,7 @@ export const guard = {
   analyze,
   guidance: [
     '- sql-built-from-strings: never put a value into SQL text. Pass it as a parameter, through the query builder or a tagged template that binds values.',
-    '- swallowed-error: handle the error on purpose or rethrow it with context. If it really is safe to ignore, say why in a comment inside the catch.',
+    '- swallowed-error: handle the error in code, on purpose, or rethrow it with context. There is no waiver: a comment does not make a swallowed error safe.',
   ].join('\n'),
 };
 

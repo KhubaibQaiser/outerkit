@@ -68,11 +68,10 @@ installed code) and blocks only what the change adds:
 - `sql-built-from-strings` (must-have 3): SQL text with a value interpolated or concatenated in. A
   tagged template that binds its values passes.
 - `swallowed-error` (must-have 10): an empty `catch`, a `catch` that only returns a default, or
-  `.catch(() => {})`. A comment inside the `catch` saying why it is safe passes.
+  `.catch(() => {})`. No comment makes it safe: handle the error in code.
 
-A line that is safe as it stands passes with a comment on it or right above it:
-`// allow <rule>: <why>`. If the edit hook itself fails it exits 1 and does not block. If the commit
-gate fails, the commit is blocked.
+There is no waiver. A comment never passes a hit. If the edit hook itself fails it exits 1 and does not
+block. If the commit gate fails, the commit is blocked.
 
 Check files by hand:
 
@@ -88,6 +87,6 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/backend-quality-bar/scripts/backend-quality-b
 - It reads text with patterns, not a parser. A quote or backtick inside a regex literal can mislead
   it. A sentence shaped like SQL with a value in it ("select a plan from ${list}") is flagged.
 - It does not follow a query built across several statements, or SQL in other languages.
-- A waiver is as honest as its reason. Read them in review.
+- There is no waiver to review. A hit that is truly right needs an owner-approved change in code.
 - The commit gate has the limits listed in `khubaib:react-practices`: it is a seatbelt for agents, not
   a git hook.

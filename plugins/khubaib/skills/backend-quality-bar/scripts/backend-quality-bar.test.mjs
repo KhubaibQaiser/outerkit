@@ -50,18 +50,18 @@ test('an empty catch, a catch that only returns a default, and a promise catch t
   assert.deepEqual(rules('await a().catch(_ => undefined)'), ['1 swallowed-error']);
 });
 
-test('a handled error passes, and so does one with a reason in a comment at that spot', () => {
+test('a handled error passes; a swallowed one is flagged even with a comment, since no comment waives it', () => {
   assert.deepEqual(rules('try { a(); } catch (e) { throw new Error("a failed", { cause: e }); }'), []);
   assert.deepEqual(rules('try { a(); } catch (e) { log.error(e); return null; }'), []);
-  assert.deepEqual(rules('try { a(); } catch {\n  // the file is optional\n}'), []);
-  assert.deepEqual(rules('try { return a(); } catch { return null; /* absent means not configured */ }'), []);
-  assert.deepEqual(rules('a().catch(() => {}); // best-effort cache warm-up'), []);
+  assert.deepEqual(rules('try { a(); } catch {\n  // the file is optional\n}'), ['1 swallowed-error']);
+  assert.deepEqual(rules('try { return a(); } catch { return null; /* absent means not configured */ }'), ['1 swallowed-error']);
+  assert.deepEqual(rules('a().catch(() => {}); // best-effort cache warm-up'), ['1 swallowed-error']);
   assert.deepEqual(rules('a().catch((e) => { report(e); });'), []);
   assert.deepEqual(rules('promise.catch(handle);'), []);
 });
 
-test('a waiver comment that names the rule lets one hit pass', () => {
-  assert.deepEqual(rules('// allow sql-built-from-strings: table name comes from a fixed list\ndb.query(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);'), []);
+test('a waiver comment waives nothing', () => {
+  assert.deepEqual(rules('// allow sql-built-from-strings: table name comes from a fixed list\ndb.query(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);'), ['2 sql-built-from-strings']);
   assert.deepEqual(rules('// allow swallowed-error: wrong rule\ndb.query(`SELECT * FROM ${TABLE}`);'), ['2 sql-built-from-strings']);
 });
 
