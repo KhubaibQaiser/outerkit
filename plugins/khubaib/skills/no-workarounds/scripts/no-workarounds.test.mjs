@@ -147,6 +147,7 @@ test('as a hook it blocks an added hit with exit 2, passes an old one and a mark
   assert.match(added.stderr, /khubaib:no-workarounds/);
   assert.match(added.stderr, /a\.ts:1 no-workaround: as any/);
   assert.match(added.stderr, /There is no waiver/);
+  assert.doesNotMatch(added.stderr, /allow <rule>/);
   assert.equal(call(file, 'const a = x as any;\n').status, 0);
   const doc = join(root, 'notes.md');
   writeFileSync(doc, 'Do not write "unstable_" or `as any` or @ts-ignore.\n');

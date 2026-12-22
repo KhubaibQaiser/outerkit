@@ -84,7 +84,8 @@ test('as a hook it blocks an added violation with exit 2, passes an old one, and
   assert.equal(added.status, 2);
   assert.match(added.stderr, /khubaib:backend-quality-bar/);
   assert.match(added.stderr, /api\.ts:1 swallowed-error: empty catch/);
-  assert.match(added.stderr, /allow <rule>: <why>/);
+  assert.doesNotMatch(added.stderr, /allow <rule>/);
+  assert.match(added.stderr, /There is no waiver/);
   assert.equal(hook('try { a(); } catch {}\n').status, 0);
   const broken = spawnSync(process.execPath, [script, '--hook'], { encoding: 'utf8', input: 'not json' });
   assert.equal(broken.status, 1);
@@ -102,6 +103,11 @@ test('as a commit gate it denies a commit that adds a violation and fails closed
   const out = JSON.parse(denied.stdout).hookSpecificOutput;
   assert.equal(out.permissionDecision, 'deny');
   assert.match(out.permissionDecisionReason, /api\.ts:1 swallowed-error/);
+  assert.doesNotMatch(out.permissionDecisionReason, /allow <rule>/);
+  const listed = spawnSync(process.execPath, [script, '--files', join(root, 'api.ts')], { encoding: 'utf8' });
+  assert.equal(listed.status, 1);
+  assert.match(listed.stdout, /There is no waiver/);
+  assert.doesNotMatch(listed.stdout, /allow <rule>/);
   assert.equal(gate(JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command: 'git status' } })).stdout, '');
   assert.equal(gate('not json').status, 2);
 });
