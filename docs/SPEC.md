@@ -140,8 +140,8 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
 - **No-workarounds guard.** `khubaib:no-workarounds` (Khubaib's pick, 2026-12-19: "Guard + docs-link
   check") has its own script on the same two hooks and shared plumbing. It reads JavaScript and
   TypeScript source files and blocks only what a change adds: `unstable_` names, `as any`,
-  `as unknown as`, `@ts-ignore`, `@ts-nocheck`, `eslint-disable` and `@ts-expect-error` with no
-  reason. There is no waiver: no comment passes a hit (ruling of 2026-12-20). Tests, generated files
+  `as unknown as`, `@ts-ignore`, `@ts-nocheck`, `eslint-disable` and `@ts-expect-error`, with
+  or without a reason. There is no waiver: no comment passes a hit (ruling of 2026-12-20). Tests, generated files
   and config files are read for the ESLint disable check only; type declarations and minified files
   are skipped.
 - **Postgres quality bar guard.** `khubaib:postgres-quality-bar` has its own script on the same two

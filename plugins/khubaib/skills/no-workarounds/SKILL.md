@@ -46,6 +46,5 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs" --
 - It reads text with patterns, not a parser. `unstable_` inside a string (an import path) is not seen.
   `as any` in JSX text is flagged. `unstable_` is also legitimate in some names (`unstable_cache`
   in Next.js has no stable name yet): with no waiver, that case needs an owner-approved change, not a comment.
-- A waiver is as honest as its link. Read them in review.
 - The commit gate has the limits listed in `khubaib:react-practices`: it is a seatbelt for agents, not
   a git hook.
