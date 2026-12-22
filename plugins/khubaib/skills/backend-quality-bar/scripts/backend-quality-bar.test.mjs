@@ -103,6 +103,11 @@ test('as a commit gate it denies a commit that adds a violation and fails closed
   const out = JSON.parse(denied.stdout).hookSpecificOutput;
   assert.equal(out.permissionDecision, 'deny');
   assert.match(out.permissionDecisionReason, /api\.ts:1 swallowed-error/);
+  assert.doesNotMatch(out.permissionDecisionReason, /allow <rule>/);
+  const listed = spawnSync(process.execPath, [script, '--files', join(root, 'api.ts')], { encoding: 'utf8' });
+  assert.equal(listed.status, 1);
+  assert.match(listed.stdout, /There is no waiver/);
+  assert.doesNotMatch(listed.stdout, /allow <rule>/);
   assert.equal(gate(JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command: 'git status' } })).stdout, '');
   assert.equal(gate('not json').status, 2);
 });
