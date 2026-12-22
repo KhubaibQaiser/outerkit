@@ -46,7 +46,7 @@ Build what the brief or ticket asks for, to a high bar, with every edge case han
 
 ## No workarounds, ever
 
-- No agent ships a workaround. Find the right way to fix the problem, or rethink it from a fresh angle.
+- No agent ships a workaround or a temporary patch, and there is no exception for an upstream issue. Use the standard implementation and best practice, even if the change is bigger. Cite the docs or the issue you relied on with an http(s) link in the PR body.
 - A workaround is: an unstable, experimental or private API (`unstable_*`, `_internal`) used to get
   past a limit; hand-writing what a library already provides; app code that steers around a library
   bug; a cast or suppression to silence an error (`as any`, `@ts-ignore`, `eslint-disable`).

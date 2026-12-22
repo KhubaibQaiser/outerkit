@@ -9,6 +9,7 @@ The rule itself is in the global `CLAUDE.md` ("No workarounds, ever"). This skil
 
 1. Read the official docs for the installed version of the library first, and use the documented way.
 2. If no clean way exists, stop and ask Khubaib. Do not ship a workaround and mention it afterwards.
+   No temporary patch either, and no exception for an upstream issue. Cite the docs or the issue you relied on with an http(s) link in the PR body.
 3. In a question about it, the brief's "Standard fix and reference" section carries a docs link, or
    "none found" and why no clean way exists (`khubaib:adhd-replies`).
 
