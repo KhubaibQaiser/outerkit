@@ -164,6 +164,7 @@ export const guard = {
     '- index-not-concurrent, constraint-without-not-valid, volatile-default: on a table that already holds rows these block writes or rewrite the table. Use the form named on each line.',
     '- timestamp-without-time-zone, serial-column, money-type: use timestamptz, an identity column and numeric.',
     '- table-without-row-security: enable row security on the new table in the same file and add its policies.',
+    'A statement that is safe as it stands passes with a comment in it or right above it: allow <rule>: <why>.',
     'In SQL the waiver comment starts with --, for example when the table is new and empty or the migration tool must run in one transaction.',
   ].join('\n'),
 };

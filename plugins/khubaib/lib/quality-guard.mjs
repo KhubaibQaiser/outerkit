@@ -189,8 +189,6 @@ async function readStdin() {
   return text;
 }
 
-const WAIVE = 'A line that is safe as it stands passes with a comment on it or right above it: allow <rule>: <why>.';
-
 // The log takes a rule only from the guard's fixed set.
 const ruleOf = (guard, violations) => (guard.rules.includes(violations[0].rule) ? violations[0].rule : undefined);
 
@@ -207,11 +205,11 @@ async function hookDecision(guard, mode, tool, seen) {
   if (mode === '--hook') {
     const violations = checkHookInput(guard, input);
     if (violations.length === 0) return { kind: 'allow' };
-    return { kind: 'feedback', rule: ruleOf(guard, violations), text: `Fix these before you go on (${guard.name}):\n${guard.guidance}\n${WAIVE}\n${violations.map(describe).join('\n')}` };
+    return { kind: 'feedback', rule: ruleOf(guard, violations), text: `Fix these before you go on (${guard.name}):\n${guard.guidance}\n${violations.map(describe).join('\n')}` };
   }
   const violations = checkCommitInput(guard, input);
   if (violations.length === 0) return { kind: 'allow' };
-  const reason = `This commit adds ${guard.name} violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${guard.guidance}\n${WAIVE}\n${violations.map(describe).join('\n')}`;
+  const reason = `This commit adds ${guard.name} violations, so it is blocked. Fix them and commit again, or stop and ask Khubaib.\n${guard.guidance}\n${violations.map(describe).join('\n')}`;
   return { kind: 'deny', rule: ruleOf(guard, violations), text: reason, newline: true };
 }
 
@@ -227,7 +225,7 @@ function cli(guard, argv) {
         console.log(describe({ ...v, file: shown(abs, process.cwd()) }));
       }
     }
-    if (found) console.log(`${guard.guidance}\n${WAIVE}`);
+    if (found) console.log(guard.guidance);
     return found ? 1 : 0;
   }
   console.error('usage: --hook | --commit-hook | --files <paths...>');
