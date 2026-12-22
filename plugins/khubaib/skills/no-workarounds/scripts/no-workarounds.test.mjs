@@ -41,10 +41,10 @@ test('every hit names the rule and the token', () => {
   assert.match(analyze('const a = unstable_x();')[0].detail, /^unstable API \(unstable_x\)/);
 });
 
-test('@ts-expect-error with a reason passes', () => {
-  assert.deepEqual(lines('// @ts-expect-error the lib types lag behind\nf();'), []);
-  assert.deepEqual(lines('// @ts-expect-error: lib types lag\nf();'), []);
-  assert.deepEqual(lines('/* @ts-expect-error - lib types lag */\nf();'), []);
+test('@ts-expect-error is flagged, with or without a reason, since no comment waives it', () => {
+  assert.deepEqual(lines('// @ts-expect-error the lib types lag behind\nf();'), [1]);
+  assert.deepEqual(lines('// @ts-expect-error: lib types lag\nf();'), [1]);
+  assert.deepEqual(lines('/* @ts-expect-error - lib types lag */\nf();'), [1]);
 });
 
 test('lookalikes, strings and prose pass', () => {
@@ -56,20 +56,11 @@ test('lookalikes, strings and prose pass', () => {
   assert.deepEqual(lines('// eslint-enable\n// ts-expect-error is fine'), []);
 });
 
-test('an allow comment with a docs link lets one hit pass, on the line or right above', () => {
-  assert.deepEqual(lines('const a = x as any; // allow no-workaround: lib types lag https://example.com/docs/types'), []);
-  assert.deepEqual(lines('// allow no-workaround: documented opt-out http://example.com/docs\nconst a = x as any;'), []);
-  assert.deepEqual(lines('// allow no-workaround: https://example.com/docs\n// eslint-disable-next-line foo\nf();'), [2], 'an ESLint disable is never waived');
-  assert.deepEqual(lines('// allow no-workaround: why https://example.com\nconst a = x as any;\nconst b = y as any;'), [3], 'it covers one line only');
-});
-
-test('an allow comment without a link does not count', () => {
-  assert.deepEqual(lines('const a = x as any; // allow no-workaround: lib types lag'), [1]);
-  assert.deepEqual(lines('// allow no-workaround: lib types lag\nconst a = x as any;'), [2]);
-  assert.deepEqual(lines('// allow no-workaround:\nconst a = x as any;'), [2]);
-  assert.deepEqual(lines('// allow no-workaround: see docs, ftp://example.com\nconst a = x as any;'), [2]);
-  assert.deepEqual(lines('// allow other-rule: why https://example.com\nconst a = x as any;'), [2], 'another rule does not count');
-  assert.deepEqual(lines('// see https://example.com\n// allow no-workaround: why\nconst a = x as any;'), [3], 'the link must be on the allow line');
+test('an allow comment waives nothing', () => {
+  assert.deepEqual(lines('const a = x as any; // allow no-workaround: lib types lag https://example.com/docs/types'), [1]);
+  assert.deepEqual(lines('// allow no-workaround: documented opt-out http://example.com/docs\nconst a = x as any;'), [2]);
+  assert.deepEqual(lines('// allow no-workaround: https://example.com/docs\n// eslint-disable-next-line foo\nf();'), [2]);
+  assert.deepEqual(lines('// allow no-workaround: why https://example.com\nconst a = x as any;\nconst b = y as any;'), [2, 3]);
 });
 
 test('test, config and generated files are read for ESLint disables; declarations, folders and non-source files are skipped', () => {
@@ -155,7 +146,7 @@ test('as a hook it blocks an added hit with exit 2, passes an old one and a mark
   assert.equal(added.status, 2);
   assert.match(added.stderr, /khubaib:no-workarounds/);
   assert.match(added.stderr, /a\.ts:1 no-workaround: as any/);
-  assert.match(added.stderr, /docs URL/);
+  assert.match(added.stderr, /There is no waiver/);
   assert.equal(call(file, 'const a = x as any;\n').status, 0);
   const doc = join(root, 'notes.md');
   writeFileSync(doc, 'Do not write "unstable_" or `as any` or @ts-ignore.\n');
@@ -180,13 +171,6 @@ test('as a commit gate it denies a commit that adds a hit, ignores markdown and 
   assert.match(out.permissionDecisionReason, /a\.ts:1 no-workaround: @ts-ignore/);
   assert.equal(gate(JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command: 'git status' } })).stdout, '');
   assert.equal(gate('not json').status, 2);
-});
-
-test('one allow comment waives one hit', () => {
-  const ok = 'https://example.com/docs';
-  assert.deepEqual(lines(`const a = (x as any) && (y as any); // allow no-workaround: why ${ok}`), [1], 'the second hit on a line still flags');
-  assert.deepEqual(analyze(`// allow no-workaround: why ${ok}\nconst a = (x as any) && (y as any);`).length, 1);
-  assert.deepEqual(lines(`// allow no-workaround: why ${ok}\n// @ts-ignore\n// eslint-disable-next-line foo\nf();`), [2, 3], 'a disable is never waived, so both directive lines still flag');
 });
 
 test('the guard source passes its own check', () => {

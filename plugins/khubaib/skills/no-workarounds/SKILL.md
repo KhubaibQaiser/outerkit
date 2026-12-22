@@ -21,11 +21,9 @@ JavaScript and TypeScript source files and blocks only the lines a change adds (
 - `unstable_` names (an unstable API).
 - `as any` and `as unknown as`.
 - `@ts-ignore`, `@ts-nocheck` and `eslint-disable` (also `-line` and `-next-line`), when one starts a comment.
-- `@ts-expect-error` with no reason after it.
+- `@ts-expect-error`, with or without a reason.
 
-One hit passes with a comment on its line or right above it:
-`// allow no-workaround: <why> <docs URL>`. The comment must hold an http(s) link, or it does not count.
-Never this way: an ESLint disable, `@ts-ignore` or `@ts-nocheck`. No comment waives those. An agent
+There is no waiver. No comment passes a hit, and a reason written in a comment is not a waiver. An agent
 never disables an ESLint rule, even for a temporary fix; it takes the correct fix, even if that is a
 bigger change (ruling of 2026-12-20: "always the correct fix ... Don't shy away from doing a bigger
 change if it is the right move").
@@ -47,7 +45,6 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs" --
   steers around a library bug, needs judgement: the reviewer in `khubaib:pr-pipeline` checks it.
 - It reads text with patterns, not a parser. `unstable_` inside a string (an import path) is not seen.
   `as any` in JSX text is flagged. `unstable_` is also legitimate in some names (`unstable_cache`
-  in Next.js has no stable name yet): that is what the allow comment, with its docs link, is for.
-- A waiver is as honest as its link. Read them in review.
+  in Next.js has no stable name yet): with no waiver, that case needs an owner-approved change, not a comment.
 - The commit gate has the limits listed in `khubaib:react-practices`: it is a seatbelt for agents, not
   a git hook.
