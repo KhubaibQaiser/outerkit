@@ -130,8 +130,7 @@ outside calls, scale and edge cases. It names no tool; each project keeps its ow
 Its guard follows the React guard: a `PostToolUse` hook on `Edit` and `Write`, and a commit gate, on
 JavaScript and TypeScript source files. It blocks only what a change adds: SQL text with a value
 interpolated or concatenated in, and a swallowed error (an empty `catch`, one that only returns a
-default, `.catch(() => {})`). A comment saying why (`// allow <rule>: <why>`, or any comment inside
-the `catch`) lets one hit pass. The other must-haves need judgement, so the skill names the test that
+default, `.catch(() => {})`). There is no waiver: no comment passes a hit. The other must-haves need judgement, so the skill names the test that
 proves each one and the project's CI holds them. The shared hook plumbing is
 `plugins/khubaib/lib/quality-guard.mjs`.
 
