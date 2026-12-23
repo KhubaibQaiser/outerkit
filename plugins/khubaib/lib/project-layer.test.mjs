@@ -29,18 +29,19 @@ function repo() {
   return root;
 }
 
-function excludeMarker(root) {
-  write(root, '.git/info/exclude', '.outerkit-work.json\n');
+function markerOf(root) {
+  const r = spawnSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-path', 'outerkit-work.json'], { encoding: 'utf8', env: gitEnv() });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.replace(/\n$/, '');
 }
 
 function workflowWorktree(marker = {}) {
   const main = repo();
-  excludeMarker(main);
   const worktree = join(temp(), 'builder tree');
   git(main, 'worktree', 'add', '-q', worktree, '-b', 'feature');
   mkdirSync(join(worktree, 'plan'));
   const text = typeof marker === 'string' ? marker : JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: main, ...marker });
-  writeFileSync(join(worktree, '.outerkit-work.json'), text);
+  writeFileSync(markerOf(worktree), text);
   return { main, worktree };
 }
 
@@ -273,8 +274,8 @@ test('the marker must name a worktree of this repository, by absolute or relativ
   for (const relativeName of [false, true]) {
     const { main, worktree } = workflowWorktree();
     const mainCheckout = relativeName ? relative(worktree, other) : other;
-    writeFileSync(join(worktree, '.outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout }));
-    const message = new RegExp(`marker file ${join(worktree, '.outerkit-work.json')} .*not a worktree of this repository`);
+    writeFileSync(markerOf(worktree), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout }));
+    const message = new RegExp(`marker file ${markerOf(worktree)} .*not a worktree of this repository`);
     assert.throws(() => findProjectRoot(worktree), message);
     assert.throws(() => projectDirs(worktree, other), message);
     assert.throws(() => projectDirs(worktree, main), message);
@@ -304,13 +305,23 @@ test('a damaged .git is an error, alone or inside another repository', () => {
 
 test('a damaged .git is an error even when a marker there names the repository around it', () => {
   const outer = repo();
-  excludeMarker(outer);
   const dir = join(outer, 'damaged');
   mkdirSync(join(dir, '.git'), { recursive: true });
   mkdirSync(join(dir, 'plan'));
-  writeFileSync(join(dir, '.outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: outer }));
+  writeFileSync(join(dir, '.git/outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: outer }));
   assert.throws(() => findProjectRoot(dir), /is damaged or cannot be read/);
   assert.throws(() => projectDirs(dir, outer), /is damaged or cannot be read/);
+});
+
+test('a git that cannot say where the marker is makes the project an error, not a plain checkout', () => {
+  const { main, worktree } = workflowWorktree();
+  const bin = temp();
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--git-path*) exit 3 ;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => {
+    assert.throws(() => findProjectRoot(worktree), /can't say where outerkit keeps its marker/);
+    assert.throws(() => projectDirs(worktree, main), /can't say where outerkit keeps its marker/);
+  });
 });
 
 test('a core.worktree that points elsewhere is named as a possible cause', () => {
@@ -323,7 +334,7 @@ test('a marker may name another worktree of this repository', () => {
   const { main, worktree } = workflowWorktree();
   const second = join(temp(), 'second');
   git(main, 'worktree', 'add', '-q', second, '-b', 'second');
-  writeFileSync(join(worktree, '.outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: second }));
+  writeFileSync(markerOf(worktree), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: second }));
   assert.equal(findProjectRoot(worktree), second);
 });
 

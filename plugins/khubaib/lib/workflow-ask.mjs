@@ -7,12 +7,12 @@ import { pathToFileURL } from 'node:url';
 import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 
-const MARKER = '.outerkit-work.json';
+const MARKER = 'outerkit-work.json';
 export const GIT_TIMEOUT_MS = 3000;
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
 
-export function findMarker(cwd) {
+function worktreeRoot(cwd) {
   if (typeof cwd !== 'string' || !existsSync(cwd)) return null;
   let dir = realpathSync(cwd);
   while (!existsSync(join(dir, '.git'))) {
@@ -20,28 +20,20 @@ export function findMarker(cwd) {
     if (parent === dir) return null;
     dir = parent;
   }
-  const path = join(dir, MARKER);
-  return lstatSync(path, { throwIfNoEntry: false }) ? path : null;
+  return dir;
 }
 
-function git(dir, ...args) {
-  const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined, GIT_COMMON_DIR: undefined };
-  return spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
+function findMarker(cwd) {
+  const root = worktreeRoot(cwd);
+  if (root === null) return null;
+  const env = { ...process.env, GIT_COMMON_DIR: undefined, GIT_OBJECT_DIRECTORY: undefined };
+  const r = spawnSync('git', ['-C', root, '--git-dir', join(root, '.git'), 'rev-parse', '--git-path', MARKER], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
+  if (r.status !== 0) return { fault: `git can't say where outerkit keeps its marker for ${root}: ${r.error?.message ?? r.stderr.trim()}` };
+  const path = r.stdout.replace(/\n$/, '');
+  return lstatSync(path, { throwIfNoEntry: false }) ? { root, path } : null;
 }
 
-function refusal(path) {
-  const dir = dirname(path);
-  const unsure = (r) => `git can't say whether outerkit wrote the marker file ${path}: ${r.error?.message ?? r.stderr.trim()}`;
-  const found = git(dir, 'rev-parse', '--git-path', 'info/exclude');
-  if (found.status !== 0) return unsure(found);
-  const exclude = resolve(dir, found.stdout.replace(/\n$/, ''));
-  const listed = git(dir, 'ls-files', '--others', '--ignored', `--exclude-from=${exclude}`, '--error-unmatch', '--', MARKER);
-  if (listed.status === 0) return null;
-  if (listed.status === 1) return `outerkit did not write the marker file ${path}: git tracks it, or ${exclude} does not list it`;
-  return unsure(listed);
-}
-
-function readMarker(path) {
+function readMarker({ root, path }) {
   let marker;
   try {
     marker = JSON.parse(readFileSync(path, 'utf8'));
@@ -54,25 +46,29 @@ function readMarker(path) {
   if (!ROLE.test(marker.role)) throw new Error(`the marker file ${path} has a role that is not one plain name`);
   const folders = {};
   for (const field of ['planFolder', 'mainCheckout']) {
-    const folder = resolve(dirname(path), marker[field]);
+    const folder = resolve(root, marker[field]);
     folders[field] = folder;
     if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`the marker file ${path} names a ${field} that is not a folder: ${folder}`);
   }
-  return { role: marker.role, ...folders };
+  return { root, path, role: marker.role, ...folders };
 }
 
 export function workflowThread(cwd) {
-  const path = findMarker(cwd);
-  return path === null || refusal(path) !== null ? null : readMarker(path);
+  const marker = findMarker(cwd);
+  if (marker?.fault) throw new Error(marker.fault);
+  return marker && readMarker(marker);
+}
+
+export function inWorkflowThread(cwd) {
+  const marker = findMarker(cwd);
+  return marker !== null && !marker.fault && readMarker(marker) !== null;
 }
 
 export function check(input) {
   if (typeof input.cwd !== 'string' || input.cwd === '') throw new Error('the hook input has no cwd');
-  const path = findMarker(input.cwd);
-  if (path === null) return { kind: 'allow' };
-  const refused = refusal(path);
-  if (refused !== null) throw new Error(refused);
-  const { planFolder, role } = readMarker(path);
+  const thread = workflowThread(input.cwd);
+  if (thread === null) return { kind: 'allow' };
+  const { planFolder, role } = thread;
   return {
     kind: 'context',
     text: [
