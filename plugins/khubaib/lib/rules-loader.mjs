@@ -1,16 +1,19 @@
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { LAYERS, LayerError } from './layers.mjs';
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
+const OPEN = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+const CHUNK = 64 * 1024;
 
-export const ruleKey = (file) => basename(file);
+export const ruleKey = (file) => basename(file).toLowerCase().normalize('NFC');
 
 function attempt(where, action) {
   try {
     return action();
   } catch (err) {
-    throw new LayerError(`cannot read: ${err.message}`, where, { cause: err });
+    const detail = err.code === 'ELOOP' ? 'a symbolic link, not a regular file' : `cannot read: ${err.message}`;
+    throw new LayerError(detail, where, { cause: err });
   }
 }
 
@@ -21,14 +24,41 @@ function filesIn(dir, layer) {
   return attempt(where, () => readdirSync(folder)).map((name) => join(folder, name));
 }
 
-function readRule(file, layer, maxBytes) {
-  const where = { file, layer };
-  const stat = attempt(where, () => lstatSync(file));
-  if (stat.isSymbolicLink()) throw new LayerError('a symbolic link, not a regular file', where);
-  if (!stat.isFile()) throw new LayerError('not a regular file', where);
-  if (!file.endsWith('.md')) throw new LayerError('not a .md rule file', where);
-  if (stat.size > maxBytes) throw new LayerError(`${stat.size} bytes, over the limit of ${maxBytes}`, where);
-  const bytes = attempt(where, () => readFileSync(file));
+function checkProjectFolders(files) {
+  for (const folder of new Set(files.map((file) => dirname(file)))) {
+    if (basename(folder) !== 'rules') continue;
+    const where = { file: folder, layer: 'project' };
+    const stat = attempt(where, () => lstatSync(folder, { throwIfNoEntry: false }));
+    if (stat?.isSymbolicLink()) throw new LayerError('a link, not a folder', where);
+    if (stat) attempt(where, () => readdirSync(folder));
+  }
+}
+
+function readUpTo(fd, limit) {
+  const chunk = Buffer.alloc(CHUNK);
+  const chunks = [];
+  let total = 0;
+  for (let read; total <= limit && (read = readSync(fd, chunk)) > 0; total += read) chunks.push(Buffer.from(chunk.subarray(0, read)));
+  return Buffer.concat(chunks);
+}
+
+function readBytes(where, maxBytes) {
+  const fd = attempt(where, () => openSync(where.file, OPEN));
+  try {
+    if (!attempt(where, () => fstatSync(fd)).isFile()) throw new LayerError('not a regular file', where);
+    return attempt(where, () => readUpTo(fd, maxBytes));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readRule(where, maxBytes) {
+  const name = basename(where.file);
+  if (name.startsWith('.')) throw new LayerError('a hidden .md file', where);
+  if (basename(dirname(where.file)) !== 'rules') throw new LayerError('not directly inside rules/', where);
+  if (!name.endsWith('.md')) throw new LayerError('not a .md rule file', where);
+  const bytes = readBytes(where, maxBytes);
+  if (bytes.length > maxBytes) throw new LayerError(`over the limit of ${maxBytes} bytes`, where);
   try {
     return UTF8.decode(bytes);
   } catch (err) {
@@ -36,24 +66,55 @@ function readRule(file, layer, maxBytes) {
   }
 }
 
-export function loadRules({ baselineDir, personalDir, project: { files }, maxBytes }) {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new TypeError(`maxBytes must be a positive whole number, got ${maxBytes}`);
-  const listed = { baseline: filesIn(baselineDir, 'baseline'), personal: filesIn(personalDir, 'personal'), project: files };
-  const loaded = LAYERS.flatMap((layer) => {
-    const byName = new Map();
-    for (const file of listed[layer]) {
-      const name = ruleKey(file);
-      if (name.startsWith('.')) continue;
-      if (byName.has(name)) throw new LayerError(`two rule files named ${name}`, { file, layer });
-      byName.set(name, file);
+const byNameThenPath = (a, b) => {
+  const [left, right] = basename(a) === basename(b) ? [a, b] : [basename(a), basename(b)];
+  return left < right ? -1 : Number(left > right);
+};
+
+function loadLayer(layer, files, maxBytes, errors) {
+  const loaded = new Map();
+  for (const file of files.toSorted(byNameThenPath)) {
+    const name = basename(file);
+    if (name.startsWith('.') && !name.endsWith('.md')) continue;
+    const where = { file, layer };
+    try {
+      const text = readRule(where, maxBytes);
+      const first = loaded.get(ruleKey(file));
+      if (first) throw new LayerError(`the same rule as ${first.name} in this layer`, where);
+      loaded.set(ruleKey(file), { name, layer, text });
+    } catch (err) {
+      if (!(err instanceof LayerError)) throw err;
+      errors.push({ file, layer, message: err.message });
     }
-    return [...byName.keys()].sort().map((name) => ({ name, layer, text: readRule(byName.get(name), layer, maxBytes) }));
-  });
-  const winners = new Map(loaded.map((rule) => [rule.name, rule]));
+  }
+  return [...loaded.values()];
+}
+
+function mustBe(ok, name, wanted) {
+  if (!ok) throw new TypeError(`${name} must be ${wanted}`);
+}
+
+const isAbsolutePath = (value) => typeof value === 'string' && isAbsolute(value);
+
+export function loadRules(args) {
+  mustBe(typeof args === 'object' && args !== null, 'the argument', 'an object');
+  const { baselineDir, personalDir, project, maxBytes } = args;
+  mustBe(isAbsolutePath(baselineDir), 'baselineDir', 'an absolute path');
+  mustBe(isAbsolutePath(personalDir), 'personalDir', 'an absolute path');
+  mustBe(typeof project === 'object' && project !== null, 'project', 'an object');
+  mustBe(Array.isArray(project.files) && project.files.every(isAbsolutePath), 'project.files', 'a list of absolute paths');
+  mustBe(Number.isSafeInteger(maxBytes) && maxBytes > 0, 'maxBytes', 'a positive whole number');
+  checkProjectFolders(project.files);
+  const listed = { baseline: filesIn(baselineDir, 'baseline'), personal: filesIn(personalDir, 'personal'), project: project.files };
+  const errors = [];
+  const loaded = LAYERS.flatMap((layer) => loadLayer(layer, listed[layer], maxBytes, errors));
+  const winners = new Map(loaded.map((rule) => [ruleKey(rule.name), rule]));
+  const winner = (rule) => winners.get(ruleKey(rule.name));
   return {
-    rules: loaded.filter((rule) => winners.get(rule.name) === rule),
+    rules: loaded.filter((rule) => winner(rule) === rule),
     conflicts: loaded
-      .filter((rule) => winners.get(rule.name) !== rule)
-      .map(({ name, layer }) => ({ name, winner: winners.get(name).layer, loser: layer })),
+      .filter((rule) => winner(rule) !== rule)
+      .map((rule) => ({ name: winner(rule).name, winner: winner(rule).layer, loser: rule.layer })),
+    errors,
   };
 }
