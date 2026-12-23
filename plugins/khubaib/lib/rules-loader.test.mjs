@@ -386,3 +386,27 @@ test('a personal rules folder whose files cannot be reached throws', { skip: pro
     chmodSync(folder, 0o700);
   }
 });
+
+test('names that are one file on disk are one rule', () => {
+  for (const [a, b] of [
+    ['\u03b1\u0345\u0301.md', '\u03b1\u0301\u0345.md'],
+    ['a\u0345\u0301.md', 'a\u0301\u0345.md'],
+    ['\u0130.md', 'i\u0307.md'],
+    ['\u212a.md', 'k.md'],
+    ['\u017f.md', 'S.md'],
+    ['\u00c9.md', 'e\u0301.md'],
+    ['KI\u015eA.md', 'ki\u015fa.md'],
+  ]) assert.equal(ruleKey(a), ruleKey(b), `${a} ${b}`);
+});
+
+test('names that are two files on disk are two rules', () => {
+  for (const [a, b] of [
+    ['k\u0131sa.md', 'kisa.md'],
+    ['\u0131.md', 'I.md'],
+    ['\u0130.md', 'i.md'],
+    ['\u0130.md', '\u0131\u0307.md'],
+  ]) assert.notEqual(ruleKey(a), ruleKey(b), `${a} ${b}`);
+  const got = load({ baseline: layerDir({ 'k\u0131sa.md': 'short' }), personal: layerDir({ 'kisa.md': 'mine' }) });
+  assert.deepEqual(got.rules.map((r) => r.text), ['short', 'mine']);
+  assert.deepEqual(got.conflicts, []);
+});

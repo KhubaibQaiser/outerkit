@@ -8,7 +8,9 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const OPEN = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const CHUNK = 64 * 1024;
 
-export const ruleKey = (file) => basename(file).toLowerCase().toUpperCase().toLowerCase().normalize('NFC');
+const fold = (part) => part.toLowerCase().toUpperCase().toLowerCase();
+
+export const ruleKey = (file) => basename(file).normalize('NFD').replace(/[^ı]+/g, fold).normalize('NFC');
 
 function attempt(where, action) {
   try {
