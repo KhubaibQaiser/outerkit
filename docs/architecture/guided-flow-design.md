@@ -230,7 +230,7 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
 |---|---|---|---|---|
 | Planner | frontier | frontier | mid | frontier |
 | Designer (mocks) | frontier | mid | low | low |
-| Task creator | mid | mid | low | mid |
+| Task creator | mid | frontier (O-S2-4) | low | mid |
 | Builder (one agent per chunk) | frontier | mid | mid | mid |
 | UI reviewer | frontier | frontier | none | mid |
 | Code reviewer | frontier | mid | mid | mid |
