@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -67,7 +67,8 @@ test('a lint that passes is ok', () => {
 });
 
 test('violations found are not ok and both streams are kept', () => {
-  const result = runLint(folder({ 'package.json': pkg('echo out-line; echo err-line >&2; exit 1') }));
+  const say = "console.log('out-line'); console.error('err-line'); process.exitCode = 1;";
+  const result = runLint(folder({ 'package.json': pkg('node say.js'), 'say.js': say }));
   assert.equal(result.ok, false);
   assert.match(result.output, /out-line/);
   assert.match(result.output, /err-line/);
@@ -91,7 +92,9 @@ for (const [name, script] of [
 }
 
 test('a fault keeps the linter output', () => {
-  assert.throws(() => runLint(folder({ 'package.json': pkg('echo broken-config; exit 2') })), /broken-config/);
+  const say = "console.log('out-config'); console.error('broken-config'); process.exitCode = 2;";
+  const root = folder({ 'package.json': pkg('node say.js'), 'say.js': say });
+  assert.throws(() => runLint(root), (error) => error.message.includes('out-config') && error.message.includes('broken-config'));
 });
 
 test('npm that cannot start is a fault', () => {
@@ -131,4 +134,78 @@ test('output over one megabyte is kept, not a fault', () => {
   const result = runLint(root);
   assert.equal(result.ok, false);
   assert.ok(result.output.length >= 3e6);
+});
+
+test('a linter declared only at the root with no node_modules is a fault, whatever is on PATH', () => {
+  const root = folder({ 'package.json': { name: 'root', devDependencies: { eslint: '9' } }, 'packages/a/package.json': pkg('exit 0') });
+  assert.throws(() => runLint(join(root, 'packages/a')), /node_modules is missing/);
+});
+
+test("a nested package's own node_modules does not stand in for the root's", () => {
+  const root = folder({
+    'package.json': { name: 'root', devDependencies: { eslint: '9' } },
+    'packages/a/package.json': pkg('exit 0'),
+    'packages/a/node_modules/.keep': '',
+  });
+  assert.throws(() => runLint(join(root, 'packages/a')), /node_modules is missing/);
+});
+
+for (const value of [['eslint'], 5, false, null, { run: 'eslint' }]) {
+  test(`a lint script of ${JSON.stringify(value)} is an error`, () => {
+    const root = folder({ 'package.json': { scripts: { lint: value } } });
+    assert.throws(() => findLint(root), (error) => error.message.includes(join(root, 'package.json')));
+  });
+}
+
+test('a dangling package.json link is an error, not a move up to the root', () => {
+  const root = folder({ 'package.json': pkg('exit 0'), 'packages/a/x.js': '' });
+  symlinkSync(join(root, 'gone.json'), join(root, 'packages/a/package.json'));
+  assert.throws(() => findLint(join(root, 'packages/a')), /packages\/a\/package\.json/);
+});
+
+test('a folder that cannot be searched is an error, not a move up to the root', () => {
+  const root = folder({ 'package.json': pkg('exit 0'), 'packages/a/package.json': pkg('exit 1') });
+  const locked = join(root, 'packages/a');
+  chmodSync(locked, 0o000);
+  try {
+    assert.throws(() => findLint(locked), /EACCES/);
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+});
+
+test('a file outside the package is an error', () => {
+  const root = folder({ 'package.json': pkg('exit 0'), 'packages/a/package.json': pkg('exit 0'), 'packages/b/x.js': '' });
+  for (const file of ['../b/x.js', join(root, 'packages/b/x.js'), '..']) {
+    assert.throws(() => runLint(join(root, 'packages/a'), [file]), /outside/);
+  }
+});
+
+test('a file reached through a link to the project is inside it', () => {
+  const root = folder({ 'package.json': pkg('true'), 'x.js': '' });
+  const link = join(folder(), 'link');
+  symlinkSync(root, link);
+  assert.equal(runLint(root, [join(link, 'x.js')]).ok, true);
+});
+
+test('an empty file name is an error, not a lint of the whole folder', () => {
+  assert.throws(() => runLint(folder({ 'package.json': pkg('exit 0') }), ['']), /empty file name/);
+});
+
+test('output is kept when it overflows the buffer', () => {
+  const big = "process.stdout.write('first-line\\n'); process.stdout.write('x'.repeat(70e6));";
+  const root = folder({ 'package.json': pkg('node big.js'), 'big.js': big });
+  assert.throws(() => runLint(root), (error) => error.message.includes('ENOBUFS') && error.message.includes('first-line'));
+});
+
+for (const text of ['null', '[]', '5']) {
+  test(`a package.json holding ${text} is an error that names it`, () => {
+    const root = folder({ 'package.json': text });
+    assert.throws(() => findLint(root), (error) => error.constructor === Error && error.message.includes(join(root, 'package.json')));
+  });
+}
+
+test('a package.json with a byte order mark is read, as npm reads it', () => {
+  const root = folder({ 'package.json': `\uFEFF${JSON.stringify(pkg('exit 0'))}` });
+  assert.equal(runLint(root).ok, true);
 });

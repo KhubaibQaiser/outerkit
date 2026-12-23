@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const COMMAND = ['npm', 'run', 'lint', '--'];
 const NAMED = COMMAND.join(' ');
@@ -18,20 +18,48 @@ function foldersToGitRoot(cwd) {
   }
 }
 
-function readPackage(file) {
+function readPackage(dir) {
+  const file = join(dir, 'package.json');
+  if (lstatSync(file, { throwIfNoEntry: false }) === undefined) return null;
+  let manifest;
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    manifest = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   } catch (error) {
     throw new Error(`cannot read ${file}: ${error.message}`, { cause: error });
   }
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error(`${file} does not hold a JSON object`);
+  return manifest;
 }
 
 function locate(cwd) {
   const folders = foldersToGitRoot(cwd);
-  const root = folders.find((dir) => existsSync(join(dir, 'package.json')));
-  if (root === undefined) return null;
-  const manifest = readPackage(join(root, 'package.json'));
-  return manifest.scripts?.lint ? { root, manifest, folders } : null;
+  for (const root of folders) {
+    const manifest = readPackage(root);
+    if (manifest === null) continue;
+    const lint = manifest.scripts?.lint;
+    if (lint !== undefined && typeof lint !== 'string') throw new Error(`the lint script in ${join(root, 'package.json')} is not a string`);
+    return lint ? { root, folders } : null;
+  }
+  return null;
+}
+
+function requireInstalled(folders) {
+  folders.forEach((dir, i) => {
+    const manifest = readPackage(dir);
+    const declared = Object.keys({ ...manifest?.dependencies, ...manifest?.devDependencies });
+    if (declared.length > 0 && !folders.slice(i).some((at) => existsSync(join(at, 'node_modules')))) {
+      throw new Error(`${NAMED} cannot run: node_modules is missing for ${join(dir, 'package.json')}, install the project's dependencies`);
+    }
+  });
+}
+
+function insideProject(base, root, file) {
+  if (file === '') throw new Error(`an empty file name was given to ${NAMED}`);
+  const full = resolve(base, file);
+  const real = join(realpathSync(dirname(full)), basename(full));
+  const path = relative(root, real);
+  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) throw new Error(`${file} is outside the project at ${root}`);
+  return real;
 }
 
 export function findLint(cwd) {
@@ -42,15 +70,13 @@ export function findLint(cwd) {
 export function runLint(cwd, files = []) {
   const found = locate(cwd);
   if (found === null) throw new Error(`no lint command for ${cwd}`);
-  const { root, manifest, folders } = found;
-  const declared = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
-  if (declared.length > 0 && !folders.some((dir) => existsSync(join(dir, 'node_modules')))) {
-    throw new Error(`${NAMED} in ${root} cannot run: node_modules is missing, install the project's dependencies`);
-  }
+  const { root, folders } = found;
+  requireInstalled(folders);
+  const paths = files.map((file) => insideProject(folders[0], root, file));
   const [program, ...args] = COMMAND;
-  const result = spawnSync(program, [...args, ...files.map((file) => resolve(cwd, file))], { cwd: root, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
-  if (result.error) throw new Error(`${NAMED} in ${root} could not start or finish: ${result.error.message}`, { cause: result.error });
-  const output = `${result.stdout}${result.stderr}`;
+  const result = spawnSync(program, [...args, ...paths], { cwd: root, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
+  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  if (result.error) throw new Error(`${NAMED} in ${root} could not start or finish: ${result.error.message}\n${output}`, { cause: result.error });
   if (result.status !== PASSED && result.status !== VIOLATIONS_FOUND) {
     const ended = result.signal ? `signal ${result.signal}` : `exit code ${result.status}`;
     throw new Error(`${NAMED} in ${root} failed with ${ended}, which is not a lint result:\n${output}`);
