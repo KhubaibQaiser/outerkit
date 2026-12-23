@@ -230,7 +230,7 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
 |---|---|---|---|---|
 | Planner | frontier | frontier | mid | frontier |
 | Designer (mocks) | frontier | mid | low | low |
-| Task creator | mid | mid | low | mid |
+| Task creator | mid | frontier (O-S2-4) | low | mid |
 | Builder (one agent per chunk) | frontier | mid | mid | mid |
 | UI reviewer | frontier | frontier | none | mid |
 | Code reviewer | frontier | mid | mid | mid |
@@ -259,7 +259,7 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
 | Ruling | What it says | Here |
 |---|---|---|
 | 13 | Every review by another provider; fall back to the same provider if the other is not available | Kept. All four modes |
-| 14 | On fallback, a fresh same-provider reviewer runs and the PR is marked "not cross-reviewed" | Kept (F4) |
+| 14 | On fallback, a fresh same-provider reviewer runs and the PR is marked "not cross-reviewed" | Kept (F4). For a usage or rate limit he is asked first (O-S2-8) |
 | 15 | Which phases are reviewed by the other provider, per mode (the design doc and the plan among them) | Kept. The plan's review by the other provider is a step before his approval |
 | 17 | Code goes to the other provider only from a repo he has allowed, asked once per repo | Kept (F4). The workflow asks once per repository and records the answer |
 

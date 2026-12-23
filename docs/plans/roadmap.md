@@ -130,6 +130,9 @@ in one file by hand.
       and the workflow asks through its own `ask` step (O-workflow-ask).
 - [ ] A repository is asked once before code goes to another vendor; on no, the review falls back
       to the builder's vendor and the PR says "not cross-reviewed".
+- [ ] When a provider reaches its limit, the workflow pauses that work and asks him; it never
+      switches provider by itself, reviewers included, and the limit does not count as a failed
+      try (O-S2-7, O-S2-8).
 - [ ] The workflow writes the plan folder's path and the thread's role into a git-ignored marker
       file at the worktree root, and the guard stops agents editing it; a hook that finds no
       marker treats the thread as not part of a workflow (O-R11, O-F5).

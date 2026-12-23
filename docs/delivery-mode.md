@@ -265,7 +265,8 @@ allowed gets the same-provider reviewer, and its PRs say "not cross-reviewed (re
 **Rulings 13 and 14.** The fallback. When the other provider can't run for any reason (its usage
 limit is used up, it is not installed or signed in, it is offline, the run fails), a fresh
 same-provider reviewer runs. The PR's skipped list then says "not cross-reviewed", in every mode,
-`standard` and `critical` included.
+`standard` and `critical` included. Changed on 2026-12-23 for the workflow: when the cause is a usage
+or rate limit, he is asked first (O-S2-8 in `docs/architecture/product-direction.md`).
 
 **Calls.**
 
