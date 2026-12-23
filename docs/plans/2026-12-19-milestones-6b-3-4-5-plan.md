@@ -103,15 +103,15 @@ Four milestones, built in three lanes at the same time (F6), each adding ability
 - One task per pull request. A fresh reviewer from another provider reviews each PR where one is
   available (delivery mode rulings 13 and 14); otherwise a fresh same-provider reviewer, and the PR
   says "not cross-reviewed".
-- He merges the PRs of this build. Nothing is merged without his word. Both test suites pass at
+- O-S2-16 says which PRs of this build merge without asking him. He merges the rest. Both test suites pass at
   every merge. (The product's own `yolo` mode is different: see milestone 5.)
 - A task without a PR (a preflight, a live test) writes a dated note in the project's
   `.agent-notes/` and brings failures to him before the next task.
-- Within a milestone the order is strictly sequential unless a task says otherwise.
+- Within a milestone the order is sequential unless a task says otherwise or stands alone (O-S2-15).
 
 ## Lanes, files and overlaps
 
-His ruling F6: three lanes, at most three at once, one builder each, "no two lanes edit the same
+His ruling F6, changed by O-S2-15 to at most five builders at once: three lanes, "no two lanes edit the same
 files". The roadmap's lane rule is lane A `plugins/khubaib/` and `agent-guard/`, lane B
 `workflows/` and CI, lane C a new lint plugin folder. The four milestones here could not all keep
 to it, so he re-cut the shared files (O-F4): lane A alone owns `plugins/khubaib/hooks/hooks.json`,
