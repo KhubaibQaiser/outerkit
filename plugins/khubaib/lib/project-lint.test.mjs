@@ -249,3 +249,9 @@ test('a list mixing inside and outside files runs nothing and names the outside 
   assert.throws(() => runLint(a, ['in.js', '../b/out.js']), named('../b/out.js', /outside/));
   assert.equal(existsSync(join(a, 'ran')), false);
 });
+
+test('a link outside the package is refused, even when it points to a file inside it', () => {
+  const root = folder({ 'package.json': pkg('true'), 'packages/a/package.json': pkg('true'), 'packages/a/x.js': '', 'packages/b/.keep': '' });
+  symlinkSync(join(root, 'packages/a/x.js'), join(root, 'packages/b/link.js'));
+  assert.throws(() => runLint(join(root, 'packages/a'), ['../b/link.js']), named('../b/link.js', /outside/));
+});
