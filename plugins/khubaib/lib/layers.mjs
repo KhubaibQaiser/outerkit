@@ -1,6 +1,8 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
+import { isHeld } from './guardrail-registry.mjs';
+
 export const LAYERS = ['baseline', 'personal', 'project'];
 
 const ID = /^[a-z0-9][a-z0-9:.-]*$/;
@@ -27,14 +29,14 @@ export function projectDir(repoRoot) {
   return join(repoRoot, '.outerkit');
 }
 
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+export const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const describe = (value) => {
+export const describe = (value) => {
   if (Array.isArray(value)) return 'an array';
   return isObject(value) ? 'an object' : JSON.stringify(value);
 };
 
-function refuseDuplicateKeys(json, where) {
+export function refuseDuplicateKeys(json, where, idsUnder) {
   const open = [];
   let lastKey;
   for (const [token, string, colon] of json.matchAll(KEYS_AND_BRACES)) {
@@ -44,7 +46,7 @@ function refuseDuplicateKeys(json, where) {
     else if (colon) {
       lastKey = JSON.parse(string);
       const { keys, under } = open.at(-1);
-      const id = open.length === 2 && under === 'switches' ? lastKey : undefined;
+      const id = open.length === 2 && under === idsUnder ? lastKey : undefined;
       if (keys.has(lastKey)) throw new LayerError(`duplicate key ${JSON.stringify(lastKey)}`, { ...where, id });
       keys.add(lastKey);
     }
@@ -61,7 +63,7 @@ export function parseSwitchFile(text, { file, layer, kind }) {
   }
   if (!isObject(value)) throw new LayerError('not a JSON object', where);
   try {
-    refuseDuplicateKeys(text, where);
+    refuseDuplicateKeys(text, where, 'switches');
   } catch (err) {
     if (!(err instanceof RangeError)) throw err;
     throw new LayerError('too large to check for duplicate keys', where, { cause: err });
@@ -75,4 +77,44 @@ export function parseSwitchFile(text, { file, layer, kind }) {
     if (state !== 'on' && state !== 'off') throw new LayerError(`${JSON.stringify(id)} must be "on" or "off", got ${describe(state)}`, { ...where, id });
   }
   return value;
+}
+
+export function resolveSwitches({ kind, registryIds, files, alwaysIds }) {
+  if (kind !== 'guardrails' && kind !== 'skills') throw new TypeError(`kind must be "guardrails" or "skills", got ${describe(kind)}`);
+  if (kind === 'skills' && alwaysIds === undefined) throw new TypeError('alwaysIds is needed for skills');
+  const stray = Object.keys(files).find((key) => !LAYERS.includes(key));
+  if (stray !== undefined) throw new TypeError(`files: unknown layer ${JSON.stringify(stray)}`);
+  const state = new Map(Array.from(registryIds, (id) => [id, { state: 'on', layer: 'baseline' }]));
+  const refused = [];
+  const errors = [];
+  for (const layer of LAYERS) {
+    if (files[layer] === undefined) continue;
+    const { text, file } = files[layer];
+    if (typeof text !== 'string' || typeof file !== 'string') throw new TypeError(`files.${layer} must be { text, file }`);
+    let switches;
+    try {
+      ({ switches } = parseSwitchFile(text, { file, layer, kind }));
+    } catch (err) {
+      if (!(err instanceof LayerError)) throw err;
+      errors.push({ layer, file, message: err.message });
+      continue;
+    }
+    const known = [];
+    const unknown = [];
+    for (const [id, value] of Object.entries(switches)) {
+      if (kind === 'guardrails' && isHeld(id)) refused.push({ id, layer, file, reason: 'held' });
+      else if (state.has(id)) known.push([id, value]);
+      else unknown.push(new LayerError(`${JSON.stringify(id)} is not a ${kind.slice(0, -1)} of this outerkit version`, { file, layer, id }));
+    }
+    errors.push(...unknown.map(({ message }) => ({ layer, file, message })));
+    if (unknown.length > 0) continue;
+    for (const [id, value] of known) state.set(id, { state: value, layer });
+  }
+  const always = new Set(alwaysIds);
+  return {
+    state: Object.fromEntries(Array.from(state, ([id, entry]) => [id, kind === 'skills' ? { ...entry, always: always.has(id) } : entry])),
+    refused,
+    errors,
+    switchedOff: [...state].filter(([, entry]) => entry.state === 'off').map(([id, { layer }]) => ({ id, layer })),
+  };
 }

@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { LayerError, LAYERS, parseSwitchFile, personalDir, projectDir } from './layers.mjs';
+import { GUARDRAILS } from './guardrail-registry.mjs';
+import { HELD } from './held.mjs';
+import { LayerError, LAYERS, parseSwitchFile, personalDir, projectDir, resolveSwitches } from './layers.mjs';
 
 const where = { file: 'guardrails.json', layer: 'project', kind: 'guardrails' };
 const parse = (text, over) => parseSwitchFile(text, { ...where, ...over });
@@ -219,4 +221,133 @@ test('switch text inside a string value is not a duplicate', () => {
 
 test('the error names the layer and file it was given', () => {
   refuses('{', /personal layer/, undefined, { layer: 'personal', file: '/x/skills.json', kind: 'skills' });
+});
+
+const IDS = GUARDRAILS.map(({ id }) => id);
+const HELD_IDS = HELD.flatMap(({ ids }) => ids);
+const layerFile = (layer, switches) => ({ file: `/${layer}/guardrails.json`, text: typeof switches === 'string' ? switches : fileOf(switches) });
+const filesOf = (byLayer) => Object.fromEntries(Object.entries(byLayer).map(([layer, switches]) => [layer, layerFile(layer, switches)]));
+const resolve = (byLayer, over) => resolveSwitches({ kind: 'guardrails', registryIds: IDS, files: filesOf(byLayer), ...over });
+const skills = (byLayer, over) => resolve(byLayer, { kind: 'skills', registryIds: ['a', 'pack:b'], alwaysIds: ['pack:b'], ...over });
+
+test('every id starts on from the baseline when no layer has a file', () => {
+  const out = resolve({});
+  assert.deepEqual(Object.keys(out.state), IDS);
+  for (const id of IDS) assert.deepEqual(out.state[id], { state: 'on', layer: 'baseline' }, id);
+  assert.deepEqual([out.refused, out.errors, out.switchedOff], [[], [], []]);
+});
+
+test('project beats personal beats baseline, both ways', () => {
+  const on = resolve({ baseline: { 'skill-router': 'on' }, personal: { 'skill-router': 'off' }, project: { 'skill-router': 'on' } });
+  assert.deepEqual(on.state['skill-router'], { state: 'on', layer: 'project' });
+  assert.deepEqual(on.switchedOff, []);
+  const off = resolve({ baseline: { 'skill-router': 'off' }, personal: { 'skill-router': 'on' }, project: { 'skill-router': 'off' } });
+  assert.deepEqual(off.state['skill-router'], { state: 'off', layer: 'project' });
+  assert.deepEqual(off.switchedOff, [{ id: 'skill-router', layer: 'project' }]);
+});
+
+test('a switch only in personal wins over the baseline default', () => {
+  assert.deepEqual(resolve({ personal: { 'summary-block': 'off' } }).state['summary-block'], { state: 'off', layer: 'personal' });
+});
+
+test('the same state in personal and project is decided by project', () => {
+  const out = resolve({ personal: { 'summary-block': 'off' }, project: { 'summary-block': 'off' } });
+  assert.deepEqual(out.state['summary-block'], { state: 'off', layer: 'project' });
+  assert.deepEqual(out.switchedOff, [{ id: 'summary-block', layer: 'project' }]);
+});
+
+test('every held id is refused in every layer, on or off, and stays on from the baseline', () => {
+  for (const id of HELD_IDS) {
+    for (const value of ['on', 'off']) {
+      const out = resolve({ baseline: { [id]: value }, personal: { [id]: value }, project: { [id]: value } });
+      assert.deepEqual(out.refused, LAYERS.map((layer) => ({ id, layer, file: `/${layer}/guardrails.json`, reason: 'held' })), id);
+      assert.deepEqual(out.state[id], { state: 'on', layer: 'baseline' }, id);
+      assert.deepEqual([out.errors, out.switchedOff], [[], []], id);
+    }
+  }
+});
+
+test('a held id is refused, not unknown, when the caller left it out of registryIds', () => {
+  const out = resolve({ project: { 'safety-guard': 'off' } }, { registryIds: ['skill-router'] });
+  assert.equal(out.refused.length, 1);
+  assert.deepEqual(out.errors, []);
+  assert.deepEqual(Object.keys(out.state), ['skill-router']);
+});
+
+test('a held id beside another switch is refused and the other switch applies', () => {
+  const out = resolve({ project: { 'safety-guard': 'off', 'skill-router': 'off' } });
+  assert.equal(out.refused.length, 1);
+  assert.deepEqual(out.switchedOff, [{ id: 'skill-router', layer: 'project' }]);
+});
+
+test('an unknown id is an error naming the id and the file, and none of that file applies', () => {
+  const out = resolve({ personal: { 'summary-block': 'off' }, project: { 'skill-router': 'off', 'no-such': 'off', other: 'on', 'summary-block': 'on' } });
+  assert.deepEqual(out.errors.map(({ layer, file }) => [layer, file]), [['project', '/project/guardrails.json'], ['project', '/project/guardrails.json']]);
+  assert.match(out.errors[0].message, /\/project\/guardrails\.json: "no-such" is not a guardrail of this outerkit version/);
+  assert.match(out.errors[1].message, /"other" is not a guardrail/);
+  assert.deepEqual(out.state['skill-router'], { state: 'on', layer: 'baseline' });
+  assert.deepEqual(out.switchedOff, [{ id: 'summary-block', layer: 'personal' }]);
+});
+
+test('a held id beside an unknown id is still reported as refused', () => {
+  const out = resolve({ project: { 'safety-guard': 'off', 'no-such': 'off' } });
+  assert.deepEqual(out.refused.map(({ id }) => id), ['safety-guard']);
+  assert.equal(out.errors.length, 1);
+});
+
+test('a skills file naming a guardrail id is an error, held or not', () => {
+  for (const id of ['safety-guard', 'skill-router']) {
+    const out = skills({ project: { [id]: 'off', a: 'off' } });
+    assert.match(out.errors[0].message, new RegExp(`"${id}" is not a skill of this outerkit version`));
+    assert.deepEqual(out.refused, []);
+    assert.equal(out.state.a.state, 'on');
+  }
+});
+
+test('an empty or broken file is an error and the other layers still apply', () => {
+  for (const text of ['', '{', '{"version":2,"switches":{}}', '{"version":1,"switches":{"toString":"off"}}', '{"version":1,"switches":{"__proto__":"off"}}']) {
+    const out = resolve({ personal: { 'skill-router': 'off' }, project: text });
+    assert.deepEqual(out.errors.map(({ layer, file }) => [layer, file]), [['project', '/project/guardrails.json']], text);
+    assert.ok(out.errors[0].message.includes('/project/guardrails.json'), text);
+    assert.deepEqual(out.switchedOff, [{ id: 'skill-router', layer: 'personal' }], text);
+  }
+});
+
+test('a broken file in a farther layer does not stop a nearer one', () => {
+  const out = resolve({ personal: '{', project: { 'skill-router': 'off' } });
+  assert.deepEqual(out.errors.map(({ layer }) => layer), ['personal']);
+  assert.deepEqual(out.switchedOff, [{ id: 'skill-router', layer: 'project' }]);
+});
+
+test('switchedOff follows registry order, not file or layer order', () => {
+  const out = resolve({ personal: { 'workflow-ask': 'off' }, project: { 'skill-router': 'off', 'ask-evidence': 'off' } });
+  assert.deepEqual(out.switchedOff, [{ id: 'ask-evidence', layer: 'project' }, { id: 'skill-router', layer: 'project' }, { id: 'workflow-ask', layer: 'personal' }]);
+});
+
+test('skills carry always from alwaysIds, and a layer can still switch an always skill off', () => {
+  const out = skills({ project: { 'pack:b': 'off' } });
+  assert.deepEqual(out.state, { a: { state: 'on', layer: 'baseline', always: false }, 'pack:b': { state: 'off', layer: 'project', always: true } });
+  assert.deepEqual(out.switchedOff, [{ id: 'pack:b', layer: 'project' }]);
+});
+
+test('ids that are Object property names are only what registryIds says', () => {
+  const odd = ['__proto__', 'constructor', 'toString'];
+  const listed = skills({ project: { constructor: 'off' } }, { registryIds: odd, alwaysIds: ['__proto__'] });
+  assert.deepEqual(Object.keys(listed.state), odd);
+  for (const id of odd) assert.equal(Object.hasOwn(listed.state, id), true, id);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(listed.state, '__proto__').value, { state: 'on', layer: 'baseline', always: true });
+  assert.deepEqual(listed.state.constructor, { state: 'off', layer: 'project', always: false });
+  assert.deepEqual(listed.errors, []);
+  const unlisted = skills({ project: { constructor: 'off' } });
+  assert.equal(unlisted.errors.length, 1);
+  assert.equal(Object.hasOwn(unlisted.state, 'constructor'), false);
+});
+
+test('a caller mistake throws instead of leaving a layer or a held rule out', () => {
+  assert.throws(() => resolve({}, { kind: 'guardrail' }), /kind must be/);
+  assert.throws(() => resolve({}, { kind: 'skills' }), /alwaysIds/);
+  assert.throws(() => resolve({ projet: {} }), /unknown layer "projet"/);
+  assert.throws(() => resolve({}, { files: { project: fileOf({}) } }), /files\.project must be/);
+  assert.throws(() => resolve({}, { files: { project: { text: fileOf({}) } } }), /files\.project must be/);
+  assert.throws(() => resolve({}, { registryIds: undefined }), TypeError);
 });
