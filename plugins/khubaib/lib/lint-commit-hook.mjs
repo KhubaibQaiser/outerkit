@@ -12,20 +12,33 @@ const OUTPUT_BUDGET = 8000;
 const BATCH_BYTES = 100_000;
 const NPM_ECHO = /^\n?(?:> .*\n)+\n/;
 
+const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+
+const argumentBytes = (file) => Buffer.byteLength(quoted(file)) + 1;
+
 const names = (top, ...args) => git(top, ['diff', '--name-only', '--no-renames', '-z', ...args]).split('\0').filter(Boolean);
 
-function stagedButDiffering({ top, base }) {
-  const unstaged = new Set(names(top, '--ignore-submodules=all'));
-  return names(top, '--cached', '--diff-filter=AMT', base).filter((path) => unstaged.has(path));
+function marksOf(top, paths) {
+  const records = batches(paths).flatMap((batch) => git(top, ['--literal-pathspecs', 'ls-files', '-v', '-z', '--', ...batch]).split('\0').filter(Boolean));
+  return new Map(
+    records.map((record) => {
+      const [tag, path] = [record[0], record.slice(2)];
+      return [path, [tag !== tag.toUpperCase() && 'assume-unchanged', tag.toUpperCase() === 'S' && 'skip-worktree'].filter(Boolean)];
+    }),
+  );
 }
 
 function filesOf(commits) {
   return commits.flatMap((commit) => {
     const held = commitHolds(commit);
     if (!held) return [];
-    const differing = stagedButDiffering(held);
+    const { top, base } = held;
+    const staged = names(top, '--cached', '--diff-filter=AMT', base);
+    const unstaged = new Set(names(top, '--ignore-submodules=all'));
+    const differing = new Set(staged.filter((path) => unstaged.has(path)));
+    const marks = marksOf(top, staged.filter((path) => SOURCE_FILE.test(path)));
     const paths = new Set([...held.entries.map((e) => e.path), ...differing]);
-    return [...paths].map((path) => ({ path, file: join(held.top, path), differs: differing.includes(path) }));
+    return [...paths].map((path) => ({ top, path, file: join(top, path), differs: differing.has(path), marks: marks.get(path) ?? [] }));
   });
 }
 
@@ -48,6 +61,7 @@ function byPackage(files) {
       root,
       sources: [...new Set(entries.filter((e) => SOURCE_FILE.test(e.path)).map((e) => e.file))],
       differing: entries.filter((e) => e.differs).map((e) => e.path),
+      marked: entries.flatMap((e) => e.marks.map((mark) => `${e.path}: git -C ${quoted(e.top)} update-index --no-${mark} -- ${quoted(e.path)}`)),
     }))
     .filter((group) => group.sources.length > 0);
 }
@@ -56,8 +70,6 @@ const differingIn = (groups) => [...new Set(groups.flatMap((group) => group.diff
 
 const differsReason = (paths) =>
   `This commit is blocked: the lint reads files on disk, and these files differ on disk from what is staged:\n${cut(paths.join('\n'), OUTPUT_BUDGET)}\nFor each one, stage it with git add in a command of its own, or set the other change aside, then commit again.`;
-
-const argumentBytes = (file) => Buffer.byteLength(`'${file.replaceAll("'", "'\\''")}'`) + 1;
 
 function batches(files) {
   const all = [];
@@ -81,6 +93,9 @@ function lintPackage({ root, sources }) {
   return { root, ok: failures.length === 0, output: failures.map((result) => result.output.replace(NPM_ECHO, '')).join('\n') };
 }
 
+const markedReason = (lines) =>
+  `This commit is blocked: git was told to ignore changes to these staged files, so it cannot say whether the disk copy the lint reads is the staged one:\n${cut(lines.join('\n'), OUTPUT_BUDGET)}\nRun the command for each, then stage the file or set the other change aside, and commit again.`;
+
 function cut(text, limit) {
   if (text.length <= limit) return text;
   const half = Math.floor(limit / 2);
@@ -98,6 +113,8 @@ const deny = (rule, text) => ({ kind: 'deny', rule, text });
 function decide(input) {
   const commits = commitsOf(input);
   const groups = byPackage(filesOf(commits));
+  const marked = [...new Set(groups.flatMap((group) => group.marked))];
+  if (marked.length > 0) return deny('ignored-change', markedReason(marked));
   const before = differingIn(groups);
   if (before.length > 0) return deny('unstaged-change', differsReason(before));
   const failed = groups.map(lintPackage).filter((result) => !result.ok);

@@ -347,6 +347,58 @@ test('a link turned into a file and then changed on disk is denied', () => {
   assert.match(denied(hook(r)), /a\.js/);
 });
 
+for (const [flag, clear] of [['--assume-unchanged', '--no-assume-unchanged'], ['--skip-worktree', '--no-skip-worktree']]) {
+  test(`a staged file marked ${flag} is denied and the command that clears it is given`, () => {
+    const r = repo();
+    r.stage({ 'my dir/a.js': 'BAD\n' });
+    r.git('update-index', flag, 'my dir/a.js');
+    r.write('my dir/a.js', 'ok\n');
+    for (const command of ['git add -A && git commit -m x', 'git commit -am x']) assert.match(denied(hook(r, command)), /update-index/);
+    const reason = denied(hook(r));
+    assert.ok(reason.includes(`git -C '${r.root}' update-index ${clear} -- 'my dir/a.js'`), reason);
+    assert.equal(logged(r).rule, 'ignored-change');
+    assert.deepEqual(r.linted(), []);
+  });
+}
+
+test('a file with both marks is given both commands', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n' });
+  r.git('update-index', '--assume-unchanged', 'a.js');
+  r.git('update-index', '--skip-worktree', 'a.js');
+  const reason = denied(hook(r));
+  assert.match(reason, /--no-assume-unchanged -- 'a\.js'/);
+  assert.match(reason, /--no-skip-worktree -- 'a\.js'/);
+});
+
+test('marked files that are not staged do not stop a commit', () => {
+  const r = repo({ 'left/out.js': 'BAD\n', 'kept.js': 'ok\n' });
+  r.git('update-index', '--skip-worktree', 'left/out.js');
+  rmSync(join(r.root, 'left'), { recursive: true });
+  r.git('update-index', '--assume-unchanged', 'kept.js');
+  r.stage({ 'a.js': 'ok\n' });
+  passes(hook(r));
+  assert.deepEqual(r.linted().map((run) => run.files), [[join(r.root, 'a.js')]]);
+});
+
+test('a marked staged file is found among more names than one command line takes', () => {
+  const r = repo();
+  const folder = `${'é'.repeat(100)}/${'é'.repeat(100)}`;
+  const names = Array.from({ length: 300 }, (_, i) => `${folder}/${String(i).padStart(3, '0')}.js`);
+  r.stage(Object.fromEntries(names.map((name) => [name, 'ok\n'])));
+  r.git('update-index', '--assume-unchanged', names.at(-1));
+  assert.match(denied(hook(r)), /299\.js/);
+});
+
+test('a renamed file with a staged violation and a clean disk copy is denied', () => {
+  const body = Array.from({ length: 20 }, (_, i) => `const line${i} = ${i};\n`).join('');
+  const r = repo({ 'a.js': body });
+  r.git('mv', 'a.js', 'b.js');
+  r.stage({ 'b.js': `${body}BAD\n` });
+  r.write('b.js', body);
+  assert.match(denied(hook(r)), /b\.js/);
+});
+
 test('a missing node_modules blocks the commit and names the cause', () => {
   const r = repo({ 'package.json': lintPackage('node lint.cjs', { devDependencies: { eslint: '10.17.0' } }) });
   r.stage({ 'a.js': 'ok\n' });
