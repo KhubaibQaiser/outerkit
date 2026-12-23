@@ -282,6 +282,10 @@ version and every change to `main` counts as an update. `claude plugin update --
 restart is required to apply it, while the plugin docs mention `/reload-plugins` for auto-updates;
 start a new session to be sure.
 
+## Lint plugin
+
+Outerkit's custom ESLint rules live in [lint-plugin](lint-plugin/README.md). They are not published yet.
+
 ## Tests
 
 ```bash
