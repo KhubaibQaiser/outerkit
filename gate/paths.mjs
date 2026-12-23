@@ -13,7 +13,10 @@ const statusLine = new RegExp(`^Status: (${statuses.join('|')})$`, 'u')
 const dependencySections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 const exactVersion =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$/u
+const hiddenMarkers = /<!--|```|~~~/u
 const chosenLine = /^Chosen: ((?:@[^\s@/:]+\/)?[^\s@/:]+)@(\S+)$/u
+
+const codeEndings = 'ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|rb|java|kt|swift|cs|php|vue|svelte'
 
 const controlPaths = [
   '^\\.github/workflows/',
@@ -60,7 +63,7 @@ const manifestNames = [
   '[^/]*\\.csproj',
 ]
 
-const dependencyFolders = ['(^|/)\\.yarn/', '(^|/)patches/', '(^|/)requirements/[^/]*\\.txt$']
+const dependencyFolders = ['(^|/)\\.yarn/', '^((packages|apps)/[^/]+/)?patches/', '(^|/)requirements/[^/]*\\.txt$']
 
 const secretPaths = [
   '(^|/)secrets/',
@@ -70,7 +73,7 @@ const secretPaths = [
   '(^|/)\\.npmrc$',
   '(^|/)\\.netrc$',
   '(^|/)\\.pypirc$',
-  '(^|/)secrets?(\\.[^/]*)?$',
+  `(^|/)secrets?(?![^/]*\\.(${codeEndings})$)(\\.[^/]*)?$`,
   '(^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?$',
   '(^|/)(\\.git-)?credentials(\\.(json|ya?ml|toml|ini|xml|csv|enc|properties))?$',
   '\\.(pem|key|p8|p12|pfx|jks|keystore|tfstate|tfvars)$',
@@ -218,6 +221,7 @@ function isNewStatusFile(text, chunkNames) {
 }
 
 function approvedPackage(note) {
+  if (hiddenMarkers.test(note)) throw new Error('approval note may not hold an HTML comment or a code fence')
   const lines = note.trimEnd().split(/\r?\n/)
   const chosen = lines.filter((line) => line.startsWith('Chosen:'))
   if (chosen.length !== 1 || !lines.at(-1).startsWith('Chosen:')) {

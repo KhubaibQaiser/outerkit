@@ -401,9 +401,58 @@ test('b, c, l: one name of each protected entry is outside in every stage', () =
   for (const stage of stages) {
     for (const path of listed) {
       assert.ok(outside(stage, path), `${stage} ${path}`)
-      assert.ok(outside(stage, `${folder}/${path}`) || /^(gate|\.github)\//.test(path), `${stage} in folder ${path}`)
+      assert.ok(outside(stage, `${folder}/${path}`) || /^(gate|\.github|patches)\//.test(path), `${stage} in folder ${path}`)
     }
   }
+})
+
+test('D1: patches/ is protected at the root and directly inside a workspace package', () => {
+  for (const stage of stages) {
+    for (const path of ['patches/a.patch', 'packages/a/patches/a.patch', 'apps/web/patches/a.patch']) {
+      assert.ok(outside(stage, path), `${stage} ${path}`)
+    }
+  }
+  for (const path of [
+    'src/patches/apply.ts',
+    'packages/a/src/patches/apply.ts',
+    'packages/patches/a.ts',
+    'x/packages/a/patches/a.ts',
+    'tools/a/patches/a.ts',
+  ]) {
+    assert.ok(!outside('build', path), path)
+  }
+})
+
+const codeEndings = 'ts tsx mts cts js jsx mjs cjs py go rs rb java kt swift cs php vue svelte'.split(' ')
+
+test('D2: a secret or secrets file is ordinary only with a code ending', () => {
+  for (const ending of codeEndings) {
+    for (const stem of ['secret', 'src/secrets', 'src/Secrets', 'src/secrets.test']) {
+      assert.ok(!outside('build', `${stem}.${ending}`), `${stem}.${ending}`)
+    }
+    assert.ok(outside('build', `secrets/a.${ending}`), ending)
+    assert.ok(outside('build', `src/secrets/secrets.${ending}`), ending)
+  }
+  for (const stem of ['secret', 'src/secrets']) {
+    for (const ending of ['', '.json', '.yml', '.yaml', '.toml', '.txt', '.ini', '.enc', '.sh', '.tsv', '.ts.bak', '.unknown']) {
+      assert.ok(outside('build', `${stem}${ending}`), `${stem}${ending}`)
+    }
+  }
+})
+
+test('3: a note with an HTML comment or a code fence anywhere is refused', () => {
+  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  for (const bad of [
+    '<!--\n\nChosen: zod@3.1.0',
+    '```\n\nChosen: zod@3.1.0',
+    '~~~\n\nChosen: zod@3.1.0',
+    '- item\n\n  ```\n\nChosen: zod@3.1.0',
+    'text <!-- note --> text\n\nChosen: zod@3.1.0',
+    '```js\ncode\n```\n\nChosen: zod@3.1.0',
+  ]) {
+    assert.throws(() => check(bad), /approval note/, bad)
+  }
+  assert.ok(check('Use `npm ci` here.\n\nChosen: zod@3.1.0').ok)
 })
 
 test('b, c: names beside the protected ones stay ordinary', () => {
