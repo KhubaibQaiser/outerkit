@@ -5,6 +5,7 @@ const all = (classes) => same(classes, classes.split(' '))
 const modifier = 'The guard reads a bracket only right after the utility name; the pattern flags any bracket group with no ":" after it.'
 const container = 'The guard does not read a utility that starts with "@"; the pattern flags its bracket.'
 const elsewhere = 'The guard reads every string and text in the file; the lint rule reads only the places its default selectors name.'
+const nested = 'The pattern reads the innermost bracket group and passes it when a ":" follows; the guard flags the class whatever follows.'
 const notAClass = 'The guard needs the shape of a class; the pattern flags any bracket group inside a class list.'
 const interpolated = 'The guard keeps the interpolation inside the bracket; the lint rule reads the template as separate pieces.'
 
@@ -60,6 +61,7 @@ export const differ = [
   { code: attribute('text-sm/[17px]'), guard: [], lint: ['text-sm/[17px]'], why: modifier },
   { code: attribute('@container-[size] p-2'), guard: [], lint: ['@container-[size]'], why: container },
   { code: attribute('Row [index] is missing'), guard: [], lint: ['[index]'], why: notAClass },
+  { code: attribute("content-['[x]:']"), guard: ["content-['[x]:"], lint: [], why: nested },
   { code: 'const c = "w-[1px]";', guard: ['w-[1px]'], lint: [], why: elsewhere },
   { code: 'const s = { a: "w-[1px]" }', guard: ['w-[1px]'], lint: [], why: elsewhere },
   { code: 'const s = "a-[0-9]"', guard: ['a-[0-9]'], lint: [], why: elsewhere },
