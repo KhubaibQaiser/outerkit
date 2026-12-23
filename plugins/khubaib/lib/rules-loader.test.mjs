@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import fs, { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs, { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, mock, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { LayerError } from './layers.mjs';
-import { loadRules, ruleKey } from './rules-loader.mjs';
+import { loadRules, MAX_RULE_BYTES, ruleKey } from './rules-loader.mjs';
 
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -49,7 +51,16 @@ function skips(input, layer, file, detail) {
 
 const names = (got) => got.rules.map((rule) => rule.name);
 
-const shippedRuleErrors = (baselineDir) => load({ baseline: baselineDir, maxBytes: 100 }).errors;
+function shippedRuleErrors(baselineDir) {
+  assert.ok(existsSync(join(baselineDir, 'version.json')), `not the folder that holds rules/: ${baselineDir}`);
+  return load({ baseline: baselineDir, maxBytes: MAX_RULE_BYTES }).errors;
+}
+
+function shipped(files) {
+  const dir = layerDir(files);
+  writeFileSync(join(dir, 'version.json'), '{}');
+  return dir;
+}
 
 test('ruleKey is the file name, lower-cased and in NFC', () => {
   assert.equal(ruleKey(join('a', 'b', 'Style.md')), 'style.md');
@@ -251,23 +262,6 @@ test('a hidden file is ignored, but a hidden .md file is an error', () => {
   assert.deepEqual(load({ project: [store] }).errors, []);
 });
 
-test('a project rules folder that is a link throws', () => {
-  const project = temp();
-  symlinkSync(join(layerDir({ 'a.md': 'x' }), 'rules'), join(project, 'rules'));
-  refuses({ project: paths(project, 'a.md') }, 'project', join(project, 'rules'), /a link/);
-});
-
-test('a project rules folder that cannot be read throws', { skip: process.getuid?.() === 0 }, () => {
-  const project = layerDir({ 'a.md': 'x' });
-  const folder = join(project, 'rules');
-  chmodSync(folder, 0o000);
-  try {
-    refuses({ project: paths(project, 'a.md') }, 'project', folder, /cannot read/);
-  } finally {
-    chmodSync(folder, 0o700);
-  }
-});
-
 test('a wrong argument throws and is named', () => {
   const good = { baselineDir: temp(), personalDir: temp(), project: { files: [] }, maxBytes: 1 };
   assert.throws(() => loadRules(), /argument/);
@@ -275,7 +269,7 @@ test('a wrong argument throws and is named', () => {
     ['baselineDir', [undefined, 7, '', 'relative']],
     ['personalDir', [undefined, 7, '', 'relative']],
     ['project', [undefined, null, 7]],
-    ['maxBytes', [undefined, null, 0, -1, 1.5, '10', Infinity]],
+    ['maxBytes', [null, 0, -1, 1.5, '10', Infinity]],
   ]) {
     for (const value of values) assert.throws(() => loadRules({ ...good, [name]: value }), { name: 'TypeError', message: new RegExp(`^${name} `) });
   }
@@ -284,15 +278,21 @@ test('a wrong argument throws and is named', () => {
   }
 });
 
-test("outerkit's own rules check passes a missing folder", () => {
-  assert.deepEqual(shippedRuleErrors(join(temp(), 'absent')), []);
+test("outerkit's own rules load with no errors", () => {
+  assert.deepEqual(shippedRuleErrors(fileURLToPath(new URL('..', import.meta.url))), []);
+});
+
+test("outerkit's own rules check fails on a wrong path, and passes a right one with no rules folder", () => {
+  assert.throws(() => shippedRuleErrors(join(temp(), 'absent')), /not the folder that holds rules/);
+  assert.throws(() => shippedRuleErrors(fileURLToPath(new URL('.', import.meta.url))), /not the folder that holds rules/);
+  const dir = temp();
+  writeFileSync(join(dir, 'version.json'), '{}');
+  assert.deepEqual(shippedRuleErrors(dir), []);
 });
 
 test("outerkit's own rules check fails on a bad file and on two names that clash", () => {
-  const bad = layerDir({ 'a.md': Buffer.from([0xff]) });
-  assert.equal(shippedRuleErrors(bad).length, 1);
-  const real = fs.readdirSync;
-  const clash = layerDir({ 'a.md': 'x', 'A.md': 'x' });
+  assert.equal(shippedRuleErrors(shipped({ 'a.md': Buffer.from([0xff]) })).length, 1);
+  const clash = shipped({ 'a.md': 'x', 'A.md': 'x' });
   mock.method(fs, 'readdirSync', () => ['a.md', 'A.md']);
   syncBuiltinESMExports();
   try {
@@ -300,5 +300,89 @@ test("outerkit's own rules check fails on a bad file and on two names that clash
   } finally {
     mock.restoreAll();
     syncBuiltinESMExports();
+  }
+});
+
+function skipsProject(project, folder, detail) {
+  const baseline = layerDir({ 'a.md': 'base' });
+  const personal = layerDir({ 'b.md': 'mine' });
+  const got = skips({ baseline, personal, project: paths(project, 'a.md', 'c.md') }, 'project', folder, detail);
+  assert.deepEqual(got.rules, [{ name: 'a.md', layer: 'baseline', text: 'base' }, { name: 'b.md', layer: 'personal', text: 'mine' }]);
+  assert.deepEqual(got.conflicts, []);
+}
+
+test('a project rules folder that is a link is one error and the other layers load', () => {
+  for (const target of [join(layerDir({ 'a.md': 'x', 'c.md': 'x' }), 'rules'), join(temp(), 'absent')]) {
+    const project = temp();
+    symlinkSync(target, join(project, 'rules'));
+    skipsProject(project, join(project, 'rules'), /a link/);
+  }
+});
+
+test('a project rules folder that is a file is one error and the other layers load', () => {
+  const project = temp();
+  writeFileSync(join(project, 'rules'), 'x');
+  skipsProject(project, join(project, 'rules'), /cannot read/);
+});
+
+test('a project rules folder that cannot be read is one error and the other layers load', { skip: process.getuid?.() === 0 }, () => {
+  for (const mode of [0o000, 0o600]) {
+    const project = layerDir({ 'a.md': 'x', 'c.md': 'x' });
+    const folder = join(project, 'rules');
+    chmodSync(folder, mode);
+    try {
+      skipsProject(project, folder, /cannot read/);
+    } finally {
+      chmodSync(folder, 0o700);
+    }
+  }
+});
+
+test('a linked project rules folder is found however the path is written', () => {
+  const project = temp();
+  symlinkSync(join(layerDir({ 'a.md': 'x' }), 'rules'), join(project, 'rules'));
+  for (const file of [`${project}/rules//a.md`, `${project}/rules/./a.md`]) {
+    const got = skips({ project: [file] }, 'project', join(project, 'rules'), /a link/);
+    assert.deepEqual(got.rules, []);
+  }
+});
+
+test('names that differ only in capitals in any script are one rule', () => {
+  for (const [far, near] of [['\u039f\u0394\u039f\u03a3.md', '\u03bf\u03b4\u03bf\u03c2.md'], ['STRASSE.md', 'stra\u00dfe.md'], ['\u017f.md', 's.md'], ['\u1e9e.md', '\u00df.md'], ['Style.md', 'style.md']]) {
+    assert.equal(ruleKey(far), ruleKey(near), `${far} ${near}`);
+    const got = load({ baseline: layerDir({ [far]: 'base' }), personal: layerDir({ [near]: 'mine' }) });
+    assert.deepEqual(got.rules.map((r) => [r.layer, r.text]), [['personal', 'mine']]);
+    assert.deepEqual(got.conflicts, [{ name: got.rules[0].name, winner: 'personal', loser: 'baseline' }]);
+  }
+});
+
+test('the size limit is 16 KB unless the caller gives one', () => {
+  assert.equal(MAX_RULE_BYTES, 16384);
+  const baseline = layerDir({ 'a.md': 'x'.repeat(16384), 'b.md': 'x'.repeat(16385) });
+  const got = loadRules({ baselineDir: baseline, personalDir: temp(), project: { files: [] } });
+  assert.deepEqual(names(got), ['a.md']);
+  assert.deepEqual(got.errors.map((e) => e.file), paths(baseline, 'b.md'));
+  assert.match(got.errors[0].message, /over the limit of 16384 bytes/);
+});
+
+test('a named pipe in rules/ is skipped and does not hang the load', () => {
+  const baseline = layerDir();
+  const [pipe] = paths(baseline, 'a.md');
+  execFileSync('mkfifo', [pipe]);
+  const script = `import { loadRules } from ${JSON.stringify(new URL('rules-loader.mjs', import.meta.url).href)};
+    console.log(loadRules(${JSON.stringify({ baselineDir: baseline, personalDir: temp(), project: { files: [] } })}).errors[0].message);`;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(child.error, undefined);
+  assert.match(child.stdout, /not a regular file/);
+});
+
+test('a personal rules folder whose files cannot be reached throws', { skip: process.getuid?.() === 0 }, () => {
+  const personal = layerDir({ 'a.md': 'x' });
+  const folder = join(personal, 'rules');
+  chmodSync(folder, 0o600);
+  try {
+    refuses({ personal }, 'personal', folder, /cannot read/);
+  } finally {
+    chmodSync(folder, 0o700);
   }
 });

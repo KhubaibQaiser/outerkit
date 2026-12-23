@@ -1,12 +1,14 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { accessSync, closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { LAYERS, LayerError } from './layers.mjs';
+
+export const MAX_RULE_BYTES = 16 * 1024;
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 const OPEN = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const CHUNK = 64 * 1024;
 
-export const ruleKey = (file) => basename(file).toLowerCase().normalize('NFC');
+export const ruleKey = (file) => basename(file).toLowerCase().toUpperCase().toLowerCase().normalize('NFC');
 
 function attempt(where, action) {
   try {
@@ -17,21 +19,41 @@ function attempt(where, action) {
   }
 }
 
+function listFolder(where) {
+  return attempt(where, () => {
+    const names = readdirSync(where.file);
+    accessSync(where.file, constants.X_OK);
+    return names;
+  });
+}
+
 function filesIn(dir, layer) {
   const folder = join(dir, 'rules');
   const where = { file: folder, layer };
   if (!attempt(where, () => lstatSync(folder, { throwIfNoEntry: false }))) return [];
-  return attempt(where, () => readdirSync(folder)).map((name) => join(folder, name));
+  return listFolder(where).map((name) => join(folder, name));
 }
 
-function checkProjectFolders(files) {
+function checkProjectFolder(folder) {
+  const where = { file: folder, layer: 'project' };
+  const stat = attempt(where, () => lstatSync(folder, { throwIfNoEntry: false }));
+  if (stat?.isSymbolicLink()) throw new LayerError('a link, not a folder', where);
+  if (stat) listFolder(where);
+}
+
+function projectFiles(listed, errors) {
+  const files = listed.map((file) => resolve(file));
   for (const folder of new Set(files.map((file) => dirname(file)))) {
     if (basename(folder) !== 'rules') continue;
-    const where = { file: folder, layer: 'project' };
-    const stat = attempt(where, () => lstatSync(folder, { throwIfNoEntry: false }));
-    if (stat?.isSymbolicLink()) throw new LayerError('a link, not a folder', where);
-    if (stat) attempt(where, () => readdirSync(folder));
+    try {
+      checkProjectFolder(folder);
+    } catch (err) {
+      if (!(err instanceof LayerError)) throw err;
+      errors.push({ file: folder, layer: 'project', message: err.message });
+      return [];
+    }
   }
+  return files;
 }
 
 function readUpTo(fd, limit) {
@@ -98,15 +120,14 @@ const isAbsolutePath = (value) => typeof value === 'string' && isAbsolute(value)
 
 export function loadRules(args) {
   mustBe(typeof args === 'object' && args !== null, 'the argument', 'an object');
-  const { baselineDir, personalDir, project, maxBytes } = args;
+  const { baselineDir, personalDir, project, maxBytes = MAX_RULE_BYTES } = args;
   mustBe(isAbsolutePath(baselineDir), 'baselineDir', 'an absolute path');
   mustBe(isAbsolutePath(personalDir), 'personalDir', 'an absolute path');
   mustBe(typeof project === 'object' && project !== null, 'project', 'an object');
   mustBe(Array.isArray(project.files) && project.files.every(isAbsolutePath), 'project.files', 'a list of absolute paths');
   mustBe(Number.isSafeInteger(maxBytes) && maxBytes > 0, 'maxBytes', 'a positive whole number');
-  checkProjectFolders(project.files);
-  const listed = { baseline: filesIn(baselineDir, 'baseline'), personal: filesIn(personalDir, 'personal'), project: project.files };
   const errors = [];
+  const listed = { baseline: filesIn(baselineDir, 'baseline'), personal: filesIn(personalDir, 'personal'), project: projectFiles(project.files, errors) };
   const loaded = LAYERS.flatMap((layer) => loadLayer(layer, listed[layer], maxBytes, errors));
   const winners = new Map(loaded.map((rule) => [ruleKey(rule.name), rule]));
   const winner = (rule) => winners.get(ruleKey(rule.name));
