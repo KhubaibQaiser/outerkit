@@ -8,7 +8,7 @@ import { findArbitraryClasses } from '../../plugins/khubaib/skills/react-practic
 import { agree, differ } from './tailwind-parity.cases.mjs'
 
 const RULE = 'better-tailwindcss/no-restricted-classes'
-const restrict = [String.raw`\[([^\[\]]*?)\](?!:)`]
+const restrict = [String.raw`\[[^\[\]]*\](?!.*:)`]
 
 const linter = new Linter({ cwd: fileURLToPath(new URL('../', import.meta.url)) })
 const config = {

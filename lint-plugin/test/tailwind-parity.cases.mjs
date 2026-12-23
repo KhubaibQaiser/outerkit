@@ -2,8 +2,8 @@ const attribute = (classes) => `<p className="${classes}" />`
 const same = (classes, flagged = []) => ({ code: attribute(classes), flagged })
 const all = (classes) => same(classes, classes.split(' '))
 
-const variantSegment = 'The pattern flags any bracket group not followed by ":", also one inside a variant; the guard reads only the utility after the last variant.'
-const modifier = 'The guard reads a bracket only right after the utility name; the pattern flags a bracket anywhere not followed by ":".'
+const modifier = 'The guard reads a bracket only right after the utility name; the pattern flags any bracket group with no ":" after it.'
+const container = 'The guard does not read a utility that starts with "@"; the pattern flags its bracket.'
 const elsewhere = 'The guard reads every string and text in the file; the lint rule reads only the places its default selectors name.'
 const notAClass = 'The guard needs the shape of a class; the pattern flags any bracket group inside a class list.'
 const interpolated = 'The guard keeps the interpolation inside the bracket; the lint rule reads the template as separate pieces.'
@@ -27,6 +27,9 @@ export const agree = [
   same('group-[.is-open]:block group-data-[state=open]:flex peer-[.is-dirty]:block'),
   same('supports-[display:grid]:flex @[400px]:p-2 not-[.a]:p-2 nth-[3]:p-2'),
   same('data-[size=lg]:p-2 data-disabled:opacity-50'),
+  same('has-[[aria-invalid=true]]:border-overdue min-[400px]:p-2 [&>p]:mt-2'),
+  same('group-data-[state=open]/item:block group-[.x]/item:p-2 [&:hover]:p-2'),
+  all('has-[[aria-invalid=true]]:w-[1px] group-[.x]/item:[mask-type:luminance]'),
   all('bg-[#fff]/50 text-[11px]/5'),
   all('w-[1px]! !w-[1px] ![mask:none] [mask-type:luminance]!'),
   all('[--gap:4px] w-[var(--sidebar-width)] w-[calc(100%-var(--x))] bg-[url(/a.png)]'),
@@ -53,17 +56,9 @@ export const agree = [
 ]
 
 export const differ = [
-  {
-    code: attribute('data-[state=open]:border-accent aria-[current=page]:text-accent has-[[aria-invalid=true]]:border-overdue min-[400px]:p-2 [&>p]:mt-2'),
-    guard: [],
-    lint: ['has-[[aria-invalid=true]]:border-overdue'],
-    why: variantSegment,
-  },
-  { code: attribute('group-data-[state=open]/item:block'), guard: [], lint: ['group-data-[state=open]/item:block'], why: variantSegment },
-  { code: attribute('group-[.x]/item:p-2'), guard: [], lint: ['group-[.x]/item:p-2'], why: variantSegment },
   { code: attribute('bg-red-500/[0.3]'), guard: [], lint: ['bg-red-500/[0.3]'], why: modifier },
   { code: attribute('text-sm/[17px]'), guard: [], lint: ['text-sm/[17px]'], why: modifier },
-  { code: attribute('@container-[size] p-2'), guard: [], lint: ['@container-[size]'], why: modifier },
+  { code: attribute('@container-[size] p-2'), guard: [], lint: ['@container-[size]'], why: container },
   { code: attribute('Row [index] is missing'), guard: [], lint: ['[index]'], why: notAClass },
   { code: 'const c = "w-[1px]";', guard: ['w-[1px]'], lint: [], why: elsewhere },
   { code: 'const s = { a: "w-[1px]" }', guard: ['w-[1px]'], lint: [], why: elsewhere },
@@ -71,6 +66,9 @@ export const differ = [
   { code: 'type T = "[k:string]"', guard: ['[k:string]'], lint: [], why: elsewhere },
   { code: '<p>Use text-[11px] here</p>', guard: ['text-[11px]'], lint: [], why: elsewhere },
   { code: '<p inputClassName="w-[1px]" />', guard: ['w-[1px]'], lint: [], why: elsewhere },
+  { code: '<p contentClassName="w-[1px]" />', guard: ['w-[1px]'], lint: [], why: elsewhere },
+  { code: '<p {...{ className: "w-[1px]" }} />', guard: ['w-[1px]'], lint: [], why: elsewhere },
+  { code: '<Calendar classNames={{ day: "w-[1px]" }} />', guard: ['w-[1px]'], lint: [], why: elsewhere },
   { code: 'const a = "x /* "; const c = "w-[1px]"; /* h-[2px] */', guard: ['w-[1px]'], lint: [], why: elsewhere },
   { code: 'const url = "https://example.com"; const c = "w-[1px]";', guard: ['w-[1px]'], lint: [], why: elsewhere },
   { code: "<p>Don't</p>\nconst c = 'w-[1px]'; // h-[2px]\n", guard: ['w-[1px]'], lint: [], why: elsewhere },
