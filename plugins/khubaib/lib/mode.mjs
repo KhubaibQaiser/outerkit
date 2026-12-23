@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
+import { HELD } from './held.mjs';
 import data from './modes.json' with { type: 'json' };
 
 export const MODES = ['critical', 'standard', 'poc', 'yolo'];
@@ -20,16 +21,6 @@ export const KNOBS = {
   localChecks: { flag: 'local-checks', values: ['full', 'touched'], note: 'Local checks before push' },
   effort: { flag: 'effort', values: ['low', 'medium', 'high'], note: 'Subagent effort' },
 };
-
-export const HELD = [
-  'The safety guard, and the secrets rules.',
-  'Security findings go to Khubaib privately, never into a public issue.',
-  'The quality guards on edit and on commit.',
-  'Existing tests pass and CI is green before merge.',
-  'Merge needs his word, in every mode except `yolo`.',
-  'No claim without a check. What was not checked is stated.',
-  'Review findings are shared with him, including the ones not fixed.',
-];
 
 export const ADVICE = {
   critical: 'Strongest model, high effort',
@@ -191,6 +182,6 @@ export function formatMode(state, source, now) {
   }
   if (state.deadlineEnd) lines.push(`Deadline: ${state.deadlineEnd} (${timeLeft(state.deadlineEnd, now)})`);
   if (state.planFile) lines.push(`Plan file: ${state.planFile}`);
-  lines.push(`Main session: ${ADVICE[mode]}`, 'Held in every mode:', ...HELD.map((line) => `  - ${line}`));
+  lines.push(`Main session: ${ADVICE[mode]}`, 'Held in every mode:', ...HELD.map(({ text }) => `  - ${text}`));
   return lines.join('\n');
 }

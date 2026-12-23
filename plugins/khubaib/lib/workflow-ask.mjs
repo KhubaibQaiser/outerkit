@@ -12,7 +12,7 @@ const GIT_TIMEOUT_MS = 4000;
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
 
-function findMarker(cwd) {
+export function findMarker(cwd) {
   if (typeof cwd !== 'string' || !existsSync(cwd)) return null;
   let dir = realpathSync(cwd);
   while (!existsSync(join(dir, '.git'))) {
