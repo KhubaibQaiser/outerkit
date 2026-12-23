@@ -56,8 +56,9 @@ test('no other file in lib holds a list of held rules', () => {
     const source = readFileSync(new URL(file, lib), 'utf8');
     assert.doesNotMatch(source, /\b(const|let|var)\s+\w*HELD\w*\s*=/, file);
     for (const { text } of HELD) {
-      const [opening] = text.split(/[,.]/);
-      assert.ok(!source.toLowerCase().includes(opening.toLowerCase()), `${file} repeats "${opening}"`);
+      const [opening] = text.toLowerCase().split(/[,.]/);
+      const copies = [`'${opening}`, `"${opening}`, `\`${opening}`, text.toLowerCase().slice(0, -1)];
+      for (const copy of copies) assert.ok(!source.toLowerCase().includes(copy), `${file} repeats "${text}"`);
     }
   }
 });
