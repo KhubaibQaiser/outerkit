@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   ADVICE, HELD, KNOBS, MODES, ModeError, PRESETS,
-  checkState, checkValue, formatMode, overridesText, parseArgs, parseDeadline, prBodyLine, resolveMode, timeLeft,
+  checkState, checkTable, checkValue, formatMode, overridesText, parseArgs, parseDeadline, prBodyLine, resolveMode, timeLeft,
 } from './mode.mjs';
 
 const NOW = new Date('2026-12-23T10:00:00.000Z');
@@ -273,4 +277,43 @@ test('checkState refuses a deadline, a plan file or a key it cannot use', () => 
     assert.throws(() => checkState(state), ModeError, JSON.stringify(state));
     assert.throws(() => checkState(state), message, JSON.stringify(state));
   }
+});
+
+const damaged = (change) => {
+  const table = structuredClone(data);
+  change(table);
+  return table;
+};
+
+test('the committed table passes the shape check', () => {
+  checkTable(data, 'modes.json');
+});
+
+test('a damaged table is an error naming the file, the mode and the flag', () => {
+  const cases = [
+    [(t) => delete t.presets.poc, /^Error: modes\.json: mode poc is missing$/],
+    [(t) => delete t.presets.poc.tests, /^Error: modes\.json: mode poc: flag tests is missing$/],
+    [(t) => delete t.presets.yolo.prSize, /^Error: modes\.json: mode yolo: flag pr-size is missing$/],
+    [(t) => { t.presets.standard.tests = 'lots'; }, /^Error: modes\.json: mode standard: bad value "lots" for tests/],
+    [(t) => { t.presets.critical.reviews = '3'; }, /^Error: modes\.json: mode critical: .*for reviews: write a number/],
+    [(t) => { t.presets.poc.builder = 'strong'; }, /^Error: modes\.json: mode poc: unknown knob "builder"/],
+    [(t) => { t.presets.sprint = t.presets.yolo; }, /^Error: modes\.json: unknown mode "sprint"/],
+    [(t) => { t.tiers = {}; }, /^Error: modes\.json: unknown key "tiers"/],
+    [(t) => delete t.presets, /^Error: modes\.json: "presets" must be an object$/],
+  ];
+  for (const [change, message] of cases) {
+    const table = damaged(change);
+    assert.throws(() => checkTable(table, 'modes.json'), ModeError, String(change));
+    assert.throws(() => checkTable(table, 'modes.json'), message, String(change));
+  }
+});
+
+test('loading the resolver beside a damaged table fails', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'mode-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  copyFileSync(fileURLToPath(new URL('./mode.mjs', import.meta.url)), join(dir, 'mode.mjs'));
+  writeFileSync(join(dir, 'modes.json'), JSON.stringify(damaged((table) => delete table.presets.poc.tests)));
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(join(dir, 'mode.mjs')).href)})`], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /modes\.json: mode poc: flag tests is missing/);
 });

@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 import data from './modes.json' with { type: 'json' };
 
 export const MODES = ['critical', 'standard', 'poc', 'yolo'];
@@ -42,6 +44,7 @@ const FLAG_TO_KNOB = Object.fromEntries(Object.entries(KNOBS).map(([knob, spec])
 const OPTIONS = { deadline: 'deadline', 'plan-file': 'planFile', session: 'session', cwd: 'cwd' };
 const LENGTH = /^(\d+)([mhd])$/;
 const END_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+const TABLE_KEYS = ['presets', 'stages', 'agentsAtOnce'];
 const STATE_KEYS = ['mode', 'overrides', 'deadlineEnd', 'planFile', 'setAt'];
 const MINUTE = 60_000;
 const UNIT = { m: MINUTE, h: 60 * MINUTE, d: 24 * 60 * MINUTE };
@@ -85,6 +88,24 @@ export function checkState(state) {
     if (KNOBS[knob].int && typeof raw !== 'number') throw new ModeError(`bad value ${JSON.stringify(raw)} for ${KNOBS[knob].flag}: write a number, not a string`);
   }
 }
+
+export function checkTable(table, file) {
+  if (!isObject(table) || !isObject(table.presets)) throw new ModeError(`${file}: "presets" must be an object`);
+  for (const key of Object.keys(table)) if (!TABLE_KEYS.includes(key)) throw new ModeError(`${file}: unknown key "${key}"`);
+  for (const mode of Object.keys(table.presets)) if (!MODES.includes(mode)) throw new ModeError(`${file}: unknown mode "${mode}"`);
+  for (const mode of MODES) {
+    const preset = table.presets[mode];
+    if (!isObject(preset)) throw new ModeError(`${file}: mode ${mode} is missing`);
+    for (const [knob, spec] of Object.entries(KNOBS)) if (!Object.hasOwn(preset, knob)) throw new ModeError(`${file}: mode ${mode}: flag ${spec.flag} is missing`);
+    try {
+      checkState({ mode, overrides: preset });
+    } catch (error) {
+      throw new ModeError(`${file}: mode ${mode}: ${error.message}`, { cause: error });
+    }
+  }
+}
+
+checkTable(data, fileURLToPath(new URL('./modes.json', import.meta.url)));
 
 function endTime(text, now) {
   const length = LENGTH.exec(text);
