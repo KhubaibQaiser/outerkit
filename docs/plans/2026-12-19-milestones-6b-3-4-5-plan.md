@@ -875,7 +875,7 @@ Base: stage 2 done.
 - `checkPaths(stage, planFolder, files, { chunk, notes }): { ok: boolean, outside: string[] }`, where
   `files` is a list of `{ path, mode, base, head }` (O-S2-24).
 - Align, Plan and Tasks: only files under the work's plan folder, plus `.outerkit/design/` in every stage
-  (O-S2-23) and, in the plan stage, `docs/plans/status/<work>.md` (O-S2-21). This is in the design ("Align
+  (O-S2-23) and, in the tasks stage, `docs/plans/status/<work>.md` (O-S2-21, O-S2-62). This is in the design ("Align
   through Tasks may change only the work's plan folder").
 - Build: anything except the deny list (O-3-3), and a chunk PR may change its own chunk file only
   on the status line.
@@ -961,7 +961,8 @@ validateRecord(record): { ok, problems: string[] }
   names above are as drafted and are reviewed in this milestone's PR (O-call-3-4); the content
   (stage, approvals with times, answered in the app) is the design's.
 - `validateRecord` fails a record whose approvals are not all `answeredBy: "T3 Code Desktop"`, one
-  missing an approval that its stage needs (an `align` and a `plan` approval before `tasks`), and
+  missing an approval it needs (a plan record is at stage `tasks` and needs `alignment` and `plan`,
+  O-S2-62; a chunk record is at `build` and needs all four), and
   one for another work than the PR's plan folder.
 - The workflow writes the record in a `step` from `t3 workflow show <run> --json`, so each
   approval's `answeredBy` is copied from the engine's record, not from an agent's report.
