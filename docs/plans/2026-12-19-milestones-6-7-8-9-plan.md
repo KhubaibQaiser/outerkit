@@ -849,6 +849,7 @@ lane B**, see the table above). New doc: `docs/setup.md`.
 
 The tracker question of O-S2-9 (which project tracker, or none) is also asked in setup. It is one
 question beside the twelve topics, not a thirteenth, and its answer goes where the workflow reads it.
+Setup also checks that the chosen tool's connector can be reached (O-S2-12).
 
 **Files:** create `interview.mjs`, `interview-topics.json`, `interview.test.mjs`.
 
