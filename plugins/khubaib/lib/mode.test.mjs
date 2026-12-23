@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { HELD } from './held.mjs';
 import {
-  ADVICE, HELD, KNOBS, MODES, ModeError, PRESETS,
+  ADVICE, KNOBS, MODES, ModeError, PRESETS,
   checkState, checkTable, checkValue, formatMode, overridesText, parseArgs, parseDeadline, prBodyLine, resolveMode, timeLeft,
 } from './mode.mjs';
 
@@ -194,7 +195,7 @@ test('formatMode prints every knob, the advice and the held rules', () => {
   assert.equal(lines[0], 'Delivery mode: critical (this session)');
   assert.ok(lines.includes('Main session: Strongest model, high effort'));
   for (const spec of Object.values(KNOBS)) assert.ok(out.includes(spec.flag) && out.includes(spec.note), spec.flag);
-  assert.deepEqual(lines.slice(lines.indexOf('Held in every mode:') + 1), HELD.map((line) => `  - ${line}`));
+  assert.deepEqual(lines.slice(lines.indexOf('Held in every mode:') + 1), HELD.map(({ text }) => `  - ${text}`));
   assert.doesNotMatch(out, /Deadline|Plan file|override/);
 });
 
@@ -205,7 +206,7 @@ test('formatMode shows a deadline and its plan file', () => {
 });
 
 test('the held rules', () => {
-  assert.deepEqual(HELD, [
+  assert.deepEqual(HELD.map(({ text }) => text), [
     'The safety guard, and the secrets rules.',
     'Security findings go to Khubaib privately, never into a public issue.',
     'The quality guards on edit and on commit.',
@@ -311,7 +312,7 @@ test('a damaged table is an error naming the file, the mode and the flag', () =>
 test('loading the resolver beside a damaged table fails', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'mode-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  copyFileSync(fileURLToPath(new URL('./mode.mjs', import.meta.url)), join(dir, 'mode.mjs'));
+  for (const file of ['mode.mjs', 'held.mjs']) copyFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), join(dir, file));
   writeFileSync(join(dir, 'modes.json'), JSON.stringify(damaged((table) => delete table.presets.poc.tests)));
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(join(dir, 'mode.mjs')).href)})`], { encoding: 'utf8' });
   assert.equal(run.status, 1);
