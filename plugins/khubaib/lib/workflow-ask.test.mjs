@@ -147,6 +147,22 @@ test('a repository git cannot read fails with a message that names the folder', 
   }
 });
 
+test('a marker in a repository git does not trust is not read, and the message says why', () => {
+  const root = worktree({});
+  const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(root)), encoding: 'utf8', env });
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.match(r.stderr, /dubious ownership/);
+});
+
+test('a damaged repository inside a marked one does not get the outer marker', () => {
+  const inner = join(worktree({}), 'inner');
+  mkdirSync(join(inner, '.git'), { recursive: true });
+  const r = run(HOOK, prompt(inner));
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.ok(r.stderr.includes(`marker for ${inner}`), r.stderr);
+});
+
 test('outside a repository the hook does nothing and does not need git', () => {
   const env = { ...process.env, PATH: mkdtempSync(join(tmpdir(), 'workflow-ask-bin-')) };
   const input = JSON.stringify(prompt(mkdtempSync(join(tmpdir(), 'workflow-ask-plain-'))));

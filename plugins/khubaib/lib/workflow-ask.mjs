@@ -26,10 +26,10 @@ function worktreeRoot(cwd) {
 function findMarker(cwd) {
   const root = worktreeRoot(cwd);
   if (root === null) return null;
-  const env = { ...process.env, GIT_COMMON_DIR: undefined, GIT_OBJECT_DIRECTORY: undefined };
-  const r = spawnSync('git', ['-C', root, '--git-dir', join(root, '.git'), 'rev-parse', '--git-path', MARKER], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
+  const env = { ...process.env, GIT_DIR: undefined, GIT_COMMON_DIR: undefined, GIT_OBJECT_DIRECTORY: undefined, GIT_CEILING_DIRECTORIES: dirname(root) };
+  const r = spawnSync('git', ['-C', root, 'rev-parse', '--git-path', MARKER], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
   if (r.status !== 0) return { fault: `git can't say where outerkit keeps its marker for ${root}: ${r.error?.message ?? r.stderr.trim()}` };
-  const path = r.stdout.replace(/\n$/, '');
+  const path = resolve(root, r.stdout.replace(/\n$/, ''));
   return lstatSync(path, { throwIfNoEntry: false }) ? { root, path } : null;
 }
 
