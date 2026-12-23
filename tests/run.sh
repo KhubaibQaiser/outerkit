@@ -392,6 +392,20 @@ check "nothing is left" '[ ! -e "$M" ]'
 out=$("$S" managed-uninstall 2>&1) && code=0 || code=$?
 check "a second uninstall is a no-op" '[ "$code" -eq 0 ] && <<<"$out" grep -q "isn.t installed"'
 
+echo "managed-uninstall keeps an empty managed folder that existed before"
+fresh
+mkdir -p "$M"
+"$S" managed-install >/dev/null
+"$S" managed-uninstall >/dev/null
+check "the empty folder stays" '[ -d "$M" ] && [ -z "$(ls -A "$M")" ]'
+
+echo "managed-uninstall reads a long list of created things to the end"
+fresh
+"$S" managed-install >/dev/null
+awk 'BEGIN { for (i = 0; i < 20000; i++) print "created padding-" i }' >>"$M/agent-guard/installed-by-outerkit"
+"$S" managed-uninstall >/dev/null
+check "nothing is left after a long list" '[ ! -e "$M" ]'
+
 echo "managed-uninstall leaves folders that gained other files"
 fresh
 "$S" managed-install >/dev/null

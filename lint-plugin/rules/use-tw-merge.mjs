@@ -4,7 +4,7 @@ import { bindingsOf, nameOf } from './use-tw-merge-bindings.mjs'
 const SKIPPED_FILE = /\.(test|spec|config)\.[^.]+$|\.d\.[^.]*ts$/
 const CLASS_PROP = /^(class|className)$|ClassName$/
 const TYPE_ONLY = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ChainExpression'])
-const FUNCTIONS = new Set(['ArrowFunctionExpression', 'FunctionExpression'])
+const FUNCTIONS = new Set(['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'])
 const TRIMS = new Set(['trim', 'trimStart', 'trimEnd'])
 const CONCATENATION = 'string concatenation'
 const TEMPLATE = 'a template string'
@@ -39,7 +39,7 @@ export default {
       if (body.type !== 'BlockStatement') return [body]
       const returned = []
       const walk = (node) => {
-        if (FUNCTIONS.has(node.type) || node.type === 'FunctionDeclaration') return
+        if (FUNCTIONS.has(node.type)) return
         if (node.type === 'ReturnStatement') returned.push(node.argument)
         else for (const key of sourceCode.visitorKeys[node.type]) for (const child of [node[key]].flat()) if (child) walk(child)
       }
@@ -87,6 +87,8 @@ export default {
           if (node.operator === '+=') report(node, CONCATENATION)
           else check(node.right, merged, seen)
           return
+        case 'AssignmentPattern':
+          return check(node.right, merged, seen)
         case 'SequenceExpression':
           return check(node.expressions.at(-1), merged, seen)
         case 'ConditionalExpression':
@@ -122,7 +124,7 @@ export default {
         checkSpread(node.consequent, seen)
         return checkSpread(node.alternate, seen)
       }
-      if (node.type === 'AssignmentExpression') return checkSpread(node.right, seen)
+      if (node.type === 'AssignmentExpression' || node.type === 'AssignmentPattern') return checkSpread(node.right, seen)
       if (node.type === 'VariableDeclarator') return checkSpread(node.init, seen)
       if (node.type === 'Identifier') {
         for (const write of writesOf(node)) checkSpread(write, seen)

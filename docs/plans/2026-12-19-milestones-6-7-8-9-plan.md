@@ -408,7 +408,7 @@ the commit hook and CI. Stated to him before he chose: an agent's shell edit the
 takes effect at once.
 
 **Which disk (O-F7).** Hooks and the workflow read the main checkout's `.outerkit/`, found through the
-marker file at a workflow worktree's root, committed or not. A builder's fresh worktree therefore sees
+marker file in a workflow worktree's git folder (O-S2-61), committed or not. A builder's fresh worktree therefore sees
 a switch he saved in his own checkout. With no marker the repository holding `cwd` is the project.
 CI reads the PR's own files (`setup show --check`, task 6.9).
 
@@ -576,7 +576,7 @@ fails CI (O-R7, O-F2). The marker file joins the list too (O-F5). The stage reco
 file plus a marked PR comment (O-3-1); the guard protects the plan-folder file's path.
 
 **How the guard knows the role (O-F5).** The workflow writes the plan folder and the thread's role
-into the marker file at the worktree root (O-R11). The guard reads the role from that file, never
+into the marker file in the worktree's git folder (O-R11, O-S2-61). The guard reads the role from that file, never
 from the tool call. The marker is itself a protected path, so an agent cannot edit it. With no
 marker, or any role but the designer, the exception does not apply.
 

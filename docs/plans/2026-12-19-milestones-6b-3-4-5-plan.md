@@ -88,7 +88,7 @@ Four milestones, built in three lanes at the same time (F6), each adding ability
     the workflow asks through its own `ask` step (O-workflow-ask). Milestone 2 builds the hook that
     replaces the ask rule in workflow threads (O-R9).
   - A hook knows a thread belongs to a workflow run from the workflow's marker file, on both
-    providers: a git-ignored file at the worktree root that the workflow step writes. It names the
+    providers: a file in the worktree's git folder that the workflow step writes (O-S2-61). It names the
     plan folder and the thread's role, and the marker is guarded so an agent cannot edit it; no
     marker means the thread is not part of a workflow (O-R11, O-F5). The hook then reads the
     work's `mode` file from the folder the marker names (O-5-4-result). The file is JSON with the
@@ -437,15 +437,19 @@ Base: 6b.2.
 **Files:** create `lint-plugin/rules/use-tw-merge.mjs`, cases.
 
 - `use-tw-merge` (O-call-6b-7): classes are joined only through `twMerge` or `cn`, and other helpers
-  are listed per project in the rule's option `helpers`. It reports a `className` built by string
-  concatenation or a template literal with an expression, and passes `twMerge(...)`, `cn(...)` and
-  a listed helper. Rule 6 has no check today ("Rule 6 has no check yet" in the skill's Limits), so
-  this is new.
+  are listed per project in the rule's option `helpers`. A listed helper is treated like `twMerge`
+  and `cn`: the call passes and its arguments are checked, also when it is `clsx`. The rule checks
+  `class`, `className` and every prop ending in `ClassName` (O-S2-66). It reports string
+  concatenation, a template literal with an expression, `.join()` and `.concat()`, inside
+  `twMerge` and `cn` too (O-S2-65), and an unlisted `clsx`, `classnames` or `twJoin`. A call to
+  any other function passes (O-S2-64). Rule 6 has no check today ("Rule 6 has no check yet" in the
+  skill's Limits), so this is new.
 - Arbitrary values (`text-[11px]`) and arbitrary properties (`[content-visibility:auto]`) are
   reported by the matched existing Tailwind lint rule, configured in task 6b.10. Arbitrary variants
   (`data-[state=open]:`, `aria-[current=page]:`, `has-[[aria-invalid=true]]:`) pass. This task adds a
   parity test (task 6b.15's idea, applied early): every case of the guard's `findArbitraryClasses`
   runs against the configured rule, and a case with a different verdict is listed, not changed.
+  The test installs `tailwindcss` 4.3.5, which the lint package requires (O-S2-63).
 
 - [ ] **Step 1: failing tests**, from the skill's examples (`"px-4 " + (isActive ? "bg-primary" :
       "")` fails, `twMerge("px-4", isActive && "bg-primary")` passes) and the parity test.
@@ -1713,11 +1717,10 @@ as in stage 2's task 2.0.
       Claude Code thread carries `T3CODE_THREAD_ID=workflow:...`; a Grok Build thread carries no
       thread id. On both providers a hook knows the thread belongs to a run from the workflow's marker
       file (O-R11): the workflow step writes the plan folder path and the thread's role into a
-      git-ignored marker file at the worktree root (O-F5), and no marker means the thread is not part
+      marker file in the worktree's git folder (O-F5, O-S2-61), and no marker means the thread is not part
       of a workflow. The hook then reads the work's `mode` file from the folder the marker names.
       This step records that a hook in a workflow thread of each provider finds and reads the marker
-      and the `mode` file, and that the marker is git-ignored through the repository's
-      `info/exclude`.
+      and the `mode` file.
 - [ ] **The `store`:** a write inside a `step` is still there after a T3 Code restart, and a `step`
       can read it; the key is the repository key stage 2 uses for consent.
 - [ ] **`ask`** with three choices and a typed reason (for the reviewer-weakening question and the
