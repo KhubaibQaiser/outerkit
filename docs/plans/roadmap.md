@@ -4,7 +4,8 @@
 and 2. Built from the accepted design (`docs/architecture/guided-flow-design.md`, section 10) and
 his rulings in `docs/architecture/product-direction.md`, including those of 2026-12-19 and
 2026-12-20, brought in line in one docs change (O-X-1), with his rulings O-R1 to O-R22 and O-F1
-to O-F8 applied to every point that was open. Nothing here is built.
+to O-F8 applied to every point that was open. Milestone 1 is built, with two criteria partly met;
+nothing else is built.
 
 **How to read it.** Each milestone says what he can do when it is done, and the acceptance
 criteria that decide it is done. Each criterion is something a person or a script can check.
@@ -91,17 +92,28 @@ Lane C (lint)                 \--> 6b Lint plugin ------------------------------
 keep state in one folder, and log each decision, so every later stage can be built and proven.
 
 **Accepted when:**
-- [ ] A state folder exists at the rule he ruled (`$OUTERKIT_STATE_DIR`, else
+- [x] A state folder exists at the rule he ruled (`$OUTERKIT_STATE_DIR`, else
       `$XDG_STATE_HOME/outerkit`, else `~/.local/state/outerkit`), and `setup uninstall` removes
       it only when it holds outerkit's marker.
-- [ ] All six hook scripts read their input and write their reply through the host edge. Every
+      Evidence: [PR 62](https://github.com/KhubaibQaiser/outerkit/pull/62), with tests for both.
+- [x] All six hook scripts read their input and write their reply through the host edge. Every
       test that existed before passes with no expected value changed. Each hook is no more than
       5 ms slower.
+      Evidence: [PR 63](https://github.com/KhubaibQaiser/outerkit/pull/63). Test edits were
+      setup only (O-S1-3). Its timing table was measured on one Mac, before the log was added.
 - [ ] Each hook decision writes one line to the log, with ids and rule names and never prompt
       text or paths. `setup doctor` shows when each hook last fired.
+      Partly met, so not ticked. [PR 65](https://github.com/KhubaibQaiser/outerkit/pull/65) does it
+      for every plugin hook. The safety guard is not logged yet: it is installed apart from the
+      plugin, and the plan makes that a follow-up (ADR 0008).
 - [ ] In a T3 Code thread started by command, a dated note shows a log line, or "never", for
       every hook, and whether a hook sees T3 Code's variables.
-- [ ] ADR 0004 (the host edge) is written, status proposed.
+      Partly met, so not ticked. The baseline note of 2026-12-21 (a local note, not in this
+      repository) has a line or "never" for every plugin hook, but only "not logged yet" for the
+      safety guard. A hook process receives at least one of `T3CODE_CLI_PATH` and
+      `T3CODE_DESKTOP_HOST_SCOPE`; task 2.0 finds out which.
+- [x] ADR 0004 (the host edge) is written, status proposed.
+      Evidence: [PR 64](https://github.com/KhubaibQaiser/outerkit/pull/64).
 
 ## 2. The first usable flow (unenforced)
 
@@ -117,8 +129,7 @@ in one file by hand.
       the PR wait and the merge work, and the merge acts as his account; the CI-fix loop works; a
       desktop notification arrives; a restart kills the running command and the run survives;
       T3 Code follows a link in its workflows folder (design, section on T3 Code workflows).
-      Still to check: a question that times out or is withdrawn, and a consent question kept per
-      repository.
+      Still to check: every open box under task 2.0 in the stage 1 and 2 plan.
 - [ ] One live run on a real piece of work he chooses, from Align to merged PRs, with every
       approval question answered by him in the app. A dated note records each step, approval, PR,
       review and merge.
