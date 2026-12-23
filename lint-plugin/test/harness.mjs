@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -29,6 +29,11 @@ export async function findGaps(rules, casesDir) {
     for (const kind of ['valid', 'invalid']) {
       if (!cases[kind]?.length) gaps.push(`${name}: no ${kind} case`)
     }
+  }
+  const files = existsSync(casesDir) ? readdirSync(casesDir) : []
+  for (const file of files.filter((file) => file.endsWith('.mjs'))) {
+    const name = file.slice(0, -'.mjs'.length)
+    if (!Object.hasOwn(rules, name)) gaps.push(`${name}: cases file with no rule`)
   }
   return gaps
 }

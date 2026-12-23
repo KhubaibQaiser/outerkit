@@ -5,7 +5,8 @@
   "type": "module",
   "exports": "./index.mjs",
   "files": [
-    "index.mjs"
+    "index.mjs",
+    "rules/"
   ],
   "repository": {
     "type": "git",
