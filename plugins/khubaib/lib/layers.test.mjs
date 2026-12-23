@@ -60,6 +60,33 @@ test('personalDir treats a relative or empty XDG_CONFIG_HOME as not set', () => 
   });
 });
 
+test('personalDir with no argument reads process.env', () => {
+  const saved = process.env.XDG_CONFIG_HOME;
+  const xdg = mkdtempSync(join(tmpdir(), 'config-'));
+  process.env.XDG_CONFIG_HOME = xdg;
+  try {
+    assert.equal(personalDir(), join(xdg, 'outerkit', 'personal'));
+  } finally {
+    if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved;
+  }
+});
+
+test('personalDir refuses an empty or relative HOME, which would give a folder inside the current one', () => {
+  withHome(() => {
+    for (const home of ['', '.', 'home/me']) {
+      process.env.HOME = home;
+      assert.throws(() => personalDir({}), (err) => {
+        assert.ok(err instanceof LayerError, `${err}`);
+        assert.equal(err.layer, 'personal');
+        assert.equal(err.file, join(home, '.config', 'outerkit', 'personal'));
+        assert.match(err.message, /not an absolute path/);
+        return true;
+      }, JSON.stringify(home));
+    }
+  });
+});
+
 test('projectDir is .outerkit in the repository root', () => {
   assert.equal(projectDir(join('/', 'work', 'repo')), join('/', 'work', 'repo', '.outerkit'));
 });
@@ -71,6 +98,14 @@ test('a valid file parses', () => {
 
 test('two ids may share a value', () => {
   assert.deepEqual(parse(fileOf({ a: 'off', b: 'off' })).switches, { a: 'off', b: 'off' });
+});
+
+test('an id may start with a digit', () => {
+  assert.deepEqual(parse(fileOf({ '1password': 'off', 0: 'on' })).switches, { '1password': 'off', 0: 'on' });
+});
+
+test('an id may be named version or switches', () => {
+  assert.deepEqual(parse(fileOf({ version: 'off', switches: 'on' })).switches, { version: 'off', switches: 'on' });
 });
 
 test('a skills file may name a plugin skill', () => {
@@ -145,6 +180,36 @@ test('a duplicate id written with a JSON escape in one copy is refused', () => {
 test('a repeated top-level key is refused, so it cannot hide switches', () => {
   refuses('{"version":1,"switches":{"a":"off"},"switches":{}}', /duplicate key "switches"/, undefined);
   refuses('{"version":2,"version":1,"switches":{}}', /duplicate key "version"/, undefined);
+});
+
+test('only a key directly inside switches is reported as an id', () => {
+  for (const text of [
+    '{"version":1,"switches":{},"other":{"k":1,"k":2}}',
+    '{"version":1,"switches":{"a":{"k":1,"k":2}}}',
+    '{"version":1,"switches":[{"k":1,"k":2}]}',
+    '{"version":1,"switches":{},"other":[[],{"k":1,"k":2}]}',
+    '{"version":{"k":1,"k":2},"switches":{}}',
+  ]) refuses(text, /duplicate key "k"/, undefined);
+  refuses('{"other":{"switches":1},"switches":{"a":"on","b":["]","{"],"a":"on"}}', /duplicate key "a"/, 'a');
+});
+
+test('a deeply nested value is refused by its kind, with the file name', () => {
+  const array = `${'['.repeat(100_000)}${']'.repeat(100_000)}`;
+  const object = `${'{"k":'.repeat(100_000)}1${'}'.repeat(100_000)}`;
+  refuses(`{"version":${array},"switches":{}}`, /got an array:/, undefined);
+  refuses(`{"version":${object},"switches":{}}`, /got an object:/, undefined);
+  refuses(`{"version":1,"switches":{"a":${array}}}`, /got an array$/, 'a');
+  refuses(`{"version":1,"switches":{"a":${object}}}`, /got an object$/, 'a');
+});
+
+test('a string too large for the duplicate check is refused, with the cause', () => {
+  const text = `{"version":1,"switches":{"a":"${'\\n'.repeat(12_000_000)}"}}`;
+  assert.throws(() => parse(text), (err) => {
+    assert.ok(err instanceof LayerError, `${err}`);
+    assert.ok(err.cause instanceof RangeError, `${err.cause}`);
+    assert.match(err.message, /guardrails\.json: too large to check for duplicate keys/);
+    return true;
+  });
 });
 
 test('switch text inside a string value is not a duplicate', () => {
