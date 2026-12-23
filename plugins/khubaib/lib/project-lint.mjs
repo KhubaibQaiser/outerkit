@@ -53,13 +53,27 @@ function requireInstalled(folders) {
   });
 }
 
+function outside(root, real) {
+  const path = relative(root, real);
+  return path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path);
+}
+
+function resolveFile(base, file) {
+  try {
+    const full = resolve(base, file);
+    const named = join(realpathSync(dirname(full)), basename(full));
+    const isLink = lstatSync(named, { throwIfNoEntry: false })?.isSymbolicLink();
+    return { named, target: isLink ? realpathSync(named) : named };
+  } catch (error) {
+    throw new Error(`${NAMED} cannot take ${file}: ${error.message}`, { cause: error });
+  }
+}
+
 function insideProject(base, root, file) {
   if (file === '') throw new Error(`an empty file name was given to ${NAMED}`);
-  const full = resolve(base, file);
-  const real = join(realpathSync(dirname(full)), basename(full));
-  const path = relative(root, real);
-  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) throw new Error(`${file} is outside the project at ${root}`);
-  return real;
+  const { named, target } = resolveFile(base, file);
+  if (outside(root, named) || outside(root, target)) throw new Error(`${NAMED} cannot take ${file}: it is outside the project at ${root}`);
+  return named;
 }
 
 export function findLint(cwd) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -208,4 +208,44 @@ for (const text of ['null', '[]', '5']) {
 test('a package.json with a byte order mark is read, as npm reads it', () => {
   const root = folder({ 'package.json': `\uFEFF${JSON.stringify(pkg('exit 0'))}` });
   assert.equal(runLint(root).ok, true);
+});
+
+const named = (file, pattern) => (error) => error.message.includes('npm run lint --') && error.message.includes(file) && pattern.test(error.message);
+
+test('a file in a deleted folder is an error that names the command and the file', () => {
+  const root = folder({ 'package.json': pkg('true') });
+  assert.throws(() => runLint(root, ['gone/x.js']), named('gone/x.js', /ENOENT/));
+});
+
+test('a link whose target is outside the package is refused', () => {
+  const root = folder({ 'package.json': pkg('true'), 'packages/a/package.json': pkg('true'), 'packages/b/x.js': '' });
+  symlinkSync(join(root, 'packages/b/x.js'), join(root, 'packages/a/link.js'));
+  assert.throws(() => runLint(join(root, 'packages/a'), ['link.js']), named('link.js', /outside/));
+});
+
+test('a link whose target stays inside the package passes, under its own name', () => {
+  const root = folder({ 'package.json': pkg('node show.js'), 'show.js': 'console.log(process.argv[2])', 'x.js': '' });
+  symlinkSync(join(root, 'x.js'), join(root, 'link.js'));
+  const result = runLint(root, ['link.js']);
+  assert.equal(result.ok, true);
+  assert.ok(result.output.includes(join(root, 'link.js')), result.output);
+});
+
+test('a dangling link is an error that names the command and the file', () => {
+  const root = folder({ 'package.json': pkg('true') });
+  symlinkSync(join(root, 'gone.js'), join(root, 'link.js'));
+  assert.throws(() => runLint(root, ['link.js']), named('link.js', /ENOENT/));
+});
+
+test('a list mixing inside and outside files runs nothing and names the outside one', () => {
+  const root = folder({
+    'package.json': pkg('true'),
+    'packages/a/package.json': pkg('node mark.js'),
+    'packages/a/mark.js': "require('node:fs').writeFileSync('ran', '')",
+    'packages/a/in.js': '',
+    'packages/b/out.js': '',
+  });
+  const a = join(root, 'packages/a');
+  assert.throws(() => runLint(a, ['in.js', '../b/out.js']), named('../b/out.js', /outside/));
+  assert.equal(existsSync(join(a, 'ran')), false);
 });
