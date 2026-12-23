@@ -155,7 +155,7 @@ test('a file too large to check for duplicate keys throws', () => {
   refusesLock(lockOf({ skills: [{ ...entry('a'), source: '\n'.repeat(5_000_000) }] }), /too large/);
 });
 
-test('a repository root that cannot be written to is an error', () => {
+test('a repository root that cannot be written to is an error', { skip: process.getuid() === 0 }, () => {
   const dir = repo();
   chmodSync(dir, 0o500);
   try {
