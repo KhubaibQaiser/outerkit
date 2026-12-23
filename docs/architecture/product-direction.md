@@ -431,6 +431,8 @@ interview ends.
 | O-S2-43 | Rule files whose names differ only in capitals (task 6.7, 2026-12-23) | "Same rule, nearest wins (Recommended)" | They are one rule. The nearest file wins and the clash is reported. The two Unicode forms of an accented letter count as the same too |
 | O-S2-44 | How the rules loader receives a project's rules (task 6.7, 2026-12-23) | "File paths (Recommended)" | A list of paths, so the loader checks links and sizes itself in every layer |
 | O-S2-45 | What counts as a rule file (task 6.7, 2026-12-23) | "Only .md, no subfolders (Recommended)" | A `.md` file directly inside `rules/`. Anything else there is reported as an error, except hidden files, which are ignored unless they end in `.md` |
+| O-S2-46 | Where outerkit's own rule files live (task 6.7, 2026-12-23) | "plugins/khubaib/rules/ (Recommended)" | They ship with the plugin, so they reach every machine. The CI test of O-S2-42 loads this folder |
+| O-S2-47 | A workflow marker file that git tracks (2026-12-23) | "Fix it next (Recommended)" | The hooks refuse it with a visible message, because the workflow keeps its marker out of git (O-G3) |
 
 ### The roles table (W3), as he corrected it
 
