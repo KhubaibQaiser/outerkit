@@ -7,6 +7,7 @@ export const HELD = Object.freeze([
     'react-practices-edit', 'react-practices-commit',
     'backend-quality-edit', 'backend-quality-commit',
     'postgres-quality-edit', 'postgres-quality-commit',
+    'no-workarounds-edit', 'no-workarounds-commit',
   ], 'A hook after the edit (it reports, it cannot prevent), and the commit hook and CI (they block)'),
   rule(4, 'Existing tests pass and CI is green before merge.', ['tests-and-ci-green-before-merge'], "The repository's branch protection (required CI checks), and the workflow's wait for checks"),
   rule(5, 'Merge needs his word, in every mode except `yolo`.', ['merge-needs-his-word'], "The workflow's question, answered in the app. GitHub cannot prove the answer. In `yolo` the workflow merges each slice PR when CI is green, and the one review runs at the end of the run"),
