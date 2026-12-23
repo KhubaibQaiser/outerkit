@@ -7,24 +7,43 @@ barrel index file.
 ## Words
 
 - **Unit:** one component, page, hook or util, plus the files only that unit imports: its hook, types,
-  constants, helpers and one-file child components.
+  constants, helpers and subcomponents.
 - **Single:** a unit of one file. It stays a file, not a folder.
-- **Shared file:** a file imported by two or more units in different features, or from `app/`.
+- **Shared file:** a file imported by two or more units in different features, or from `app/`,
+  other than a route's own components.
 
 ## Folder shape (rule 4)
 
 ```text
-contact-card/
-  contact-card.tsx
-  use-contact-card.ts
-  types.ts
+meal-instructions/
+  meal-instructions.tsx              the main component
+  meal-instructions.test.tsx
+  copy.ts                            used by two subcomponents, so it stays at the root
+  components/
+    meal-instructions-skeleton.tsx   one file, so no folder
+    markdown-preview/                several files, so its own folder
+      markdown-preview.tsx
+      markdown-subset.ts
 ```
 
+- It covers React, Next.js and React Native.
+- The main component sits at the folder's root. Its file has the component's name, never `index.tsx`.
+- Subcomponents go in `components/`. One file stays a file. Several files get a folder there, which
+  follows this same shape.
+- Hooks, types, copy and helpers that the main component or several subcomponents use stay at the root.
+  A component that several subcomponents use stays in the same `components/`.
+- **The repo's own layout wins.** If its docs (AGENTS.md or similar) or its existing folders follow
+  another layout, use that one and say so. A line in the docs such as `folder-hierarchy: off` turns
+  this layout off.
 - No `index.ts`. Code outside the folder imports each symbol from the file that defines it, for
-  example `@/components/contact-card/contact-card`.
-- A child that is itself several files becomes its own sibling folder, so nesting stays one level.
-- Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`) keep their name
-  and place.
+  example `@/components/meal-instructions/meal-instructions`.
+- Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`, a file router's
+  `index`, `_layout` or `[id]`) keep their name and place.
+- **A route's components.** In the Next.js App Router they may sit in `components/` beside the page,
+  because [only `page` and `route` files make a route public](https://nextjs.org/docs/app/getting-started/project-structure).
+  In Expo Router they may not: [`app/` is only for routes](https://docs.expo.dev/router/basics/core-concepts/),
+  and any other file there is treated as one. Give the screen its own folder outside `app/`, such as
+  `components/meals/`, and have the route file render it.
 
 ## Placement by usage (rule 7)
 
@@ -32,7 +51,7 @@ Ask the same question for every file: who imports it? Read the import graph or g
 
 | Importers | Where it goes |
 | --- | --- |
-| Only one unit | In that unit's folder |
+| Only one unit | In that unit's folder, a subcomponent in its `components/` |
 | Two or more features or units | At the shared level, as a single file (or its own unit if it has private helpers) |
 | One consumer, no siblings | Stays a single file |
 

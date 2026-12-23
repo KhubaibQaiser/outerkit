@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -20,10 +20,8 @@ function git(cwd, ...args) {
   assert.equal(r.status, 0, r.stderr);
 }
 
-function exclude(root) {
-  mkdirSync(join(root, '.git/info'), { recursive: true });
-  writeFileSync(join(root, '.git/info/exclude'), '.outerkit-work.json\n');
-}
+const markerOf = (root) => join(root, '.git/outerkit-work.json');
+const MARKER = { planFolder: 'docs/plans/2026-01-01-x', role: 'builder' };
 
 function worktree(marker) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-')));
@@ -31,8 +29,7 @@ function worktree(marker) {
   mkdirSync(join(root, 'docs/plans/2026-01-01-x'), { recursive: true });
   mkdirSync(join(root, 'src'));
   if (marker === undefined) return root;
-  exclude(root);
-  writeFileSync(join(root, '.outerkit-work.json'), typeof marker === 'string' ? marker : JSON.stringify({ planFolder: 'docs/plans/2026-01-01-x', role: 'builder', mainCheckout: root, ...marker }));
+  writeFileSync(markerOf(root), typeof marker === 'string' ? marker : JSON.stringify({ ...MARKER, mainCheckout: root, ...marker }));
   return root;
 }
 const prompt = (cwd, event = 'UserPromptSubmit') => ({ hook_event_name: event, cwd, prompt: 'Fixture prompt' });
@@ -56,45 +53,58 @@ test('the marker is found from a folder inside the worktree', () => {
   assert.match(r.stdout, /`questions`/);
 });
 
-test('the marker is found in a linked worktree, whose .git is a file', () => {
+test('a linked worktree has its own marker, and the main checkout does not see it', () => {
   const main = worktree();
   git(main, 'commit', '--quiet', '--allow-empty', '-m', 'Fixture');
   const linked = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-linked-'))), 'tree');
   git(main, 'worktree', 'add', '--quiet', linked);
-  exclude(main);
-  writeFileSync(join(linked, '.outerkit-work.json'), JSON.stringify({ planFolder: join(main, 'docs/plans/2026-01-01-x'), role: 'builder', mainCheckout: main }));
-  assert.match(run(HOOK, prompt(linked)).stdout, /`questions`/);
+  mkdirSync(join(linked, 'plan'));
+  writeFileSync(join(main, '.git/worktrees/tree/outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: main }));
+  const r = run(HOOK, prompt(linked));
+  assert.ok(r.stdout.includes(join(linked, 'plan')), r.stderr);
+  assert.deepEqual([run(HOOK, prompt(main)).status, run(HOOK, prompt(main)).stdout], [0, '']);
 });
 
-for (const name of ['.outerkit-work.json', '.Outerkit-Work.json', '.outer\u212Ait-work.json', '.outerkit-work.j\u017Fon']) {
-  test(`a marker that git tracks as ${JSON.stringify(name)} is refused and named`, () => {
-    const root = worktree({});
-    renameSync(join(root, '.outerkit-work.json'), join(root, name));
-    git(root, 'add', '--force', name);
-    const r = run(HOOK, prompt(root));
-    if (!existsSync(join(root, '.outerkit-work.json'))) {
+test('the marker is found when the git folder is kept elsewhere', () => {
+  const root = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-'))), 'tree');
+  const gitFolder = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-git-'))), 'folder');
+  mkdirSync(join(root, 'plan'), { recursive: true });
+  git(root, 'init', '--quiet', `--separate-git-dir=${gitFolder}`);
+  writeFileSync(join(gitFolder, 'outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: root }));
+  assert.match(run(HOOK, prompt(root)).stdout, /`questions`/);
+});
+
+const amongTheFiles = [
+  ['untracked', () => {}],
+  ['tracked', (root, name) => git(root, 'add', '--force', name)],
+  ['excluded', (root, name) => writeFileSync(join(root, '.git/info/exclude'), `${name}\n`)],
+];
+function withFile(name, prepare) {
+  const root = worktree();
+  mkdirSync(join(root, '.git/info'), { recursive: true });
+  writeFileSync(join(root, name), JSON.stringify({ ...MARKER, mainCheckout: root }));
+  prepare(root, name);
+  return root;
+}
+for (const name of ['.outerkit-work.json', 'outerkit-work.json']) {
+  for (const [state, prepare] of amongTheFiles) {
+    test(`${name} among the project's files is not a marker when it is ${state}`, () => {
+      const r = run(HOOK, prompt(withFile(name, prepare)));
       assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
-      return;
-    }
-    assert.equal(r.status, 1);
-    assert.equal(r.stdout, '');
-    assert.ok(r.stderr.includes(`outerkit did not write the marker file ${join(root, '.outerkit-work.json')}`), r.stderr);
-  });
+    });
+  }
 }
 
 const inOther = (path) => join(worktree(), path);
-for (const [name, value] of [['GIT_DIR', () => inOther('.git')], ['GIT_INDEX_FILE', () => inOther('.git/index')], ['GIT_LITERAL_PATHSPECS', () => '1']]) {
-  test(`${name} in the environment does not hide a tracked marker`, () => {
-    const root = worktree({});
-    git(root, 'add', '--force', '.outerkit-work.json');
-    const env = { ...process.env, [name]: value() };
-    const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(root)), encoding: 'utf8', env });
-    assert.equal(r.status, 1);
-    assert.match(r.stderr, /outerkit did not write the marker file/);
+for (const name of ['GIT_DIR', 'GIT_COMMON_DIR']) {
+  test(`${name} in the environment does not bring in another repository's marker`, () => {
+    const env = { ...process.env, [name]: join(worktree({}), '.git') };
+    const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(worktree())), encoding: 'utf8', env });
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
   });
 }
 
-for (const [name, value] of [['GIT_DIR', () => inOther('.git')], ['GIT_WORK_TREE', () => worktree()], ['GIT_COMMON_DIR', () => inOther('.git')]]) {
+for (const [name, value] of [['GIT_DIR', () => inOther('missing')], ['GIT_WORK_TREE', () => worktree()], ['GIT_COMMON_DIR', () => inOther('.git')]]) {
   test(`${name} in the environment does not hide the workflow's marker`, () => {
     const env = { ...process.env, [name]: value() };
     const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(worktree({}))), encoding: 'utf8', env });
@@ -102,56 +112,83 @@ for (const [name, value] of [['GIT_DIR', () => inOther('.git')], ['GIT_WORK_TREE
   });
 }
 
-for (const [name, prepare] of [
-  ['is empty', (root) => writeFileSync(join(root, '.git/info/exclude'), '')],
-  ['is missing', (root) => rmSync(join(root, '.git/info/exclude'))],
-  ['is empty and a .gitignore lists it', (root) => {
-    writeFileSync(join(root, '.git/info/exclude'), '');
-    writeFileSync(join(root, '.gitignore'), '.outerkit-work.json\n');
-  }],
-]) {
-  test(`an untracked marker is refused and named when info/exclude ${name}`, () => {
-    const root = worktree({});
-    prepare(root);
-    const r = run(HOOK, prompt(root));
-    assert.deepEqual([r.status, r.stdout], [1, '']);
-    assert.ok(r.stderr.includes(join(root, '.outerkit-work.json')), r.stderr);
-  });
-}
-
-test('two git calls that use their whole time limit fit in every hook that reads the marker', () => {
+test('a git call that uses its whole time limit fits in every hook that reads the marker', () => {
   const { hooks } = JSON.parse(readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf8'));
   const readers = Object.values(hooks).flat().flatMap((entry) => entry.hooks).filter(({ command }) => /workflow-ask|ask-via-tool|ask-evidence/.test(command));
   assert.ok(readers.length >= 3);
-  for (const { command, timeout } of readers) assert.ok(2 * GIT_TIMEOUT_MS <= timeout * 1000 - 3000, command);
+  for (const { command, timeout } of readers) assert.ok(GIT_TIMEOUT_MS <= timeout * 1000 - 3000, command);
   assert.ok(GIT_TIMEOUT_MS >= 2000);
 });
 
-test('a git that does not answer in time fails with a message that names the marker', () => {
+test('a git that does not answer in time fails with a message that names the folder', () => {
   const root = worktree({});
   const bin = mkdtempSync(join(tmpdir(), 'workflow-ask-bin-'));
   writeFileSync(join(bin, 'git'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
   const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(root)), encoding: 'utf8', env, timeout: 9000 });
   assert.equal(r.status, 1);
-  assert.ok(r.stderr.includes(join(root, '.outerkit-work.json')), r.stderr);
+  assert.ok(r.stderr.includes(`marker for ${root}`), r.stderr);
 });
 
-test('a machine without git fails with a message that names the marker', () => {
+test('a machine without git fails with a message that names the folder', () => {
   const root = worktree({});
   const env = { ...process.env, PATH: mkdtempSync(join(tmpdir(), 'workflow-ask-bin-')) };
   const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(root)), encoding: 'utf8', env });
   assert.equal(r.status, 1);
-  assert.ok(r.stderr.includes(join(root, '.outerkit-work.json')), r.stderr);
+  assert.ok(r.stderr.includes(`marker for ${root}`), r.stderr);
 });
 
-test('a marker in a repository git cannot read fails with a message that names the marker', () => {
+test('a repository git cannot read fails with a message that names the folder', () => {
+  for (const root of [worktree({}), worktree()]) {
+    rmSync(join(root, '.git/HEAD'));
+    const r = run(HOOK, prompt(root));
+    assert.deepEqual([r.status, r.stdout], [1, '']);
+    assert.ok(r.stderr.includes(`marker for ${root}`), r.stderr);
+  }
+});
+
+test('a marker in a repository git does not trust is not read, and the message says why', () => {
   const root = worktree({});
-  rmSync(join(root, '.git/HEAD'));
+  const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(root)), encoding: 'utf8', env });
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.match(r.stderr, /dubious ownership/);
+});
+
+test('a damaged repository inside a marked one does not get the outer marker, a colon in the path included', () => {
+  for (const name of ['inner', 'in:ner/deep']) {
+    const inner = join(worktree({}), name);
+    mkdirSync(join(inner, '.git'), { recursive: true });
+    const r = run(HOOK, prompt(inner));
+    assert.deepEqual([r.status, r.stdout], [1, ''], name);
+    assert.ok(r.stderr.includes(`marker for ${inner}`), r.stderr);
+  }
+});
+
+test('a folder whose .git is damaged is not read as a bare repository', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-')));
+  git(root, 'init', '--quiet', '--bare');
+  mkdirSync(join(root, '.git'));
+  mkdirSync(join(root, MARKER.planFolder), { recursive: true });
+  writeFileSync(join(root, 'outerkit-work.json'), JSON.stringify({ ...MARKER, mainCheckout: root }));
   const r = run(HOOK, prompt(root));
-  assert.equal(r.status, 1);
-  assert.equal(r.stdout, '');
-  assert.ok(r.stderr.includes(join(root, '.outerkit-work.json')), r.stderr);
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.ok(r.stderr.includes(`marker for ${root}`), r.stderr);
+});
+
+test("the marker is found when the git folder's path has line breaks and reads like git's own answer", () => {
+  const root = worktree();
+  const gitFolder = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-git-'))), 'a\ntrue\nb');
+  git(root, 'init', '--quiet', '--separate-git-dir', gitFolder);
+  writeFileSync(join(gitFolder, 'outerkit-work.json'), JSON.stringify({ ...MARKER, mainCheckout: root }));
+  assert.match(run(HOOK, prompt(root)).stdout, /`questions`/);
+});
+
+test('outside a repository the hook does nothing and does not need git', () => {
+  const env = { ...process.env, PATH: mkdtempSync(join(tmpdir(), 'workflow-ask-bin-')) };
+  const input = JSON.stringify(prompt(mkdtempSync(join(tmpdir(), 'workflow-ask-plain-'))));
+  const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input, encoding: 'utf8', env });
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
 });
 
 test('the marker is found through a symlinked folder', () => {
@@ -162,10 +199,10 @@ test('the marker is found through a symlinked folder', () => {
 
 test('a marker that is a dangling link fails with a message that names the marker', () => {
   const root = worktree();
-  symlinkSync('/nonexistent/marker', join(root, '.outerkit-work.json'));
+  symlinkSync('/nonexistent/marker', markerOf(root));
   const r = run(HOOK, prompt(root));
   assert.equal(r.status, 1);
-  assert.ok(r.stderr.includes(join(root, '.outerkit-work.json')), r.stderr);
+  assert.ok(r.stderr.includes(markerOf(root)), r.stderr);
 });
 
 test('with no marker the hook does nothing', () => {
@@ -193,7 +230,7 @@ for (const [name, marker] of [
     const r = run(HOOK, prompt(root));
     assert.equal(r.status, 1);
     assert.equal(r.stdout, '');
-    assert.ok(r.stderr.includes(join(root, '.outerkit-work.json')), r.stderr);
+    assert.ok(r.stderr.includes(markerOf(root)), r.stderr);
   });
 }
 
@@ -223,15 +260,8 @@ for (const [script, input, acted, faulted] of [
   test(`${script} behaves as before without a marker`, () => {
     assert.match(run(path, input(worktree())).stdout, acted);
   });
-  test(`${script} behaves as before when git tracks the marker`, () => {
-    const root = worktree({});
-    git(root, 'add', '--force', '.outerkit-work.json');
-    assert.match(run(path, input(root)).stdout, acted);
-  });
-  test(`${script} behaves as before when info/exclude does not list the marker`, () => {
-    const root = worktree({});
-    writeFileSync(join(root, '.git/info/exclude'), '');
-    assert.match(run(path, input(root)).stdout, acted);
+  test(`${script} behaves as before with a marker among the project's files`, () => {
+    for (const [, prepare] of amongTheFiles) assert.match(run(path, input(withFile('.outerkit-work.json', prepare))).stdout, acted);
   });
   test(`${script} behaves as before when git cannot read the repository`, () => {
     const root = worktree({});
@@ -244,6 +274,6 @@ for (const [script, input, acted, faulted] of [
   test(`${script} warns about a broken marker instead of standing down silently`, () => {
     const root = worktree({ planFolder: 'docs/plans/gone' });
     const message = faulted(run(path, input(root)));
-    assert.ok(message.includes(join(root, '.outerkit-work.json')), message);
+    assert.ok(message.includes(markerOf(root)), message);
   });
 }
