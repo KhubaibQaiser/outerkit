@@ -5,14 +5,14 @@ export const PRESETS = data.presets;
 
 export const KNOBS = {
   decisions: { flag: 'decisions', values: ['ask-each', 'batch'], note: 'Decisions' },
-  plan: { flag: 'plan', values: ['design-doc', 'plan', 'short', 'timeboxed'], note: 'Plan' },
-  mockup: { flag: 'mockup', values: ['first', 'build-then-show', 'show-at-slice-end'], note: 'Mockup' },
+  plan: { flag: 'plan', values: ['design-doc', 'plan', 'short'], note: 'Plan' },
+  mockup: { flag: 'mockup', values: ['first', 'build-then-show'], note: 'Mockup' },
   prSize: { flag: 'pr-size', values: ['task', 'slice'], note: 'PR size' },
-  tests: { flag: 'tests', values: ['test-first-edges', 'test-first', 'breakable-logic', 'core-flows', 'none'], note: 'Tests' },
+  tests: { flag: 'tests', values: ['test-first-edges', 'test-first', 'breakable-logic', 'none'], note: 'Tests' },
   reviews: { flag: 'reviews', int: [1, 5], note: 'Code review rounds' },
   reviewAt: { flag: 'review-at', values: ['each-pr', 'end'], note: 'Review timing' },
   uiEvidence: { flag: 'ui-evidence', values: ['all', 'main', 'none', 'main-then-end-pass'], note: 'UI evidence' },
-  docs: { flag: 'docs', values: ['per-pr-adr', 'per-pr', 'end', 'readme-then-end'], note: 'Docs' },
+  docs: { flag: 'docs', values: ['per-pr-adr', 'per-pr', 'end'], note: 'Docs' },
   brief: { flag: 'brief', values: ['full', 'two-sizes', 'short'], note: 'Question brief' },
   findings: { flag: 'findings', values: ['ask-each', 'slice-end', 'end'], note: 'Findings outside the task' },
   localChecks: { flag: 'local-checks', values: ['full', 'touched'], note: 'Local checks before push' },

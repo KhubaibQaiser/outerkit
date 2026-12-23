@@ -216,19 +216,30 @@ test('the flags and the values they accept', () => {
   const accepted = Object.fromEntries(Object.values(KNOBS).map((spec) => [spec.flag, spec.values ?? spec.int]));
   assert.deepEqual(accepted, {
     decisions: ['ask-each', 'batch'],
-    plan: ['design-doc', 'plan', 'short', 'timeboxed'],
-    mockup: ['first', 'build-then-show', 'show-at-slice-end'],
+    plan: ['design-doc', 'plan', 'short'],
+    mockup: ['first', 'build-then-show'],
     'pr-size': ['task', 'slice'],
-    tests: ['test-first-edges', 'test-first', 'breakable-logic', 'core-flows', 'none'],
+    tests: ['test-first-edges', 'test-first', 'breakable-logic', 'none'],
     reviews: [1, 5],
     'review-at': ['each-pr', 'end'],
     'ui-evidence': ['all', 'main', 'none', 'main-then-end-pass'],
-    docs: ['per-pr-adr', 'per-pr', 'end', 'readme-then-end'],
+    docs: ['per-pr-adr', 'per-pr', 'end'],
     brief: ['full', 'two-sizes', 'short'],
     findings: ['ask-each', 'slice-end', 'end'],
     'local-checks': ['full', 'touched'],
     effort: ['low', 'medium', 'high'],
   });
+});
+
+test('the values no mode uses are refused by name, as an option and in saved state', () => {
+  const removed = [['plan', 'plan', 'timeboxed'], ['mockup', 'mockup', 'show-at-slice-end'], ['tests', 'tests', 'core-flows'], ['docs', 'docs', 'readme-then-end']];
+  for (const [knob, flag, value] of removed) {
+    const message = new RegExp(`bad value "${value}" for ${flag}`);
+    for (const run of [() => parseArgs(['yolo', `--${flag}`, value], NOW), () => checkState({ mode: 'yolo', overrides: { [knob]: value } })]) {
+      assert.throws(run, ModeError, value);
+      assert.throws(run, message, value);
+    }
+  }
 });
 
 test('the advice for the main session', () => {
