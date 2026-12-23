@@ -347,8 +347,8 @@ gets its standard linter at setup (O-call-6b-1).
 
 **Accepted when:**
 - [ ] One shared ESLint config package turns on existing rules, and a small outerkit plugin,
-      published to npm with his go for each release, holds six custom rules:
-      `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the
+      published to npm with his go for each release, holds five custom rules
+      (O-S2-55): `outerkit/one-component-per-file` (holds the
       small-component allowance), `outerkit/no-unnamed-effect`,
       `outerkit/effect-needs-outside-system`, `outerkit/no-barrel-index` (holds the exceptions)
       and `outerkit/use-tw-merge` (O-lint-shape, O-6b-2, O-call-6b-5, O-call-6b-7, O-S2-30).
