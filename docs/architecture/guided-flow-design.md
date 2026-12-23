@@ -443,8 +443,8 @@ language-neutral, and a stack without rules of his gets its standard linter at s
   stays skill advice (O-call-6b-2).
 - **`useEffect`** (L2, O-6b-6/7, O-call-6b-8). The lint config fails any `useEffect` or
   `useLayoutEffect` in a file other than a `use-*.ts` hook. Inside a hook file it is allowed
-  only with a comment, on the effect's line or the line directly above, saying what outside
-  system it keeps in step with. Known bad shapes (state set from props or other state) come from
+  only when the effect's function has a name that says what outside system it keeps in step with
+  (O-S2-29). Known bad shapes (state set from props or other state) come from
   the existing plugin's strict config. The custom rule flags an effect that only calls setters,
   local functions and pure built-ins, by syntax.
 - **Database and backend checks** (O-6b-4, second row). Before commit and in CI: squawk
