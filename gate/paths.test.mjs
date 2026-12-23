@@ -25,15 +25,15 @@ const rows = (...names) => names.map((name) => `| ${name} | todo |\n`).join('')
 const header = '| Chunk | Status |\n| --- | --- |\n'
 const newStatus = (head) => file(statusFile, { base: null, head })
 const chunkFiles = ['01-a', '02-b'].map((name) => file(`${folder}/tasks/${name}.md`, { base: null }))
-const planPr = (head) => run('plan', [...chunkFiles, newStatus(head)])
+const planPr = (head) => run('tasks', [...chunkFiles, newStatus(head)])
 const freshStatus = `# Status\n\n${header}${rows('01-a', '02-b')}`
 
-test('the plan stage may also create the work status file, and nothing else', () => {
+test('the tasks stage may also create the work status file, and nothing else', () => {
   assert.ok(planPr(freshStatus).ok)
-  assert.ok(!run('plan', [...chunkFiles, file(statusFile, { head: freshStatus })]).ok)
-  assert.ok(outside('plan', file('docs/plans/status/2026-01-01-old.md', { base: null })))
-  assert.ok(outside('plan', file('docs/plans/STATUS.md', { base: null })))
-  for (const stage of ['align', 'tasks']) {
+  assert.ok(!run('tasks', [...chunkFiles, file(statusFile, { head: freshStatus })]).ok)
+  assert.ok(outside('tasks', file('docs/plans/status/2026-01-01-old.md', { base: null })))
+  assert.ok(outside('tasks', file('docs/plans/STATUS.md', { base: null })))
+  for (const stage of ['align', 'plan']) {
     assert.ok(!run(stage, [...chunkFiles, newStatus(freshStatus)]).ok, stage)
   }
 })
@@ -474,17 +474,17 @@ test('R3: a row with cells after an empty one is refused', () => {
 })
 
 test('R3: a new status file needs at least one chunk file', () => {
-  assert.ok(!run('plan', [newStatus(header)]).ok)
+  assert.ok(!run('tasks', [newStatus(header)]).ok)
 })
 
 test('R3: a deleted chunk file needs no row', () => {
   const deleted = file(`${folder}/tasks/03-c.md`, { head: null })
-  assert.ok(run('plan', [...chunkFiles, deleted, newStatus(freshStatus)]).ok)
+  assert.ok(run('tasks', [...chunkFiles, deleted, newStatus(freshStatus)]).ok)
 })
 
 test('R3: a file that is not .md needs no row', () => {
   const notes = file(`${folder}/tasks/notes.txt`, { base: null })
-  assert.ok(run('plan', [...chunkFiles, notes, newStatus(freshStatus)]).ok)
+  assert.ok(run('tasks', [...chunkFiles, notes, newStatus(freshStatus)]).ok)
 })
 
 const codeEndings = 'ts tsx mts cts js jsx mjs cjs py go rs rb java kt swift cs php vue svelte'.split(' ')
