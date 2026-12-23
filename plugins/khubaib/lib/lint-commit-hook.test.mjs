@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const HOOK = fileURLToPath(new URL('./lint-commit-hook.mjs', import.meta.url));
+
+const made = [];
+after(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+function temp() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'lch-')));
+  made.push(dir);
+  return dir;
+}
+
+const home = temp();
+const ENV = {
+  ...process.env,
+  HOME: home,
+  OUTERKIT_STATE_DIR: join(home, 'state'),
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_SYSTEM: '/dev/null',
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@example.invalid',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@example.invalid',
+};
+
+const LINTER = `
+const fs = require('node:fs');
+const files = process.argv.slice(2);
+fs.appendFileSync(process.env.LINT_RUNS, JSON.stringify({ cwd: process.cwd(), files }) + '\\n');
+let bad = 0;
+for (const file of files) {
+  if (fs.readFileSync(file, 'utf8').includes('BAD')) { console.log(file + ': error rule no-bad'); bad = 1; }
+}
+process.exitCode = bad;
+`;
+
+const lintPackage = (script = 'node lint.cjs', extra = {}) => JSON.stringify({ name: 'fixture', scripts: { lint: script }, ...extra });
+
+function repo(files = {}, { commit = true } = {}) {
+  const root = temp();
+  const runs = join(temp(), 'runs');
+  const git = (...args) => {
+    const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env: ENV });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const write = (name, text) => {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), text);
+  };
+  const stage = (entries) => {
+    for (const [name, text] of Object.entries(entries)) write(name, text);
+    git('add', '-A');
+  };
+  git('init', '-q', '-b', 'main');
+  stage({ 'package.json': lintPackage(), 'lint.cjs': LINTER, ...files });
+  if (commit) git('commit', '-qm', 'first');
+  const linted = () => (existsSync(runs) ? readFileSync(runs, 'utf8').trim().split('\n').map(JSON.parse) : []);
+  return { root, git, write, stage, linted, env: { ...ENV, LINT_RUNS: runs } };
+}
+
+function hook(r, command = 'git commit -m x', { cwd = r.root, args = ['--tool', 'claude', '--commit-hook'], stdin } = {}) {
+  const input = stdin ?? JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd, tool_input: { command } });
+  const result = spawnSync(process.execPath, [HOOK, ...args], { input, encoding: 'utf8', env: r.env });
+  return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function passes(result) {
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, '');
+}
+
+function denied(result) {
+  assert.equal(result.code, 0, result.stderr);
+  const out = JSON.parse(result.stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, 'deny');
+  return out.permissionDecisionReason;
+}
+
+function blocked(result) {
+  assert.equal(result.code, 2, result.stdout + result.stderr);
+  assert.match(result.stderr, /commit is blocked/);
+  return result.stderr;
+}
+
+const logged = (r) => readFileSync(join(r.env.OUTERKIT_STATE_DIR, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).at(-1);
+
+test('a staged violation is denied with the file and rule named, and logged', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n' });
+  const reason = denied(hook(r));
+  assert.match(reason, new RegExp(`${join(r.root, 'a.js')}: error rule no-bad`));
+  assert.deepEqual([logged(r).hook, logged(r).decision, logged(r).rule], ['lint-commit-hook:commit-hook', 'deny', 'lint']);
+});
+
+test('a clean commit passes and lints exactly the files it holds', () => {
+  const r = repo({ 'old.js': 'BAD\n' });
+  r.stage({ 'a.js': 'ok\n' });
+  passes(hook(r));
+  assert.deepEqual(r.linted(), [{ cwd: r.root, files: [join(r.root, 'a.js')] }]);
+  assert.equal(logged(r).decision, 'allow');
+});
+
+test('a Bash call that is not a commit never starts the lint', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n' });
+  for (const command of ['git status', 'echo commit', 'git log --grep=commit', 'git commit --dry-run', 'ls']) passes(hook(r, command));
+  passes(hook(r, '', { stdin: JSON.stringify({ tool_name: 'Read', cwd: r.root, tool_input: {} }) }));
+  assert.deepEqual(r.linted(), []);
+});
+
+test('no staged files, a deletion, a link and a submodule start no lint', () => {
+  const r = repo({ 'gone.js': 'ok\n' });
+  passes(hook(r));
+  r.git('rm', '-q', 'gone.js');
+  symlinkSync('nowhere', join(r.root, 'link.js'));
+  r.git('add', 'link.js');
+  r.git('update-index', '--add', '--cacheinfo', `160000,${r.git('rev-parse', 'HEAD').trim()},sub.js`);
+  passes(hook(r));
+  assert.deepEqual(r.linted(), []);
+});
+
+test('only JavaScript and TypeScript files are handed to the lint', () => {
+  const r = repo();
+  r.stage({ 'a.md': 'BAD\n', 'a.json': '"BAD"\n' });
+  passes(hook(r));
+  assert.deepEqual(r.linted(), []);
+  const names = ['a.js', 'a.jsx', 'a.ts', 'a.tsx', 'a.mjs', 'a.cjs', 'a.mts', 'a.cts'];
+  r.stage(Object.fromEntries(names.map((name) => [name, 'ok\n'])));
+  passes(hook(r));
+  assert.deepEqual(r.linted()[0].files.sort(), names.map((name) => join(r.root, name)).sort());
+});
+
+test('each package is linted once, and only the failing one is reported', () => {
+  const r = repo({ 'packages/a/package.json': lintPackage('node ../../lint.cjs'), 'packages/b/package.json': lintPackage('node ../../lint.cjs') });
+  r.stage({ 'packages/a/one.js': 'ok\n', 'packages/a/src/two.js': 'ok\n', 'packages/b/one.js': 'BAD\n', 'packages/b/two.js': 'ok\n' });
+  const reason = denied(hook(r, 'git commit -m x && git commit -m y'));
+  assert.deepEqual(r.linted().map((run) => [run.cwd, run.files.length]).sort(), [[join(r.root, 'packages/a'), 2], [join(r.root, 'packages/b'), 2]]);
+  assert.match(reason, /packages\/b\/one\.js: error rule no-bad/);
+  assert.doesNotMatch(reason, /packages\/a/);
+});
+
+test('a package without a lint command is silent', () => {
+  const r = repo({ 'package.json': '{"name":"fixture"}' });
+  r.stage({ 'a.js': 'BAD\n' });
+  passes(hook(r));
+  assert.deepEqual(r.linted(), []);
+});
+
+test('paths with spaces and a leading dash reach the lint whole', () => {
+  const r = repo();
+  r.stage({ '-dash.js': 'BAD\n', 'my dir/a b.js': 'ok\n' });
+  denied(hook(r));
+  assert.deepEqual(r.linted()[0].files.sort(), [join(r.root, '-dash.js'), join(r.root, 'my dir/a b.js')]);
+});
+
+test('git -C and cd lead to the repository that commits', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n', 'sub/x.txt': '' });
+  const cwd = temp();
+  denied(hook(r, `git -C "${r.root}" commit -m x`, { cwd }));
+  denied(hook(r, `cd "${r.root}/sub" && git commit -m x`, { cwd }));
+});
+
+test('git commit -a and an add before the commit are judged', () => {
+  const r = repo({ 'a.js': 'ok\n' });
+  r.write('a.js', 'BAD\n');
+  passes(hook(r));
+  denied(hook(r, 'git commit -am x'));
+  denied(hook(r, 'git add a.js && git commit -m x'));
+});
+
+test('--amend judges the files of the amended commit too', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n' });
+  r.git('commit', '-qm', 'second');
+  passes(hook(r));
+  assert.match(denied(hook(r, 'git commit --amend --no-edit')), /a\.js: error rule no-bad/);
+});
+
+test('a first commit is judged', () => {
+  const r = repo({ 'a.js': 'BAD\n' }, { commit: false });
+  assert.match(denied(hook(r)), /a\.js: error rule no-bad/);
+});
+
+test('a merge in progress is left alone, as the other commit gates leave it', () => {
+  const r = repo();
+  r.git('checkout', '-qb', 'other');
+  r.stage({ 'a.js': 'BAD\n' });
+  r.git('commit', '-qm', 'other');
+  r.git('checkout', '-q', 'main');
+  r.git('merge', '--no-ff', '--no-commit', '-q', 'other');
+  passes(hook(r));
+  assert.deepEqual(r.linted(), []);
+});
+
+test('a held file that differs on disk from what is staged is denied and named', () => {
+  const r = repo();
+  r.stage({ 'my dir/a.js': 'BAD\n' });
+  r.write('my dir/a.js', 'ok\n');
+  for (const command of ['git commit -m x', 'git add other.js && git commit -m x', 'git commit -am x']) {
+    const reason = denied(hook(r, command));
+    assert.match(reason, /my dir\/a\.js/);
+    assert.match(reason, /stage it|set the other change aside/);
+  }
+  assert.equal(logged(r).rule, 'unstaged-change');
+  assert.deepEqual(r.linted(), []);
+});
+
+test('a staged file that is deleted on disk is denied', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n' });
+  rmSync(join(r.root, 'a.js'));
+  assert.match(denied(hook(r)), /a\.js/);
+});
+
+test('a staged change that was reverted on disk is still caught when the command stages something else', () => {
+  const r = repo({ 'a.js': 'ok\n' });
+  r.stage({ 'a.js': 'BAD\n' });
+  r.write('a.js', 'ok\n');
+  r.write('b.js', 'ok\n');
+  assert.match(denied(hook(r, 'git add b.js && git commit -m x')), /a\.js/);
+});
+
+test('a staged file whose folder is gone from disk is denied, not a fault', () => {
+  const r = repo();
+  r.stage({ 'sub/a.js': 'BAD\n' });
+  rmSync(join(r.root, 'sub'), { recursive: true });
+  assert.match(denied(hook(r)), /sub\/a\.js/);
+});
+
+test('part of a file may be staged where no lint would run', () => {
+  const unlinted = repo({ 'package.json': '{"name":"fixture"}' });
+  unlinted.stage({ 'a.js': 'BAD\n' });
+  unlinted.write('a.js', 'ok\n');
+  passes(hook(unlinted));
+  const docsOnly = repo();
+  docsOnly.stage({ 'a.md': 'one\n' });
+  docsOnly.write('a.md', 'two\n');
+  passes(hook(docsOnly));
+  assert.deepEqual(docsOnly.linted(), []);
+});
+
+test('any file of a linted package that differs from what is staged is denied', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'ok\n', 'config.json': '1\n' });
+  r.write('config.json', '2\n');
+  assert.match(denied(hook(r)), /config\.json/);
+});
+
+test('an unstaged change to a file the commit does not hold, or a new timestamp, does not stop it', () => {
+  const r = repo({ 'other.js': 'ok\n' });
+  r.stage({ 'a.js': 'ok\n' });
+  r.write('other.js', 'BAD\n');
+  utimesSync(join(r.root, 'a.js'), new Date(0), new Date(0));
+  passes(hook(r));
+});
+
+test('a lint script that rewrites a staged file does not let the staged text through', () => {
+  const r = repo({ 'fix.cjs': "require('node:fs').writeFileSync(process.argv[2], 'ok\\n')", 'package.json': lintPackage('node fix.cjs') });
+  r.stage({ 'a.js': 'BAD\n' });
+  assert.match(denied(hook(r)), /a\.js/);
+});
+
+test('very long lint output is cut, with every failing package still named', () => {
+  const loud = (name) => `for (let i = 0; i < 4000; i++) console.log('${name} line ' + i); console.log('${name} last'); process.exitCode = 1;`;
+  const r = repo({
+    'packages/a/package.json': lintPackage('node loud.cjs'),
+    'packages/a/loud.cjs': loud('AAA'),
+    'packages/b/package.json': lintPackage('node loud.cjs'),
+    'packages/b/loud.cjs': loud('BBB'),
+  });
+  r.stage({ 'packages/a/x.js': '\n', 'packages/b/x.js': '\n' });
+  const reason = denied(hook(r));
+  assert.ok(reason.length < 10000, String(reason.length));
+  for (const kept of ['AAA line 0', 'AAA last', 'BBB line 0', 'BBB last', 'characters cut']) assert.ok(reason.includes(kept), kept);
+});
+
+test('a missing node_modules blocks the commit and names the cause', () => {
+  const r = repo({ 'package.json': lintPackage('node lint.cjs', { devDependencies: { eslint: '10.17.0' } }) });
+  r.stage({ 'a.js': 'ok\n' });
+  assert.match(blocked(hook(r)), /node_modules is missing/);
+  assert.equal(logged(r).decision, 'error');
+});
+
+test('a linter that cannot give a result blocks the commit', () => {
+  const r = repo({ 'package.json': lintPackage('node broken.cjs'), 'broken.cjs': "console.log('broken-config'); process.exitCode = 2;" });
+  r.stage({ 'a.js': 'ok\n' });
+  assert.match(blocked(hook(r)), /broken-config/);
+});
+
+test('a fault in the hook itself blocks the commit', () => {
+  const r = repo();
+  blocked(hook(r, '', { stdin: 'not json' }));
+  blocked(hook(r, '', { stdin: '{"tool_name":"Bash","tool_input":{}}' }));
+  blocked(hook(r, 'cd "$SOMEWHERE" && git commit -m x'));
+  blocked(hook(r, 'git commit', { args: ['--tool', 'nope', '--commit-hook'] }));
+});
+
+test('without --commit-hook it prints its usage and fails', () => {
+  const result = hook(repo(), 'git commit', { args: [] });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /usage/);
+});
