@@ -24,6 +24,8 @@ export const valid = [
   alone('async-page.tsx', 'export const Page = async () => null;'),
   alone('list.tsx', 'export const List = <T,>(p: Props<T>) => null;'),
   alone('constants.tsx', 'function A() {}\nexport const MAX = (1 + 2) * 3;\nexport const API_URL = (x) => x;'),
+  alone('route.js', 'function A() {}\nexport const GET = () => null;'),
+  alone('re-exports.js', "function A() {}\nexport { A };\nexport * from './b';"),
   alone('lib/schemas.ts', util),
   alone('a.test.tsx', pair),
   alone('a.spec.jsx', pair),
