@@ -106,7 +106,7 @@ The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and th
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
 (`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
-Postgres quality bar and no-workarounds `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router on `UserPromptSubmit` and `SubagentStart`.
+Postgres quality bar and no-workarounds `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
@@ -119,6 +119,11 @@ evidence, the cause in code, the standard fix with a link to the official docs (
 exists), the exact change, and the question with the recommendation first (`khubaib:adhd-replies`
 rule 5). A `PreToolUse` guard sends back a question whose brief is missing or incomplete, before the
 owner sees it.
+
+A thread that belongs to an outerkit workflow works differently. The workflow writes a marker file,
+`.outerkit-work.json`, at the worktree root with three strings: `planFolder` (relative to that root, or
+absolute), `role` and `mainCheckout`. Both folders must exist. With the marker, the workflow-ask hook
+tells the agent to return its questions as data for the workflow to ask, and the two ask guards stand down.
 
 ### Backend quality bar
 

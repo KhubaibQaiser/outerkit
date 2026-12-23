@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
+import { findMarker } from '../../../lib/workflow-ask.mjs';
 
 // The rule id this hook logs when it sends a question back.
 export const RULES = ['question-brief'];
@@ -105,6 +106,7 @@ export function check(input) {
   // Before the host edge, a null input failed reading the event field, with V8's TypeError text. Kept word for word.
   if (input.raw === null) throw new TypeError(`Cannot read properties of null (reading '${fields[input.tool].event}')`);
   if (input.event !== 'PreToolUse' || input.toolName !== 'AskUserQuestion') return null;
+  if (findMarker(input.cwd)) return null;
   const questions = input.toolInput?.questions;
   if (!Array.isArray(questions) || questions.length === 0) throw new Error('AskUserQuestion input has no questions array');
   const lines = questions.flatMap((q) => briefProblems(q, input.cwd ?? process.cwd()).map((p) => `- "${q.header ?? q.question}": ${p}`));
