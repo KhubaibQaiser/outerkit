@@ -437,10 +437,13 @@ Base: 6b.2.
 **Files:** create `lint-plugin/rules/use-tw-merge.mjs`, cases.
 
 - `use-tw-merge` (O-call-6b-7): classes are joined only through `twMerge` or `cn`, and other helpers
-  are listed per project in the rule's option `helpers`. It reports a `className` built by string
-  concatenation or a template literal with an expression, and passes `twMerge(...)`, `cn(...)` and
-  a listed helper. Rule 6 has no check today ("Rule 6 has no check yet" in the skill's Limits), so
-  this is new.
+  are listed per project in the rule's option `helpers`. A listed helper is treated like `twMerge`
+  and `cn`: the call passes and its arguments are checked, also when it is `clsx`. The rule checks
+  `class`, `className` and every prop ending in `ClassName` (O-S2-66). It reports string
+  concatenation, a template literal with an expression, `.join()` and `.concat()`, inside
+  `twMerge` and `cn` too (O-S2-65), and an unlisted `clsx`, `classnames` or `twJoin`. A call to
+  any other function passes (O-S2-64). Rule 6 has no check today ("Rule 6 has no check yet" in the
+  skill's Limits), so this is new.
 - Arbitrary values (`text-[11px]`) and arbitrary properties (`[content-visibility:auto]`) are
   reported by the matched existing Tailwind lint rule, configured in task 6b.10. Arbitrary variants
   (`data-[state=open]:`, `aria-[current=page]:`, `has-[[aria-invalid=true]]:`) pass. This task adds a
