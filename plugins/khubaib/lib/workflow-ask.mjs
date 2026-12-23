@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,6 +21,13 @@ function findMarker(cwd) {
   }
   const path = join(dir, MARKER);
   return lstatSync(path, { throwIfNoEntry: false }) ? path : null;
+}
+
+function isTracked(path) {
+  const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined };
+  const r = spawnSync('git', ['-C', dirname(path), 'ls-files', '--error-unmatch', '--', `:(icase)${MARKER}`], { encoding: 'utf8', env });
+  if (r.status !== 0 && r.status !== 1) throw new Error(`git can't say whether the marker file ${path} is tracked: ${r.error?.message ?? r.stderr.trim()}`, { cause: r.error });
+  return r.status === 0;
 }
 
 function readMarker(path) {
@@ -44,14 +52,15 @@ function readMarker(path) {
 
 export function workflowThread(cwd) {
   const path = findMarker(cwd);
-  return path === null ? null : readMarker(path);
+  return path === null || isTracked(path) ? null : readMarker(path);
 }
 
 export function check(input) {
   if (typeof input.cwd !== 'string' || input.cwd === '') throw new Error('the hook input has no cwd');
-  const thread = workflowThread(input.cwd);
-  if (thread === null) return { kind: 'allow' };
-  const { planFolder, role } = thread;
+  const path = findMarker(input.cwd);
+  if (path === null) return { kind: 'allow' };
+  if (isTracked(path)) throw new Error(`the marker file ${path} is tracked by git, so outerkit did not write it`);
+  const { planFolder, role } = readMarker(path);
   return {
     kind: 'context',
     text: [

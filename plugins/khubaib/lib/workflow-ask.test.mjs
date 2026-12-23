@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -12,9 +12,15 @@ const HOOK = fileURLToPath(new URL('./workflow-ask.mjs', import.meta.url));
 const REPLY_HOOKS = new URL('../skills/adhd-replies/scripts/', import.meta.url);
 const run = (script, input) => spawnSync(process.execPath, [script, '--tool', 'claude'], { input: JSON.stringify(input), encoding: 'utf8' });
 
+function git(cwd, ...args) {
+  const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined };
+  const r = spawnSync('git', ['-C', cwd, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+}
+
 function worktree(marker) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-')));
-  mkdirSync(join(root, '.git'));
+  git(root, 'init', '--quiet');
   mkdirSync(join(root, 'docs/plans/2026-01-01-x'), { recursive: true });
   mkdirSync(join(root, 'src'));
   if (marker !== undefined) writeFileSync(join(root, '.outerkit-work.json'), typeof marker === 'string' ? marker : JSON.stringify({ planFolder: 'docs/plans/2026-01-01-x', role: 'builder', mainCheckout: root, ...marker }));
@@ -42,10 +48,47 @@ test('the marker is found from a folder inside the worktree', () => {
 });
 
 test('the marker is found in a linked worktree, whose .git is a file', () => {
+  const main = worktree();
+  git(main, 'commit', '--quiet', '--allow-empty', '-m', 'Fixture');
+  const linked = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-linked-'))), 'tree');
+  git(main, 'worktree', 'add', '--quiet', linked);
+  writeFileSync(join(linked, '.outerkit-work.json'), JSON.stringify({ planFolder: join(main, 'docs/plans/2026-01-01-x'), role: 'builder', mainCheckout: main }));
+  assert.match(run(HOOK, prompt(linked)).stdout, /`questions`/);
+});
+
+for (const name of ['.outerkit-work.json', '.Outerkit-Work.json']) {
+  test(`a marker that git tracks as ${name} is refused and named`, () => {
+    const root = worktree({});
+    renameSync(join(root, '.outerkit-work.json'), join(root, name));
+    git(root, 'add', name);
+    const r = run(HOOK, prompt(root));
+    if (!existsSync(join(root, '.outerkit-work.json'))) {
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+      return;
+    }
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.ok(r.stderr.includes(`${join(root, '.outerkit-work.json')} is tracked by git`), r.stderr);
+  });
+}
+
+test('git variables in the environment do not hide a tracked marker', () => {
   const root = worktree({});
-  rmSync(join(root, '.git'), { recursive: true });
-  writeFileSync(join(root, '.git'), 'gitdir: elsewhere');
-  assert.match(run(HOOK, prompt(root)).stdout, /`questions`/);
+  git(root, 'add', '.outerkit-work.json');
+  const other = worktree();
+  const env = { ...process.env, GIT_DIR: join(other, '.git'), GIT_WORK_TREE: other, GIT_INDEX_FILE: join(other, '.git/index') };
+  const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(root)), encoding: 'utf8', env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /is tracked by git/);
+});
+
+test('a marker in a repository git cannot read fails with a message that names the marker', () => {
+  const root = worktree({});
+  rmSync(join(root, '.git/HEAD'));
+  const r = run(HOOK, prompt(root));
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.ok(r.stderr.includes(join(root, '.outerkit-work.json')), r.stderr);
 });
 
 test('the marker is found through a symlinked folder', () => {
@@ -116,6 +159,11 @@ for (const [script, input, acted, faulted] of [
   });
   test(`${script} behaves as before without a marker`, () => {
     assert.match(run(path, input(worktree())).stdout, acted);
+  });
+  test(`${script} behaves as before when git tracks the marker`, () => {
+    const root = worktree({});
+    git(root, 'add', '.outerkit-work.json');
+    assert.match(run(path, input(root)).stdout, acted);
   });
   test(`${script} behaves as before in a folder that is gone`, () => {
     assert.match(run(path, input('/nonexistent/folder')).stdout, acted);
