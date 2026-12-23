@@ -446,6 +446,7 @@ Base: 6b.2.
   (`data-[state=open]:`, `aria-[current=page]:`, `has-[[aria-invalid=true]]:`) pass. This task adds a
   parity test (task 6b.15's idea, applied early): every case of the guard's `findArbitraryClasses`
   runs against the configured rule, and a case with a different verdict is listed, not changed.
+  The test installs `tailwindcss` 4.3.5, which the lint package requires (O-S2-63).
 
 - [ ] **Step 1: failing tests**, from the skill's examples (`"px-4 " + (isActive ? "bg-primary" :
       "")` fails, `twMerge("px-4", isActive && "bg-primary")` passes) and the parity test.
