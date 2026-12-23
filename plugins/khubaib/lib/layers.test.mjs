@@ -289,6 +289,13 @@ test('an unknown id is an error naming the id and the file, and none of that fil
   assert.deepEqual(out.switchedOff, [{ id: 'summary-block', layer: 'personal' }]);
 });
 
+test('a file with very many unknown ids is reported and the other layers still apply', () => {
+  const many = Object.fromEntries(Array.from({ length: 200_000 }, (_, i) => [`no-such-${i}`, 'off']));
+  const out = resolve({ personal: { 'summary-block': 'off' }, project: many });
+  assert.equal(out.errors.length, 200_000);
+  assert.deepEqual(out.switchedOff, [{ id: 'summary-block', layer: 'personal' }]);
+});
+
 test('a held id beside an unknown id is still reported as refused', () => {
   const out = resolve({ project: { 'safety-guard': 'off', 'no-such': 'off' } });
   assert.deepEqual(out.refused.map(({ id }) => id), ['safety-guard']);
@@ -346,6 +353,9 @@ test('ids that are Object property names are only what registryIds says', () => 
 test('a caller mistake throws instead of leaving a layer or a held rule out', () => {
   assert.throws(() => resolve({}, { kind: 'guardrail' }), /kind must be/);
   assert.throws(() => resolve({}, { kind: 'skills' }), /alwaysIds/);
+  for (const id of HELD_IDS) {
+    assert.throws(() => skills({ project: { [id]: 'off' } }, { registryIds: ['a', id] }), (err) => err instanceof TypeError && err.message.includes(`"${id}" is a held guardrail`), id);
+  }
   assert.throws(() => resolve({ projet: {} }), /unknown layer "projet"/);
   assert.throws(() => resolve({}, { files: { project: fileOf({}) } }), /files\.project must be/);
   assert.throws(() => resolve({}, { files: { project: { text: fileOf({}) } } }), /files\.project must be/);

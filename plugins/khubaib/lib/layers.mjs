@@ -85,6 +85,8 @@ export function resolveSwitches({ kind, registryIds, files, alwaysIds }) {
   const stray = Object.keys(files).find((key) => !LAYERS.includes(key));
   if (stray !== undefined) throw new TypeError(`files: unknown layer ${JSON.stringify(stray)}`);
   const state = new Map(Array.from(registryIds, (id) => [id, { state: 'on', layer: 'baseline' }]));
+  const heldSkill = kind === 'skills' ? [...state.keys()].find(isHeld) : undefined;
+  if (heldSkill !== undefined) throw new TypeError(`registryIds for skills: ${JSON.stringify(heldSkill)} is a held guardrail id`);
   const refused = [];
   const errors = [];
   for (const layer of LAYERS) {
@@ -100,14 +102,13 @@ export function resolveSwitches({ kind, registryIds, files, alwaysIds }) {
       continue;
     }
     const known = [];
-    const unknown = [];
+    const errorsBefore = errors.length;
     for (const [id, value] of Object.entries(switches)) {
       if (kind === 'guardrails' && isHeld(id)) refused.push({ id, layer, file, reason: 'held' });
       else if (state.has(id)) known.push([id, value]);
-      else unknown.push(new LayerError(`${JSON.stringify(id)} is not a ${kind.slice(0, -1)} of this outerkit version`, { file, layer, id }));
+      else errors.push({ layer, file, message: new LayerError(`${JSON.stringify(id)} is not a ${kind.slice(0, -1)} of this outerkit version`, { file, layer, id }).message });
     }
-    errors.push(...unknown.map(({ message }) => ({ layer, file, message })));
-    if (unknown.length > 0) continue;
+    if (errors.length > errorsBefore) continue;
     for (const [id, value] of known) state.set(id, { state: value, layer });
   }
   const always = new Set(alwaysIds);
