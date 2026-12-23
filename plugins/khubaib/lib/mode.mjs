@@ -1,0 +1,161 @@
+import data from './modes.json' with { type: 'json' };
+
+export const MODES = ['critical', 'standard', 'poc', 'yolo'];
+export const PRESETS = data.presets;
+
+export const KNOBS = {
+  decisions: { flag: 'decisions', values: ['ask-each', 'batch'], note: 'Decisions' },
+  plan: { flag: 'plan', values: ['design-doc', 'plan', 'short', 'timeboxed'], note: 'Plan' },
+  mockup: { flag: 'mockup', values: ['first', 'build-then-show', 'show-at-slice-end'], note: 'Mockup' },
+  prSize: { flag: 'pr-size', values: ['task', 'slice'], note: 'PR size' },
+  tests: { flag: 'tests', values: ['test-first-edges', 'test-first', 'breakable-logic', 'core-flows', 'none'], note: 'Tests' },
+  reviews: { flag: 'reviews', int: [1, 5], note: 'Code review rounds' },
+  reviewAt: { flag: 'review-at', values: ['each-pr', 'end'], note: 'Review timing' },
+  uiEvidence: { flag: 'ui-evidence', values: ['all', 'main', 'none', 'main-then-end-pass'], note: 'UI evidence' },
+  docs: { flag: 'docs', values: ['per-pr-adr', 'per-pr', 'end', 'readme-then-end'], note: 'Docs' },
+  brief: { flag: 'brief', values: ['full', 'two-sizes', 'short'], note: 'Question brief' },
+  findings: { flag: 'findings', values: ['ask-each', 'slice-end', 'end'], note: 'Findings outside the task' },
+  localChecks: { flag: 'local-checks', values: ['full', 'touched'], note: 'Local checks before push' },
+  effort: { flag: 'effort', values: ['low', 'medium', 'high'], note: 'Subagent effort' },
+};
+
+export const HELD = [
+  'The safety guard, and the secrets rules.',
+  'Security findings go to Khubaib privately, never into a public issue.',
+  'The quality guards on edit and on commit.',
+  'Existing tests pass and CI is green before merge.',
+  'Merge needs his word, in every mode except `yolo`.',
+  'No claim without a check. What was not checked is stated.',
+  'Review findings are shared with him, including the ones not fixed.',
+];
+
+export const ADVICE = {
+  critical: 'Strongest model, high effort',
+  standard: 'Your usual',
+  poc: 'A faster model or lower effort',
+  yolo: 'Your usual. Raise it for the plan',
+};
+
+export class ModeError extends Error {}
+
+const FLAG_TO_KNOB = Object.fromEntries(Object.entries(KNOBS).map(([knob, spec]) => [spec.flag, knob]));
+const OPTIONS = { deadline: 'deadline', 'plan-file': 'planFile', session: 'session', cwd: 'cwd' };
+const LENGTH = /^(\d+)([mhd])$/;
+const END_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+const MINUTE = 60_000;
+const UNIT = { m: MINUTE, h: 60 * MINUTE, d: 24 * 60 * MINUTE };
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export function checkValue(knob, raw) {
+  if (!Object.hasOwn(KNOBS, knob)) throw new ModeError(`unknown knob "${knob}". Knobs: ${Object.keys(KNOBS).join(', ')}`);
+  const spec = KNOBS[knob];
+  if (spec.int) {
+    const [low, high] = spec.int;
+    const number = typeof raw === 'number' ? raw : /^\d+$/.test(String(raw)) ? Number(raw) : NaN;
+    if (!Number.isInteger(number) || number < low || number > high) throw new ModeError(`bad value ${JSON.stringify(raw)} for ${spec.flag}: use a whole number from ${low} to ${high}`);
+    return number;
+  }
+  if (!spec.values.includes(raw)) throw new ModeError(`bad value ${JSON.stringify(raw)} for ${spec.flag}: use one of ${spec.values.join(', ')}`);
+  return raw;
+}
+
+function checkMode(mode) {
+  if (!MODES.includes(mode)) throw new ModeError(`unknown mode ${JSON.stringify(mode)}. Modes: ${MODES.join(', ')}`);
+}
+
+export function checkState(state) {
+  if (!isObject(state)) throw new ModeError('a mode state must be an object with "mode" and optional "overrides"');
+  checkMode(state.mode);
+  if (state.overrides === undefined) return;
+  if (!isObject(state.overrides)) throw new ModeError('"overrides" must be an object');
+  for (const [knob, raw] of Object.entries(state.overrides)) {
+    checkValue(knob, raw);
+    if (KNOBS[knob].int && typeof raw !== 'number') throw new ModeError(`bad value ${JSON.stringify(raw)} for ${KNOBS[knob].flag}: write a number, not a string`);
+  }
+}
+
+function endTime(text, now) {
+  const length = LENGTH.exec(text);
+  if (length) return now.getTime() + Number(length[1]) * UNIT[length[2]];
+  const date = END_TIME.exec(text);
+  if (!date) return NaN;
+  const [year, month, day] = date.slice(1, 4).map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDate() === day ? Date.parse(text) : NaN;
+}
+
+export function parseDeadline(text, now) {
+  const end = new Date(endTime(text, now));
+  if (Number.isNaN(end.getTime())) throw new ModeError(`cannot read the deadline ${JSON.stringify(text)}: use a length such as 90m, 48h or 2d, or an end time with a zone such as 2026-01-31T17:00+05:00`);
+  if (end <= now) throw new ModeError(`the deadline ${JSON.stringify(text)} is not in the future`);
+  return end.toISOString();
+}
+
+export function parseArgs(argv, now) {
+  const out = { mode: null, overrides: {}, deadlineEnd: null, planFile: null, session: null, cwd: null, json: false };
+  for (let i = 0; i < argv.length; i++) {
+    let arg = argv[i];
+    if (!arg.startsWith('--')) {
+      if (out.mode !== null) throw new ModeError(`unexpected argument ${JSON.stringify(arg)}: only one mode is allowed`);
+      checkMode(arg);
+      out.mode = arg;
+      continue;
+    }
+    let inline;
+    const equals = arg.indexOf('=');
+    if (equals !== -1) [arg, inline] = [arg.slice(0, equals), arg.slice(equals + 1)];
+    const name = arg.slice(2);
+    if (name === 'json') {
+      if (inline !== undefined) throw new ModeError(`${arg} takes no value`);
+      out.json = true;
+      continue;
+    }
+    if (!Object.hasOwn(OPTIONS, name) && !Object.hasOwn(FLAG_TO_KNOB, name)) {
+      throw new ModeError(`unknown flag ${arg}. Knob flags: ${Object.keys(FLAG_TO_KNOB).map((flag) => `--${flag}`).join(', ')}`);
+    }
+    const value = inline ?? argv[++i];
+    if (!value || value.startsWith('--')) throw new ModeError(`${arg} needs a value`);
+    if (name === 'deadline') out.deadlineEnd = parseDeadline(value, now);
+    else if (Object.hasOwn(OPTIONS, name)) out[OPTIONS[name]] = value;
+    else out.overrides[FLAG_TO_KNOB[name]] = checkValue(FLAG_TO_KNOB[name], value);
+  }
+  if ((out.deadlineEnd !== null || out.planFile !== null) && out.mode !== 'yolo') throw new ModeError('--deadline and --plan-file are accepted only with yolo');
+  if (out.mode === null && Object.keys(out.overrides).length) throw new ModeError('knob flags need a mode, for example: poc --reviews 2');
+  return out;
+}
+
+export function resolveMode(state) {
+  checkState(state);
+  const overrides = { ...state.overrides };
+  return { mode: state.mode, overrides, knobs: { ...PRESETS[state.mode], ...overrides } };
+}
+
+export function overridesText(state) {
+  const { overrides } = resolveMode(state);
+  const parts = Object.entries(KNOBS).filter(([knob]) => Object.hasOwn(overrides, knob)).map(([knob, spec]) => `${spec.flag} ${overrides[knob]}`);
+  return parts.length ? `(${parts.join(', ')})` : '';
+}
+
+export function timeLeft(deadlineEnd, now) {
+  const left = Date.parse(deadlineEnd) - now.getTime();
+  if (Number.isNaN(left)) throw new ModeError(`cannot read the deadline ${JSON.stringify(deadlineEnd)}`);
+  if (left <= 0) return 'deadline passed';
+  return left < UNIT.h ? `${Math.floor(left / UNIT.m)}m left` : `${Math.floor(left / UNIT.h)}h left`;
+}
+
+export function prBodyLine(state) {
+  return [`Delivery mode: ${state.mode}`, overridesText(state)].filter(Boolean).join(' ');
+}
+
+export function formatMode(state, source, now) {
+  const { mode, overrides, knobs } = resolveMode(state);
+  const lines = [`Delivery mode: ${mode} (${source})`];
+  for (const [knob, spec] of Object.entries(KNOBS)) {
+    const mark = Object.hasOwn(overrides, knob) ? '  (override)' : '';
+    lines.push(`  ${spec.flag.padEnd(13)} ${String(knobs[knob]).padEnd(19)} ${spec.note}${mark}`);
+  }
+  if (state.deadlineEnd) lines.push(`Deadline: ${state.deadlineEnd} (${timeLeft(state.deadlineEnd, now)})`);
+  if (state.planFile) lines.push(`Plan file: ${state.planFile}`);
+  lines.push(`Main session: ${ADVICE[mode]}`, 'Held in every mode:', ...HELD.map((line) => `  - ${line}`));
+  return lines.join('\n');
+}
