@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 
 import { LayerError } from './layers.mjs';
@@ -10,7 +10,7 @@ import { findProjectRoot, loadProjectLayer, projectDirs } from './project-layer.
 
 const temp = (prefix = 'project layer ') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 const FILE = '.outerkit/guardrails.json';
-const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const gitEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' });
 
 function write(root, path, text) {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -18,7 +18,7 @@ function write(root, path, text) {
 }
 
 function git(root, ...args) {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env: GIT_ENV });
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env: gitEnv() });
   assert.equal(r.status, 0, r.stderr);
 }
 
@@ -250,4 +250,130 @@ test('loadProjectLayer runs no git command', () => {
     assert.throws(() => findProjectRoot(root));
     assert.equal(existsSync(ran), true);
   });
+});
+
+test('the test helpers leave a repository named by GIT_DIR and friends alone', () => {
+  const decoy = repo();
+  const head = () => readFileSync(join(decoy, '.git/refs/heads/main'), 'utf8');
+  const before = head();
+  withEnv({ GIT_DIR: join(decoy, '.git'), GIT_WORK_TREE: decoy, GIT_INDEX_FILE: join(decoy, '.git/index'), GIT_COMMON_DIR: join(decoy, '.git'), GIT_OBJECT_DIRECTORY: join(decoy, '.git/objects') }, () => {
+    const root = repo();
+    assert.equal(existsSync(join(root, '.git/refs/heads/main')), true);
+  });
+  assert.equal(head(), before);
+});
+
+test("the marker must name this repository's main checkout, by absolute or relative path", () => {
+  const other = repo();
+  for (const relativeName of [false, true]) {
+    const { main, worktree } = workflowWorktree();
+    const mainCheckout = relativeName ? relative(worktree, other) : other;
+    writeFileSync(join(worktree, '.outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout }));
+    const message = new RegExp(`marker file ${join(worktree, '.outerkit-work.json')} .*another repository`);
+    assert.throws(() => findProjectRoot(worktree), message);
+    assert.throws(() => projectDirs(worktree, other), message);
+    assert.throws(() => projectDirs(worktree, main), message);
+    withEnv({ GIT_COMMON_DIR: join(other, '.git') }, () => {
+      assert.throws(() => findProjectRoot(worktree), message);
+    });
+  }
+});
+
+test('a damaged .git is an error, alone or inside another repository', () => {
+  for (const damage of [
+    (dir) => {
+      git(dir, 'init', '-q');
+      rmSync(join(dir, '.git/HEAD'));
+    },
+    (dir) => mkdirSync(join(dir, '.git')),
+    (dir) => symlinkSync('/nonexistent/gitdir', join(dir, '.git')),
+  ]) {
+    for (const parent of [temp(), repo()]) {
+      const dir = join(parent, 'damaged');
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      damage(dir);
+      assert.throws(() => findProjectRoot(join(dir, 'src')), /is damaged or cannot be read/, parent);
+    }
+  }
+});
+
+test('a submodule and a plain worktree are their own project', () => {
+  const root = repo();
+  git(root, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repo(), 'sub');
+  assert.equal(findProjectRoot(join(root, 'sub')), join(root, 'sub'));
+  const worktree = join(temp(), 'plain');
+  git(root, 'worktree', 'add', '-q', worktree, '-b', 'plain');
+  assert.equal(findProjectRoot(worktree), worktree);
+});
+
+test('a linked package folder in the main checkout that leads outside the project is refused', () => {
+  const { main, worktree } = workflowWorktree();
+  const outside = temp();
+  write(outside, `app/${FILE}`, 'outside');
+  mkdirSync(join(worktree, 'packages/app/src'), { recursive: true });
+  symlinkSync(outside, join(main, 'packages'));
+  for (const cwd of ['packages/app', 'packages/app/src']) {
+    assert.throws(() => projectDirs(join(worktree, cwd), main), /leads outside the project/, cwd);
+  }
+});
+
+test('a linked package folder that stays inside the project is followed', () => {
+  const { main, worktree } = workflowWorktree();
+  write(main, `apps/app/${FILE}`, 'inside');
+  mkdirSync(join(worktree, 'packages'));
+  mkdirSync(join(worktree, 'packages/app'));
+  mkdirSync(join(main, 'packages'));
+  symlinkSync(join(main, 'apps/app'), join(main, 'packages/app'));
+  assert.deepEqual(projectDirs(join(worktree, 'packages/app'), main), [join(main, 'packages/app/.outerkit')]);
+});
+
+test('a folder in the worktree that is a file in the main checkout has no .outerkit there', () => {
+  const { main, worktree } = workflowWorktree();
+  write(main, FILE, 'root');
+  write(main, 'packages', 'a file');
+  mkdirSync(join(worktree, 'packages/app'), { recursive: true });
+  for (const cwd of ['packages', 'packages/app']) {
+    assert.deepEqual(projectDirs(join(worktree, cwd), main), [join(main, '.outerkit')], cwd);
+  }
+  assert.deepEqual(loadProjectLayer(join(main, 'packages/.outerkit'), ['guardrails.json']), { files: {} });
+});
+
+test('a linked folder inside .outerkit/ that points outside or nowhere is refused, file or no file', () => {
+  for (const target of [temp(), '/nonexistent/rules']) {
+    const root = repo();
+    mkdirSync(join(root, '.outerkit'));
+    symlinkSync(target, join(root, '.outerkit/rules'));
+    for (const name of ['rules/missing.md', 'rules/deeper/missing.md']) {
+      refuses(() => load(root, [name]), join(root, '.outerkit', name));
+    }
+  }
+  const root = repo();
+  write(root, '.outerkit/real/a.md', 'inside');
+  symlinkSync('real', join(root, '.outerkit/rules'));
+  assert.deepEqual(load(root, ['rules/a.md', 'rules/missing.md']), { 'rules/a.md': 'inside' });
+});
+
+test('git variables a caller has set do not move the answer', () => {
+  const root = repo();
+  mkdirSync(join(root, 'src'));
+  for (const values of [
+    { GIT_COMMON_DIR: '/nonexistent/common' },
+    { GIT_OBJECT_DIRECTORY: '/nonexistent/objects' },
+    { GIT_CEILING_DIRECTORIES: root },
+  ]) {
+    withEnv(values, () => assert.equal(findProjectRoot(join(root, 'src')), root, JSON.stringify(values)));
+  }
+});
+
+test('git is asked in the C locale, so its "not a git repository" answer is recognised', () => {
+  const bin = temp('bin-');
+  const script = [
+    '#!/bin/sh',
+    'if [ "$LC_ALL" = C ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2',
+    'else echo "Schwerwiegend: Kein Git-Repository" >&2; fi',
+    'exit 128',
+  ];
+  writeFileSync(join(bin, 'git'), `${script.join('\n')}\n`, { mode: 0o755 });
+  const outside = temp();
+  withEnv({ PATH: bin, LC_ALL: 'de_DE.UTF-8' }, () => assert.equal(findProjectRoot(outside), null));
 });
