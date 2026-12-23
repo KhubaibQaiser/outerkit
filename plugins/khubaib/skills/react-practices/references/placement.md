@@ -33,9 +33,8 @@ meal-instructions/
 - **The repo's own layout wins.** If its docs (AGENTS.md or similar) or its existing folders follow
   another layout, use that one and say so. Don't move existing files to fit this rule unless Khubaib
   asks.
-
 - No `index.ts`. Code outside the folder imports each symbol from the file that defines it, for
-  example `@/components/contact-card/contact-card`.
+  example `@/components/meal-instructions/meal-instructions`.
 - Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`, a file router's
   `index`) keep their name and place.
 
