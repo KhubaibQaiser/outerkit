@@ -90,9 +90,12 @@ test('the format version must be the number 1', () => {
 });
 
 test('a deeply nested value is refused with the file named', () => {
+  const deep = { array: '['.repeat(1e4) + ']'.repeat(1e4), object: '{"a":'.repeat(1e4) + '1' + '}'.repeat(1e4) };
   for (const key of ['version', 'outerkit']) {
-    const text = JSON.stringify(lockOf({ [key]: 'DEEP' })).replace('"DEEP"', '['.repeat(1e4) + ']'.repeat(1e4));
-    refuses(text, new RegExp(`"${key}" must be .*got an array`));
+    for (const [kind, value] of Object.entries(deep)) {
+      const text = JSON.stringify(lockOf({ [key]: 'DEEP' })).replace('"DEEP"', value);
+      refuses(text, new RegExp(`"${key}" must be .*got an ${kind}`));
+    }
   }
 });
 
