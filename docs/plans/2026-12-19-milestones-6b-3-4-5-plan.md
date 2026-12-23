@@ -238,7 +238,7 @@ be disabled, O-S2-28), L3 ("for any guardrails, any enforcement that can be done
 deterministically using linters or in CI, whichever is more applicable, do that"; the lint work
 comes right after stage 2), O-lint-shape (one shared ESLint config of existing rules plus a small
 outerkit plugin of custom rules; 12 of the 15 React rules have an exact, close or partial match),
-O-call-6b-5 and O-call-6b-7 (six custom rules), O-6b-1 (his own rules are written in outerkit,
+O-call-6b-5, O-call-6b-7 and O-S2-55 (five custom rules), O-6b-1 (his own rules are written in outerkit,
 generic checks come from a maintained import plugin, he picks each package and version, and an agent
 may never disable a lint rule: a disable added by an agent is blocked; O-R5 says how), O-6b-2 (the plugin is
 published to npm, a public package; publishing needs a release process and his go for each
@@ -253,8 +253,8 @@ violation, old and new; no baseline, no suppression list), O-call-6b-1 to O-call
 **Accepted when** (quoted from `roadmap.md`, which is the authoritative list):
 
 - [ ] One shared ESLint config package turns on existing rules, and a small outerkit plugin,
-      published to npm with his go for each release, holds six custom rules:
-      `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the
+      published to npm with his go for each release, holds five custom rules
+      (O-S2-55): `outerkit/one-component-per-file` (holds the
       small-component allowance), `outerkit/no-unnamed-effect`,
       `outerkit/effect-needs-outside-system`, `outerkit/no-barrel-index` (holds the exceptions)
       and `outerkit/use-tw-merge` (O-lint-shape, O-6b-2, O-call-6b-5, O-call-6b-7).
@@ -322,7 +322,7 @@ milestone 7, on his word. Applying all three to what exists in
 | Check today | Runs as | Plan |
 |---|---|---|
 | react-practices `tailwind-arbitrary` (rule 3) | post-edit hook, commit hook | Existing Tailwind lint rule, configured. Task 6b.3. The hook stays until the removal task after milestone 7 (O-6b-3, O-R12) |
-| react-practices `one-component-per-file` (rule 1) | same | Custom rules `outerkit/one-component-per-file` and `outerkit/component-file-name`. Task 6b.2 |
+| react-practices `one-component-per-file` (rule 1) | same | Custom rule `outerkit/one-component-per-file`. The file's name is left to the skill's text (O-S2-55). Task 6b.2 |
 | react-practices `logic-hook-in-component` (rule 2) | same | Configured from the matched existing rule. Task 6b.4 |
 | react-practices `barrel-index` (rule 9, barrel part) | same | Custom rule `outerkit/no-barrel-index`, which holds the exceptions. Task 6b.8 |
 | React rule 6 (`tailwind-merge`) | none | Custom rule `outerkit/use-tw-merge` (O-call-6b-7). Task 6b.3 |
@@ -365,11 +365,11 @@ Base: `main`. He picked the packages and versions (O-S2-18).
 **Interfaces, produced:**
 
 - `lint-plugin/index.mjs` default-exports `{ meta: { name: 'eslint-plugin-outerkit' }, rules }`.
-  `rules` maps a rule name to its ESLint rule. The six rules are `component-file-name`,
+  `rules` maps a rule name to its ESLint rule. The five rules are
   `one-component-per-file`, `no-unnamed-effect`, `effect-needs-outside-system`,
-  `no-barrel-index` and `use-tw-merge` (O-call-6b-5, O-call-6b-7).
+  `no-barrel-index` and `use-tw-merge` (O-call-6b-5, O-call-6b-7, O-S2-55).
 - `lint-config/index.mjs` exports the shared config: an array of flat-config objects that turns on
-  the matched existing rules and the six custom ones (task 6b.10).
+  the matched existing rules and the five custom ones (task 6b.10).
 - `test/cases/<rule>.mjs` exports `{ valid: [...], invalid: [...] }`, ESLint `RuleTester` cases.
   `harness.mjs` runs every rule in `rules` over its cases file.
 - The plugin's tests run in `.github/workflows/lint-plugin.yml`, not in `ci.yml` (O-call-6b-4): they
@@ -387,12 +387,11 @@ Base: `main`. He picked the packages and versions (O-S2-18).
       `lint-config/**`, on the ubuntu runner with Node 24, with `permissions: contents: read`.
 - [ ] **Step 4:** commit, push, open the PR.
 
-## Task 6b.2: `component-file-name` and `one-component-per-file` (rule 1)
+## Task 6b.2: `one-component-per-file` (rule 1)
 
 Base: 6b.1.
 
-**Files:** create `lint-plugin/rules/component-file-name.mjs`,
-`lint-plugin/rules/one-component-per-file.mjs`, their cases files.
+**Files:** create `lint-plugin/rules/one-component-per-file.mjs` and its cases file.
 
 A file is a component file by the existing guard's definition (O-call-6b-6), so the lint rules and
 the hook agree. The guard's own text (`COMPONENT_DECL` in `react-practices.mjs`): a file is a
@@ -406,7 +405,9 @@ not components).
 - `one-component-per-file`: reports each component after the first, and holds the small-component
   allowance (O-call-6b-5). Test files, `.d.ts` files and `*.config.*` files are never checked (the
   skill's "When this applies"). An unnamed default export is not counted.
-- `component-file-name`: reports a component file whose name is not the name of its component.
+- No rule checks a file's name (O-S2-55). Rule 1 of the skill states the convention.
+- Storybook files may hold several components (O-S2-51). Rare differences from the guard are accepted
+  and listed in the PR body (O-S2-53).
 - **What exists for rule 1** (the rule-mapping research of 2026-12-19; documentation read that day,
   no plugin run against code). The closest existing rule is `react/no-multi-comp` of
   `eslint-plugin-react` (7.37.5, MIT): it disallows more than one React component in a file, and
@@ -414,8 +415,7 @@ not components).
   are not components. Its npm peer range lists ESLint 3 to 9.7 and no 10, which he weighs when he
   picks the package (O-6b-1). No existing rule ties a file's name to its component:
   `check-file/filename-naming-convention` (`eslint-plugin-check-file` 3.3.2, flat config only)
-  enforces kebab-case by glob but not that the name matches the component. That gap is why
-  `component-file-name` is custom. O-call-6b-5 ruled `one-component-per-file` custom as well, since
+  enforces kebab-case by glob but not that the name matches the component. O-call-6b-5 ruled `one-component-per-file` custom, since
   it is the rule that holds the small-component allowance; the PR body says where its verdicts
   differ from `react/no-multi-comp`.
 - Rule 13 (named exports) is not custom: it is the matched existing rule, configured in task 6b.10
@@ -425,7 +425,7 @@ not components).
 
 - [ ] **Step 1: failing tests.** Every case of `findMultipleComponents` in
       `react-practices.test.mjs` (the file at this task's base) is a case here, so the rule and the
-      guard give the same verdict. Add cases for the file-name rule.
+      guard give the same verdict.
 - [ ] **Step 2:** run the plugin tests. Expected: FAIL.
 - [ ] **Step 3:** implement. **Step 4:** run. Expected: PASS.
 - [ ] **Step 5:** commit, push, open the PR. The body lists which guard cases became lint cases.
@@ -597,8 +597,12 @@ The skill's rules 4 (a unit with more than one file is a folder), 5 (a hook live
 it. A rule that sees one file cannot decide them. A CI script checks placement across the whole
 repository on every PR (O-6b-5). It is not shown in the editor.
 
+The script also checks the folder layout of O-S2-57: subcomponents in `components/` under their
+component's folder. This task adds the id `folder-hierarchy` to `guardrail-registry.mjs`, not held
+(O-S2-58), and the script skips the layout check where the project switches it off (O-S2-59).
+
 - [ ] **Step 1: failing tests** with throwaway folders: one violation of each rule, and a clean
-      repository. **Steps 2 to 5** as task 6b.2.
+      repository, and the layout check switched off. **Steps 2 to 5** as task 6b.2.
 
 ## Task 6b.10: the shared config and the adoption docs
 
@@ -607,7 +611,7 @@ Base: 6b.9.
 **Files:** modify `lint-config/index.mjs`; create `lint-plugin/docs/adopting.md`; modify
 `lint-plugin/README.md`.
 
-- The config turns on every matched existing rule and the six custom rules, all at `error`
+- The config turns on every matched existing rule and the five custom rules, all at `error`
   (O-call-6b-10); the `linterOptions` of task 6b.7; an option `framework: 'next'` that enables
   Next's required-default overrides for the named-exports rule.
 - No baseline and no suppression list exist (O-6b-10). The docs say that a project adopting the
@@ -870,7 +874,7 @@ Base: stage 2 done.
 - `checkPaths(stage, planFolder, files, { chunk, notes }): { ok: boolean, outside: string[] }`, where
   `files` is a list of `{ path, mode, base, head }` (O-S2-24).
 - Align, Plan and Tasks: only files under the work's plan folder, plus `.outerkit/design/` in every stage
-  (O-S2-23) and, in the plan stage, `docs/plans/status/<work>.md` (O-S2-21). This is in the design ("Align
+  (O-S2-23) and, in the tasks stage, `docs/plans/status/<work>.md` (O-S2-21, O-S2-62). This is in the design ("Align
   through Tasks may change only the work's plan folder").
 - Build: anything except the deny list (O-3-3), and a chunk PR may change its own chunk file only
   on the status line.
@@ -896,6 +900,7 @@ Base: stage 2 done.
   (O-5-6). The evidence publisher's milestone asks him for the exception it needs.
 - Every added or changed symlink and submodule is outside, in every stage (O-S2-33).
 - The gate does not compare a lock file with the approved version (O-S2-37).
+- Four stricter choices made while building are approved (O-S2-54).
 - Two paths have a rule of their own:
   - A dependency manifest or lock file may change for exactly the approved package and version: the
     gate checks the change against the `Chosen:` line of that package's approved decision note
@@ -955,7 +960,8 @@ validateRecord(record): { ok, problems: string[] }
   names above are as drafted and are reviewed in this milestone's PR (O-call-3-4); the content
   (stage, approvals with times, answered in the app) is the design's.
 - `validateRecord` fails a record whose approvals are not all `answeredBy: "T3 Code Desktop"`, one
-  missing an approval that its stage needs (an `align` and a `plan` approval before `tasks`), and
+  missing an approval it needs (a plan record is at stage `tasks` and needs `alignment` and `plan`,
+  O-S2-62; a chunk record is at `build` and needs all four), and
   one for another work than the PR's plan folder.
 - The workflow writes the record in a `step` from `t3 workflow show <run> --json`, so each
   approval's `answeredBy` is copied from the engine's record, not from an agent's report.

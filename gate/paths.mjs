@@ -138,7 +138,7 @@ export function allowedPaths(stage, planFolder) {
   if (stage === 'build') return { allow: ['^'], deny: [...denyEveryStage, ...denyBuild] }
   if (!planStages.includes(stage)) throw new Error(`unknown stage: ${stage}`)
   const allow = [`^${planFolder}/`, designFolder]
-  if (stage === 'plan') allow.push(`^docs/plans/status/${work}\\.md$`)
+  if (stage === 'tasks') allow.push(`^docs/plans/status/${work}\\.md$`)
   return { allow, deny: [...denyEveryStage] }
 }
 
@@ -310,7 +310,7 @@ export function checkPaths(stage, planFolder, files, { chunk, notes }) {
   const passes = (entry) => {
     const { path } = entry
     if (!isAllowed(entry)) return false
-    if (path === statusFile && stage === 'plan') {
+    if (path === statusFile && stage === 'tasks') {
       return entry.base === null && entry.head !== null && isNewStatusFile(entry.head, chunkNames)
     }
     if (path === statusFile && stage === 'build') return isOwnStatusRow(entry, chunk)

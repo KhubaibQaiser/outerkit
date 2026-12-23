@@ -29,8 +29,13 @@ function repo() {
   return root;
 }
 
+function excludeMarker(root) {
+  write(root, '.git/info/exclude', '.outerkit-work.json\n');
+}
+
 function workflowWorktree(marker = {}) {
   const main = repo();
+  excludeMarker(main);
   const worktree = join(temp(), 'builder tree');
   git(main, 'worktree', 'add', '-q', worktree, '-b', 'feature');
   mkdirSync(join(worktree, 'plan'));
@@ -299,6 +304,7 @@ test('a damaged .git is an error, alone or inside another repository', () => {
 
 test('a damaged .git is an error even when a marker there names the repository around it', () => {
   const outer = repo();
+  excludeMarker(outer);
   const dir = join(outer, 'damaged');
   mkdirSync(join(dir, '.git'), { recursive: true });
   mkdirSync(join(dir, 'plan'));
