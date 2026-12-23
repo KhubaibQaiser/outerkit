@@ -200,3 +200,15 @@ test('repoKey is null outside a repo and throws for other git failures', () => {
   assert.equal(repoKey(tmp()), null);
   assert.throws(() => repoKey(join(tmp(), 'missing')), /git/);
 });
+
+test('an empty or relative HOME throws and makes nothing in the current folder', () => {
+  const script = `import { stateDir } from ${JSON.stringify(new URL('./state.mjs', import.meta.url).href)}; stateDir();`;
+  const { OUTERKIT_STATE_DIR: _dir, XDG_STATE_HOME: _xdg, ...env } = process.env;
+  for (const home of ['', 'relative-home']) {
+    const cwd = tmp('cwd-');
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd, encoding: 'utf8', env: { ...env, HOME: home } });
+    assert.deepEqual(readdirSync(cwd), [], `HOME=${JSON.stringify(home)} wrote into the current folder`);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /HOME must be an absolute path/);
+  }
+});
