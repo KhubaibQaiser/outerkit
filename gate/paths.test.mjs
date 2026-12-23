@@ -423,6 +423,54 @@ test('D1: patches/ is protected at the root and directly inside a workspace pack
   }
 })
 
+test('R1: a note with markup or an unseparated Chosen: line is refused', () => {
+  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  for (const bad of [
+    '<div hidden>\n\nChosen: zod@3.1.0',
+    '<!DOCTYPE\n\nChosen: zod@3.1.0',
+    '<?php\n\nChosen: zod@3.1.0',
+    '</p\n\nChosen: zod@3.1.0',
+    '<details>\n\nChosen: zod@3.1.0',
+    'A claim.[^1]\n\n[^1]: the source\nChosen: zod@3.1.0',
+    '- Trade-offs: size\nChosen: zod@3.1.0',
+    'Chosen: zod@1.0.0\n\nChosen: zod@3.1.0',
+  ]) {
+    assert.throws(() => check(bad), /approval note/, bad)
+  }
+  for (const good of [
+    'Chosen: zod@3.1.0',
+    '## Options\n\n### Option zod\n\nTrade-offs:\n\n- under <1 MB, a < b\n\nChosen: zod@3.1.0\n',
+    '## Options\r\n\r\nChosen: zod@3.1.0\r\n',
+  ]) {
+    assert.ok(check(good).ok, good)
+  }
+})
+
+test('R2: sharp s in a protected name is outside', () => {
+  for (const path of ['cypre\u00DF.config.ts', 'e2e/cypre\u1E9E.setup.js']) {
+    assert.ok(outside('build', path), path)
+  }
+  assert.ok(!outside('build', 'src/stra\u00DFe.ts'))
+})
+
+test('R3: a row with cells after an empty one is refused', () => {
+  assert.ok(!planPr(`${header}| 01-a | todo || x |\n${rows('02-b')}`).ok)
+})
+
+test('R3: a new status file needs at least one chunk file', () => {
+  assert.ok(!run('plan', [newStatus(header)]).ok)
+})
+
+test('R3: a deleted chunk file needs no row', () => {
+  const deleted = file(`${folder}/tasks/03-c.md`, { head: null })
+  assert.ok(run('plan', [...chunkFiles, deleted, newStatus(freshStatus)]).ok)
+})
+
+test('R3: a file that is not .md needs no row', () => {
+  const notes = file(`${folder}/tasks/notes.txt`, { base: null })
+  assert.ok(run('plan', [...chunkFiles, notes, newStatus(freshStatus)]).ok)
+})
+
 const codeEndings = 'ts tsx mts cts js jsx mjs cjs py go rs rb java kt swift cs php vue svelte'.split(' ')
 
 test('D2: a secret or secrets file is ordinary only with a code ending', () => {

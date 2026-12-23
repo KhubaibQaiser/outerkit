@@ -13,7 +13,7 @@ const statusLine = new RegExp(`^Status: (${statuses.join('|')})$`, 'u')
 const dependencySections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 const exactVersion =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$/u
-const hiddenMarkers = /<!--|```|~~~/u
+const hiddenMarkers = /<[\p{L}!?/]|```|~~~/u
 const chosenLine = /^Chosen: ((?:@[^\s@/:]+\/)?[^\s@/:]+)@(\S+)$/u
 
 const codeEndings = 'ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|rb|java|kt|swift|cs|php|vue|svelte'
@@ -143,7 +143,10 @@ export function allowedPaths(stage, planFolder) {
 
 const matches = (patterns, path, flags) => patterns.some((pattern) => new RegExp(pattern, flags).test(path))
 
-const isProtected = (patterns, path) => [path, path.normalize('NFKC')].some((form) => matches(patterns, form, 'iu'))
+function isProtected(patterns, path) {
+  const compatible = path.normalize('NFKC')
+  return [path, compatible, compatible.toLowerCase().toUpperCase()].some((form) => matches(patterns, form, 'iu'))
+}
 
 const cells = (line) => line.split('|').map((cell) => cell.trim())
 
@@ -221,11 +224,12 @@ function isNewStatusFile(text, chunkNames) {
 }
 
 function approvedPackage(note) {
-  if (hiddenMarkers.test(note)) throw new Error('approval note may not hold an HTML comment or a code fence')
+  if (hiddenMarkers.test(note)) throw new Error('approval note may not hold markup or a code fence')
   const lines = note.trimEnd().split(/\r?\n/)
   const chosen = lines.filter((line) => line.startsWith('Chosen:'))
-  if (chosen.length !== 1 || !lines.at(-1).startsWith('Chosen:')) {
-    throw new Error(`approval note must end with its only Chosen: line, found ${chosen.length}`)
+  const separated = lines.length === 1 || lines.at(-2).trim() === ''
+  if (chosen.length !== 1 || !lines.at(-1).startsWith('Chosen:') || !separated) {
+    throw new Error(`approval note must end with a blank line and its only Chosen: line, found ${chosen.length}`)
   }
   const [, name, version] = chosenLine.exec(chosen[0].trimEnd()) ?? []
   if (!name || !exactVersion.test(version)) {
