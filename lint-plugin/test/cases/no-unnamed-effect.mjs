@@ -1,0 +1,82 @@
+const HOOK = 'use-contact-list.ts'
+const react = "import React, { useCallback, useEffect, useLayoutEffect } from 'react'\n"
+
+const ok = (code, filename = HOOK) => ({ filename, code })
+const bad = (code, lines = [2], filename = HOOK) => ({
+  filename,
+  code,
+  errors: lines.map((line) => ({ messageId: 'unnamed', line })),
+})
+
+const inHook = (effect) => `${react}export function useList(title, effect, id, on) { ${effect} }`
+const inline = inHook('useEffect(() => {}, [title])')
+
+export const valid = [
+  ok(`${react}function syncDocumentTitle() {}\nexport function useList() { useEffect(syncDocumentTitle, []) }`),
+  ok(`${react}export function useList() { useEffect(syncDocumentTitle, []) }\nfunction syncDocumentTitle() {}`),
+  ok(`${react}export function useList() { const sync = () => {}; useEffect(sync, []); useLayoutEffect(sync) }`),
+  ok(`${react}import { syncTitle } from './titles'\nexport function useList() { useEffect(syncTitle) }`),
+  ok(inHook('useEffect(effect, [])')),
+  ok(inHook('const onResize = useCallback(() => {}, []); useEffect(onResize, [onResize])')),
+  ok(inHook('const sync = makeEffect(id); useEffect(sync, [])')),
+  ok(inHook('useEffect(function syncDocumentTitle() {}, [title])')),
+  ok(inHook('React.useLayoutEffect(function measure() {})')),
+  ok(inHook('useEffect(effect as EffectCallback)')),
+  ok(inHook('useEffect(effect satisfies EffectCallback)')),
+  ok(inHook('useEffect(effect!)')),
+  ok(`${react}export function useList(effect) { useEffect(<EffectCallback>effect) }`),
+  ok(inHook('useCallback(() => {}, []); useMemo(() => 1, []); useData(() => {})')),
+  ok(inHook('React.useInsertionEffect(() => {}); useInsertionEffect(() => {})')),
+  ok(inHook('store.useEffect(() => {}); React["useEffect"](() => {}); React[useEffect](() => {}); getReact().useEffect(() => {})')),
+  ok("import { useEffect } from './fake'\nuseEffect(() => {})"),
+  ok("function useEffect(run) {}\nuseEffect(() => {})"),
+  ok("import React from './shim'\nReact.useEffect(() => {})"),
+  ok("import * as R from './shim'\nR.useEffect(() => {})"),
+  ok("import { useMemo as useEffect } from 'react'\nuseEffect(() => 1)"),
+  ok("import useEffect from 'react'\nuseEffect(() => 1)"),
+  ok("import useEffect = require('./fake')\nuseEffect(() => 1)"),
+  ok(inline, 'contact-list.tsx'),
+  ok(inline, 'use-contact-list.tsx'),
+  ok(inline, 'use-contact-list.mts'),
+  ok(inline, 'use-contact-list.js'),
+  ok(inline, 'utils.ts'),
+  ok(inline, 'reuse-contact.ts'),
+  ok(inline, 'user-store.ts'),
+  ok(inline, 'use-contact-list.test.ts'),
+  ok(inline, 'use-contact-list.spec.ts'),
+  ok(inline, 'use-contact-list.config.ts'),
+]
+
+export const invalid = [
+  bad(inline),
+  { filename: HOOK, code: "import { useEffect } from 'react'\nuseEffect(() => {})", errors: [{ messageId: 'unnamed', line: 2, column: 11 }] },
+  { filename: HOOK, code: "import { useEffect } from 'react'\nuseEffect()", errors: [{ messageId: 'unnamed', line: 2, column: 1 }] },
+  bad(inHook('useEffect(function () {}, [title])')),
+  bad(inHook('useLayoutEffect(() => {})')),
+  bad(inHook('useEffect(async () => {})')),
+  bad(inHook('React.useEffect(() => {})')),
+  bad(inHook('React.useLayoutEffect(() => {})')),
+  bad(inHook('useEffect?.(() => {})')),
+  bad("import { useEffect as e } from 'react'\ne(() => {})"),
+  bad('import { "useEffect" as e } from \'react\'\ne(() => {})'),
+  bad("import * as R from 'react'\nR.useEffect(() => {})"),
+  bad("import R from 'react'\nR.useLayoutEffect(() => {})"),
+  bad('\nuseEffect(() => {})'),
+  bad('\nReact.useEffect(() => {})'),
+  bad(inHook('useEffect(handlers.sync, [])')),
+  bad(inHook('useEffect(makeEffect(id), [])')),
+  bad(inHook('useEffect(useCallback(() => {}, []), [])')),
+  bad(inHook('useEffect(on ? effect : effect, [])')),
+  bad(inHook('useEffect(on && effect)')),
+  bad(inHook('useEffect((() => {}) as EffectCallback)')),
+  bad(inHook('useEffect()')),
+  bad(inHook('useEffect(undefined)')),
+  bad(inHook('useEffect(alert)')),
+  bad(inHook('useEffect(null)')),
+  bad(inHook('useEffect(...effects)')),
+  bad(inline, [2], 'use-contact-list.native.ts'),
+  bad(inline, [2], 'use-contact-list.web.ts'),
+  bad(inline, [2], 'src/hooks/use-contact-list.ts'),
+  bad(inline, [2], 'use-test.ts'),
+  bad(`${react}export function useList() {\n  useEffect(() => {})\n  useLayoutEffect(() => {})\n}`, [3, 4]),
+]
