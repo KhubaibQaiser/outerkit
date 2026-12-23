@@ -11,12 +11,27 @@ const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), '
 const commands = (path) => Object.values(json(path).hooks).flat().flatMap((group) => group.hooks.map((hook) => hook.command));
 const GUARD_COMMAND = '"$HOME/.agent-guard/run.sh" --tool claude';
 const GUARD_IDS = ['safety-guard', 'secrets-rules'];
-const PLUGIN_COMMAND = /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/([^"]+\.mjs)" --tool claude( --[a-z-]+)?$/;
+const script = (path, args = '') => `node "\${CLAUDE_PLUGIN_ROOT}/${path}.mjs" --tool claude${args}`;
+const skill = (name, args) => script(`skills/${name}/scripts/${name}`, args);
+const PLUGIN_COMMANDS = {
+  'react-practices-edit': skill('react-practices', ' --hook'),
+  'react-practices-commit': skill('react-practices', ' --commit-hook'),
+  'backend-quality-edit': skill('backend-quality-bar', ' --hook'),
+  'backend-quality-commit': skill('backend-quality-bar', ' --commit-hook'),
+  'postgres-quality-edit': skill('postgres-quality-bar', ' --hook'),
+  'postgres-quality-commit': skill('postgres-quality-bar', ' --commit-hook'),
+  'no-workarounds-edit': skill('no-workarounds', ' --hook'),
+  'no-workarounds-commit': skill('no-workarounds', ' --commit-hook'),
+  'ask-evidence': script('skills/adhd-replies/scripts/ask-evidence'),
+  'ask-via-tool': script('skills/adhd-replies/scripts/ask-via-tool'),
+  'summary-block': script('skills/adhd-replies/scripts/summary-block'),
+  'skill-router': script('skills/skill-router/scripts/route'),
+  'workflow-ask': script('lib/workflow-ask'),
+};
 
 const logName = (command) => {
-  const match = PLUGIN_COMMAND.exec(command);
-  assert.ok(match, `a hook command the registry cannot name: ${command}`);
-  return hookName(new URL(`../${match[1]}`, import.meta.url), match[2] ? [match[2].trim()] : []);
+  const [, path, args] = /\/([^"]+\.mjs)" --tool claude(?: (--[a-z-]+))?$/.exec(command);
+  return hookName(new URL(`../${path}`, import.meta.url), args ? [args] : []);
 };
 
 test('every id in HELD is in GUARDRAILS', () => {
@@ -51,10 +66,15 @@ test('knownGuardrail matches an id exactly', () => {
   for (const id of ['Skill-Router', 'skill-router ', 'stricter-project-rules-win', 'constructor']) assert.equal(knownGuardrail(id), false, id);
 });
 
-test('every plugin hook command has an id, and every hook name has a command', () => {
-  const wired = commands('../hooks/hooks.json').map(logName);
-  const registered = GUARDRAILS.flatMap(({ hook }) => hook ?? []);
-  assert.deepEqual([...registered].sort(), [...new Set(wired)].sort());
+test('every plugin hook command is the command of exactly one id', () => {
+  const wired = [...new Set(commands('../hooks/hooks.json'))];
+  assert.deepEqual(wired.sort(), Object.values(PLUGIN_COMMANDS).sort());
+});
+
+test('each id with a hook name has its command, and the name is the one that command logs', () => {
+  const named = GUARDRAILS.filter(({ hook }) => hook);
+  assert.deepEqual(named.map(({ id }) => id).sort(), Object.keys(PLUGIN_COMMANDS).sort());
+  for (const { id, hook } of named) assert.equal(hook, logName(PLUGIN_COMMANDS[id]), id);
 });
 
 test('every hook command in the home settings is the safety guard, which has its two ids', () => {

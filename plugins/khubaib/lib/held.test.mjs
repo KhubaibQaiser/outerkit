@@ -51,11 +51,14 @@ test('the stricter rule is not held', () => {
 test('no other file in lib holds a list of held rules', () => {
   const lib = new URL('./', import.meta.url);
   const others = readdirSync(lib, { recursive: true }).filter((file) => file.endsWith('.mjs') && !file.endsWith('.test.mjs') && file !== 'held.mjs');
-  assert.ok(others.includes('mode.mjs'));
+  assert.match(readFileSync(new URL('mode.mjs', lib), 'utf8'), /^import \{ HELD \} from '\.\/held\.mjs';$/m);
   for (const file of others) {
     const source = readFileSync(new URL(file, lib), 'utf8');
     assert.doesNotMatch(source, /\b(const|let|var)\s+\w*HELD\w*\s*=/, file);
-    for (const { text } of HELD) assert.ok(!source.includes(text.slice(0, -1)), `${file} repeats "${text}"`);
+    for (const { text } of HELD) {
+      const [opening] = text.split(/[,.]/);
+      assert.ok(!source.toLowerCase().includes(opening.toLowerCase()), `${file} repeats "${opening}"`);
+    }
   }
 });
 
