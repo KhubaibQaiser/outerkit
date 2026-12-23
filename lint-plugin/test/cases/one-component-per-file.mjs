@@ -64,6 +64,7 @@ export const invalid = [
   second('cast.tsx', 'B', 'const B = memo(First) as typeof First'),
   second('non-null.tsx', 'B', 'const B = (() => null)!'),
   second('stories.tsx', 'B', 'function B() {}'),
+  second('a.test.helpers.tsx', 'B', 'function B() {}'),
   second('use-thing.tsx', 'B', 'function B() {}'),
   { filename: 'three.tsx', code: `${pair}\nfunction C() {}`, errors: [extra('B'), extra('C', 3)] },
 ]
