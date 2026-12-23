@@ -415,8 +415,8 @@ language-neutral, and a stack without rules of his gets its standard linter at s
 
 - **The shape** (O-lint-shape, O-call-6b-5, O-call-6b-7). One shared ESLint config package turns
   on existing rules that match his React rules. A small outerkit plugin, published to the npm
-  registry with his go for each release (O-6b-2), holds six custom rules:
-  `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the small-component
+  registry with his go for each release (O-6b-2), holds five custom rules
+  (O-S2-55): `outerkit/one-component-per-file` (holds the small-component
   allowance), `outerkit/no-unnamed-effect`, `outerkit/effect-needs-outside-system`,
   `outerkit/no-barrel-index` (holds the exceptions) and `outerkit/use-tw-merge` (classes joined
   only through `twMerge` or `cn`, others listed per project). Generic checks such as import
@@ -777,7 +777,7 @@ implementation plan with acceptance criteria, which he approves before it is bui
 | 4. Grok Build guardrails | The same gates in Grok Build under T3 Code, from a hooks file in each project | Moved from second to fourth by V3 |
 | 5. Config and modes | `config.json`, `modes.json`, `levels.json`, four modes, seven roles on three levels with vendors, agents at once, the mode question per piece of work, the session's first line, the send-back cap, and the Design stage with its mock levels (O-5-2), which creates `.outerkit/design/` if setup has not (O-R8). The gate learns the Design stage here: a `design` stage, a `mock` approval and the rough-mock check | Replaces tasks DM-1 to DM-4 of the plan of 2026-12-17. The second reviewer judged this to be two plans. Workflows by task type are decided after real use (O-5-9) |
 | 6. Layers | Outerkit version number first (O-call-C6-10); baseline, personal folder, project folder; nearest wins; switches; held rules fixed; control files guarded; the project lock; `setup show` | |
-| 6b. Lint plugin | The shared ESLint config and the plugin of six custom rules; the commit hook and CI run the project's lint command | From L1, L2 and L3. Lane C: right after stage 2 |
+| 6b. Lint plugin | The shared ESLint config and the plugin of five custom rules; the commit hook and CI run the project's lint command | From L1, L2 and L3. Lane C: right after stage 2 |
 | 7. Setup | The interview on twelve topics, the scan, the profile, the proposals; `setup` installs the workflow | A task after this stage removes the React hook checks once he confirms every project has the linter (O-R12) |
 | 8. Widen | The typed QA report, dependency notes, the search list, the question page. Learned rules are not built (O-8-3) | The Design stage moved to stage 5 (O-5-2) |
 | 9. Visibility and learning | Dashboard, scenario evals, lessons | |

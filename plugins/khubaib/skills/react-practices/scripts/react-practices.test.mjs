@@ -942,7 +942,7 @@ test('story files: a *.stories.* file may hold several components', () => {
 });
 
 test('story files: a name that only looks like one keeps the one-component rule', () => {
-  for (const file of ['stories.tsx', 'button.story.tsx', 'button-stories.tsx', 'button.stories.parts.tsx', 'stories/button.tsx']) {
+  for (const file of ['stories.tsx', 'button.story.tsx', 'button-stories.tsx', 'button.stories.parts.tsx', 'button.storiesx.tsx', 'stories/button.tsx']) {
     assert.deepEqual(rulesOf(file, TWO), ['one-component-per-file', 'one-component-per-file'], file);
   }
 });
