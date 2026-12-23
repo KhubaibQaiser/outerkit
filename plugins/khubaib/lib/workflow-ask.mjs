@@ -8,6 +8,7 @@ import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 
 const MARKER = '.outerkit-work.json';
+const GIT_TIMEOUT_MS = 4000;
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
 
@@ -23,11 +24,12 @@ function findMarker(cwd) {
   return lstatSync(path, { throwIfNoEntry: false }) ? path : null;
 }
 
-function isTracked(path) {
+function refusal(path) {
   const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined };
-  const r = spawnSync('git', ['-C', dirname(path), 'ls-files', '--error-unmatch', '--', `:(icase)${MARKER}`], { encoding: 'utf8', env });
-  if (r.status !== 0 && r.status !== 1) throw new Error(`git can't say whether the marker file ${path} is tracked: ${r.error?.message ?? r.stderr.trim()}`, { cause: r.error });
-  return r.status === 0;
+  const r = spawnSync('git', ['-C', dirname(path), 'ls-files', '--others', '--error-unmatch', '--', MARKER], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
+  if (r.status === 0) return null;
+  if (r.status === 1) return `the marker file ${path} is tracked by git, so outerkit did not write it`;
+  return `git can't say whether the marker file ${path} is tracked: ${r.error?.message ?? r.stderr.trim()}`;
 }
 
 function readMarker(path) {
@@ -52,14 +54,15 @@ function readMarker(path) {
 
 export function workflowThread(cwd) {
   const path = findMarker(cwd);
-  return path === null || isTracked(path) ? null : readMarker(path);
+  return path === null || refusal(path) !== null ? null : readMarker(path);
 }
 
 export function check(input) {
   if (typeof input.cwd !== 'string' || input.cwd === '') throw new Error('the hook input has no cwd');
   const path = findMarker(input.cwd);
   if (path === null) return { kind: 'allow' };
-  if (isTracked(path)) throw new Error(`the marker file ${path} is tracked by git, so outerkit did not write it`);
+  const refused = refusal(path);
+  if (refused !== null) throw new Error(refused);
   const { planFolder, role } = readMarker(path);
   return {
     kind: 'context',
