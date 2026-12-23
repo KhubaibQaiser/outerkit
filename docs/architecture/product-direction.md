@@ -448,6 +448,10 @@ interview ends.
 | O-S2-60 | The main component's file name (2026-12-24) | "Always the component name" | `meal-instructions/meal-instructions.tsx`, never `index.tsx`. Files a framework names (`page.tsx`, a router's `index.tsx`) keep their name. No lint rule checks it (O-S2-55) |
 | O-S2-61 | Where the marker file lives (2026-12-24) | "Move it now (Recommended)" | `outerkit-work.json` in the worktree's own git folder, at the path `git rev-parse --git-path outerkit-work.json` gives. Git tracks nothing there, so a file with that name among the project's files is never a marker, and no exclude line is needed. Changes the place in O-G3 and replaces O-S2-47 and O-S2-56 |
 | O-S2-62 | Which approvals the plan PR must prove (task 3.2, 2026-12-24) | "Alignment and plan (Recommended)" | The plan PR's record is at stage `tasks` and lists the `alignment` and the `plan` approval, so the status file belongs to that stage and not to `plan` (changes O-S2-21). The `chunks` approval is the answer that merges the plan PR, so each chunk PR's record proves it |
+| O-S2-63 | Tailwind for the lint tests (task 6b.3, 2026-12-24) | "Yes, 4.3.5 (Recommended)" | `tailwindcss` 4.3.5 is an exact development dependency of `lint-plugin`, because `eslint-plugin-better-tailwindcss` requires it. Used only by outerkit's own tests. Extends O-S2-18 |
+| O-S2-64 | Function calls in the class-joining lint rule (task 6b.3, 2026-12-24) | "Yes, leave them (Recommended)" | `outerkit/use-tw-merge` does not report a call to a function it does not know, such as `buttonVariants()`. `clsx`, `classnames` and `twJoin` are reported unless the project lists them in `helpers`. Narrows O-call-6b-7 |
+| O-S2-65 | `.concat()` in class lists (task 6b.3, 2026-12-24) | "Yes, report it (Recommended)" | `.join()` and `.concat()` are reported in every class list, also on arrays inside `twMerge` or `cn`. Pass the parts as arguments instead |
+| O-S2-66 | Which props the class-joining rule checks (task 6b.3, 2026-12-24) | "Yes, all *ClassName (Recommended)" | `class`, `className` and every prop whose name ends in `ClassName` |
 
 ### The roles table (W3), as he corrected it
 
