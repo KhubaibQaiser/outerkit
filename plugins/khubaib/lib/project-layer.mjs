@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { LayerError, projectDir } from './layers.mjs';
-import { findMarker, workflowThread } from './workflow-ask.mjs';
+import { workflowThread } from './workflow-ask.mjs';
 
 const OUTSIDE_A_REPOSITORY = /^fatal: not a git repository \(or any /m;
 const real = realpathSync.native;
@@ -47,13 +47,13 @@ function topFolder(cwd, git) {
 const commonDir = (cwd, git) => real(resolve(real(cwd), revParse(cwd, '--git-common-dir', git)));
 
 function markedMain(cwd, git) {
+  topFolder(cwd, git);
   const thread = workflowThread(cwd);
   if (thread === null) return null;
-  topFolder(cwd, git);
   const main = real(thread.mainCheckout);
   const top = topFolder(main, git);
-  if (top === null || real(top) !== main) throw new Error(`the marker file ${findMarker(cwd)} names a mainCheckout that is not a repository: ${main}`);
-  if (commonDir(cwd, git) !== commonDir(main, git)) throw new Error(`the marker file ${findMarker(cwd)} names a mainCheckout that is not a worktree of this repository: ${main}`);
+  if (top === null || real(top) !== main) throw new Error(`the marker file ${thread.path} names a mainCheckout that is not a repository: ${main}`);
+  if (commonDir(cwd, git) !== commonDir(main, git)) throw new Error(`the marker file ${thread.path} names a mainCheckout that is not a worktree of this repository: ${main}`);
   return top;
 }
 
@@ -78,7 +78,7 @@ function matchingFolder(cwd, root) {
   const here = real(cwd);
   const main = markedMain(cwd, runGit);
   if (main === null || real(main) !== root) return here;
-  return join(root, relative(real(dirname(findMarker(cwd))), here));
+  return join(root, relative(real(workflowThread(cwd).root), here));
 }
 
 function foldersUpTo(root, start) {
