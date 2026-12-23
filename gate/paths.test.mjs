@@ -111,6 +111,35 @@ test('a chunk PR may change its own status row only', () => {
   assert.ok(outside('build', noTable))
 })
 
+const chunkText = (lines, criteria = 'works') =>
+  `# Login form\n\n${lines}\n\n## Acceptance criteria\n\n- ${criteria}\n`
+const own = (head, base = chunkText('Status: todo'), over = {}) =>
+  file(`${folder}/tasks/${chunk}.md`, { base, head, ...over })
+
+test('a chunk PR may change only the status line of its own chunk file', () => {
+  for (const value of ['todo', 'building', 'in review', 'done', 'stopped']) {
+    assert.ok(!outside('build', own(chunkText(`Status: ${value}`))), value)
+  }
+  for (const head of [
+    chunkText('Status: shipped'),
+    chunkText('Status:done'),
+    chunkText('Status: done', 'nothing'),
+    chunkText('Status: todo', 'nothing'),
+    chunkText('Status: done\nStatus: done'),
+    chunkText('done'),
+    `${chunkText('Status: done')}more\n`,
+    null,
+  ]) {
+    assert.ok(outside('build', own(head)), String(head))
+  }
+  const twice = chunkText('Status: todo\n\nStatus: todo')
+  assert.ok(outside('build', own(chunkText('Status: done\n\nStatus: todo'), twice)))
+  assert.ok(outside('build', own(chunkText('issue: DEMO-2'), chunkText('issue: DEMO-1'))))
+  assert.ok(outside('build', own(chunkText('Status: done'), null)))
+  assert.ok(outside('build', own(chunkText('Status: done'), undefined, { mode: '120000' })))
+  assert.ok(outside('build', own(chunkText('Status: done')), { notes: [] }))
+})
+
 const manifest = (dependencies, scripts = { test: 'node --test' }) =>
   `${JSON.stringify({ name: 'demo', scripts, dependencies }, null, 2)}\n`
 const before = manifest({ 'left-pad': '1.0.0', zod: '3.0.0' })

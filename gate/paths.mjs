@@ -6,6 +6,7 @@ const symlinkMode = '120000'
 const designFolder = '(^|/)\\.outerkit/design/'
 const manifestName = 'package.json'
 const nodeLocks = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
+const statusLine = /^Status: (todo|building|in review|done|stopped)$/
 const dependencySections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 
 const denyManifests =
@@ -74,6 +75,19 @@ function isOwnStatusRow(entry, chunk) {
   )
 }
 
+function isOwnStatusLine(entry) {
+  if (!changedRegularFile(entry)) return false
+  const base = entry.base.split('\n')
+  const head = entry.head.split('\n')
+  const hasOneStatus = (lines) => lines.filter((line) => line.startsWith('Status:')).length === 1
+  return (
+    hasOneStatus(base) &&
+    hasOneStatus(head) &&
+    base.length === head.length &&
+    base.every((line, index) => line === head[index] || (statusLine.test(line) && statusLine.test(head[index])))
+  )
+}
+
 function approvedPackages(notes) {
   const chosen = notes.flatMap((note) => [...note.matchAll(/^Chosen: (\S+)@([^\s@]+)\s*$/gm)])
   return new Map(chosen.map(([, name, version]) => [name, version]))
@@ -111,6 +125,7 @@ function changesOnlyApprovedLines(entry, notes) {
 export function checkPaths(stage, planFolder, files, { chunk, notes }) {
   const { allow, deny } = allowedPaths(stage, planFolder)
   const statusFile = statusFileOf(planFolder)
+  const ownChunkFile = `${planFolder}/tasks/${chunk}.md`
   const isDenied = (path) => matches(deny, path, 'i')
   const name = (entry) => posix.basename(entry.path)
   const isDeniedBesidesManifests = (path) =>
@@ -127,6 +142,7 @@ export function checkPaths(stage, planFolder, files, { chunk, notes }) {
     if (escapes(path) || linkEscapes(entry) || !matches(allow, path)) return false
     if (path === statusFile && stage === 'plan' && entry.base !== null) return false
     if (path === statusFile && stage === 'build') return isOwnStatusRow(entry, chunk)
+    if (chunk && path === ownChunkFile && stage === 'build') return isOwnStatusLine(entry)
     if (name(entry) === manifestName) return !isDenied(path) || approvedManifest(entry)
     if (nodeLocks.includes(name(entry)) && manifestsPass) return !isDeniedBesidesManifests(path)
     return !isDenied(path)
