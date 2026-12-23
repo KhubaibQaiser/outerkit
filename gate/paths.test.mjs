@@ -458,6 +458,8 @@ test('R1: only spaces and tabs make a line blank, and only LF, CRLF and CR end o
     assert.ok(check(good).ok, JSON.stringify(good))
   }
   assert.throws(() => check('Chosen: zod@3.1.0\rmore'), /approval note must/)
+  assert.throws(() => check('text\r\nChosen: zod@3.1.0'), /approval note must/)
+  assert.ok(check('text\r\n\r\nChosen: zod@3.1.0\r\n').ok)
 })
 
 test('R2: sharp s in a protected name is outside', () => {
