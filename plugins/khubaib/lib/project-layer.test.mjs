@@ -317,7 +317,7 @@ test('a git that cannot say where the marker is makes the project an error, not 
   const { main, worktree } = workflowWorktree();
   const bin = temp();
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--git-path*) exit 3 ;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--resolve-git-dir*) exit 3 ;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
   withEnv({ PATH: `${bin}:${process.env.PATH}` }, () => {
     assert.throws(() => findProjectRoot(worktree), /can't say where outerkit keeps its marker/);
     assert.throws(() => projectDirs(worktree, main), /can't say where outerkit keeps its marker/);

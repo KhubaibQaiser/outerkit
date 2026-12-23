@@ -104,7 +104,7 @@ for (const name of ['GIT_DIR', 'GIT_COMMON_DIR']) {
   });
 }
 
-for (const [name, value] of [['GIT_DIR', () => inOther('.git')], ['GIT_WORK_TREE', () => worktree()], ['GIT_COMMON_DIR', () => inOther('.git')]]) {
+for (const [name, value] of [['GIT_DIR', () => inOther('missing')], ['GIT_WORK_TREE', () => worktree()], ['GIT_COMMON_DIR', () => inOther('.git')]]) {
   test(`${name} in the environment does not hide the workflow's marker`, () => {
     const env = { ...process.env, [name]: value() };
     const r = spawnSync(process.execPath, [HOOK, '--tool', 'claude'], { input: JSON.stringify(prompt(worktree({}))), encoding: 'utf8', env });
@@ -155,12 +155,33 @@ test('a marker in a repository git does not trust is not read, and the message s
   assert.match(r.stderr, /dubious ownership/);
 });
 
-test('a damaged repository inside a marked one does not get the outer marker', () => {
-  const inner = join(worktree({}), 'inner');
-  mkdirSync(join(inner, '.git'), { recursive: true });
-  const r = run(HOOK, prompt(inner));
+test('a damaged repository inside a marked one does not get the outer marker, a colon in the path included', () => {
+  for (const name of ['inner', 'in:ner/deep']) {
+    const inner = join(worktree({}), name);
+    mkdirSync(join(inner, '.git'), { recursive: true });
+    const r = run(HOOK, prompt(inner));
+    assert.deepEqual([r.status, r.stdout], [1, ''], name);
+    assert.ok(r.stderr.includes(`marker for ${inner}`), r.stderr);
+  }
+});
+
+test('a folder whose .git is damaged is not read as a bare repository', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-')));
+  git(root, 'init', '--quiet', '--bare');
+  mkdirSync(join(root, '.git'));
+  mkdirSync(join(root, MARKER.planFolder), { recursive: true });
+  writeFileSync(join(root, 'outerkit-work.json'), JSON.stringify({ ...MARKER, mainCheckout: root }));
+  const r = run(HOOK, prompt(root));
   assert.deepEqual([r.status, r.stdout], [1, '']);
-  assert.ok(r.stderr.includes(`marker for ${inner}`), r.stderr);
+  assert.ok(r.stderr.includes(`marker for ${root}`), r.stderr);
+});
+
+test('the marker is found under a folder with a line break in its name', () => {
+  const root = join(worktree(), 'a\nb');
+  mkdirSync(join(root, 'plan'), { recursive: true });
+  git(root, 'init', '--quiet');
+  writeFileSync(markerOf(root), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: root }));
+  assert.match(run(HOOK, prompt(root)).stdout, /`questions`/);
 });
 
 test('outside a repository the hook does nothing and does not need git', () => {
