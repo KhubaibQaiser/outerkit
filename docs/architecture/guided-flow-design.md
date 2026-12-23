@@ -430,11 +430,9 @@ language-neutral, and a stack without rules of his gets its standard linter at s
   without failing (O-call-6b-10). A CI script checks file placement across the repository on
   every PR; it is not shown in the editor (O-6b-5). The plugin's own tests run in a separate
   workflow file, `lint-plugin.yml`, and `ci.yml` is unchanged (O-call-6b-4).
-- **Disables.** An agent may never disable a lint rule itself, and a disable added by an agent is
-  blocked (O-6b-1). A disable by him needs a non-empty reason after `--` (O-call-6b-9). The
-  Claude Code and Grok Build edit hooks deny any agent edit that adds a disable comment, and CI
-  checks that every disable carries a reason, his included, since CI and the commit hook cannot
-  tell an agent from him (O-R5).
+- **Disables.** Nobody may disable a lint rule, him included (O-S2-28). The shared config ignores
+  every disable comment, and lint fails on one. The Claude Code and Grok Build edit hooks deny any
+  agent edit that adds a disable comment (O-6b-1, O-R5).
 - **Existing projects.** The linter reports every violation, old and new. There is no baseline
   and no suppression list. When a project adopts it, he is asked to have the violations fixed
   (O-6b-10).
