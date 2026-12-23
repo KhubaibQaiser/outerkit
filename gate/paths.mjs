@@ -140,6 +140,12 @@ export function allowedPaths(stage, planFolder) {
 
 const matches = (patterns, path, flags) => patterns.some((pattern) => new RegExp(pattern, flags).test(path))
 
+const isProtected = (patterns, path) => [path, path.normalize('NFKC')].some((form) => matches(patterns, form, 'iu'))
+
+const cells = (line) => line.split('|').map((cell) => cell.trim())
+
+const isStatusHeader = (line) => cells(line).join('|') === '|Chunk|Status|'
+
 const escapes = (path) =>
   path.includes('\\') || path.split('/').some((part) => part === '' || part === '.' || part === '..')
 
@@ -166,12 +172,11 @@ function isOwnStatusRow(entry, chunk) {
   if (!chunk || !isEdit(entry)) return false
   const base = entry.base.split('\n')
   const head = entry.head.split('\n')
-  const cells = (line) => line.split('|').map((cell) => cell.trim())
   const isOwnRow = (line) => {
     const [before, first, , after, ...rest] = cells(line)
     return before === '' && first === chunk && after === '' && rest.length === 0
   }
-  const hasTable = base.some((line) => cells(line).join('|') === '|Chunk|Status|')
+  const hasTable = base.some(isStatusHeader)
   return (
     hasTable &&
     base.length === head.length &&
@@ -195,28 +200,32 @@ function isOwnStatusLine(entry) {
   )
 }
 
-function linesOutsideFences(text) {
-  let fence = null
-  return text.split(/\r?\n/).filter((line) => {
-    const [, marker, info] = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line) ?? []
-    if (fence) {
-      if (marker?.startsWith(fence) && info.trim() === '') fence = null
-      return false
-    }
-    if (marker && !(marker.startsWith('`') && info.includes('`'))) {
-      fence = marker
-      return false
-    }
-    return true
+function isNewStatusFile(text, chunkNames) {
+  const lines = text.trimEnd().split(/\r?\n/)
+  const titled = lines[0].startsWith('# ') ? lines.slice(1) : lines
+  const start = titled.findIndex((line) => line !== '')
+  const [header = '', divider = '', ...rows] = titled.slice(start)
+  const named = rows.map((row) => {
+    const [before, name, status, after, ...rest] = cells(row)
+    return before === '' && status === 'todo' && after === '' && rest.length === 0 ? name : null
   })
+  return (
+    isStatusHeader(header) &&
+    /^\|( *:?-+:? *\|){2}$/u.test(divider.trimEnd()) &&
+    chunkNames.length > 0 &&
+    JSON.stringify(named.sort()) === JSON.stringify([...chunkNames].sort())
+  )
 }
 
 function approvedPackage(note) {
-  const chosen = linesOutsideFences(note).filter((line) => /^ {0,3}Chosen:/u.test(line))
-  if (chosen.length !== 1) throw new Error(`approval note needs one Chosen: line, found ${chosen.length}`)
-  const [, name, version] = chosenLine.exec(chosen[0].trim()) ?? []
+  const lines = note.trimEnd().split(/\r?\n/)
+  const chosen = lines.filter((line) => line.startsWith('Chosen:'))
+  if (chosen.length !== 1 || !lines.at(-1).startsWith('Chosen:')) {
+    throw new Error(`approval note must end with its only Chosen: line, found ${chosen.length}`)
+  }
+  const [, name, version] = chosenLine.exec(chosen[0].trimEnd()) ?? []
   if (!name || !exactVersion.test(version)) {
-    throw new Error(`approval note needs name@exact-version: ${chosen[0].trim()}`)
+    throw new Error(`approval note needs name@exact-version: ${chosen[0]}`)
   }
   return [name, version]
 }
@@ -262,8 +271,8 @@ export function checkPaths(stage, planFolder, files, { chunk, notes }) {
   const statusFile = statusFileOf(planFolder)
   const ownChunkFile = `${planFolder}/tasks/${chunk}.md`
 
-  const isDenied = (path) => matches(deny, path, 'iu')
-  const isDeniedBesidesManifests = (path) => matches(deny.filter((pattern) => pattern !== denyManifests), path, 'iu')
+  const isDenied = (path) => isProtected(deny, path)
+  const isDeniedBesidesManifests = (path) => isProtected(deny.filter((pattern) => pattern !== denyManifests), path)
   const isAllowed = (entry) => !addsLink(entry) && !escapes(entry.path) && matches(allow, entry.path, 'u')
   const name = (entry) => posix.basename(entry.path)
 
@@ -283,10 +292,17 @@ export function checkPaths(stage, planFolder, files, { chunk, notes }) {
   const isApprovedLock = (entry) =>
     nodeLocks.includes(name(entry)) && isEdit(entry) && unlocked.includes(posix.dirname(entry.path))
 
+  const chunkNames = files
+    .filter((entry) => entry.head !== null && posix.dirname(entry.path) === `${planFolder}/tasks`)
+    .filter((entry) => entry.path.endsWith('.md'))
+    .map((entry) => posix.basename(entry.path, '.md'))
+
   const passes = (entry) => {
     const { path } = entry
     if (!isAllowed(entry)) return false
-    if (path === statusFile && stage === 'plan') return entry.base === null
+    if (path === statusFile && stage === 'plan') {
+      return entry.base === null && entry.head !== null && isNewStatusFile(entry.head, chunkNames)
+    }
     if (path === statusFile && stage === 'build') return isOwnStatusRow(entry, chunk)
     if (chunk && path === ownChunkFile && stage === 'build') return isOwnStatusLine(entry)
     if (name(entry) === manifestName) return !isDenied(path) || approvedManifest(entry)

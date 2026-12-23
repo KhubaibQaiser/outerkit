@@ -21,13 +21,52 @@ test('align, plan and tasks may change only the plan folder', () => {
   }
 })
 
+const rows = (...names) => names.map((name) => `| ${name} | todo |\n`).join('')
+const header = '| Chunk | Status |\n| --- | --- |\n'
+const newStatus = (head) => file(statusFile, { base: null, head })
+const chunkFiles = ['01-a', '02-b'].map((name) => file(`${folder}/tasks/${name}.md`, { base: null }))
+const planPr = (head) => run('plan', [...chunkFiles, newStatus(head)])
+const freshStatus = `# Status\n\n${header}${rows('01-a', '02-b')}`
+
 test('the plan stage may also create the work status file, and nothing else', () => {
-  assert.ok(!outside('plan', file(statusFile, { base: null })))
-  assert.ok(outside('plan', statusFile))
+  assert.ok(planPr(freshStatus).ok)
+  assert.ok(!run('plan', [...chunkFiles, file(statusFile, { head: freshStatus })]).ok)
   assert.ok(outside('plan', file('docs/plans/status/2026-01-01-old.md', { base: null })))
   assert.ok(outside('plan', file('docs/plans/STATUS.md', { base: null })))
-  assert.ok(outside('align', file(statusFile, { base: null })))
-  assert.ok(outside('tasks', file(statusFile, { base: null })))
+  for (const stage of ['align', 'tasks']) {
+    assert.ok(!run(stage, [...chunkFiles, newStatus(freshStatus)]).ok, stage)
+  }
+})
+
+test('C: a new status file holds only a title and this work rows, each todo', () => {
+  for (const good of [
+    `${header}${rows('01-a', '02-b')}`,
+    `${header}${rows('02-b', '01-a')}\n\n`,
+    freshStatus.replaceAll('\n', '\r\n'),
+  ]) {
+    assert.ok(planPr(good).ok, good)
+  }
+  for (const bad of [
+    '',
+    header,
+    `${header}${rows('01-a')}`,
+    `${header}${rows('01-a', '02-b', '03-c')}`,
+    `${header}${rows('01-a', '01-a', '02-b')}`,
+    `${header}${rows('01-a', '02-b').replace('todo', 'done')}`,
+    `${freshStatus}\nAll approved.\n`,
+    `${freshStatus}\n${header}${rows('01-a')}`,
+    `# Status\n# More\n\n${header}${rows('01-a', '02-b')}`,
+    `Notes\n\n${header}${rows('01-a', '02-b')}`,
+    `| Chunk | Status | Note |\n| --- | --- | --- |\n| 01-a | todo | x |\n| 02-b | todo | y |\n`,
+    `| Chunk | Status |\n${rows('01-a', '02-b')}`,
+    `${header}| 01-a | todo |\n\n| 02-b | todo |\n`,
+    `| Name | State |\n| --- | --- |\n${rows('01-a', '02-b')}`,
+    `| Chunk | Status |\nAll approved.\n${rows('01-a', '02-b')}`,
+    `${header}| 01-a | todo | x |\n${rows('02-b')}`,
+    `${header}x | 01-a | todo |\n${rows('02-b')}`,
+  ]) {
+    assert.ok(!planPr(bad).ok, String(bad))
+  }
 })
 
 test('build may change ordinary files', () => {
@@ -402,20 +441,24 @@ test('f: in build every work plan folder is outside', () => {
   assert.ok(!outside('build', 'docs/plans/roadmap.md'))
 })
 
-test('g: an approval note names exactly one exact version outside code fences', () => {
+test('B, E, g: an approval note ends with its only Chosen: line, at an exact version', () => {
   const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
   for (const good of [
     'Chosen: zod@3.1.0',
-    'Chosen: zod@3.1.0\r\n',
-    '```\nChosen: zod@1.0.0\n```\nChosen: zod@3.1.0\n~~~~md\nChosen: zod@2.0.0\n~~~\nChosen: zod@2.0.0\n~~~~\n',
+    'Chosen: zod@3.1.0\r\n\r\n',
+    '# Decision\n\n  Chosen: is written last.\n\nChosen: zod@3.1.0  \n\n  \n',
   ]) {
     assert.ok(check(good).ok, good)
   }
   assert.ok(run('build', [], { chunk, notes: ['Chosen: @a/b@1.2.3-rc.1+build.5'] }).ok)
   for (const bad of [
     '',
-    '```\nChosen: zod@3.1.0\n```',
-    'Chosen: zod@3.1.0\nChosen: zod@3.1.0',
+    '  Chosen: zod@3.1.0',
+    '- item\n\n  ```\nChosen: zod@3.1.0\n  ```\n',
+    '<!--\nChosen: zod@3.1.0\n-->\n',
+    'Chosen: zod@3.1.0\n\nNot yet.\n',
+    'Chosen: zod@1.0.0\nChosen: zod@3.1.0',
+    '```\nChosen: zod@1.0.0\n```\nChosen: zod@3.1.0',
     'Chosen: zod@3.1.0\nChosen: nothing yet',
     'Chosen: zod',
     'Chosen: zod@^3.1.0',
@@ -423,6 +466,9 @@ test('g: an approval note names exactly one exact version outside code fences', 
     'Chosen: zod@3.1',
     'Chosen: zod@3.x',
     'Chosen: zod@03.1.0',
+    'Chosen: zod@3.1.0.1',
+    'Chosen: zod@3.1.0/x',
+    'Chosen: zod@v3.1.0',
     'Chosen: zod@latest',
     'Chosen: zod@*',
     'Chosen: zod@npm:evil@3.1.0',
@@ -443,6 +489,21 @@ test('h: Unicode case look-alikes of protected names are outside', () => {
   ]) {
     assert.ok(outside('build', path), path)
   }
+})
+
+test('A: ligatures and compatibility letters in protected names are outside', () => {
+  for (const path of [
+    '.github/work\uFB02ows/a.yml',
+    'Pip\uFB01le',
+    'con\uFB06raints.txt',
+    'vite\uFB06.config.ts',
+    '.hu\u017F\u212Ay/a',
+    'docs/plans/\uFB06atus/2026-01-01-old.md',
+  ]) {
+    assert.ok(outside('build', path), path)
+  }
+  assert.ok(!outside('build', 'src/\uFB01le.ts'))
+  assert.ok(!outside('build', 'src/caf\u00E9.ts'))
 })
 
 test('i: a malformed entry throws and is never a pass', () => {
