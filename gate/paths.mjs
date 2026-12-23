@@ -14,6 +14,7 @@ const dependencySections = ['dependencies', 'devDependencies', 'peerDependencies
 const exactVersion =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$/u
 const hiddenMarkers = /<[\p{L}!?/]|```|~~~/u
+const blankLine = /^[ \t]*$/u
 const chosenLine = /^Chosen: ((?:@[^\s@/:]+\/)?[^\s@/:]+)@(\S+)$/u
 
 const codeEndings = 'ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|rb|java|kt|swift|cs|php|vue|svelte'
@@ -225,13 +226,14 @@ function isNewStatusFile(text, chunkNames) {
 
 function approvedPackage(note) {
   if (hiddenMarkers.test(note)) throw new Error('approval note may not hold markup or a code fence')
-  const lines = note.trimEnd().split(/\r?\n/)
+  const all = note.split(/\r\n|\r|\n/)
+  const lines = all.slice(0, all.findLastIndex((line) => !blankLine.test(line)) + 1)
   const chosen = lines.filter((line) => line.startsWith('Chosen:'))
-  const separated = lines.length === 1 || lines.at(-2).trim() === ''
-  if (chosen.length !== 1 || !lines.at(-1).startsWith('Chosen:') || !separated) {
+  const separated = lines.length === 1 || blankLine.test(lines.at(-2))
+  if (chosen.length !== 1 || !lines.at(-1)?.startsWith('Chosen:') || !separated) {
     throw new Error(`approval note must end with a blank line and its only Chosen: line, found ${chosen.length}`)
   }
-  const [, name, version] = chosenLine.exec(chosen[0].trimEnd()) ?? []
+  const [, name, version] = chosenLine.exec(chosen[0].replace(/[ \t]+$/u, '')) ?? []
   if (!name || !exactVersion.test(version)) {
     throw new Error(`approval note needs name@exact-version: ${chosen[0]}`)
   }

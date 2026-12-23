@@ -446,6 +446,20 @@ test('R1: a note with markup or an unseparated Chosen: line is refused', () => {
   }
 })
 
+test('R1: only spaces and tabs make a line blank, and only LF, CRLF and CR end one', () => {
+  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  for (const look of ['\u00A0', '\f', '\v', '\u3000', '\u2028', '\uFEFF', '\u2002']) {
+    const code = look.codePointAt(0).toString(16)
+    assert.throws(() => check(`text\n${look}\nChosen: zod@3.1.0`), /approval note/, `before ${code}`)
+    assert.throws(() => check(`Chosen: zod@3.1.0\n${look}\n`), /approval note/, `after ${code}`)
+    assert.throws(() => check(`Chosen: zod@3.1.0${look}`), /approval note/, `end of line ${code}`)
+  }
+  for (const good of ['text\n \t\nChosen: zod@3.1.0 \t\n \t\n', 'text\r\rChosen: zod@3.1.0\r']) {
+    assert.ok(check(good).ok, JSON.stringify(good))
+  }
+  assert.throws(() => check('Chosen: zod@3.1.0\rmore'), /approval note must/)
+})
+
 test('R2: sharp s in a protected name is outside', () => {
   for (const path of ['cypre\u00DF.config.ts', 'e2e/cypre\u1E9E.setup.js']) {
     assert.ok(outside('build', path), path)
