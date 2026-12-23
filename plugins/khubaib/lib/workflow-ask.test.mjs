@@ -176,11 +176,11 @@ test('a folder whose .git is damaged is not read as a bare repository', () => {
   assert.ok(r.stderr.includes(`marker for ${root}`), r.stderr);
 });
 
-test('the marker is found under a folder with a line break in its name', () => {
-  const root = join(worktree(), 'a\ntrue\nb');
-  mkdirSync(join(root, 'plan'), { recursive: true });
-  git(root, 'init', '--quiet');
-  writeFileSync(markerOf(root), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: root }));
+test("the marker is found when the git folder's path has line breaks and reads like git's own answer", () => {
+  const root = worktree();
+  const gitFolder = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-git-'))), 'a\ntrue\nb');
+  git(root, 'init', '--quiet', '--separate-git-dir', gitFolder);
+  writeFileSync(join(gitFolder, 'outerkit-work.json'), JSON.stringify({ ...MARKER, mainCheckout: root }));
   assert.match(run(HOOK, prompt(root)).stdout, /`questions`/);
 });
 
