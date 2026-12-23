@@ -878,8 +878,21 @@ Base: stage 2 done.
   the one exception, where the designer role may write mocks, O-R8; the gate sees paths and not
   roles, so the guard holds the role limit), the gate, CI workflows
   (`.github/workflows/` and `gate/`, so that a PR cannot change the check that judges it), other
-  chunks' files, dependency manifests and lock files, environment and secrets files, and the
-  project's lint and test configuration. Two paths have a rule of their own:
+  chunks' files, every work's plan folder in a build (O-3-3), dependency manifests and lock files,
+  environment and secrets files, the project's lint and test configuration, and the files that steer
+  agents and CI: `.claude/`, `.cursor/`, `.mcp.json`, `.github/actions/`, `.gitattributes`
+  (O-S2-35). The names beyond the common ones (O-S2-34):
+  - Dependencies: `.pnpmfile.cjs`, `.yarnrc.yml`, `.yarn/`, `bunfig.toml`, `patches/`,
+    `requirements/*.txt`, `constraints.txt`, `setup.py`, `go.work`, `Podfile` and its lock,
+    `Package.swift`, `Package.resolved`, `build.gradle`, `pom.xml`, `pubspec.yaml`, `*.csproj`.
+  - Secrets: everything in a folder named `secrets`, private SSH keys, credentials files, keystores
+    and Apple keys, and Python's package upload settings.
+  - Lint and test: `vite.config.*`, `babel.config.*`, `jsconfig.json`, `.oxlintrc.json`,
+    `.editorconfig`, `pytest.ini`, `tox.ini`, `ruff.toml`, `.golangci.yml`, `.rubocop.yml`,
+    `.swiftlint.yml`, `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`.
+- Every added or changed symlink and submodule is outside, in every stage (O-S2-33).
+- The gate does not compare a lock file with the approved version (O-S2-37).
+- Two paths have a rule of their own:
   - A dependency manifest or lock file may change for exactly the approved package and version: the
     gate checks the change against the `Chosen:` line of that package's approved decision note
     (`docs/plans/<work>/decisions/NN-<package>.md`, read as data from `main`; O-R6, O-call-C8-3). Only that
@@ -903,7 +916,7 @@ Base: stage 2 done.
       exactly that one is inside; a change under `.outerkit/design/` is inside and any other
       `.outerkit/` change is outside; a change to another row of the status file, to another work's
       status file, or by hand to `docs/plans/STATUS.md` is outside, and to its own row is inside; a
-      chunk PR that changes `mode` or `plan.md` is outside; a path with `..` or a symlink that escapes the repo is outside (paths come from the
+      chunk PR that changes `mode` or `plan.md` is outside; a path with `..`, and any symlink or submodule, is outside (paths come from the
       git host's file list and are checked as given, never resolved on the runner's disk).
 - [ ] **Steps 2 to 5:** `node --test gate/paths.test.mjs` FAIL, implement, PASS, PR.
 

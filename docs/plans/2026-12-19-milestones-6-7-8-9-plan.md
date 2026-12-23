@@ -1132,6 +1132,9 @@ the project's linter and its rules to the same list.
 - **Database checks (O-R17).** For a project whose profile shows a database, setup proposes the
   O-6b-4 database and backend checks in the same list, as proposals he accepts or declines. A
   declined one goes in the lock's `declined` list (task 7.10).
+- **Frozen installs in CI (O-S2-37).** For a project with a lock file, setup proposes that its CI
+  installs with `npm ci` or the equivalent of its package manager, since the merge gate does not
+  compare a lock file with the approved version.
 - **Lint proposals (L1, L2).** For a TypeScript and React project the proposed linter is ESLint (the
   design's Call), with the shared config of existing rules and the six custom rules of outerkit's
   lint plugin (O-lint-shape, O-call-6b-7). For another stack the linter is proposed per stack, with
