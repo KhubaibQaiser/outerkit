@@ -89,8 +89,15 @@ test('the format version must be the number 1', () => {
   refusesLock(lockOf({ version: '1' }), /another outerkit version/);
 });
 
+test('a deeply nested value is refused with the file named', () => {
+  for (const key of ['version', 'outerkit']) {
+    const text = JSON.stringify(lockOf({ [key]: 'DEEP' })).replace('"DEEP"', '['.repeat(1e4) + ']'.repeat(1e4));
+    refuses(text, new RegExp(`"${key}" must be .*got an array`));
+  }
+});
+
 test('outerkit and baseline are the same major.minor.patch', () => {
-  for (const bad of ['', 1, 'v0.1.0', '0.1', 'latest']) {
+  for (const bad of ['', 1, {}, 'v0.1.0', '0.1', 'latest', '0.1.0-rc.1', '0.1.0\n', '00.1.0', '0.01.0', '0.1.00']) {
     refusesLock(lockOf({ outerkit: bad, baseline: bad }), /"outerkit".*major\.minor\.patch/);
   }
   refusesLock(lockOf({ baseline: '' }), /"baseline".*major\.minor\.patch/);
@@ -99,7 +106,7 @@ test('outerkit and baseline are the same major.minor.patch', () => {
 
 test('an entry version, id or source that is empty, padded or not a string throws', () => {
   for (const key of ['id', 'source', 'version']) {
-    for (const bad of ['', '  ', ' a', 1, null, ['1']]) {
+    for (const bad of ['', '  ', ' a', 'a\u200b', 'a\0b', 'a\nb', '\u202ea', 'a\u0085b', 1, null, ['1']]) {
       refusesLock(lockOf({ mcpServers: [{ ...entry('a'), [key]: bad }] }), new RegExp(`mcpServers.*"${key}"`));
     }
   }
@@ -146,6 +153,16 @@ test('a key written twice throws, escaped spellings included', () => {
 
 test('a file too large to check for duplicate keys throws', () => {
   refusesLock(lockOf({ skills: [{ ...entry('a'), source: '\n'.repeat(5_000_000) }] }), /too large/);
+});
+
+test('a repository root that cannot be written to is an error', () => {
+  const dir = repo();
+  chmodSync(dir, 0o500);
+  try {
+    assert.throws(() => writeLock(dir, lockOf(), {}, yes), { code: 'EACCES', syscall: 'mkdir' });
+  } finally {
+    chmodSync(dir, 0o700);
+  }
 });
 
 test('writeLock without a confirmation throws and writes nothing', () => {

@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { LayerError, projectDir } from './layers.mjs';
 
 const FORMAT = 1;
+const HIDDEN = /[\p{Cc}\p{Cf}]/u;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const KEYS_AND_BRACES = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}\[\]]/g;
 const TOOL_LISTS = [
@@ -17,6 +18,10 @@ const TOP_KEYS = ['version', 'outerkit', 'baseline', ...TOOL_LISTS.map(({ list }
 
 const refuse = (file, detail, options) => new LayerError(detail, { file, layer: 'project' }, options);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const describe = (value) => {
+  if (Array.isArray(value)) return 'an array';
+  return isObject(value) ? 'an object' : JSON.stringify(value);
+};
 
 function refuseDuplicateKeys(json, file) {
   const open = [];
@@ -45,7 +50,7 @@ function checkList(lock, list, keys, identity, file) {
     checkKeys(item, keys, at, file);
     for (const key of keys) {
       const text = item[key];
-      if (typeof text !== 'string' || text === '' || text !== text.trim()) throw refuse(file, `${at}: "${key}" must be a non-empty string with no surrounding spaces`);
+      if (typeof text !== 'string' || text === '' || text !== text.trim() || HIDDEN.test(text)) throw refuse(file, `${at}: "${key}" must be a non-empty string with no surrounding spaces or hidden characters`);
     }
     const id = identity(item);
     if (seen.has(id)) throw refuse(file, `${at}: ${JSON.stringify(item.id)} is listed twice`);
@@ -68,9 +73,9 @@ export function parseLock(text, file) {
     throw refuse(file, 'too large to check for duplicate keys', { cause: error });
   }
   checkKeys(lock, TOP_KEYS, 'the lock', file);
-  if (lock.version !== FORMAT) throw refuse(file, `"version" must be ${FORMAT}, got ${JSON.stringify(lock.version)}: written for another outerkit version?`);
+  if (lock.version !== FORMAT) throw refuse(file, `"version" must be ${FORMAT}, got ${describe(lock.version)}: written for another outerkit version?`);
   for (const key of ['outerkit', 'baseline']) {
-    if (typeof lock[key] !== 'string' || !SEMVER.test(lock[key])) throw refuse(file, `"${key}" must be a major.minor.patch string, got ${JSON.stringify(lock[key])}`);
+    if (typeof lock[key] !== 'string' || !SEMVER.test(lock[key])) throw refuse(file, `"${key}" must be a major.minor.patch string, got ${describe(lock[key])}`);
   }
   if (lock.baseline !== lock.outerkit) throw refuse(file, `"baseline" ${lock.baseline} differs from "outerkit" ${lock.outerkit}; they are one version`);
   for (const { list } of TOOL_LISTS) checkList(lock, list, ['id', 'source', 'version'], (item) => item.id, file);
