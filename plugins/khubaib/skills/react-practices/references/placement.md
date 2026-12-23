@@ -9,7 +9,8 @@ barrel index file.
 - **Unit:** one component, page, hook or util, plus the files only that unit imports: its hook, types,
   constants, helpers and subcomponents.
 - **Single:** a unit of one file. It stays a file, not a folder.
-- **Shared file:** a file imported by two or more units in different features, or from `app/`.
+- **Shared file:** a file imported by two or more units in different features, or from `app/`,
+  other than a route's own components.
 
 ## Folder shape (rule 4)
 
@@ -41,8 +42,8 @@ meal-instructions/
 - **A route's components.** In the Next.js App Router they may sit in `components/` beside the page,
   because [only `page` and `route` files make a route public](https://nextjs.org/docs/app/getting-started/project-structure).
   In Expo Router they may not: [`app/` is only for routes](https://docs.expo.dev/router/basics/core-concepts/),
-  and any other file there is treated as one. Keep the route file thin and put its components
-  outside `app/`, placed by rule 7.
+  and any other file there is treated as one. Give the screen its own folder outside `app/`, such as
+  `components/meals/`, and have the route file render it.
 
 ## Placement by usage (rule 7)
 
