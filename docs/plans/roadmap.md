@@ -152,7 +152,7 @@ in one file by hand.
       switches provider by itself, reviewers included, and the limit does not count as a failed
       try (O-S2-7, O-S2-8).
 - [ ] The workflow writes the plan folder's path and the thread's role into a marker
-      file at the worktree root, and the guard stops agents editing it; a hook that finds no
+      file in the worktree's git folder (O-S2-61), and the guard stops agents editing it; a hook that finds no
       marker treats the thread as not part of a workflow (O-R11, O-F5).
 - [ ] The hook that replaces the ask rule in workflow threads is built here, with the first
       workflow (O-R9, O-workflow-ask).
