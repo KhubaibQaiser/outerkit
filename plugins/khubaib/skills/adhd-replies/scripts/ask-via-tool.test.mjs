@@ -211,8 +211,10 @@ test('hook: a broken input warns clearly and does not send the reply back', () =
 
 test('a long reply is checked quickly, even with pathological brackets', () => {
   for (const text of ['['.repeat(50000), '[a]('.repeat(12000), `${'word '.repeat(10000)}?`, `'${'w '.repeat(25000)}?`, `'a b c' ${"'x ".repeat(10000)}`]) {
-    const start = Date.now();
+    const start = process.cpuUsage();
     findPlainAsk(text);
-    assert.ok(Date.now() - start < 300, `${text.slice(0, 8)}… took ${Date.now() - start} ms`);
+    const { user, system } = process.cpuUsage(start);
+    const ms = (user + system) / 1000;
+    assert.ok(ms < 300, `${text.slice(0, 8)}… took ${ms} ms of processor time`);
   }
 });
