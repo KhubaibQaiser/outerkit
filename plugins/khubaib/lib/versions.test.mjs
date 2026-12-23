@@ -25,6 +25,14 @@ test('reads the version of the plugin folder it is given', (t) => {
   assert.deepEqual(versions(fixture(t, '{"version":"12.0.3"}')), { outerkit: '12.0.3', baseline: '12.0.3' });
 });
 
+test('finds its own plugin folder when called from another folder', (t) => {
+  const before = process.cwd();
+  const elsewhere = fixture(t);
+  t.after(() => process.chdir(before));
+  process.chdir(elsewhere);
+  assert.match(versions().outerkit, /^\d+\.\d+\.\d+$/);
+});
+
 test('throws, naming the file, when there is no version.json', (t) => {
   assert.throws(() => versions(fixture(t)), namesTheFile);
 });
@@ -34,7 +42,7 @@ test('throws, naming the file, when version.json is not JSON', (t) => {
 });
 
 test('throws, naming the file, when the version is missing or not major.minor.patch', (t) => {
-  for (const content of ['null', '{}', '{"version":"latest"}', '{"version":"1.2"}', '{"version":"01.2.3"}', '{"version":"1.2.3-rc.1"}', '{"version":123}', '{"version":["1.2.3"]}']) {
+  for (const content of ['null', '{}', '{"version":"latest"}', '{"version":"1.2"}', '{"version":"01.2.3"}', '{"version":"1.2.3-rc.1"}', '{"version":123}', '{"version":["1.2.3"]}', '{"version":"1.2.3 "}', '{"version":"1.2.3\\n"}']) {
     assert.throws(() => versions(fixture(t, content)), namesTheFile, content);
   }
 });
