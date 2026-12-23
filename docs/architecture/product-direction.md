@@ -410,6 +410,12 @@ interview ends.
 | O-S2-22 | What a PR may change for an approved package (task 3.1, 2026-12-23) | "Only that line (Recommended)" | In `package.json` only that package's line, at the exact version. The lock file may change only when `package.json` passes |
 | O-S2-23 | In which stages the gate lets `.outerkit/design/` change (task 3.1, 2026-12-23) | "Every stage" | Align, plan, tasks and build. He chose this over the recommendation (build only). The guard still limits it to the designer role (O-R8) |
 | O-S2-24 | What the gate's path check receives (task 3.1, 2026-12-23) | "Yes, names and text (Recommended)" | `checkPaths(stage, planFolder, files, { chunk, notes })`, each file as `{ path, mode, base, head }` |
+| O-S2-25 | Which Mac check a PR needs before it merges (2026-12-23), after GitHub's Mac jobs were cancelled without starting | "Yes, use this Mac (Recommended)" | Ubuntu reads `success` on GitHub, and the reviewer has run both full test suites on the M3 Pro on the PR's exact commit. GitHub's Mac job still runs; a real failure there is fixed before anything else merges. Changes the "both checks" part of O-S2-16; the rest stays |
+| O-S2-26 | How a chunk file writes its status (tasks 2.2 and 3.1, 2026-12-23) | "Status: building (Recommended)" | One plain line, `Status: <value>` |
+| O-S2-27 | Whether the lint runner always adds the changed files (task 6b.11, 2026-12-23) | "Yes, always (Recommended)" | Added after `npm run lint --`. A script with a dot, such as `eslint .`, still lints the whole project |
+| O-S2-28 | Lint disables, and the form of the `useEffect` reason (2026-12-20, recorded 2026-12-23) | No lint disables at all, his included; the reason is a named constant, not a comment | Replaces O-call-6b-9 and the "his own disables" part of O-6b-1. Replaces the reason comment of L2 and O-6b-6/7 |
+| O-S2-29 | What that named constant looks like (task 6b.5, 2026-12-23) | "Name the function (Recommended)" | The effect's function is a named constant that says what it keeps in step: `useEffect(syncDocumentTitle, [title])`. An effect given a function with no name fails |
+| O-S2-30 | The name of that lint rule (2026-12-23) | "no-unnamed-effect" | `outerkit/no-unnamed-effect` replaces `outerkit/effect-reason-comment` (O-call-6b-5) |
 
 ### The roles table (W3), as he corrected it
 

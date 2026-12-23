@@ -417,7 +417,7 @@ language-neutral, and a stack without rules of his gets its standard linter at s
   on existing rules that match his React rules. A small outerkit plugin, published to the npm
   registry with his go for each release (O-6b-2), holds six custom rules:
   `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the small-component
-  allowance), `outerkit/effect-reason-comment`, `outerkit/effect-needs-outside-system`,
+  allowance), `outerkit/no-unnamed-effect`, `outerkit/effect-needs-outside-system`,
   `outerkit/no-barrel-index` (holds the exceptions) and `outerkit/use-tw-merge` (classes joined
   only through `twMerge` or `cn`, others listed per project). Generic checks such as import
   cycles come from a maintained import plugin, and he picks each package and version (O-6b-1).
@@ -876,7 +876,7 @@ Stated so that nobody has to rediscover them. Each is his to confirm.
 | P5 and O-3-5: his approval on GitHub allows a PR outside the flow | Replaced: GitHub refuses an author's approval of his own PR, so the allowance is a one-question workflow answered in the app | O-approval-identity, O-R1 |
 | Answer 5c: a repeated approval becomes a learned rule | Set aside; any change to a rule is made through an outerkit update | O-8-3 |
 | O8 of 2026-12-17: the commit hook blocks agents and warns him | Replaced: the hook binds his commits too, with no override | O-3-7 |
-| L1: a disable comment needs a reason | Narrowed: an agent may never disable a lint rule; his own disables need a reason | O-6b-1, O-call-6b-9 |
+| L1: a disable comment needs a reason | Replaced: nobody may disable a lint rule | O-6b-1, O-S2-28 |
 | O-6b-1 hybrid lint plugin | Narrowed to one shared config and six custom rules | O-lint-shape, O-call-6b-7 |
 | Roadmap stage 8 holds the Design stage | Moved to stage 5 | O-5-2 |
 | Roadmap stage 6b after layers | Moved to right after stage 2 | L3, F6 |
