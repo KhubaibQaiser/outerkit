@@ -416,6 +416,13 @@ interview ends.
 | O-S2-28 | Lint disables, and the form of the `useEffect` reason (2026-12-20, recorded 2026-12-23) | No lint disables at all, his included; the reason is a named constant, not a comment | Replaces O-call-6b-9 and the "his own disables" part of O-6b-1. Replaces the reason comment of L2 and O-6b-6/7 |
 | O-S2-29 | What that named constant looks like (task 6b.5, 2026-12-23) | "Name the function (Recommended)" | The effect's function is a named constant that says what it keeps in step: `useEffect(syncDocumentTitle, [title])`. An effect given a function with no name fails |
 | O-S2-30 | The name of that lint rule (2026-12-23) | "no-unnamed-effect" | `outerkit/no-unnamed-effect` replaces `outerkit/effect-reason-comment` (O-call-6b-5) |
+| O-S2-31 | How many reviewers run at once (2026-12-23), when finished PRs waited for a review | "Up to 4 (Recommended)" | Up to four reviewers while fewer than three builders work, otherwise two. Never more than seven agents in total, and full test runs still go one at a time. Changes the reviewer number of O-S2-15 |
+| O-S2-32 | Four delivery mode values that no mode uses: `timeboxed`, `show-at-slice-end`, `core-flows`, `readme-then-end` (task 5.1, 2026-12-23) | "Remove them (Recommended)" | They are refused by name. A mode that needs one later adds it back with a meaning |
+| O-S2-33 | Links in a PR the gate checks (task 3.1, 2026-12-23) | "Refuse all of them (Recommended)" | An added or changed symlink or submodule is outside in every stage. A project that needs one gets it from him, outside the workflow |
+| O-S2-34 | The file names behind O-call-3-3b's three kinds (task 3.1, 2026-12-23) | "Add the whole list (Recommended)" | The list in task 3.1 of the milestone 3 plan |
+| O-S2-35 | Files that steer agents and CI (task 3.1, 2026-12-23) | "Protect them (Recommended)" | Protected in every stage: `.claude/`, `.cursor/`, `.mcp.json`, `.github/actions/`, `.gitattributes`. Outerkit's own `agent-guard/` and `plugins/` are not in the shared list |
+| O-S2-36 | The words in a feature's status table (tasks 2.2 and 3.1, 2026-12-23) | "Same five words (Recommended)" | `todo`, `building`, `in review`, `done`, `stopped`, as in the chunk files. The table starts with `todo`, not `planned`, and the gate refuses any other text |
+| O-S2-37 | Whether the gate compares a lock file with the approved version (task 3.1, 2026-12-23) | "Rely on npm ci (Recommended)" | It does not. Setup makes sure a project's CI installs with `npm ci` or its equivalent, which fails when the two files don't match. A tampered download address in a matching lock file is not caught, and the README says so |
 
 ### The roles table (W3), as he corrected it
 
