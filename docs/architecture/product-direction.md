@@ -447,6 +447,9 @@ interview ends.
 | O-S2-59 | What checks the folder layout (2026-12-24) | "In the CI placement script (Recommended)" | The placement script of task 6b.9 checks it where the switch is on. Until then it is text only |
 | O-S2-60 | The main component's file name (2026-12-24) | "Always the component name" | `meal-instructions/meal-instructions.tsx`, never `index.tsx`. Files a framework names (`page.tsx`, a router's `index.tsx`) keep their name. No lint rule checks it (O-S2-55) |
 | O-S2-63 | Tailwind for the lint tests (task 6b.3, 2026-12-24) | "Yes, 4.3.5 (Recommended)" | `tailwindcss` 4.3.5 is an exact development dependency of `lint-plugin`, because `eslint-plugin-better-tailwindcss` requires it. Used only by outerkit's own tests. Extends O-S2-18 |
+| O-S2-64 | Function calls in the class-joining lint rule (task 6b.3, 2026-12-24) | "Yes, leave them (Recommended)" | `outerkit/use-tw-merge` does not report a call to a function it does not know, such as `buttonVariants()`. `clsx`, `classnames` and `twJoin` are reported (O-call-6b-7) |
+| O-S2-65 | `.concat()` in class lists (task 6b.3, 2026-12-24) | "Yes, report it (Recommended)" | `.join()` and `.concat()` are reported in every class list, also on arrays inside `twMerge` or `cn`. Pass the parts as arguments instead |
+| O-S2-66 | Which props the class-joining rule checks (task 6b.3, 2026-12-24) | "Yes, all *ClassName (Recommended)" | `class`, `className` and every prop whose name ends in `ClassName` |
 
 ### The roles table (W3), as he corrected it
 
