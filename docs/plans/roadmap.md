@@ -17,7 +17,8 @@ list: each plan quotes a milestone's list exactly from here and maps its tasks t
 **Always true, in every milestone.** One task per pull request. Each PR is reviewed by another
 provider where one is available, else marked "not cross-reviewed". He merges; nothing merges
 without his word, in every mode except `yolo`, where each slice PR merges once CI is green and
-the one review runs at the end of the run (O-yolo-merge, O-R2). Both test suites pass at every merge, with no existing expected value
+the one review runs at the end of the run (O-yolo-merge, O-R2). For the PRs of this build, O-S2-16 says
+which ones merge without asking him. Both test suites pass at every merge, with no existing expected value
 changed unless he approved the change. No secrets, personal data or local paths in the repository.
 
 ---
@@ -47,7 +48,8 @@ His instruction of 2026-12-19 (F5): usable as soon as possible, more ability wit
 and milestones built in parallel where they can be. His ruling L3: the lint plugin comes right
 after stage 2, and any guardrail that can be enforced deterministically goes to a linter or CI.
 **Ruled 2026-12-19 (F6), "Three lanes, stages 1 and 2 together (Recommended)".** It changes no
-milestone's content, only when each starts.
+milestone's content, only when each starts. **Changed 2026-12-23 (O-S2-15, O-S2-17):** up to five
+builders at once, a task that stands alone may start before its milestone, and the lint work starts now.
 
 What each milestone needs, from the design and the stage 1-2 review:
 
@@ -77,7 +79,8 @@ Lane C (lint)                 \--> 6b Lint plugin ------------------------------
 - **Each lane's next milestone adds ability he can use:** lint feedback in his editor and CI
   (6b), the gate on `main` (3), Grok Build guarded (4), modes, model choice and mocks (5), his own
   layers (6), setup in any repository (7).
-- **At most three lanes at once**, one builder each, so his review of PRs stays manageable. Two
+- **Three lanes, and at most five builders at once** (O-S2-15; F6 had one builder per lane). Two
+  builders never edit the same files, and two
   lanes never edit the same files: lane A works in `plugins/khubaib/` and `agent-guard/`, lane B
   in `workflows/` and CI, lane C in a new lint plugin folder. Files other lanes need are owned by
   lane A alone: `hooks.json`, `agent-guard/guard.mjs` and the wiring in `plugins/khubaib/lib/`.
