@@ -137,6 +137,7 @@ test('a plan record holds no merge approval', () => {
 test('approvals must be a list of objects with a known what', () => {
   for (const bad of [null, {}, 'alignment', 1]) fails(planRecord({ approvals: bad }), 'approvals')
   for (const bad of [null, 'plan', [], 1]) fails(planRecord({ approvals: [...approvals(2), bad] }), 'approvals[2]')
+  fails(planRecord({ approvals: [null, ...approvals(2)] }), 'approvals[0]')
   fails(planRecord({ approvals: new Array(2) }), 'approvals[0]', 'approvals[1]')
   for (const what of ['mock', 'Plan', '__proto__', 'toString', null]) {
     fails(planRecord({ approvals: [...approvals(2), approval('chunks', { what })] }), 'approvals[2].what')
@@ -180,6 +181,7 @@ test('a time must be a real ISO time in UTC', () => {
     '2026-01-03T02:00:00+01:00',
     '2026-01-03T02:00Z',
     ' 2026-01-03T02:00:00Z',
+    '+010000-01-01T00:00:00Z',
     '2026-01-03T02:00:00Z\n',
     '2026-02-29T00:00:00Z',
     '2026-02-31T00:00:00Z',
