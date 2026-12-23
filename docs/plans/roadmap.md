@@ -132,7 +132,8 @@ in one file by hand.
       to the builder's vendor and the PR says "not cross-reviewed".
 - [ ] The workflow asks once per repository which project tracker to use, or none. With one, each
       chunk is an issue there whose state follows the work; the plan and acceptance criteria stay in
-      the repository (O-S2-9).
+      the repository (O-S2-9). One small agent copies the workflow's list into the tool through its
+      connector, so any tool with a connector can be used; labels show the models (O-S2-12, O-S2-13).
 - [ ] When a provider reaches its limit, the workflow pauses that work and asks him; it never
       switches provider by itself, reviewers included, and the limit does not count as a failed
       try (O-S2-7, O-S2-8).
