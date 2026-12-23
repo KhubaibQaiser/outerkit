@@ -243,8 +243,8 @@ one ADR note rewording ADR 0003 and PR #38. **Overlaps:** see the table above.
 
 ### Task 6.0: outerkit gets a version number
 
-**Files:** create `plugins/khubaib/lib/versions.mjs`, `versions.test.mjs`; modify
-`plugins/khubaib/.claude-plugin/plugin.json` (add its `version`).
+**Files:** create `plugins/khubaib/lib/versions.mjs`, `versions.test.mjs` and
+`plugins/khubaib/version.json` (O-S2-19). `plugin.json` gets no `version`.
 
 His rulings O-call-C6-10 (a version number before layers, not a hash) and O-F8: this task adds the
 version number and `versions()` and nothing else. The release workflow stays the separate Release
@@ -253,7 +253,7 @@ nothing.
 
 **Interfaces, produced:**
 - `versions(root?): { outerkit, baseline }`, each a version string read from tracked files, with no
-  network and no git call. `outerkit` is the `version` field of `plugin.json`. The lock (task 6.14),
+  network and no git call. `outerkit` is the `version` field of `version.json`. The lock (task 6.14),
   `setup show` (task 6.9) and the session's note (task 6.6) read it, and nothing else reads a
   version. It throws, naming the file, when the file or the field is missing or is not a version
   string of the form `major.minor.patch`. The baseline version is outerkit's version (O-G5), so
@@ -262,7 +262,7 @@ nothing.
 
 **Steps:**
 - [ ] **Step 1: failing tests.** `versions()` on the repository returns two equal version strings (O-G5). On a
-      fixture folder with no `plugin.json`, with no `version` and with `version: "latest"` it throws
+      fixture folder with no `version.json`, with no `version` and with `version: "latest"` it throws
       and the message names the file. A test fails if the module imports `node:child_process` or a
       network module. Two calls return equal values.
 - [ ] **Step 2:** `env -u AGENT_GUARD_ALLOW_INSTALL node --test plugins/khubaib/lib/versions.test.mjs`.
