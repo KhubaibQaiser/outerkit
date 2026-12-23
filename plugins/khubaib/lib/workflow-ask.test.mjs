@@ -177,7 +177,7 @@ test('a folder whose .git is damaged is not read as a bare repository', () => {
 });
 
 test('the marker is found under a folder with a line break in its name', () => {
-  const root = join(worktree(), 'a\nb');
+  const root = join(worktree(), 'a\ntrue\nb');
   mkdirSync(join(root, 'plan'), { recursive: true });
   git(root, 'init', '--quiet');
   writeFileSync(markerOf(root), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: root }));
