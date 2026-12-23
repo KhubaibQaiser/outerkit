@@ -7,24 +7,37 @@ barrel index file.
 ## Words
 
 - **Unit:** one component, page, hook or util, plus the files only that unit imports: its hook, types,
-  constants, helpers and one-file child components.
+  constants, helpers and subcomponents.
 - **Single:** a unit of one file. It stays a file, not a folder.
 - **Shared file:** a file imported by two or more units in different features, or from `app/`.
 
 ## Folder shape (rule 4)
 
 ```text
-contact-card/
-  contact-card.tsx
-  use-contact-card.ts
-  types.ts
+meal-instructions/
+  meal-instructions.tsx              the main component
+  meal-instructions.test.tsx
+  copy.ts                            used by two subcomponents, so it stays at the root
+  components/
+    meal-instructions-skeleton.tsx   one file, so no folder
+    markdown-preview/                several files, so its own folder
+      markdown-preview.tsx
+      markdown-subset.ts
 ```
+
+- It covers React, Next.js and React Native.
+- The main component sits at the folder's root. Its file has the component's name, never `index.tsx`.
+- Subcomponents go in `components/`. One file stays a file. Several files get a folder there, which
+  follows this same shape.
+- Hooks, types, copy and helpers that the main component or several subcomponents use stay at the root.
+- **The repo's own layout wins.** If its docs (AGENTS.md or similar) or its existing folders follow
+  another layout, use that one and say so. Don't move existing files to fit this rule unless Khubaib
+  asks.
 
 - No `index.ts`. Code outside the folder imports each symbol from the file that defines it, for
   example `@/components/contact-card/contact-card`.
-- A child that is itself several files becomes its own sibling folder, so nesting stays one level.
-- Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`) keep their name
-  and place.
+- Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`, a file router's
+  `index`) keep their name and place.
 
 ## Placement by usage (rule 7)
 
@@ -32,7 +45,7 @@ Ask the same question for every file: who imports it? Read the import graph or g
 
 | Importers | Where it goes |
 | --- | --- |
-| Only one unit | In that unit's folder |
+| Only one unit | In that unit's folder, a subcomponent in its `components/` |
 | Two or more features or units | At the shared level, as a single file (or its own unit if it has private helpers) |
 | One consumer, no siblings | Stays a single file |
 
