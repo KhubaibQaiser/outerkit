@@ -243,8 +243,8 @@ one ADR note rewording ADR 0003 and PR #38. **Overlaps:** see the table above.
 
 ### Task 6.0: outerkit gets a version number
 
-**Files:** create `plugins/khubaib/lib/versions.mjs`, `versions.test.mjs`; modify
-`plugins/khubaib/.claude-plugin/plugin.json` (add its `version`).
+**Files:** create `plugins/khubaib/lib/versions.mjs`, `versions.test.mjs` and
+`plugins/khubaib/version.json` (O-S2-19). `plugin.json` gets no `version`.
 
 His rulings O-call-C6-10 (a version number before layers, not a hash) and O-F8: this task adds the
 version number and `versions()` and nothing else. The release workflow stays the separate Release
@@ -253,7 +253,7 @@ nothing.
 
 **Interfaces, produced:**
 - `versions(root?): { outerkit, baseline }`, each a version string read from tracked files, with no
-  network and no git call. `outerkit` is the `version` field of `plugin.json`. The lock (task 6.14),
+  network and no git call. `outerkit` is the `version` field of `version.json`. The lock (task 6.14),
   `setup show` (task 6.9) and the session's note (task 6.6) read it, and nothing else reads a
   version. It throws, naming the file, when the file or the field is missing or is not a version
   string of the form `major.minor.patch`. The baseline version is outerkit's version (O-G5), so
@@ -262,7 +262,7 @@ nothing.
 
 **Steps:**
 - [ ] **Step 1: failing tests.** `versions()` on the repository returns two equal version strings (O-G5). On a
-      fixture folder with no `plugin.json`, with no `version` and with `version: "latest"` it throws
+      fixture folder with no `version.json`, with no `version` and with `version: "latest"` it throws
       and the message names the file. A test fails if the module imports `node:child_process` or a
       network module. Two calls return equal values.
 - [ ] **Step 2:** `env -u AGENT_GUARD_ALLOW_INSTALL node --test plugins/khubaib/lib/versions.test.mjs`.
@@ -1132,6 +1132,9 @@ the project's linter and its rules to the same list.
 - **Database checks (O-R17).** For a project whose profile shows a database, setup proposes the
   O-6b-4 database and backend checks in the same list, as proposals he accepts or declines. A
   declined one goes in the lock's `declined` list (task 7.10).
+- **Frozen installs in CI (O-S2-37).** For a project with a lock file, setup proposes that its CI
+  installs with `npm ci` or the equivalent of its package manager, since the merge gate does not
+  compare a lock file with the approved version.
 - **Lint proposals (L1, L2).** For a TypeScript and React project the proposed linter is ESLint (the
   design's Call), with the shared config of existing rules and the six custom rules of outerkit's
   lint plugin (O-lint-shape, O-call-6b-7). For another stack the linter is proposed per stack, with

@@ -289,7 +289,7 @@ carries its own `.outerkit/` and a lock file. The nearest layer wins, except the
 which nothing can switch off.
 
 **Accepted when:**
-- [ ] First task (6.0): outerkit gets a version number (`plugin.json` has a version) and a
+- [ ] First task (6.0): outerkit gets a version number (`version.json`, O-S2-19) and a
       `versions()` function before any layer work, so the project lock can record it. The
       release workflow stays the separate Release item (O-call-C6-10, O-F8).
 - [ ] Baseline, personal and project layers load; project beats personal beats baseline. A rule
@@ -349,11 +349,11 @@ gets its standard linter at setup (O-call-6b-1).
 - [ ] One shared ESLint config package turns on existing rules, and a small outerkit plugin,
       published to npm with his go for each release, holds six custom rules:
       `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the
-      small-component allowance), `outerkit/effect-reason-comment`,
+      small-component allowance), `outerkit/no-unnamed-effect`,
       `outerkit/effect-needs-outside-system`, `outerkit/no-barrel-index` (holds the exceptions)
-      and `outerkit/use-tw-merge` (O-lint-shape, O-6b-2, O-call-6b-5, O-call-6b-7).
+      and `outerkit/use-tw-merge` (O-lint-shape, O-6b-2, O-call-6b-5, O-call-6b-7, O-S2-30).
 - [ ] A `useEffect` or `useLayoutEffect` in any file other than a `use-*.ts` hook fails. In a
-      hook it needs a reason comment on the effect's line or the line above. An effect that only
+      hook the effect's function needs a name that says what it keeps in step (O-S2-29). An effect that only
       calls setters, local functions and pure built-ins is flagged by syntax; other bad shapes
       come from the existing plugin's strict config (O-6b-6/7, O-call-6b-8). A component file
       is the existing guard's definition (O-call-6b-6).
@@ -365,9 +365,9 @@ gets its standard linter at setup (O-call-6b-1).
       script checks file placement over the whole repository (O-call-6b-10, O-6b-5).
 - [ ] The linter reports every violation, old and new; there is no baseline and no suppression
       list (O-6b-10).
-- [ ] An agent may never disable a lint rule: the Claude Code and Grok Build edit hooks deny any
-      agent edit that adds a disable comment, and CI checks that every disable carries a reason,
-      his own included, as non-empty text after `--` (O-6b-1, O-call-6b-9, O-R5).
+- [ ] Nobody may disable a lint rule (O-S2-28): the shared config ignores every disable comment and
+      lint fails on one, and the Claude Code and Grok Build edit hooks deny an agent edit that adds
+      one (O-6b-1, O-R5).
       Until that edit hook exists, the no-workarounds guard already blocks agents' ESLint disables,
       `@ts-ignore` and `@ts-nocheck` (PR #66, ruling of 2026-12-20).
 - [ ] The four React hook checks keep running until setup has installed the linter in every

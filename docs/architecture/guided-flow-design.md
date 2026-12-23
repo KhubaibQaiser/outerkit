@@ -417,7 +417,7 @@ language-neutral, and a stack without rules of his gets its standard linter at s
   on existing rules that match his React rules. A small outerkit plugin, published to the npm
   registry with his go for each release (O-6b-2), holds six custom rules:
   `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the small-component
-  allowance), `outerkit/effect-reason-comment`, `outerkit/effect-needs-outside-system`,
+  allowance), `outerkit/no-unnamed-effect`, `outerkit/effect-needs-outside-system`,
   `outerkit/no-barrel-index` (holds the exceptions) and `outerkit/use-tw-merge` (classes joined
   only through `twMerge` or `cn`, others listed per project). Generic checks such as import
   cycles come from a maintained import plugin, and he picks each package and version (O-6b-1).
@@ -430,11 +430,9 @@ language-neutral, and a stack without rules of his gets its standard linter at s
   without failing (O-call-6b-10). A CI script checks file placement across the repository on
   every PR; it is not shown in the editor (O-6b-5). The plugin's own tests run in a separate
   workflow file, `lint-plugin.yml`, and `ci.yml` is unchanged (O-call-6b-4).
-- **Disables.** An agent may never disable a lint rule itself, and a disable added by an agent is
-  blocked (O-6b-1). A disable by him needs a non-empty reason after `--` (O-call-6b-9). The
-  Claude Code and Grok Build edit hooks deny any agent edit that adds a disable comment, and CI
-  checks that every disable carries a reason, his included, since CI and the commit hook cannot
-  tell an agent from him (O-R5).
+- **Disables.** Nobody may disable a lint rule, him included (O-S2-28). The shared config ignores
+  every disable comment, and lint fails on one. The Claude Code and Grok Build edit hooks deny any
+  agent edit that adds a disable comment (O-6b-1, O-R5).
 - **Existing projects.** The linter reports every violation, old and new. There is no baseline
   and no suppression list. When a project adopts it, he is asked to have the violations fixed
   (O-6b-10).
@@ -445,8 +443,8 @@ language-neutral, and a stack without rules of his gets its standard linter at s
   stays skill advice (O-call-6b-2).
 - **`useEffect`** (L2, O-6b-6/7, O-call-6b-8). The lint config fails any `useEffect` or
   `useLayoutEffect` in a file other than a `use-*.ts` hook. Inside a hook file it is allowed
-  only with a comment, on the effect's line or the line directly above, saying what outside
-  system it keeps in step with. Known bad shapes (state set from props or other state) come from
+  only when the effect's function has a name that says what outside system it keeps in step with
+  (O-S2-29). Known bad shapes (state set from props or other state) come from
   the existing plugin's strict config. The custom rule flags an effect that only calls setters,
   local functions and pure built-ins, by syntax.
 - **Database and backend checks** (O-6b-4, second row). Before commit and in CI: squawk
@@ -876,7 +874,7 @@ Stated so that nobody has to rediscover them. Each is his to confirm.
 | P5 and O-3-5: his approval on GitHub allows a PR outside the flow | Replaced: GitHub refuses an author's approval of his own PR, so the allowance is a one-question workflow answered in the app | O-approval-identity, O-R1 |
 | Answer 5c: a repeated approval becomes a learned rule | Set aside; any change to a rule is made through an outerkit update | O-8-3 |
 | O8 of 2026-12-17: the commit hook blocks agents and warns him | Replaced: the hook binds his commits too, with no override | O-3-7 |
-| L1: a disable comment needs a reason | Narrowed: an agent may never disable a lint rule; his own disables need a reason | O-6b-1, O-call-6b-9 |
+| L1: a disable comment needs a reason | Replaced: nobody may disable a lint rule | O-6b-1, O-S2-28 |
 | O-6b-1 hybrid lint plugin | Narrowed to one shared config and six custom rules | O-lint-shape, O-call-6b-7 |
 | Roadmap stage 8 holds the Design stage | Moved to stage 5 | O-5-2 |
 | Roadmap stage 6b after layers | Moved to right after stage 2 | L3, F6 |

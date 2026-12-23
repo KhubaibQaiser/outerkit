@@ -231,10 +231,10 @@ The failure modes most likely to bite. Each has its test in the named task.
 **Rulings:** L1 (lint config proposed at setup, plus outerkit rules as a lint plugin; the commit hook
 and CI run the project's lint command; provider hooks run it on the changed file after an edit;
 outerkit's hook scripts stay only for what a linter cannot check; a disable comment needs a reason
-and the linter reports unexplained or unused disables, which O-6b-1 limits to his own disables), L2
-(`useEffect` banned in components; in a `use-*.ts` hook only with a comment on that line saying what
-outside system it keeps in step with; a second rule flags known bad shapes anywhere; every disable
-of either rule needs a reason), L3 ("for any guardrails, any enforcement that can be done
+and the linter reports unexplained or unused disables, which O-S2-28 replaces with no disables at all), L2
+(`useEffect` banned in components; in a `use-*.ts` hook only when its function's name says what
+outside system it keeps in step with (O-S2-29); a second rule flags known bad shapes anywhere; neither rule can
+be disabled, O-S2-28), L3 ("for any guardrails, any enforcement that can be done
 deterministically using linters or in CI, whichever is more applicable, do that"; the lint work
 comes right after stage 2), O-lint-shape (one shared ESLint config of existing rules plus a small
 outerkit plugin of custom rules; 12 of the 15 React rules have an exact, close or partial match),
@@ -255,11 +255,11 @@ violation, old and new; no baseline, no suppression list), O-call-6b-1 to O-call
 - [ ] One shared ESLint config package turns on existing rules, and a small outerkit plugin,
       published to npm with his go for each release, holds six custom rules:
       `outerkit/component-file-name`, `outerkit/one-component-per-file` (holds the
-      small-component allowance), `outerkit/effect-reason-comment`,
+      small-component allowance), `outerkit/no-unnamed-effect`,
       `outerkit/effect-needs-outside-system`, `outerkit/no-barrel-index` (holds the exceptions)
       and `outerkit/use-tw-merge` (O-lint-shape, O-6b-2, O-call-6b-5, O-call-6b-7).
 - [ ] A `useEffect` or `useLayoutEffect` in any file other than a `use-*.ts` hook fails. In a
-      hook it needs a reason comment on the effect's line or the line above. An effect that only
+      hook the effect's function needs a name that says what it keeps in step (O-S2-29). An effect that only
       calls setters, local functions and pure built-ins is flagged by syntax; other bad shapes
       come from the existing plugin's strict config (O-6b-6/7, O-call-6b-8). A component file
       is the existing guard's definition (O-call-6b-6).
@@ -271,9 +271,9 @@ violation, old and new; no baseline, no suppression list), O-call-6b-1 to O-call
       script checks file placement over the whole repository (O-call-6b-10, O-6b-5).
 - [ ] The linter reports every violation, old and new; there is no baseline and no suppression
       list (O-6b-10).
-- [ ] An agent may never disable a lint rule: the Claude Code and Grok Build edit hooks deny any
-      agent edit that adds a disable comment, and CI checks that every disable carries a reason,
-      his own included, as non-empty text after `--` (O-6b-1, O-call-6b-9, O-R5).
+- [ ] Nobody may disable a lint rule (O-S2-28): the shared config ignores every disable comment and
+      lint fails on one, and the Claude Code and Grok Build edit hooks deny an agent edit that adds
+      one (O-6b-1, O-R5).
 - [ ] The four React hook checks keep running until setup has installed the linter in every
       project he uses, and both give the same verdicts (O-6b-3). A task after milestone 7 removes
       them: once he confirms every project has the linter, one PR removes the hook checks
@@ -341,7 +341,7 @@ this plan does not touch it for L3.
 
 ## Task 6b.0: preflight and the dependency proof
 
-No PR. **Blocked on his pick of each package and version (O-6b-1).**
+No PR. He picked the packages and versions (O-S2-18).
 
 - [ ] Stage 2 is done (its exit is met and he said the flow is usable). `git rev-parse HEAD` and
       `node --version` (24 or later) are recorded.
@@ -355,7 +355,7 @@ No PR. **Blocked on his pick of each package and version (O-6b-1).**
 
 ## Task 6b.1: the plugin and config skeletons, the case registry and its CI job
 
-Base: `main`. **Blocked on his pick of each package and version (O-6b-1).**
+Base: `main`. He picked the packages and versions (O-S2-18).
 
 **Files:** create `lint-plugin/package.json`, `lint-plugin/package-lock.json`,
 `lint-plugin/index.mjs`, `lint-plugin/test/harness.mjs`, `lint-plugin/test/registry.test.mjs`,
@@ -366,7 +366,7 @@ Base: `main`. **Blocked on his pick of each package and version (O-6b-1).**
 
 - `lint-plugin/index.mjs` default-exports `{ meta: { name: 'eslint-plugin-outerkit' }, rules }`.
   `rules` maps a rule name to its ESLint rule. The six rules are `component-file-name`,
-  `one-component-per-file`, `effect-reason-comment`, `effect-needs-outside-system`,
+  `one-component-per-file`, `no-unnamed-effect`, `effect-needs-outside-system`,
   `no-barrel-index` and `use-tw-merge` (O-call-6b-5, O-call-6b-7).
 - `lint-config/index.mjs` exports the shared config: an array of flat-config objects that turns on
   the matched existing rules and the six custom ones (task 6b.10).
@@ -474,32 +474,28 @@ task 6b.2). The config entry that turns the rule on stays in task 6b.10.
       differently is listed in the PR body.
 - [ ] **Steps 2 to 5** as task 6b.2.
 
-## Task 6b.5: `effect-reason-comment` (L2, first rule)
+## Task 6b.5: `no-unnamed-effect` (L2, first rule)
 
 Base: 6b.4.
 
-**Files:** create `lint-plugin/rules/effect-reason-comment.mjs`, cases.
+**Files:** create `lint-plugin/rules/no-unnamed-effect.mjs`, cases.
 
 - In a `use-*.ts` file, reports a `useEffect` or `useLayoutEffect` call (also `React.useEffect`)
-  that has no comment on its line or on the line directly above (O-6b-6/7: formatters move
-  trailing comments). The comment's text is not judged, only that it is there and not empty. His
-  words: "with a comment on that line saying what outside system it keeps in step with".
+  whose first argument is a function written in place without a name. A name passes: a constant or
+  function declared elsewhere in the file, or a named function expression (O-S2-29). Whether the name
+  says enough is not judged, since no rule can judge it.
 - An effect in any file other than a `use-*.ts` hook fails (O-6b-6/7), components included. An
-  existing rule carries this, not `effect-reason-comment`. The rule-mapping research of 2026-12-19
+  existing rule carries this, not `no-unnamed-effect`. The rule-mapping research of 2026-12-19
   names the core rule `no-restricted-imports` (`importNames`: `useEffect` and `useLayoutEffect` from
   `react`) or `no-restricted-syntax`, switched on for every file and off for `**/use-*.ts` by a
   `files` override. That gives "any other file fails" and "component files fail" with config only
   (task 6b.10). The research did not run it, so step 1's cases, `React.useEffect` among them, show
-  whether it holds; a case it misses goes to him, since no seventh rule is ruled. A custom rule is
-  still needed for the reason comment: the research found no existing rule that checks a comment on
-  the effect's line or the line above (`eslint-comments/require-description` covers
-  `eslint-disable` directives only). So `effect-reason-comment` reports only in `use-*.ts` files.
-- The effect rules still obey task 6b.7: every disable of either needs a reason, and an agent may
-  not disable them at all.
+  whether it holds; a case it misses goes to him, since no seventh rule is ruled.
+- Nobody may disable either rule (O-S2-28, task 6b.7).
 
-- [ ] **Step 1: failing tests**, one case per sentence of L2 and O-6b-6/7: an effect in a `.tsx`
-      component fails; an effect in `utils.ts` fails; the same in `use-contact-list.ts` without a
-      comment fails, with a trailing comment passes, with a comment on the line above passes;
+- [ ] **Step 1: failing tests:** an effect in a `.tsx` component fails; an effect in `utils.ts`
+      fails; in `use-contact-list.ts` an arrow function in place fails, a function expression with no
+      name fails, `useEffect(syncDocumentTitle, [title])` passes, a named function expression passes;
       `React.useEffect` and `useLayoutEffect` count; a custom hook that is not an effect does not.
 - [ ] **Steps 2 to 5** as task 6b.2.
 
@@ -524,7 +520,7 @@ rule is deterministic:
    (`window`, `document`, `navigator`, `localStorage`, `sessionStorage`, `globalThis`), no call to
    an imported function, and returns no cleanup.
 
-It runs in every file. When `effect-reason-comment` or an effect-in-file rule already reports a
+It runs in every file. When `no-unnamed-effect` or an effect-in-file rule already reports a
 line, this one skips it (one message per line).
 
 - [ ] **Step 1: failing tests:** the two shapes, each with a passing near-miss (an effect that
@@ -532,7 +528,7 @@ line, this one skips it (one message per line).
       one that only sets state from a prop fails).
 - [ ] **Steps 2 to 5** as task 6b.2. State in the PR body what the two tests do not catch.
 
-## Task 6b.7: every disable needs a reason, and an agent may never disable a rule
+## Task 6b.7: nobody may disable a lint rule
 
 Base: 6b.6.
 
@@ -540,31 +536,24 @@ Base: 6b.6.
 create `plugins/khubaib/lib/lint-disable-hook.mjs` and its test. **Hand-off to lane A** (overlap 1):
 the `PreToolUse` `Edit|Write` entry in `hooks.json` and the changes to the pins of `tests/run.sh`.
 
-- No custom rule. The shared config turns on `eslint-comments/require-description` (O-call-6b-9):
-  any text after `--` is a reason, and its quality is not judged, since no rule can judge it. The
-  config sets `linterOptions.reportUnusedDisableDirectives` to `"error"`, so an unused disable
-  fails too (L1: "the linter reports unexplained or unused disables"). A reason on his own disable
-  of a rule from another plugin counts too, since L1 does not limit it to outerkit's rules.
-- **An agent may never disable a lint rule itself, and a disable an agent adds is blocked**
-  (O-6b-1). CI and the commit hook cannot tell an agent from him, so (O-R5): the Claude Code and
-  Grok Build edit hooks deny any agent edit that adds a disable comment, and CI checks that every
-  disable carries a reason, his included, which the `require-description` rule above does. This task
-  builds the Claude Code edit hook, `lint-disable-hook.mjs`, through the host edge. It denies an
-  `Edit` or `Write` whose new text adds a disable comment of any form in the traps below. Task 4.9
-  wires the same script for Grok Build. Provider hooks see an agent's edit and not his, so the hook
-  needs no test for who is writing.
+- **No lint disables at all, his included** (O-S2-28). The shared config sets ESLint's own
+  `linterOptions.noInlineConfig` to `true`, so a disable comment has no effect
+  (https://eslint.org/docs/latest/use/configure/rules). ESLint only warns about such a comment, so a
+  project's `lint` script runs with `--max-warnings 0` and the comment fails lint. No package is
+  needed: `eslint-comments/require-description` is not used.
+- **The edit hook** (O-6b-1, O-R5). `lint-disable-hook.mjs`, built through the host edge, denies an
+  agent's `Edit` or `Write` whose new text adds a disable comment of any form in the traps below.
+  Task 4.9 wires the same script for Grok Build.
 - **Until this hook exists:** the `khubaib:no-workarounds` guard already blocks agents' ESLint disables,
   `@ts-ignore` and `@ts-nocheck`, in source, tests and config files, and no allow comment waives them
   (PR #66, ruling of 2026-12-20). This task replaces that interim check with the edit hook.
-- **The traps, each a config test:** (1) `// eslint-disable-line` with no reason must fail even
-  though it disables the line it sits on; (2) a disable that names the reason rule itself, or all
-  rules, without a reason; (3) a block `/* eslint-disable */` and its end; (4) inline
-  `/* eslint outerkit/effect-reason-comment: off */` (a rule switched off by an inline config
-  comment) fails the same way.
-- Not covered, stated in the README: `noInlineConfig`, a rule set to `off` in the project's own
-  config file (that is the project's layer, "nearest wins"), a config file that `ignores`
-  the folder, and a disable an agent adds through the shell (a script or `sed`), which the edit
-  hooks do not see; CI then still requires a reason on it.
+- **The traps, each a config test:** (1) `// eslint-disable-line`; (2) `// eslint-disable-next-line`,
+  with and without a rule name or a reason; (3) a block `/* eslint-disable */` and its end;
+  (4) inline `/* eslint outerkit/no-unnamed-effect: off */`. Each must leave the violation reported
+  and make lint fail.
+- Not covered, stated in the README: a rule set to `off` or `noInlineConfig` set to `false` in the
+  project's own config file (that is the project's layer, "nearest wins"), and a config file that
+  `ignores` the folder.
 
 - [ ] **Step 1: failing tests** for each trap, and for the edit hook: an edit that adds each form of
       disable comment is denied with the reason; an edit that removes one, or adds none, passes.
@@ -624,7 +613,7 @@ Base: 6b.9.
 - No baseline and no suppression list exist (O-6b-10). The docs say that a project adopting the
   linter gets every violation reported, and that he is asked to have them fixed.
 - The docs show one `eslint.config` snippet, how a project turns a rule off in its own config
-  ("nearest wins", L1), and that a disable needs a reason and an agent may not add one.
+  ("nearest wins", L1), and that nobody may use a disable comment (O-S2-28).
 - Test: loading the config in ESLint's `Linter` against the fixture project reports the expected
   rules; a config with an unknown rule name fails the registry test.
 - Publishing both packages to npm needs a release process and his go for each release (O-6b-2). This
@@ -642,7 +631,7 @@ Base: `main`.
   `package.json` from `cwd` up to the git root, run as `npm run lint --` (O-6b-8/9, O-call-6b-11).
   A monorepo's nearest package wins; running the root's lint for a whole workspace is not built.
 - `runLint(cwd, files?): { ok: boolean, output: string }`. Runs the command with the changed files
-  appended where the script accepts them. A command that cannot start, or exits with a code other
+  always appended (O-S2-27). A command that cannot start, or exits with a code other
   than the linter's "violations found", is a fault and throws with the command named. It never
   returns `ok: true` for a fault.
 - A project with no lint command: `findLint` returns `null`; callers decide (hooks stay silent
@@ -877,8 +866,10 @@ Base: stage 2 done.
 
 - `allowedPaths(stage, planFolder): { allow: string[], deny: string[] }` for a stage of the stage
   record (`align`, `plan`, `tasks`, `build`).
-- `checkPaths(stage, planFolder, files): { ok: boolean, outside: string[] }`.
-- Align, Plan and Tasks: only files under the work's plan folder. This is in the design ("Align
+- `checkPaths(stage, planFolder, files, { chunk, notes }): { ok: boolean, outside: string[] }`, where
+  `files` is a list of `{ path, mode, base, head }` (O-S2-24).
+- Align, Plan and Tasks: only files under the work's plan folder, plus `.outerkit/design/` in every stage
+  (O-S2-23) and, in the plan stage, `docs/plans/status/<work>.md` (O-S2-21). This is in the design ("Align
   through Tasks may change only the work's plan folder").
 - Build: anything except the deny list (O-3-3), and a chunk PR may change its own chunk file only
   on the status line.
@@ -887,11 +878,27 @@ Base: stage 2 done.
   the one exception, where the designer role may write mocks, O-R8; the gate sees paths and not
   roles, so the guard holds the role limit), the gate, CI workflows
   (`.github/workflows/` and `gate/`, so that a PR cannot change the check that judges it), other
-  chunks' files, dependency manifests and lock files, environment and secrets files, and the
-  project's lint and test configuration. Two paths have a rule of their own:
+  chunks' files, every work's plan folder in a build (O-3-3), dependency manifests and lock files,
+  environment and secrets files, the project's lint and test configuration, and the files that steer
+  agents and CI: `.claude/`, `.cursor/`, `.mcp.json`, `.github/actions/`, `.gitattributes`
+  (O-S2-35). The names beyond the common ones (O-S2-34):
+  - Dependencies: `.pnpmfile.cjs`, `.yarnrc.yml`, `.yarn/`, `bunfig.toml`, `patches/`,
+    `requirements/*.txt`, `constraints.txt`, `setup.py`, `go.work`, `Podfile` and its lock,
+    `Package.swift`, `Package.resolved`, `build.gradle`, `pom.xml`, `pubspec.yaml`, `*.csproj`.
+  - Secrets: everything in a folder named `secrets`, private SSH keys, credentials files, keystores
+    and Apple keys, and Python's package upload settings.
+  - Lint and test: `vite.config.*`, `babel.config.*`, `jsconfig.json`, `.oxlintrc.json`,
+    `.editorconfig`, `pytest.ini`, `tox.ini`, `ruff.toml`, `.golangci.yml`, `.rubocop.yml`,
+    `.swiftlint.yml`, `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`.
+- A chunk PR therefore cannot add evidence screenshots to its plan folder. None are published yet
+  (O-5-6). The evidence publisher's milestone asks him for the exception it needs.
+- Every added or changed symlink and submodule is outside, in every stage (O-S2-33).
+- The gate does not compare a lock file with the approved version (O-S2-37).
+- Two paths have a rule of their own:
   - A dependency manifest or lock file may change for exactly the approved package and version: the
     gate checks the change against the `Chosen:` line of that package's approved decision note
-    (`docs/plans/<work>/decisions/NN-<package>.md`, read as data from `main`; O-R6, O-call-C8-3).
+    (`docs/plans/<work>/decisions/NN-<package>.md`, read as data from `main`; O-R6, O-call-C8-3). Only that
+    package's line may differ (O-S2-22).
   - The feature's status file `docs/plans/status/<work>.md` is changed only by its own row (O-F1,
     refining O-track and O-R10): the gate reads the file at the base and at the head as data and
     fails a change to any other row, or to another work's file. `docs/plans/STATUS.md` is generated
@@ -911,7 +918,7 @@ Base: stage 2 done.
       exactly that one is inside; a change under `.outerkit/design/` is inside and any other
       `.outerkit/` change is outside; a change to another row of the status file, to another work's
       status file, or by hand to `docs/plans/STATUS.md` is outside, and to its own row is inside; a
-      chunk PR that changes `mode` or `plan.md` is outside; a path with `..` or a symlink that escapes the repo is outside (paths come from the
+      chunk PR that changes `mode` or `plan.md` is outside; a path with `..`, and any symlink or submodule, is outside (paths come from the
       git host's file list and are checked as given, never resolved on the runner's disk).
 - [ ] **Steps 2 to 5:** `node --test gate/paths.test.mjs` FAIL, implement, PASS, PR.
 
