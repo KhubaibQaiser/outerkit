@@ -890,6 +890,8 @@ Base: stage 2 done.
   - Lint and test: `vite.config.*`, `babel.config.*`, `jsconfig.json`, `.oxlintrc.json`,
     `.editorconfig`, `pytest.ini`, `tox.ini`, `ruff.toml`, `.golangci.yml`, `.rubocop.yml`,
     `.swiftlint.yml`, `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`.
+- A chunk PR therefore cannot add evidence screenshots to its plan folder. None are published yet
+  (O-5-6). The evidence publisher's milestone asks him for the exception it needs.
 - Every added or changed symlink and submodule is outside, in every stage (O-S2-33).
 - The gate does not compare a lock file with the approved version (O-S2-37).
 - Two paths have a rule of their own:
