@@ -27,6 +27,7 @@ export function statePath(env = process.env) {
   } else {
     dir = join(homedir(), '.local', 'state', 'outerkit');
   }
+  if (!isAbsolute(dir)) throw new Error(`HOME must be an absolute path, got ${JSON.stringify(homedir())}`);
   dir = resolve(dir);
   if (dir === '/' || dir === resolve(homedir())) throw new Error(`refusing ${dir} as the state folder: uninstall would delete it`);
   return dir;

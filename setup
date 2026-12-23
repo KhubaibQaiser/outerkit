@@ -177,7 +177,7 @@ check_log() {
     return 0
   fi
   if ! dir=$(state_dir 2>&1); then
-    problem "${dir#setup: }" "set OUTERKIT_STATE_DIR to an absolute path, or unset it"
+    problem "${dir#setup: }" "set the variable named above to an absolute path (OUTERKIT_STATE_DIR can also be unset)"
     return 0
   fi
   case $dir in "$HOME"/*) shown=$(short "$dir") ;; *) shown=$dir ;; esac
@@ -762,7 +762,12 @@ state_dir() {
   else
     case ${XDG_STATE_HOME:-} in
       /*) echo "$XDG_STATE_HOME/outerkit" ;;
-      *) echo "$HOME/.local/state/outerkit" ;; # the XDG spec says to ignore an empty or relative value
+      *) # the XDG spec says to ignore an empty or relative value
+        case $HOME in
+          /*) echo "$HOME/.local/state/outerkit" ;;
+          *) die "HOME must be an absolute path, got '$HOME'" ;;
+        esac
+        ;;
     esac
   fi
 }
