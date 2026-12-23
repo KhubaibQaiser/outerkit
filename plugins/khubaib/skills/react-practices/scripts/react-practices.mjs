@@ -51,6 +51,8 @@ const RE_EXPORT = /^\s*export\s+(?:type\s+)?(?:\*|\{[^}]*\})\s*(?:as\s+\w+\s*)?f
 // A hook call: useX(...), React.useX(...) or useX<T>(...). A `function useX(` declaration is not a call.
 const HOOK_CALL = /(?<![\w.$])(?<!function\s+)(?:React\.)?(use[A-Z]\w*)\s*(?:<[^>()\n]*>)?\s*\(/g;
 
+const STORY_FILE = /\.stories\.[^.]+$/;
+
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
 /**
@@ -267,7 +269,7 @@ export function analyze(text, file = '', abs = null) {
     if (hit && buildsForWeb(abs)) violations.push({ rule: 'reanimated-on-web', key: 'reanimated-on-web', line: lineOf(bare, hit.index + hit[0].search(/\S/)) });
   }
   const components = /\.ts$/.test(file) ? [] : componentHits(text);
-  if (components.length > 1) {
+  if (components.length > 1 && !STORY_FILE.test(file)) {
     for (const c of components) violations.push({ rule: 'one-component-per-file', key: `component:${c.name}`, name: c.name, line: c.line });
   }
   const hooks = components.length > 0 ? hookHits(text) : [];
