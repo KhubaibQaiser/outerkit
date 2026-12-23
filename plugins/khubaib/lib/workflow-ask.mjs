@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +8,7 @@ import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 
 const MARKER = '.outerkit-work.json';
+export const GIT_TIMEOUT_MS = 3000;
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
 
@@ -20,6 +22,23 @@ export function findMarker(cwd) {
   }
   const path = join(dir, MARKER);
   return lstatSync(path, { throwIfNoEntry: false }) ? path : null;
+}
+
+function git(dir, ...args) {
+  const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined, GIT_COMMON_DIR: undefined };
+  return spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
+}
+
+function refusal(path) {
+  const dir = dirname(path);
+  const unsure = (r) => `git can't say whether outerkit wrote the marker file ${path}: ${r.error?.message ?? r.stderr.trim()}`;
+  const found = git(dir, 'rev-parse', '--git-path', 'info/exclude');
+  if (found.status !== 0) return unsure(found);
+  const exclude = resolve(dir, found.stdout.replace(/\n$/, ''));
+  const listed = git(dir, 'ls-files', '--others', '--ignored', `--exclude-from=${exclude}`, '--error-unmatch', '--', MARKER);
+  if (listed.status === 0) return null;
+  if (listed.status === 1) return `outerkit did not write the marker file ${path}: git tracks it, or ${exclude} does not list it`;
+  return unsure(listed);
 }
 
 function readMarker(path) {
@@ -44,14 +63,16 @@ function readMarker(path) {
 
 export function workflowThread(cwd) {
   const path = findMarker(cwd);
-  return path === null ? null : readMarker(path);
+  return path === null || refusal(path) !== null ? null : readMarker(path);
 }
 
 export function check(input) {
   if (typeof input.cwd !== 'string' || input.cwd === '') throw new Error('the hook input has no cwd');
-  const thread = workflowThread(input.cwd);
-  if (thread === null) return { kind: 'allow' };
-  const { planFolder, role } = thread;
+  const path = findMarker(input.cwd);
+  if (path === null) return { kind: 'allow' };
+  const refused = refusal(path);
+  if (refused !== null) throw new Error(refused);
+  const { planFolder, role } = readMarker(path);
   return {
     kind: 'context',
     text: [

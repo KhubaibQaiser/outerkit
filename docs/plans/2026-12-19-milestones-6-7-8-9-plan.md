@@ -158,7 +158,7 @@ with the same rulings.
 | The session's line: `plugins/khubaib/lib/mode-hook.mjs`, the short line a hook adds to every prompt and subagent start (O-call-5-11); before layers it lists roles set to none and reviews that ran same-vendor (O-5-7) | stage 5, task 5.8 | **Planned** |
 | `gate/paths.mjs` (`allowedPaths(stage, planFolder)`, stages `align`, `plan`, `tasks`, `build`; a deny list of `.outerkit/`, `.github/workflows/` and `gate/`), `gate/record.mjs` (`StageRecord`, `validateRecord`), `gate/gate.mjs` (`checkPr`), `gate/checks.mjs` (re-runs a chunk's `check:` lines, read from the base branch), `gate/allowance.mjs`, the workflow `outerkit-allow`, the log values `stage-refused` and `allowance` | stage 3, tasks 3.1 to 3.7 | **Planned**. The stage record is a plan-folder file plus a marked PR comment written by the workflow (O-3-1). In `yolo` the stage record carries no merge approval; the gate reads the mode (O-R3). Each feature has `docs/plans/status/<work>.md`, and a chunk PR updates only its own row; `docs/plans/STATUS.md` is generated from those files by CI or the dashboard (O-F1, refining O-R10) |
 | A `cursor` entry in the host edge with its `caps`, and the Grok Build hooks file (one file with markers, installed in each project, reusing the Claude Code scripts: O-call-4-2, O-call-4-4) | stage 4, tasks 4.2, 4.3 | **Planned** |
-| One shared ESLint config of existing rules plus a small outerkit plugin of six custom rules, published to npm (O-lint-shape, O-call-6b-7, O-6b-2), `plugins/khubaib/lib/project-lint.mjs`; the four React hook checks stay until stage 7 has set the linter up in every project he uses (O-6b-3) | stage 6b | **Planned** |
+| One shared ESLint config of existing rules plus a small outerkit plugin of five custom rules, published to npm (O-lint-shape, O-call-6b-7, O-6b-2), `plugins/khubaib/lib/project-lint.mjs`; the four React hook checks stay until stage 7 has set the linter up in every project he uses (O-6b-3) | stage 6b | **Planned** |
 | The hook that replaces the ask rule in workflow threads (O-workflow-ask), and the per-feature status files `docs/plans/status/<work>.md` with the generated `docs/plans/STATUS.md` (O-F1) | milestone 2, with the first workflow (O-R9, O-R10) | **Ruled**: built in milestone 2, not in this plan; task 9.1 only reads the status files |
 | A log line when a workflow starts a role, with its level and vendor (design section 9 lists "a role started"); a workflow step writes it before each agent step (O-9-4/5/6) | stage 5, task 5.5 (where roles are started per mode), with its log value and a test | **Planned** |
 | `versions()`: the outerkit and baseline version strings (O-call-C6-10) | task 6.0, the first task of milestone 6 (O-F8) | Produced by this plan |
@@ -541,17 +541,19 @@ and subagent start, which O-call-5-11 reads as "the session's first line").
 - A project's `rules/` are read from disk (O-6-3/4). The function takes the file list as an argument:
   paths, not contents (O-S2-44).
 - A rule file is a `.md` file directly inside `rules/` (O-S2-45).
-- A bad file (unreadable, a link, over the size set by the caller, or not a rule file) is skipped and
+- A bad file (unreadable, a link, over 16 KB (O-S2-49), or not a rule file) is skipped and
   named in `errors`, never truncated. The other rules load, and a farther rule of the same name
   applies (O-S2-42).
+- A bad project `rules/` folder is one entry in `errors`, and only the project's rules are skipped
+  (O-S2-48).
 - A test loads outerkit's own baseline rules from `plugins/khubaib/rules/` (O-S2-46) and expects no
   errors, so CI stops a bad one (O-S2-42).
 
 **Steps:**
 - [ ] **Step 1: failing tests** for the option he picks: two layers with the same file name, one
       winner and one `conflicts` entry; two files of different names both load; the order is
-      baseline, personal, project; a missing folder is an empty layer, and an unreadable folder
-      throws.
+      baseline, personal, project; a missing folder is an empty layer, and an unreadable personal
+      or baseline folder throws.
 - [ ] **Step 2 to 5:** as in task 6.1, with `rules-loader.test.mjs`.
 
 ### Task 6.8: the guard refuses agent writes to the control files
@@ -1144,7 +1146,7 @@ the project's linter and its rules to the same list.
   installs with `npm ci` or the equivalent of its package manager, since the merge gate does not
   compare a lock file with the approved version.
 - **Lint proposals (L1, L2).** For a TypeScript and React project the proposed linter is ESLint (the
-  design's Call), with the shared config of existing rules and the six custom rules of outerkit's
+  design's Call), with the shared config of existing rules and the five custom rules of outerkit's
   lint plugin (O-lint-shape, O-call-6b-7). For another stack the linter is proposed per stack, with
   the reason; there is no list in advance. The proposed lint config lines are shown to him and
   applied through the flow as a normal reviewed change (O-7-5/7). **Planned** by stage 6b: its rule
