@@ -426,6 +426,11 @@ interview ends.
 | O-S2-38 | Where the gate protects a `patches/` folder (task 3.1, 2026-12-23) | "Top level and packages (Recommended)" | At the repository root and directly inside `packages/*` and `apps/*`. A folder of that name elsewhere is ordinary code |
 | O-S2-39 | Code files named `secret` or `secrets` (task 3.1, 2026-12-23) | "Allow code endings (Recommended)" | A file with a code ending, such as `src/Secrets.tsx`, is ordinary. One with no ending, a data ending or an unknown ending stays protected, and so does everything in a folder named `secrets` |
 | O-S2-40 | Which `package.json` the lint runner uses outside a git repository (task 6b.11, 2026-12-23) | "Current folder only (Recommended)" | Only the current folder's, so a script from a parent such as the home folder never runs |
+| O-S2-41 | Whether a project may switch off the no-workarounds guard, which O-6-9 does not name (task 6.2, 2026-12-23) | "Hold it (Recommended)" | `no-workarounds-edit` and `no-workarounds-commit` join the held quality guards, so no layer can switch them off |
+| O-S2-42 | One bad rule file (task 6.7, 2026-12-23) | "Skip it show the error but add preventivr methods and checks in outerkit ci to ensure this doesnt happen" | The bad file is skipped and reported, and every other rule loads. A test in outerkit's CI fails on a bad rule file in its own baseline (task 6.7), and `setup show --check` and `setup doctor` report one in the other layers (task 6.9) |
+| O-S2-43 | Rule files whose names differ only in capitals (task 6.7, 2026-12-23) | "Same rule, nearest wins (Recommended)" | They are one rule. The nearest file wins and the clash is reported. The two Unicode forms of an accented letter count as the same too |
+| O-S2-44 | How the rules loader receives a project's rules (task 6.7, 2026-12-23) | "File paths (Recommended)" | A list of paths, so the loader checks links and sizes itself in every layer |
+| O-S2-45 | What counts as a rule file (task 6.7, 2026-12-23) | "Only .md, no subfolders (Recommended)" | A `.md` file directly inside `rules/`. Anything else there is reported as an error, except hidden files, which are ignored unless they end in `.md` |
 
 ### The roles table (W3), as he corrected it
 
