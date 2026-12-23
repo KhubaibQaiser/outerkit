@@ -931,3 +931,34 @@ test('rule 14: an edit to a file that already imported Reanimated does not block
   assert.equal(out.status, 2, out.stderr);
   assert.match(out.stderr, /src\/use-fade\.ts:1 reanimated-on-web/);
 });
+
+const TWO = 'export function A() { return null; }\nexport function B() { return null; }\n';
+const rulesOf = (file, text) => newViolations(file, null, text).map((v) => v.rule);
+
+test('story files: a *.stories.* file may hold several components', () => {
+  for (const file of ['button.stories.tsx', 'button.stories.jsx', 'button.stories.js', 'src/ui/Button.stories.tsx']) {
+    assert.deepEqual(rulesOf(file, TWO), [], file);
+  }
+});
+
+test('story files: a name that only looks like one keeps the one-component rule', () => {
+  for (const file of ['stories.tsx', 'button.story.tsx', 'button-stories.tsx', 'button.stories.parts.tsx', 'stories/button.tsx']) {
+    assert.deepEqual(rulesOf(file, TWO), ['one-component-per-file', 'one-component-per-file'], file);
+  }
+});
+
+test('story files: every other check still applies', () => {
+  const styled = 'export function A() { return <p className="w-[1px]" />; }\nexport function B() { useQuery(); useRouter(); useMemo(); return null; }\n';
+  assert.deepEqual(rulesOf('a.stories.tsx', styled).sort(), ['logic-hook-in-component', 'logic-hook-in-component', 'logic-hook-in-component', 'tailwind-arbitrary']);
+  assert.equal(reanimatedHits({ 'package.json': WEB_AND_NATIVE_PKG, 'a.stories.tsx': REANIMATED }, 'a.stories.tsx').length, 1);
+});
+
+test('story files: the hook on edit and the commit gate accept several components', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'src/a.tsx': CLEAN });
+  write(root, 'src/a.stories.tsx', TWO);
+  assert.deepEqual(checkHookInput(writeCall(root, 'src/a.stories.tsx', TWO, null)).violations, []);
+  assert.equal(gate(root, 'git add -A && git commit -m x').decision, 'allow');
+  write(root, 'src/stories.tsx', TWO);
+  assert.equal(checkHookInput(writeCall(root, 'src/stories.tsx', TWO, null)).violations.length, 2);
+  assert.match(gate(root, 'git add -A && git commit -m x').reason, /src\/stories\.tsx:1 one-component-per-file: A/);
+});
