@@ -2,31 +2,124 @@ import { posix } from 'node:path'
 
 const planStages = ['align', 'plan', 'tasks']
 const planFolderShape = /^docs\/plans\/(\d{4}-\d{2}-\d{2}-[a-z0-9-]+)$/
-const symlinkMode = '120000'
-const designFolder = '(^|/)\\.outerkit/design/'
+const linkModes = ['120000', '160000']
+const fileModes = ['100644', '100755', ...linkModes]
+const entryKeys = ['base', 'head', 'mode', 'path']
+const designFolder = '^\\.outerkit/design/'
 const manifestName = 'package.json'
 const nodeLocks = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
-const statusLine = /^Status: (todo|building|in review|done|stopped)$/
+const statuses = ['todo', 'building', 'in review', 'done', 'stopped']
+const statusLine = new RegExp(`^Status: (${statuses.join('|')})$`, 'u')
 const dependencySections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+const exactVersion =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$/u
+const chosenLine = /^Chosen: ((?:@[^\s@/:]+\/)?[^\s@/:]+)@(\S+)$/u
 
-const denyManifests =
-  '(^|/)(package\\.json|package-lock\\.json|npm-shrinkwrap\\.json|yarn\\.lock|pnpm-lock\\.yaml|pnpm-workspace\\.yaml|bun\\.lockb?|deno\\.(json|jsonc|lock)|Cargo\\.(toml|lock)|go\\.(mod|sum)|pyproject\\.toml|requirements[^/]*\\.txt|Pipfile(\\.lock)?|poetry\\.lock|uv\\.lock|Gemfile(\\.lock)?|composer\\.(json|lock)|Brewfile(\\.lock\\.json)?)$'
+const controlPaths = [
+  '^\\.github/workflows/',
+  '^\\.github/actions/',
+  '^gate/',
+  '^\\.outerkit(?!/design/)(/|$)',
+  '/\\.outerkit(/|$)',
+  '(^|/)\\.claude/',
+  '(^|/)\\.cursor/',
+  '(^|/)\\.mcp\\.json$',
+  '(^|/)\\.gitattributes$',
+  '(^|/)\\.gitmodules$',
+]
+
+const manifestNames = [
+  'package\\.json',
+  'package-lock\\.json',
+  'npm-shrinkwrap\\.json',
+  'yarn\\.lock',
+  'pnpm-lock\\.yaml',
+  'pnpm-workspace\\.yaml',
+  'bun\\.lockb?',
+  'deno\\.(json|jsonc|lock)',
+  'Cargo\\.(toml|lock)',
+  'go\\.(mod|sum|work)',
+  'pyproject\\.toml',
+  'requirements[^/]*\\.txt',
+  'constraints\\.txt',
+  'setup\\.py',
+  'Pipfile(\\.lock)?',
+  'poetry\\.lock',
+  'uv\\.lock',
+  'Gemfile(\\.lock)?',
+  'composer\\.(json|lock)',
+  'Brewfile(\\.lock\\.json)?',
+  '\\.pnpmfile\\.cjs',
+  '\\.yarnrc\\.yml',
+  'bunfig\\.toml',
+  'Podfile(\\.lock)?',
+  'Package\\.(swift|resolved)',
+  'build\\.gradle(\\.kts)?',
+  'pom\\.xml',
+  'pubspec\\.yaml',
+  '[^/]*\\.csproj',
+]
+
+const dependencyFolders = ['(^|/)\\.yarn/', '(^|/)patches/', '(^|/)requirements/[^/]*\\.txt$']
+
+const secretPaths = [
+  '(^|/)secrets/',
+  '\\.env$',
+  '(^|/)\\.env\\.[^/]*$',
+  '(^|/)\\.envrc$',
+  '(^|/)\\.npmrc$',
+  '(^|/)\\.netrc$',
+  '(^|/)\\.pypirc$',
+  '(^|/)secrets?(\\.[^/]*)?$',
+  '(^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?$',
+  '(^|/)(\\.git-)?credentials(\\.(json|ya?ml|toml|ini|xml|csv|enc|properties))?$',
+  '\\.(pem|key|p8|p12|pfx|jks|keystore|tfstate|tfvars)$',
+]
+
+const configNames = [
+  'eslint\\.config\\.[^/]+',
+  '\\.eslintrc[^/]*',
+  '\\.eslintignore',
+  'biome\\.jsonc?',
+  '\\.prettierrc[^/]*',
+  '\\.prettierignore',
+  'prettier\\.config\\.[^/]+',
+  '\\.stylelintrc[^/]*',
+  'stylelint\\.config\\.[^/]+',
+  '\\.shellcheckrc',
+  'knip\\.[^/]+',
+  'tsconfig[^/]*\\.json',
+  'jsconfig\\.json',
+  '(jest|vitest|playwright|cypress)\\.(config|setup|workspace)[^/]*',
+  '\\.mocharc[^/]*',
+  'vite\\.config\\.[^/]+',
+  'babel\\.config\\.[^/]+',
+  '\\.oxlintrc\\.json',
+  '\\.editorconfig',
+  'pytest\\.ini',
+  'tox\\.ini',
+  'ruff\\.toml',
+  '\\.golangci\\.yml',
+  '\\.rubocop\\.yml',
+  '\\.swiftlint\\.yml',
+  'lefthook\\.yml',
+  '\\.pre-commit-config\\.yaml',
+]
+
+const configFolders = ['(^|/)\\.husky/']
+
+const denyManifests = `(^|/)(${manifestNames.join('|')})$`
 
 const denyEveryStage = [
-  '^\\.github/workflows/',
-  '^gate/',
-  '(^|/)\\.outerkit/(?!design/)',
+  ...controlPaths,
   denyManifests,
-  '(^|/)(\\.env(\\.[^/]*)?|\\.envrc|\\.npmrc|\\.netrc|secrets?(\\.[^/]*)?)$',
-  '\\.(pem|key|p12|pfx|tfstate|tfvars)$',
-  '(^|/)(eslint\\.config\\.[^/]+|\\.eslintrc[^/]*|\\.eslintignore|biome\\.jsonc?|\\.prettierrc[^/]*|\\.prettierignore|prettier\\.config\\.[^/]+|\\.stylelintrc[^/]*|stylelint\\.config\\.[^/]+|\\.shellcheckrc|knip\\.[^/]+|tsconfig[^/]*\\.json|(jest|vitest|playwright|cypress)\\.(config|setup|workspace)[^/]*|\\.mocharc[^/]*)$',
+  ...dependencyFolders,
+  ...secretPaths,
+  `(^|/)(${configNames.join('|')})$`,
+  ...configFolders,
 ]
 
-const denyBuild = [
-  '^docs/plans/status/',
-  '^docs/plans/STATUS\\.md$',
-  '^docs/plans/\\d{4}-\\d{2}-\\d{2}-[^/]+/(tasks/|mode$)',
-]
+const denyBuild = ['^docs/plans/status/', '^docs/plans/STATUS\\.md$', '^docs/plans/\\d{4}-\\d{2}-\\d{2}-[^/]+/']
 
 function workOf(planFolder) {
   const match = planFolderShape.exec(planFolder)
@@ -38,7 +131,7 @@ const statusFileOf = (planFolder) => `docs/plans/status/${workOf(planFolder)}.md
 
 export function allowedPaths(stage, planFolder) {
   const work = workOf(planFolder)
-  if (stage === 'build') return { allow: ['^'], deny: [...denyEveryStage, ...denyBuild, `^${planFolder}/`] }
+  if (stage === 'build') return { allow: ['^'], deny: [...denyEveryStage, ...denyBuild] }
   if (!planStages.includes(stage)) throw new Error(`unknown stage: ${stage}`)
   const allow = [`^${planFolder}/`, designFolder]
   if (stage === 'plan') allow.push(`^docs/plans/status/${work}\\.md$`)
@@ -50,16 +143,27 @@ const matches = (patterns, path, flags) => patterns.some((pattern) => new RegExp
 const escapes = (path) =>
   path.includes('\\') || path.split('/').some((part) => part === '' || part === '.' || part === '..')
 
-function linkEscapes({ path, mode, head }) {
-  if (mode !== symlinkMode || head === null) return false
-  const target = posix.join(posix.dirname(path), head)
-  return posix.isAbsolute(head) || target === '..' || target.startsWith('../')
+const isText = (value) => value === null || typeof value === 'string'
+
+function assertEntry(entry) {
+  const valid =
+    typeof entry === 'object' &&
+    entry !== null &&
+    Object.keys(entry).sort().join() === entryKeys.join() &&
+    typeof entry.path === 'string' &&
+    fileModes.includes(entry.mode) &&
+    isText(entry.base) &&
+    isText(entry.head) &&
+    (entry.base !== null || entry.head !== null)
+  if (!valid) throw new Error(`not a file entry: ${JSON.stringify(entry?.path ?? entry)}`)
 }
 
-const changedRegularFile = ({ mode, base, head }) => mode !== symlinkMode && base !== null && head !== null
+const addsLink = ({ mode, head }) => head !== null && linkModes.includes(mode)
+
+const isEdit = ({ base, head }) => base !== null && head !== null
 
 function isOwnStatusRow(entry, chunk) {
-  if (!chunk || !changedRegularFile(entry)) return false
+  if (!chunk || !isEdit(entry)) return false
   const base = entry.base.split('\n')
   const head = entry.head.split('\n')
   const cells = (line) => line.split('|').map((cell) => cell.trim())
@@ -71,12 +175,15 @@ function isOwnStatusRow(entry, chunk) {
   return (
     hasTable &&
     base.length === head.length &&
-    base.every((line, index) => line === head[index] || (isOwnRow(line) && isOwnRow(head[index])))
+    base.every(
+      (line, index) =>
+        line === head[index] || (isOwnRow(line) && isOwnRow(head[index]) && statuses.includes(cells(head[index])[2])),
+    )
   )
 }
 
 function isOwnStatusLine(entry) {
-  if (!changedRegularFile(entry)) return false
+  if (!isEdit(entry)) return false
   const base = entry.base.split('\n')
   const head = entry.head.split('\n')
   const hasOneStatus = (lines) => lines.filter((line) => line.startsWith('Status:')).length === 1
@@ -88,14 +195,34 @@ function isOwnStatusLine(entry) {
   )
 }
 
-function approvedPackages(notes) {
-  const chosen = notes.flatMap((note) => [...note.matchAll(/^Chosen: (\S+)@([^\s@]+)\s*$/gm)])
-  return new Map(chosen.map(([, name, version]) => [name, version]))
+function linesOutsideFences(text) {
+  let fence = null
+  return text.split(/\r?\n/).filter((line) => {
+    const [, marker, info] = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line) ?? []
+    if (fence) {
+      if (marker?.startsWith(fence) && info.trim() === '') fence = null
+      return false
+    }
+    if (marker && !(marker.startsWith('`') && info.includes('`'))) {
+      fence = marker
+      return false
+    }
+    return true
+  })
 }
 
-function changesOnlyApprovedLines(entry, notes) {
-  const approved = approvedPackages(notes)
-  if (approved.size === 0 || !changedRegularFile(entry)) return false
+function approvedPackage(note) {
+  const chosen = linesOutsideFences(note).filter((line) => /^ {0,3}Chosen:/u.test(line))
+  if (chosen.length !== 1) throw new Error(`approval note needs one Chosen: line, found ${chosen.length}`)
+  const [, name, version] = chosenLine.exec(chosen[0].trim()) ?? []
+  if (!name || !exactVersion.test(version)) {
+    throw new Error(`approval note needs name@exact-version: ${chosen[0].trim()}`)
+  }
+  return [name, version]
+}
+
+function changesOnlyApprovedLines(entry, approved) {
+  if (approved.size === 0 || !isEdit(entry)) return false
   const base = JSON.parse(entry.base)
   const head = JSON.parse(entry.head)
   const changed = [...approved.keys()].filter((name) =>
@@ -122,29 +249,48 @@ function changesOnlyApprovedLines(entry, notes) {
   return otherLines(entry.base) === otherLines(entry.head) && otherValues(base) === otherValues(head)
 }
 
+function nearestLockFolder(folder, lockFolders) {
+  if (lockFolders.has(folder) || folder === '.') return folder
+  return nearestLockFolder(posix.dirname(folder), lockFolders)
+}
+
 export function checkPaths(stage, planFolder, files, { chunk, notes }) {
   const { allow, deny } = allowedPaths(stage, planFolder)
+  if (!Array.isArray(files)) throw new Error('files must be a list of file entries')
+  files.forEach(assertEntry)
+  const approved = new Map(notes.map(approvedPackage))
   const statusFile = statusFileOf(planFolder)
   const ownChunkFile = `${planFolder}/tasks/${chunk}.md`
-  const isDenied = (path) => matches(deny, path, 'i')
+
+  const isDenied = (path) => matches(deny, path, 'iu')
+  const isDeniedBesidesManifests = (path) => matches(deny.filter((pattern) => pattern !== denyManifests), path, 'iu')
+  const isAllowed = (entry) => !addsLink(entry) && !escapes(entry.path) && matches(allow, entry.path, 'u')
   const name = (entry) => posix.basename(entry.path)
-  const isDeniedBesidesManifests = (path) =>
-    matches(deny.filter((pattern) => pattern !== denyManifests), path, 'i')
+
   const manifests = files.filter((entry) => name(entry) === manifestName)
   const approvedManifest = (entry) =>
     stage === 'build' &&
+    isAllowed(entry) &&
     !isDeniedBesidesManifests(entry.path) &&
-    changesOnlyApprovedLines(entry, notes)
-  const manifestsPass = manifests.length > 0 && manifests.every(approvedManifest)
+    changesOnlyApprovedLines(entry, approved)
+  const lockFolders = new Set(
+    files.filter((entry) => nodeLocks.includes(name(entry))).map((entry) => posix.dirname(entry.path)),
+  )
+  const unlocked =
+    manifests.length > 0 && manifests.every(approvedManifest)
+      ? manifests.map((entry) => nearestLockFolder(posix.dirname(entry.path), lockFolders))
+      : []
+  const isApprovedLock = (entry) =>
+    nodeLocks.includes(name(entry)) && isEdit(entry) && unlocked.includes(posix.dirname(entry.path))
 
   const passes = (entry) => {
     const { path } = entry
-    if (escapes(path) || linkEscapes(entry) || !matches(allow, path)) return false
-    if (path === statusFile && stage === 'plan' && entry.base !== null) return false
+    if (!isAllowed(entry)) return false
+    if (path === statusFile && stage === 'plan') return entry.base === null
     if (path === statusFile && stage === 'build') return isOwnStatusRow(entry, chunk)
     if (chunk && path === ownChunkFile && stage === 'build') return isOwnStatusLine(entry)
     if (name(entry) === manifestName) return !isDenied(path) || approvedManifest(entry)
-    if (nodeLocks.includes(name(entry)) && manifestsPass) return !isDeniedBesidesManifests(path)
+    if (isApprovedLock(entry)) return !isDeniedBesidesManifests(path)
     return !isDenied(path)
   }
 

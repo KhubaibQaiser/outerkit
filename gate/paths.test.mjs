@@ -70,7 +70,6 @@ test('control, dependency, secret, lint and test configuration files are outside
 test('.outerkit/design/ is allowed in every stage, and nothing else under .outerkit/', () => {
   for (const stage of stages) {
     assert.ok(!outside(stage, '.outerkit/design/mock.html'), stage)
-    assert.ok(!outside(stage, 'packages/a/.outerkit/design/mock.html'), stage)
     assert.ok(outside(stage, '.outerkit/designs/mock.html'), stage)
     assert.ok(outside(stage, '.outerkit/design/package.json'), stage)
     assert.ok(outside(stage, '.outerkit/design/.outerkit/config.json'), stage)
@@ -187,16 +186,6 @@ test('a package.json that is not JSON throws', () => {
   assert.throws(() => run('build', [pkg('{')], { chunk, notes }), SyntaxError)
 })
 
-test('a symlink that escapes the repository is outside', () => {
-  const link = (path, head) => file(path, { mode: '120000', base: null, head })
-  for (const target of ['/etc/hosts', '../../x', '../..', 'a/../../../x']) {
-    assert.ok(outside('build', link('src/link', target)), target)
-  }
-  assert.ok(!outside('build', link('src/link', '../lib/a.ts')))
-  assert.ok(!outside('build', link('src/link', '..')))
-  assert.ok(outside('plan', link(`${folder}/link`, '../../../../x')))
-})
-
 test('a path that escapes the repository is outside', () => {
   for (const path of ['../x', 'src/../../x', `${folder}/../../../x`, '/etc/hosts', 'src//a', './a', 'a\\..\\b', '']) {
     for (const stage of stages) assert.ok(outside(stage, path), `${stage} ${path}`)
@@ -216,7 +205,319 @@ test('allowedPaths lists what each stage allows and denies', () => {
 
 test('an unknown stage or a plan folder of another shape throws', () => {
   assert.throws(() => allowedPaths('design', folder), /unknown stage/)
-  for (const bad of ['', 'docs/plans', `${folder}/`, 'docs/plans/../..', 'src']) {
+  for (const bad of [
+    '',
+    'docs/plans',
+    'docs/plans/demo',
+    `${folder}/`,
+    `${folder}/tasks`,
+    `x/${folder}`,
+    'docs/plans/2026-01-02-demo(.*)',
+    'docs/plans/../..',
+    'src',
+  ]) {
     assert.throws(() => allowedPaths('build', bad), /plan folder/, bad)
+  }
+})
+
+const approved = { chunk, notes }
+
+test('a: every added or changed link and submodule is outside in every stage', () => {
+  for (const mode of ['120000', '160000']) {
+    for (const stage of stages) {
+      for (const path of ['src/link', `${folder}/link`, '.outerkit/design/link']) {
+        assert.ok(outside(stage, file(path, { mode, base: null, head: 'x' })), `${mode} ${stage} added ${path}`)
+        assert.ok(outside(stage, file(path, { mode, base: 'y', head: 'x' })), `${mode} ${stage} changed ${path}`)
+      }
+    }
+    assert.ok(!outside('build', file('src/link', { mode, base: 'x', head: null })), mode)
+    assert.ok(!outside('plan', file(`${folder}/link`, { mode, base: 'x', head: null })), mode)
+    assert.ok(outside('plan', file('src/link', { mode, base: 'x', head: null })), mode)
+    assert.ok(outside('build', file('package.json', { mode, base: before, head: 'x' }), approved), mode)
+  }
+})
+
+const listed = [
+  '.github/workflows/a.yml',
+  'gate/a.mjs',
+  '.outerkit/a',
+  'a/.outerkit/a',
+  '.claude/a',
+  'a/.claude/b/c',
+  '.cursor/a',
+  'a/.cursor/b/c',
+  '.mcp.json',
+  'a/.mcp.json',
+  '.github/actions/a/action.yml',
+  '.gitattributes',
+  'a/.gitattributes',
+  '.gitmodules',
+  'package.json',
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'bun.lock',
+  'bun.lockb',
+  'deno.json',
+  'deno.jsonc',
+  'deno.lock',
+  'Cargo.toml',
+  'Cargo.lock',
+  'go.mod',
+  'go.sum',
+  'go.work',
+  'pyproject.toml',
+  'requirements-dev.txt',
+  'requirements/base.txt',
+  'constraints.txt',
+  'setup.py',
+  'Pipfile',
+  'Pipfile.lock',
+  'poetry.lock',
+  'uv.lock',
+  'Gemfile',
+  'Gemfile.lock',
+  'composer.json',
+  'composer.lock',
+  'Brewfile',
+  'Brewfile.lock.json',
+  '.pnpmfile.cjs',
+  '.yarnrc.yml',
+  '.yarn/releases/a.cjs',
+  'bunfig.toml',
+  'patches/a.patch',
+  'Podfile',
+  'Podfile.lock',
+  'Package.swift',
+  'Package.resolved',
+  'build.gradle',
+  'build.gradle.kts',
+  'pom.xml',
+  'pubspec.yaml',
+  'App.csproj',
+  '.env.local',
+  '.env',
+  'prod.env',
+  '.envrc',
+  '.npmrc',
+  '.netrc',
+  '.pypirc',
+  'secret',
+  'secrets.yml',
+  'secrets/a.txt',
+  'id_rsa',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ed25519',
+  'id_ed25519_sk',
+  'credentials',
+  'credentials.json',
+  '.git-credentials',
+  'a.pem',
+  'a.key',
+  'a.p8',
+  'a.p12',
+  'a.pfx',
+  'a.jks',
+  'a.keystore',
+  'a.tfstate',
+  'a.tfvars',
+  'eslint.config.mjs',
+  '.eslintrc',
+  '.eslintignore',
+  'biome.json',
+  'biome.jsonc',
+  '.prettierrc',
+  '.prettierignore',
+  'prettier.config.js',
+  '.stylelintrc',
+  'stylelint.config.js',
+  '.shellcheckrc',
+  'knip.ts',
+  'tsconfig.build.json',
+  'jsconfig.json',
+  'jest.config.js',
+  'vitest.workspace.ts',
+  'playwright.config.ts',
+  'cypress.setup.js',
+  '.mocharc.json',
+  'vite.config.ts',
+  'babel.config.json',
+  '.oxlintrc.json',
+  '.editorconfig',
+  'pytest.ini',
+  'tox.ini',
+  'ruff.toml',
+  '.golangci.yml',
+  '.rubocop.yml',
+  '.swiftlint.yml',
+  '.husky/pre-commit',
+  'lefthook.yml',
+  '.pre-commit-config.yaml',
+]
+
+test('b, c, l: one name of each protected entry is outside in every stage', () => {
+  for (const stage of stages) {
+    for (const path of listed) {
+      assert.ok(outside(stage, path), `${stage} ${path}`)
+      assert.ok(outside(stage, `${folder}/${path}`) || /^(gate|\.github)\//.test(path), `${stage} in folder ${path}`)
+    }
+  }
+})
+
+test('b, c: names beside the protected ones stay ordinary', () => {
+  for (const path of [
+    'agent-guard/guard.mjs',
+    'plugins/a/b.mjs',
+    'tests/run.sh',
+    'src/credentials.ts',
+    'src/environment.ts',
+    'docs/patches.md',
+    'src/id_rsa.pub.md',
+  ]) {
+    assert.ok(!outside('build', path), path)
+  }
+})
+
+test('d: an own status row takes only the five words', () => {
+  for (const value of ['todo', 'building', 'in review', 'done', 'stopped']) {
+    assert.ok(!outside('build', status({ head: table(value, 'planned') })), value)
+  }
+  for (const value of ['planned', 'shipped', 'Done', '']) {
+    assert.ok(outside('build', status({ base: table('todo', 'planned'), head: table(value, 'planned') })), value)
+  }
+})
+
+test('f: in build every work plan folder is outside', () => {
+  for (const path of [
+    'docs/plans/2026-01-01-old/plan.md',
+    'docs/plans/2026-01-01-old/alignment.md',
+    'docs/plans/2026-01-01-old/decisions/01-zod.md',
+    'docs/plans/2026-01-01-old/notes/a.txt',
+  ]) {
+    assert.ok(outside('build', path), path)
+  }
+  assert.ok(!outside('build', 'docs/plans/roadmap.md'))
+})
+
+test('g: an approval note names exactly one exact version outside code fences', () => {
+  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  for (const good of [
+    'Chosen: zod@3.1.0',
+    'Chosen: zod@3.1.0\r\n',
+    '```\nChosen: zod@1.0.0\n```\nChosen: zod@3.1.0\n~~~~md\nChosen: zod@2.0.0\n~~~\nChosen: zod@2.0.0\n~~~~\n',
+  ]) {
+    assert.ok(check(good).ok, good)
+  }
+  assert.ok(run('build', [], { chunk, notes: ['Chosen: @a/b@1.2.3-rc.1+build.5'] }).ok)
+  for (const bad of [
+    '',
+    '```\nChosen: zod@3.1.0\n```',
+    'Chosen: zod@3.1.0\nChosen: zod@3.1.0',
+    'Chosen: zod@3.1.0\nChosen: nothing yet',
+    'Chosen: zod',
+    'Chosen: zod@^3.1.0',
+    'Chosen: zod@~3.1.0',
+    'Chosen: zod@3.1',
+    'Chosen: zod@3.x',
+    'Chosen: zod@03.1.0',
+    'Chosen: zod@latest',
+    'Chosen: zod@*',
+    'Chosen: zod@npm:evil@3.1.0',
+    'Chosen: zod@https://example.com/zod.tgz',
+    'Chosen: zod@3.1.0 and left-pad@2.0.0',
+  ]) {
+    assert.throws(() => check(bad), /approval note/, bad)
+  }
+})
+
+test('h: Unicode case look-alikes of protected names are outside', () => {
+  for (const path of [
+    '.github/workflow\u017f/a.yml',
+    'pac\u212Aage.json',
+    'pac\u212Aage-lock.json',
+    '.hu\u017f\u212Ay/a',
+    '.cur\u017for/a',
+  ]) {
+    assert.ok(outside('build', path), path)
+  }
+})
+
+test('i: a malformed entry throws and is never a pass', () => {
+  const good = file('src/a.ts')
+  const missing = ({ base, ...entry }) => entry
+  for (const bad of [
+    null,
+    'src/a.ts',
+    missing(good),
+    { ...good, path: 1 },
+    { ...good, path: undefined },
+    { ...good, mode: 100644 },
+    { ...good, mode: '040000' },
+    { ...good, mode: '000000' },
+    { ...good, base: undefined },
+    { ...good, head: 1 },
+    { ...good, base: null, head: null },
+    { ...good, previous_filename: 'gate/a.mjs' },
+  ]) {
+    assert.throws(() => run('build', [bad]), /file entry/, JSON.stringify(bad))
+  }
+  assert.throws(() => run('build', { length: 0 }), /must be a list/)
+  assert.ok(run('build', [file('src/a.sh', { mode: '100755' })]).ok)
+})
+
+const locks = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
+const manifestAt = (path) => file(path, { base: before, head: after })
+
+test('j, l: each lock kind beside an approved package.json may be edited', () => {
+  for (const lock of locks) {
+    assert.ok(run('build', [pkg(after), file(lock)], approved).ok, lock)
+    assert.ok(run('build', [manifestAt('apps/a/package.json'), file(`apps/a/${lock}`)], approved).ok, lock)
+  }
+})
+
+test('j: the lock exception takes only an edited lock in that folder or the nearest one above', () => {
+  const app = manifestAt('apps/a/package.json')
+  const lockOutside = (lock, others = [app]) => run('build', [...others, lock], approved).outside.includes(lock.path)
+  assert.ok(!lockOutside(file('package-lock.json')))
+  assert.ok(!lockOutside(file('apps/package-lock.json')))
+  assert.ok(lockOutside(file('package-lock.json'), [app, file('apps/package-lock.json')]))
+  assert.ok(lockOutside(file('apps/b/package-lock.json')))
+  assert.ok(lockOutside(file('apps/a/sub/package-lock.json')))
+  const bad = file('apps/b/package.json', { base: before, head: before })
+  assert.ok(lockOutside(file('apps/a/package-lock.json'), [app, bad]))
+  assert.ok(lockOutside(file('package-lock.json', { head: null })))
+  assert.ok(lockOutside(file('package-lock.json', { base: null })))
+  assert.ok(lockOutside(file('package-lock.json', { mode: '120000' })))
+})
+
+test('k: .outerkit/design/ counts only at the repository root', () => {
+  for (const stage of stages) {
+    assert.ok(outside(stage, 'packages/a/.outerkit/design/mock.html'), stage)
+    assert.ok(outside(stage, `${folder}/.outerkit/design/mock.html`), stage)
+  }
+})
+
+test('l: a status file keeps its row count, and another row cannot become the own one', () => {
+  const trimmed = table('todo', 'planned').trimEnd()
+  assert.ok(outside('build', status({ base: trimmed, head: `${trimmed}\n| ${chunk} | done |` })))
+  assert.ok(outside('build', status({ head: table('planned', 'planned').replace('| 02-b | planned |', `| ${chunk} | done |`) })))
+  const text = chunkText('Status: todo').trimEnd()
+  assert.ok(outside('build', own(`${text}\nmore`, text)))
+})
+
+test('l: the path deny holds for lock files', () => {
+  const lockOutside = (files, lock) => run('build', files, approved).outside.includes(lock)
+  assert.ok(lockOutside([manifestAt('gate/package.json'), file('gate/package-lock.json')], 'gate/package-lock.json'))
+  const design = [manifestAt('.outerkit/design/package.json'), file('.outerkit/package-lock.json')]
+  assert.ok(lockOutside(design, '.outerkit/package-lock.json'))
+})
+
+test('l: an approved package change is allowed in build only', () => {
+  for (const stage of ['align', 'plan', 'tasks']) {
+    const files = [manifestAt(`${folder}/package.json`), file(`${folder}/package-lock.json`)]
+    assert.equal(run(stage, files, approved).outside.length, 2, stage)
   }
 })
