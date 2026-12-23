@@ -285,6 +285,68 @@ test('very long lint output is cut, with every failing package still named', () 
   for (const kept of ['AAA line 0', 'AAA last', 'BBB line 0', 'BBB last', 'characters cut']) assert.ok(reason.includes(kept), kept);
 });
 
+const quotedBytes = (files) => files.reduce((sum, file) => sum + Buffer.byteLength(`'${file.replaceAll("'", "'\\''")}'`) + 1, 0);
+
+test('a commit too large for one command line is linted in batches, and every batch counts', () => {
+  const r = repo();
+  const folder = `${"é'".repeat(60)}/${'é'.repeat(100)}`;
+  const names = Array.from({ length: 300 }, (_, i) => `${folder}/${String(i).padStart(3, '0')}.js`);
+  r.stage(Object.fromEntries(names.map((name, i) => [name, i === 0 || i === names.length - 1 ? 'BAD\n' : 'ok\n'])));
+  const reason = denied(hook(r));
+  assert.match(reason, /000\.js: error rule no-bad/);
+  assert.match(reason, /299\.js: error rule no-bad/);
+  assert.doesNotMatch(reason, /> node lint\.cjs/);
+  const runs = r.linted();
+  assert.ok(runs.length > 1, String(runs.length));
+  for (const run of runs) assert.ok(quotedBytes(run.files) < 131072, String(quotedBytes(run.files)));
+  assert.deepEqual(runs.flatMap((run) => run.files).sort(), names.map((name) => join(r.root, name)));
+});
+
+test('short lint output is shown once, whole', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n' });
+  const reason = denied(hook(r));
+  assert.equal(reason.split('error rule no-bad').length, 2);
+  assert.doesNotMatch(reason, /characters cut/);
+});
+
+test('a very long fault is cut and keeps the command and the last line', () => {
+  const loud = "for (let i = 0; i < 4000; i++) console.log('noise ' + i); console.log('last words'); process.exitCode = 2;";
+  const r = repo({ 'package.json': lintPackage('node loud.cjs'), 'loud.cjs': loud });
+  r.stage({ 'a.js': 'ok\n' });
+  const message = blocked(hook(r));
+  assert.ok(message.length < 10000, String(message.length));
+  for (const kept of ['npm run lint --', 'last words', 'characters cut']) assert.ok(message.includes(kept), kept);
+});
+
+test('a very long list of partly staged files is cut', () => {
+  const r = repo();
+  const names = Array.from({ length: 200 }, (_, i) => `${'d'.repeat(100)}/${i}.js`);
+  r.stage(Object.fromEntries(names.map((name) => [name, 'ok\n'])));
+  for (const name of names) r.write(name, 'changed\n');
+  const reason = denied(hook(r));
+  assert.ok(reason.length < 10000, String(reason.length));
+  assert.match(reason, /characters cut[\s\S]*set the other change aside/);
+});
+
+test('a partly staged file held by two commits is named once', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'ok\n' });
+  r.write('a.js', 'changed\n');
+  assert.equal(denied(hook(r, 'git commit -m x && git commit -m y')).split('a.js').length, 2);
+});
+
+test('a link turned into a file and then changed on disk is denied', () => {
+  const r = repo();
+  symlinkSync('nowhere', join(r.root, 'a.js'));
+  r.git('add', 'a.js');
+  r.git('commit', '-qm', 'link');
+  rmSync(join(r.root, 'a.js'));
+  r.stage({ 'a.js': 'BAD\n' });
+  r.write('a.js', 'ok\n');
+  assert.match(denied(hook(r)), /a\.js/);
+});
+
 test('a missing node_modules blocks the commit and names the cause', () => {
   const r = repo({ 'package.json': lintPackage('node lint.cjs', { devDependencies: { eslint: '10.17.0' } }) });
   r.stage({ 'a.js': 'ok\n' });

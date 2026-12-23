@@ -9,12 +9,14 @@ import { commitHolds, commitsOf, git } from './quality-guard.mjs';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const OUTPUT_BUDGET = 8000;
+const BATCH_BYTES = 100_000;
+const NPM_ECHO = /^\n?(?:> .*\n)+\n/;
 
 const names = (top, ...args) => git(top, ['diff', '--name-only', '--no-renames', '-z', ...args]).split('\0').filter(Boolean);
 
 function stagedButDiffering({ top, base }) {
   const unstaged = new Set(names(top, '--ignore-submodules=all'));
-  return names(top, '--cached', '--diff-filter=ACMRT', base).filter((path) => unstaged.has(path));
+  return names(top, '--cached', '--diff-filter=AMT', base).filter((path) => unstaged.has(path));
 }
 
 function filesOf(commits) {
@@ -53,7 +55,31 @@ function byPackage(files) {
 const differingIn = (groups) => [...new Set(groups.flatMap((group) => group.differing))];
 
 const differsReason = (paths) =>
-  `This commit is blocked: the lint reads files on disk, and these files differ on disk from what is staged:\n${paths.join('\n')}\nFor each one, stage it with git add in a command of its own, or set the other change aside, then commit again.`;
+  `This commit is blocked: the lint reads files on disk, and these files differ on disk from what is staged:\n${cut(paths.join('\n'), OUTPUT_BUDGET)}\nFor each one, stage it with git add in a command of its own, or set the other change aside, then commit again.`;
+
+const argumentBytes = (file) => Buffer.byteLength(`'${file.replaceAll("'", "'\\''")}'`) + 1;
+
+function batches(files) {
+  const all = [];
+  let used = Infinity;
+  for (const file of files) {
+    const size = argumentBytes(file);
+    if (used + size > BATCH_BYTES) {
+      all.push([]);
+      used = 0;
+    }
+    all.at(-1).push(file);
+    used += size;
+  }
+  return all;
+}
+
+function lintPackage({ root, sources }) {
+  const failures = batches(sources)
+    .map((files) => runLint(root, files))
+    .filter((result) => !result.ok);
+  return { root, ok: failures.length === 0, output: failures.map((result) => result.output.replace(NPM_ECHO, '')).join('\n') };
+}
 
 function cut(text, limit) {
   if (text.length <= limit) return text;
@@ -67,14 +93,14 @@ function violationReason(failed) {
   return `This commit is blocked because the project's lint fails on the files it holds. Fix them and commit again, or stop and ask Khubaib.\n${reports.join('\n')}`;
 }
 
-const deny = (rule, text) => ({ kind: 'deny', rule, text, newline: true });
+const deny = (rule, text) => ({ kind: 'deny', rule, text });
 
 function decide(input) {
   const commits = commitsOf(input);
   const groups = byPackage(filesOf(commits));
   const before = differingIn(groups);
   if (before.length > 0) return deny('unstaged-change', differsReason(before));
-  const failed = groups.map(({ root, sources }) => ({ root, ...runLint(root, sources) })).filter((result) => !result.ok);
+  const failed = groups.map(lintPackage).filter((result) => !result.ok);
   if (failed.length > 0) return deny('lint', violationReason(failed));
   const after = differingIn(byPackage(filesOf(commits)));
   if (after.length > 0) return deny('unstaged-change', differsReason(after));
