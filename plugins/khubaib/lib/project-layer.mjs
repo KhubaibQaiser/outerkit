@@ -39,7 +39,7 @@ function topFolder(cwd, git) {
   const top = revParse(cwd, '--show-toplevel', git);
   const holder = nearestGitHolder(cwd);
   if ((top === null ? null : real(top)) !== holder) {
-    throw new Error(`a .git above ${cwd} is damaged or cannot be read: the nearest one is in ${holder ?? 'no folder'}, git answered ${top ?? 'not a repository'}`);
+    throw new Error(`a .git above ${cwd} is damaged or cannot be read, or core.worktree points elsewhere: the nearest one is in ${holder ?? 'no folder'}, git answered ${top ?? 'not a repository'}`);
   }
   return top;
 }
@@ -53,7 +53,7 @@ function markedMain(cwd, git) {
   const main = real(thread.mainCheckout);
   const top = topFolder(main, git);
   if (top === null || real(top) !== main) throw new Error(`the marker file ${findMarker(cwd)} names a mainCheckout that is not a repository: ${main}`);
-  if (commonDir(cwd, git) !== commonDir(main, git)) throw new Error(`the marker file ${findMarker(cwd)} names a mainCheckout of another repository: ${main}`);
+  if (commonDir(cwd, git) !== commonDir(main, git)) throw new Error(`the marker file ${findMarker(cwd)} names a mainCheckout that is not a worktree of this repository: ${main}`);
   return top;
 }
 

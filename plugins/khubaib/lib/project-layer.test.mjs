@@ -263,13 +263,13 @@ test('the test helpers leave a repository named by GIT_DIR and friends alone', (
   assert.equal(head(), before);
 });
 
-test("the marker must name this repository's main checkout, by absolute or relative path", () => {
+test('the marker must name a worktree of this repository, by absolute or relative path', () => {
   const other = repo();
   for (const relativeName of [false, true]) {
     const { main, worktree } = workflowWorktree();
     const mainCheckout = relativeName ? relative(worktree, other) : other;
     writeFileSync(join(worktree, '.outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout }));
-    const message = new RegExp(`marker file ${join(worktree, '.outerkit-work.json')} .*another repository`);
+    const message = new RegExp(`marker file ${join(worktree, '.outerkit-work.json')} .*not a worktree of this repository`);
     assert.throws(() => findProjectRoot(worktree), message);
     assert.throws(() => projectDirs(worktree, other), message);
     assert.throws(() => projectDirs(worktree, main), message);
@@ -295,6 +295,30 @@ test('a damaged .git is an error, alone or inside another repository', () => {
       assert.throws(() => findProjectRoot(join(dir, 'src')), /is damaged or cannot be read/, parent);
     }
   }
+});
+
+test('a damaged .git is an error even when a marker there names the repository around it', () => {
+  const outer = repo();
+  const dir = join(outer, 'damaged');
+  mkdirSync(join(dir, '.git'), { recursive: true });
+  mkdirSync(join(dir, 'plan'));
+  writeFileSync(join(dir, '.outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: outer }));
+  assert.throws(() => findProjectRoot(dir), /is damaged or cannot be read/);
+  assert.throws(() => projectDirs(dir, outer), /is damaged or cannot be read/);
+});
+
+test('a core.worktree that points elsewhere is named as a possible cause', () => {
+  const root = repo();
+  git(root, 'config', 'core.worktree', temp());
+  assert.throws(() => findProjectRoot(root), /or core\.worktree points elsewhere/);
+});
+
+test('a marker may name another worktree of this repository', () => {
+  const { main, worktree } = workflowWorktree();
+  const second = join(temp(), 'second');
+  git(main, 'worktree', 'add', '-q', second, '-b', 'second');
+  writeFileSync(join(worktree, '.outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: second }));
+  assert.equal(findProjectRoot(worktree), second);
 });
 
 test('a submodule and a plain worktree are their own project', () => {
