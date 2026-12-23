@@ -16,6 +16,7 @@ const routing = ['const router = useRouter()', 'const path = usePathname()', 'co
 const routerImport = "import { useRouter, usePathname, useSearchParams } from 'next/navigation'"
 const guard = (count, lines) => logic(routing.slice(0, count), { lines, imports: [routerImport] })
 const blankLines = (testCase) => ({ ...testCase, code: testCase.code.replace(/\n/g, '\n\n') })
+const spacedLines = (testCase) => ({ ...testCase, code: testCase.code.replace(/\n/g, '\n  \t\n') })
 const crlf = (testCase) => ({ ...testCase, code: testCase.code.replace(/\n/g, '\r\n') })
 
 const extra = (name, line = 2) => ({ messageId: 'extra', data: { name }, line })
@@ -66,6 +67,7 @@ export const valid = [
   alone('button.stories.jsx', pair),
   guard(2, 40),
   blankLines(guard(2, 40)),
+  spacedLines(guard(2, 40)),
   crlf(guard(2, 40)),
   alone('lib/schemas.ts', 'export const Schema = (v) => v;\nexport function Pick() { useQuery(); useRouter(); useMemo(); return null; }'),
   alone('effect.tsx', "import { useEffect } from 'react';\nexport function A() { useEffect(() => {}); }"),
