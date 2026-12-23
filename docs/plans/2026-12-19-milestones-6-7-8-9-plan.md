@@ -335,7 +335,7 @@ pull request"), answer 4 ("every guardrail has a fixed id"), O-6-9 (all six qual
   `merge-needs-his-word`, `no-claim-without-check`, `review-findings-shared` (O-call-C6-2, corrected
   to O-6-9: no `stricter-project-rules-win` id). A switch naming one of these is refused as held, not
   reported as unknown. The six quality ids (the three scripts, on edit and on commit) are held
-  (O-6-9).
+  (O-6-9), and so are `no-workarounds-edit` and `no-workarounds-commit` (O-S2-41).
 
 **Steps:**
 - [ ] **Step 1: failing tests.** `HELD` has one entry for each line of the design's held table, with
@@ -534,11 +534,18 @@ and subagent start, which O-call-5-11 reads as "the session's first line").
 **Files:** create `rules-loader.mjs`, `rules-loader.test.mjs`.
 
 **Interfaces, produced:**
-- `loadRules({ baselineDir, personalDir, project: { files } }): { rules: Array<{ name, layer, text }>, conflicts: Array<{ name, winner, loser }> }`.
+- `loadRules({ baselineDir, personalDir, project: { files } }): { rules: Array<{ name, layer, text }>, conflicts: Array<{ name, winner, loser }>, errors: Array<{ file, layer, message }> }`.
 - A rule file in a nearer layer replaces the file of the same name in a farther layer (O-6-5). The
-  matching is one function, `ruleKey(file)`, which is the file name.
-- A project's `rules/` are read from disk (O-6-3/4). The function takes the file list as an argument.
-- A rule file over a size set by the caller is an error naming the file, not a truncation.
+  matching is one function, `ruleKey(file)`, which is the file name without regard to capitals or
+  Unicode form (O-S2-43).
+- A project's `rules/` are read from disk (O-6-3/4). The function takes the file list as an argument:
+  paths, not contents (O-S2-44).
+- A rule file is a `.md` file directly inside `rules/` (O-S2-45).
+- A bad file (unreadable, a link, over the size set by the caller, or not a rule file) is skipped and
+  named in `errors`, never truncated. The other rules load, and a farther rule of the same name
+  applies (O-S2-42).
+- A test loads outerkit's own baseline rules from `plugins/khubaib/rules/` (O-S2-46) and expects no
+  errors, so CI stops a bad one (O-S2-42).
 
 **Steps:**
 - [ ] **Step 1: failing tests** for the option he picks: two layers with the same file name, one
@@ -612,12 +619,13 @@ marker, or any role but the designer, the exception does not apply.
   guardrail (id, `on`/`off`, deciding layer and file, `held` marked); each skill (`on`/`off`, layer,
   `always` marked); each rule (name, layer); refused switches; invalid files; control files changed
   since the last session. Lessons are added by milestone 9.
-- `setup show --check` exits non-zero on any invalid file, refused switch or unknown guardrail id,
+- `setup show --check` exits non-zero on any invalid file (a bad rule file included, O-S2-42), refused switch or unknown guardrail id,
   and checks the project's skill switch names against the lock's skills (O-call-C6-4). It reads no
   machine state, so it runs in CI. It reads the PR's own files in CI and the working files locally
   (O-call-C6-11). A PR that adds a switch naming a held rule fails its own check, which is how V4's
   "CI enforces the held rules that can be checked there" is met.
 - `setup` (bash 3.2) adds one `case` line that runs `node "$REPO/plugins/khubaib/lib/layers-cli.mjs" show "$@"`.
+- `setup doctor` reports a bad rule file in the personal layer (O-S2-42), which no CI can see.
 
 **Steps:**
 - [ ] **Step 1: failing tests.** In `layers-cli.test.mjs`: output for a fixture with all three
