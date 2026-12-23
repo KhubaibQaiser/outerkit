@@ -177,7 +177,7 @@ check_log() {
     return 0
   fi
   if ! dir=$(state_dir 2>&1); then
-    problem "${dir#setup: }" "set the variable named above to an absolute path"
+    problem "${dir#setup: }" "set the variable named above to an absolute path (OUTERKIT_STATE_DIR can also be unset)"
     return 0
   fi
   case $dir in "$HOME"/*) shown=$(short "$dir") ;; *) shown=$dir ;; esac

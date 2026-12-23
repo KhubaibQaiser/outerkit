@@ -268,11 +268,13 @@ unset OUTERKIT_STATE_DIR
 
 echo "a HOME that is not an absolute path"
 fresh
+advice="set the variable named above to an absolute path (OUTERKIT_STATE_DIR can also be unset)"
 for h in "" relative-home; do
   want="HOME must be an absolute path, got '$h'"
   out=$(cd "$T" && HOME="$h" "$S" doctor 2>&1) && code=0 || code=$?
   check "doctor with HOME='$h' reports a problem that names HOME" '[ "$code" = 1 ] && grep -qF "FAIL $want" <<<"$out"'
   check "and promises no log" '! grep -q "no log yet" <<<"$out"'
+  check "and says how to fix it" 'grep -qF "fix: $advice" <<<"$out"'
   out=$(cd "$T" && HOME="$h" "$S" uninstall 2>&1) && code=0 || code=$?
   check "uninstall with HOME='$h' stops and names HOME" '[ "$code" = 1 ] && [ "$out" = "setup: $want" ]'
   out=$(cd "$T" && HOME="$h" OUTERKIT_STATE_DIR="$T/state" "$S" doctor 2>&1) || true
