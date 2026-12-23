@@ -362,7 +362,8 @@ gets its standard linter at setup (O-call-6b-1).
       commit is blocked when lint fails or the hook breaks; after an edit it warns (O-6b-8/9,
       O-call-6b-11, O-call-6b-12).
 - [ ] Every ESLint rule fails the build. knip reports dead exports in CI without failing. A CI
-      script checks file placement over the whole repository (O-call-6b-10, O-6b-5).
+      script checks file placement over the whole repository (O-call-6b-10, O-6b-5), and the
+      folder layout where the project has it on (O-S2-57 to O-S2-59).
 - [ ] The linter reports every violation, old and new; there is no baseline and no suppression
       list (O-6b-10).
 - [ ] Nobody may disable a lint rule (O-S2-28): the shared config ignores every disable comment and

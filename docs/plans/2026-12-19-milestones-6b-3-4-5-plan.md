@@ -597,8 +597,12 @@ The skill's rules 4 (a unit with more than one file is a folder), 5 (a hook live
 it. A rule that sees one file cannot decide them. A CI script checks placement across the whole
 repository on every PR (O-6b-5). It is not shown in the editor.
 
+The script also checks the folder layout of O-S2-57: subcomponents in `components/` under their
+component's folder. This task adds the id `folder-hierarchy` to `guardrail-registry.mjs`, not held
+(O-S2-58), and the script skips the layout check where the project switches it off (O-S2-59).
+
 - [ ] **Step 1: failing tests** with throwaway folders: one violation of each rule, and a clean
-      repository. **Steps 2 to 5** as task 6b.2.
+      repository, and the layout check switched off. **Steps 2 to 5** as task 6b.2.
 
 ## Task 6b.10: the shared config and the adoption docs
 
