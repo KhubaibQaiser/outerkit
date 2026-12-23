@@ -1,27 +1,28 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 
-export const MARKER = '.outerkit-work.json';
+const MARKER = '.outerkit-work.json';
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
+const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
 
-export function findMarker(cwd) {
-  if (typeof cwd !== 'string' || cwd === '') return null;
-  let dir = resolve(cwd);
+function findMarker(cwd) {
+  if (typeof cwd !== 'string' || !existsSync(cwd)) return null;
+  let dir = realpathSync(cwd);
   while (!existsSync(join(dir, '.git'))) {
     const parent = dirname(dir);
     if (parent === dir) return null;
     dir = parent;
   }
   const path = join(dir, MARKER);
-  return existsSync(path) ? path : null;
+  return lstatSync(path, { throwIfNoEntry: false }) ? path : null;
 }
 
-export function readMarker(path) {
+function readMarker(path) {
   let marker;
   try {
     marker = JSON.parse(readFileSync(path, 'utf8'));
@@ -31,18 +32,26 @@ export function readMarker(path) {
   for (const field of MARKER_FIELDS) {
     if (typeof marker?.[field] !== 'string' || marker[field] === '') throw new Error(`the marker file ${path} has no ${field}`);
   }
+  if (!ROLE.test(marker.role)) throw new Error(`the marker file ${path} has a role that is not one plain name`);
+  const folders = {};
   for (const field of ['planFolder', 'mainCheckout']) {
     const folder = resolve(dirname(path), marker[field]);
+    folders[field] = folder;
     if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`the marker file ${path} names a ${field} that is not a folder: ${folder}`);
   }
-  return marker;
+  return { role: marker.role, ...folders };
+}
+
+export function workflowThread(cwd) {
+  const path = findMarker(cwd);
+  return path === null ? null : readMarker(path);
 }
 
 export function check(input) {
   if (typeof input.cwd !== 'string' || input.cwd === '') throw new Error('the hook input has no cwd');
-  const path = findMarker(input.cwd);
-  if (path === null) return { kind: 'allow' };
-  const { planFolder, role } = readMarker(path);
+  const thread = workflowThread(input.cwd);
+  if (thread === null) return { kind: 'allow' };
+  const { planFolder, role } = thread;
   return {
     kind: 'context',
     text: [

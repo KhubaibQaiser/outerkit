@@ -120,10 +120,11 @@ exists), the exact change, and the question with the recommendation first (`khub
 rule 5). A `PreToolUse` guard sends back a question whose brief is missing or incomplete, before the
 owner sees it.
 
-A thread that belongs to an outerkit workflow works differently. The workflow writes a marker file,
-`.outerkit-work.json`, at the worktree root with three strings: `planFolder` (relative to that root, or
+A thread that belongs to an outerkit workflow works differently. It has a marker file,
+`.outerkit-work.json`, at the worktree root, which the workflow is to write (task 2.5), with three strings: `planFolder` (relative to that root, or
 absolute), `role` and `mainCheckout`. Both folders must exist. With the marker, the workflow-ask hook
-tells the agent to return its questions as data for the workflow to ask, and the two ask guards stand down.
+tells the agent to return its questions as data for the workflow to ask, and the two ask guards stand
+down. A broken marker makes all three warn, naming the file.
 
 ### Backend quality bar
 
