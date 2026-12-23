@@ -100,7 +100,7 @@ Three places enforce, by his ruling V2 ("Workflow order + commit/CI decide + hoo
 
 | Layer | Where it lives | Who changes it |
 |---|---|---|
-| Baseline | Outerkit's repo, installed by `setup`. Outerkit has a version number, set before this stage is built (O-call-C6-10) | Outerkit's maintainers, by pull request |
+| Baseline | Outerkit's repo, installed by `setup`; its rules are in `plugins/khubaib/rules/` (O-S2-46). Outerkit has a version number, set before this stage is built (O-call-C6-10) | Outerkit's maintainers, by pull request |
 | Personal | `~/.config/outerkit/personal/` (or under `$XDG_CONFIG_HOME`): `skills/`, `rules/`, `guardrails.json`, `lessons.md`. There are no personal hook scripts for now: personal guardrails live as lint rules in his shared config (O-F6). It is a private git repository of his; his personal parts leave outerkit's public repository once it works (O-6-8) | He, by adding or removing files (answer 2) |
 | Project | `.outerkit/` at the repo root, committed: `profile.json`, `config.json`, `rules/`, `skills.json`, `guardrails.json`, `lessons.md`, `design/`, `outerkit.lock`. In a monorepo each package may have its own `.outerkit/`; the nearest one by path wins, above the repository root's, and wins for the whole folder (O-7-2, O-R15) | A commit. `outerkit.lock` is written only by `setup` and `outerkit update`. A gate stops an agent from editing the folder without his approval, in every mode (answer 1). One exception: the designer role may write under `.outerkit/design/` (O-R8) |
 
@@ -140,7 +140,7 @@ entries are things a switch could touch. So each is named with where it is enfor
 |---|---|
 | The safety guard | A hook, with a fixed id |
 | The secrets rules | A hook, with a fixed id |
-| The quality guards on edit and on commit: six ids are held (O-6-9) | A hook after the edit (it reports, it cannot prevent), and the commit hook and CI (they block) |
+| The quality guards on edit and on commit: eight ids are held (O-6-9, O-S2-41) | A hook after the edit (it reports, it cannot prevent), and the commit hook and CI (they block) |
 | Existing tests pass and CI is green before merge | The repository's branch protection (required CI checks), and the workflow's wait for checks |
 | Merge needs his word, in every mode except `yolo` (his ruling of 2026-12-19: "Agents merge into main in yolo", O-yolo-merge) | The workflow's question, answered in the app (V7). GitHub cannot prove his answer (O-approval-identity). In `yolo` the workflow merges each slice PR when CI is green, and the one review runs at the end of the run (O-R2) |
 | No claim without a check | Text only. No script can check it |
