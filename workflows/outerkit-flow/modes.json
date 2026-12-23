@@ -1,0 +1,112 @@
+{
+  "presets": {
+    "critical": {
+      "decisions": "ask-each",
+      "plan": "design-doc",
+      "mockup": "first",
+      "prSize": "task",
+      "tests": "test-first-edges",
+      "reviews": 3,
+      "reviewAt": "each-pr",
+      "uiEvidence": "all",
+      "docs": "per-pr-adr",
+      "brief": "full",
+      "findings": "ask-each",
+      "localChecks": "full",
+      "effort": "high"
+    },
+    "standard": {
+      "decisions": "ask-each",
+      "plan": "plan",
+      "mockup": "first",
+      "prSize": "task",
+      "tests": "test-first",
+      "reviews": 2,
+      "reviewAt": "each-pr",
+      "uiEvidence": "main",
+      "docs": "per-pr",
+      "brief": "two-sizes",
+      "findings": "ask-each",
+      "localChecks": "full",
+      "effort": "medium"
+    },
+    "poc": {
+      "decisions": "batch",
+      "plan": "short",
+      "mockup": "build-then-show",
+      "prSize": "slice",
+      "tests": "breakable-logic",
+      "reviews": 1,
+      "reviewAt": "each-pr",
+      "uiEvidence": "none",
+      "docs": "end",
+      "brief": "short",
+      "findings": "slice-end",
+      "localChecks": "touched",
+      "effort": "low"
+    },
+    "yolo": {
+      "decisions": "batch",
+      "plan": "short",
+      "mockup": "first",
+      "prSize": "slice",
+      "tests": "none",
+      "reviews": 1,
+      "reviewAt": "end",
+      "uiEvidence": "main-then-end-pass",
+      "docs": "end",
+      "brief": "short",
+      "findings": "end",
+      "localChecks": "touched",
+      "effort": "high"
+    }
+  },
+  "stages": {
+    "critical": {
+      "Align": "Full",
+      "Design (mock)": "Detailed, approved before code",
+      "Plan": "Design doc (`design.md`, O-5-3), then plan; reviewed by the other provider",
+      "Tasks": "Yes",
+      "Build": "One task per PR",
+      "Tests": "Test first, edge cases included",
+      "Review": "UI and code, up to 3 rounds, each PR",
+      "His answer": "Each PR (he reviews and merges it, O-3-2)"
+    },
+    "standard": {
+      "Align": "Full",
+      "Design (mock)": "Rough, approved before code; detailed on request",
+      "Plan": "Plan; reviewed by the other provider",
+      "Tasks": "Yes",
+      "Build": "One task per PR",
+      "Tests": "Test first",
+      "Review": "UI and code, 2 rounds, each PR",
+      "His answer": "Each PR"
+    },
+    "poc": {
+      "Align": "Short",
+      "Design (mock)": "None by default: build, then show",
+      "Plan": "Short plan; not reviewed",
+      "Tasks": "Yes",
+      "Build": "One PR per slice",
+      "Tests": "Only logic that can break",
+      "Review": "Code only, 1 round, each slice PR (O-5-5)",
+      "His answer": "Each PR"
+    },
+    "yolo": {
+      "Align": "Short",
+      "Design (mock)": "Rough, approved before code",
+      "Plan": "Short plan, with a cut list when a deadline is set; reviewed",
+      "Tasks": "Yes",
+      "Build": "One PR per slice",
+      "Tests": "No new tests (O-yolo-tests); existing tests must pass",
+      "Review": "UI and code, 1 round, one review over everything at the end of the run (O-yolo-review)",
+      "His answer": "None: agents merge into `main` once all checks pass (O-yolo-merge)"
+    }
+  },
+  "agentsAtOnce": {
+    "critical": 3,
+    "standard": 3,
+    "poc": 4,
+    "yolo": 4
+  }
+}
