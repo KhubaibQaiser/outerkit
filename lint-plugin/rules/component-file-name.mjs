@@ -1,10 +1,9 @@
-import { basename, dirname, extname, relative, sep } from 'node:path'
+import { basename, extname, sep } from 'node:path'
 import { componentIds, isCheckedFile, isComponentName, isStoryFile, unwrap } from './one-component-per-file.mjs'
 
 const PLATFORM = /\.(native|ios|android|web)$/
 const ROUTE_FOLDERS = new Set(['app', 'pages'])
-const CLASSES = new Set(['ClassDeclaration', 'ClassExpression'])
-const WRAPPABLE = new Set(['Identifier', 'ArrowFunctionExpression', 'FunctionExpression'])
+const TYPE_DECLARATIONS = new Set(['TSTypeAliasDeclaration', 'TSInterfaceDeclaration'])
 
 const kebabCase = (name) =>
   name
@@ -15,24 +14,28 @@ const kebabCase = (name) =>
 
 const namesFile = (base, name) => base.replaceAll('-', '') === name.toLowerCase()
 
-const isRoute = (cwd, filename) => {
-  const path = relative(cwd, filename)
-  return !path.startsWith(`..${sep}`) && dirname(path).split(sep).some((folder) => ROUTE_FOLDERS.has(folder))
+const isRoute = (filename) => filename.split(sep).some((folder) => ROUTE_FOLDERS.has(folder))
+
+const declaredNames = (node) => {
+  if (node.id) return [node.id.name]
+  return node.declarations?.map((declarator) => declarator.id.name) ?? []
 }
 
-const isOpaque = (value) => {
-  const node = unwrap(value)
-  if (CLASSES.has(node?.type) || node?.type === 'TaggedTemplateExpression') return true
-  return node?.type === 'CallExpression' && node.arguments.some((argument) => WRAPPABLE.has(argument.type))
+const typeOnlyNames = (program) => {
+  const types = new Set()
+  const values = new Set()
+  for (const statement of program.body) {
+    if (statement.type === 'ImportDeclaration') {
+      for (const { importKind, local } of statement.specifiers) {
+        if (statement.importKind === 'type' || importKind === 'type') types.add(local.name)
+      }
+      continue
+    }
+    const node = statement.declaration ?? statement
+    for (const name of declaredNames(node)) (TYPE_DECLARATIONS.has(node.type) ? types : values).add(name)
+  }
+  return new Set([...types].filter((name) => !values.has(name)))
 }
-
-const declarations = (node) => {
-  if (node?.id) return [[node.id.name, node]]
-  return node?.declarations?.map((declarator) => [declarator.id.name, declarator.init]) ?? []
-}
-
-const localValues = (program) =>
-  new Map(program.body.flatMap((statement) => declarations(statement.declaration ?? statement)))
 
 const defaultExport = (declaration) => {
   const node = unwrap(declaration)
@@ -40,25 +43,33 @@ const defaultExport = (declaration) => {
   return { name, local: name, isDefault: true }
 }
 
-const specifierExport = ({ local, exported }) =>
-  exported.name === 'default'
-    ? { name: local.name, local: local.name, isDefault: true }
-    : { name: exported.name, local: local.name, isDefault: false }
+const specifierExport = ({ local, exported }, source) => {
+  const isDefault = exported.name === 'default'
+  return { name: isDefault ? local.name : exported.name, local: source ? undefined : local.name, isDefault }
+}
 
-const exportsOf = (statement) => {
-  if (statement.type === 'ExportDefaultDeclaration') return [defaultExport(statement.declaration)]
-  if (statement.type !== 'ExportNamedDeclaration' || statement.exportKind === 'type') return []
-  if (!statement.declaration) return statement.specifiers.map(specifierExport)
-  return declarations(statement.declaration).map(([name]) => ({ name, local: name, isDefault: false }))
+const specifierExports = ({ specifiers, source }, typeOnly) =>
+  specifiers
+    .filter(({ exportKind, local }) => exportKind !== 'type' && (source !== null || !typeOnly.has(local.name)))
+    .map((specifier) => specifierExport(specifier, source))
+
+const exportsOf = (statement, typeOnly) => {
+  if (statement.exportKind === 'type') return []
+  if (statement.type === 'ExportAllDeclaration') return [{ name: statement.exported?.name, isDefault: false }]
+  if (statement.type === 'ExportDefaultDeclaration') {
+    return [defaultExport(statement.declaration)].filter(({ local }) => !typeOnly.has(local))
+  }
+  if (statement.type !== 'ExportNamedDeclaration') return []
+  if (!statement.declaration) return specifierExports(statement, typeOnly)
+  return declaredNames(statement.declaration).map((name) => ({ name, local: name, isDefault: false }))
 }
 
 const exportedComponents = (program, exported) => {
   const ids = new Map(componentIds(program).map((id) => [id.name, id]))
-  const values = localValues(program)
   const components = []
   for (const { name, local, isDefault } of exported) {
     if (ids.has(local) && isComponentName(name)) components.push({ name, id: ids.get(local) })
-    else if (isDefault || (isComponentName(name) && isOpaque(values.get(local)))) return []
+    else if (isDefault || name === undefined || isComponentName(name)) return []
   }
   return components
 }
@@ -79,8 +90,9 @@ export default {
     const base = stem.slice(0, stem.length - platform.length)
     return {
       Program(program) {
-        const exported = program.body.flatMap(exportsOf)
-        if (exported.some((entry) => entry.isDefault) && isRoute(context.cwd, context.filename)) return
+        const typeOnly = typeOnlyNames(program)
+        const exported = program.body.flatMap((statement) => exportsOf(statement, typeOnly))
+        if (exported.some((entry) => entry.isDefault) && isRoute(context.filename)) return
         const components = exportedComponents(program, exported)
         if (components.length === 0 || components.some(({ name }) => namesFile(base, name))) return
         const [{ name, id }] = components

@@ -11,6 +11,49 @@ const route = 'export default function ContactCard() { return null }'
 const of = (name) => `export const ${name} = () => null`
 const helper = 'export function Fallback() { return null }'
 
+const beside = (main) => named('card.tsx', `${main}\nexport const Helper = () => null`)
+const besideCard = (extra) => misnamed('card.tsx', 'ContactCard', 'contact-card.tsx', `${extra}\n${card}`)
+
+const mainExports = [
+  'export const Card = { Root, Header }',
+  'export const Card = CardBase',
+  "export { Card } from './card-base'",
+  "import { Card } from './card-base'\nexport { Card }",
+  'export const Card = React.memo(React.forwardRef(() => null))',
+  'export const Card = observer(forwardRef(() => null))',
+  'export const Card = React.memo(Menu.Item)',
+  'export const Card = styled(View)({})',
+  'export const Card = cond ? A : B',
+  'export const Card = createContext(null)',
+  'export let Card = () => null',
+  'export enum Card { A }',
+  'export const { Card } = library',
+  "const Base = () => null\nexport { Base as 'Card' }\nexport { Card } from './card-base'",
+  "export * from './card-base'",
+  "export * as Card from './card-base'",
+  'const Card = {}\ntype Card = string\nexport { Card }',
+  "const CardBase = () => null\nexport { CardBase as Panel } from './card-base'",
+  "type Card = string\nexport { Card } from './card-base'",
+  'const card = {}\nexport default card',
+]
+
+const typeOnly = [
+  'export type Props = { a: string }',
+  'export interface Props { a: string }',
+  'export default interface Props { a: string }',
+  'interface Props { a: string }\nexport default Props',
+  'type Props = string\nexport type { Props }',
+  'type Props = string\nexport { type Props }',
+  'type Props = string\nexport { Props }',
+  'interface Props { a: string }\nexport { Props }',
+  "import type { Props } from './types'\nexport { Props }",
+  "import { type Props } from './types'\nexport { Props }",
+  "export type { Props } from './types'",
+  "export type * from './types'",
+  "export { type Props } from './types'",
+  'export type Props = string\nexport { Props as Options }',
+]
+
 const nextFiles = [
   'page', 'layout', 'loading', 'error', 'not-found', 'forbidden', 'unauthorized', 'global-error', 'global-not-found',
   'template', 'default', 'opengraph-image', 'twitter-image', 'icon', 'apple-icon', 'sitemap', 'robots', 'manifest',
@@ -70,6 +113,15 @@ export const valid = [
   named('src/pages/users/[id].tsx', route),
   named('app/listed.tsx', `${card}\nexport { ContactCard as default }`),
   named('app/wrapped.tsx', 'export default memo(Inner)\nexport function Row() { return null }'),
+  named('../app/outside.tsx', route),
+  named('../../app/settings.jsx', route),
+  named('/work/app/settings.tsx', route),
+  named('/work/app/(tabs)/settings.tsx', route),
+  named('/work/src/pages/settings.tsx', route),
+  named('lower-alias.tsx', 'const Row = () => null\nexport { Row as row }'),
+  ...mainExports.map(beside),
+  beside('const Dialog = DialogPrimitive.Root\nexport { Dialog }'),
+  named('dialog.tsx', 'const Dialog = DialogPrimitive.Root\nfunction DialogHeader() { return null }\nexport { Dialog, DialogHeader }'),
 ]
 
 export const invalid = [
@@ -95,9 +147,11 @@ export const invalid = [
   misnamed('renamed.tsx', 'ContactCard', 'contact-card.tsx', 'const Base = () => null\nexport { Base as ContactCard }'),
   misnamed('listed-default.tsx', 'ContactCard', 'contact-card.tsx', 'const ContactCard = () => null\nexport { ContactCard as default }'),
   misnamed('constant.tsx', 'ContactCard', 'contact-card.tsx', `export const MAX = 3\n${card}`),
-  misnamed('context.tsx', 'ContactCard', 'contact-card.tsx', `export const Theme = createContext(null)\n${card}`),
   misnamed('app/settings.tsx', 'ContactCard', 'contact-card.tsx', card),
   misnamed('apps/card.tsx', 'ContactCard', 'contact-card.tsx', route),
   misnamed('src/app.tsx', 'ContactCard', 'contact-card.tsx', route),
-  misnamed('../app/outside.tsx', 'ContactCard', 'contact-card.tsx', route),
+  misnamed('/work/apps/card.tsx', 'ContactCard', 'contact-card.tsx', route),
+  ...typeOnly.map(besideCard),
+  besideCard('export const helper = 1'),
+  besideCard("export * as helpers from './helpers'"),
 ]
