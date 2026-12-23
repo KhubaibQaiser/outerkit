@@ -8,7 +8,7 @@ import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 
 const MARKER = '.outerkit-work.json';
-const GIT_TIMEOUT_MS = 4000;
+export const GIT_TIMEOUT_MS = 3000;
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
 
@@ -24,12 +24,21 @@ export function findMarker(cwd) {
   return lstatSync(path, { throwIfNoEntry: false }) ? path : null;
 }
 
+function git(dir, ...args) {
+  const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined, GIT_COMMON_DIR: undefined };
+  return spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
+}
+
 function refusal(path) {
-  const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined };
-  const r = spawnSync('git', ['-C', dirname(path), 'ls-files', '--others', '--error-unmatch', '--', MARKER], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
-  if (r.status === 0) return null;
-  if (r.status === 1) return `the marker file ${path} is tracked by git, so outerkit did not write it`;
-  return `git can't say whether the marker file ${path} is tracked: ${r.error?.message ?? r.stderr.trim()}`;
+  const dir = dirname(path);
+  const unsure = (r) => `git can't say whether outerkit wrote the marker file ${path}: ${r.error?.message ?? r.stderr.trim()}`;
+  const found = git(dir, 'rev-parse', '--git-path', 'info/exclude');
+  if (found.status !== 0) return unsure(found);
+  const exclude = resolve(dir, found.stdout.replace(/\n$/, ''));
+  const listed = git(dir, 'ls-files', '--others', '--ignored', `--exclude-from=${exclude}`, '--error-unmatch', '--', MARKER);
+  if (listed.status === 0) return null;
+  if (listed.status === 1) return `outerkit did not write the marker file ${path}: git tracks it, or ${exclude} does not list it`;
+  return unsure(listed);
 }
 
 function readMarker(path) {

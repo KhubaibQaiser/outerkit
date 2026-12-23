@@ -124,8 +124,9 @@ A thread that belongs to an outerkit workflow works differently. It has a marker
 `.outerkit-work.json`, at the worktree root, which the workflow is to write (task 2.5), with three strings: `planFolder` (relative to that root, or
 absolute), `role` and `mainCheckout`. Both folders must exist. With the marker, the workflow-ask hook
 tells the agent to return its questions as data for the workflow to ask, and the two ask guards stand
-down. A broken marker makes all three warn, naming the file. A marker counts only when git reports it
-as untracked. Otherwise the workflow-ask hook warns and the two ask guards work as usual.
+down. A broken marker makes all three warn, naming the file. A marker counts only when git doesn't
+track it and the repository's own `info/exclude` lists it, which is where the workflow adds its name.
+Otherwise the workflow-ask hook warns and the two ask guards work as usual.
 
 ### Backend quality bar
 
