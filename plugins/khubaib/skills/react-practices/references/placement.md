@@ -30,13 +30,19 @@ meal-instructions/
 - Subcomponents go in `components/`. One file stays a file. Several files get a folder there, which
   follows this same shape.
 - Hooks, types, copy and helpers that the main component or several subcomponents use stay at the root.
+  A component that several subcomponents use stays in the same `components/`.
 - **The repo's own layout wins.** If its docs (AGENTS.md or similar) or its existing folders follow
-  another layout, use that one and say so. Don't move existing files to fit this rule unless Khubaib
-  asks.
+  another layout, use that one and say so. A line in the docs such as `folder-hierarchy: off` turns
+  this layout off.
 - No `index.ts`. Code outside the folder imports each symbol from the file that defines it, for
   example `@/components/meal-instructions/meal-instructions`.
 - Framework-named files (`page`, `layout`, `loading`, `error`, `not-found`, `route`, a file router's
-  `index`) keep their name and place.
+  `index`, `_layout` or `[id]`) keep their name and place.
+- **A route's components.** In the Next.js App Router they may sit in `components/` beside the page,
+  because [only `page` and `route` files make a route public](https://nextjs.org/docs/app/getting-started/project-structure).
+  In Expo Router they may not: [`app/` is only for routes](https://docs.expo.dev/router/basics/core-concepts/),
+  and any other file there is treated as one. Keep the route file thin and put its components
+  outside `app/`, placed by rule 7.
 
 ## Placement by usage (rule 7)
 
