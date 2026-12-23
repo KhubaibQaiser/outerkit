@@ -94,7 +94,7 @@ test('a plan folder that is not one is a caller error, not a record problem', ()
   }
 })
 
-test('kind is plan or chunk, and stage is one of the four', () => {
+test('an unknown kind or stage fails', () => {
   for (const kind of ['other', '__proto__', null]) fails(planRecord({ kind }), 'kind')
   for (const stage of ['design', 'Build', '__proto__', 'constructor', 1, null]) fails(planRecord({ stage }), 'stage')
 })
@@ -107,7 +107,8 @@ test('a plan record holds no chunk and a chunk record holds one', () => {
   }
 })
 
-test('a chunk record is at the build stage', () => {
+test('a plan record is at the tasks stage and a chunk record at the build stage', () => {
+  for (const stage of ['align', 'plan', 'build']) fails(planRecord({ stage }), 'stage')
   for (const stage of ['align', 'plan', 'tasks']) fails(chunkRecord({ stage }), 'stage')
 })
 
@@ -115,15 +116,11 @@ test('run is a non-empty id of plain visible characters', () => {
   for (const run of ['', ' ', 'a b', 'a\u200b', 'a\0', '\u202ea', 'a\n', 1, null]) fails(planRecord({ run }), 'run')
 })
 
-test('each stage needs the approvals of the stages before it', () => {
-  const needed = { align: 0, plan: 1, tasks: 2, build: 3 }
-  for (const [stage, count] of Object.entries(needed)) {
-    passes(planRecord({ stage, approvals: approvals(count) }))
-    for (const missing of whats.slice(0, count)) {
-      const left = approvals(count).filter(({ what }) => what !== missing)
-      fails(planRecord({ stage, approvals: left }), 'approvals')
-      assert.ok(problemsOf(planRecord({ stage, approvals: left })).join().includes(missing))
-    }
+test('a plan record needs the alignment and the plan approval', () => {
+  passes(planRecord({ approvals: approvals(2) }))
+  for (const missing of ['alignment', 'plan']) {
+    const left = approvals(3).filter(({ what }) => what !== missing)
+    assert.deepEqual(problemsOf(planRecord({ approvals: left })), [`approvals: the ${missing} approval is missing`])
   }
 })
 
@@ -216,10 +213,11 @@ test('a later stage approval may not be dated before an earlier one', () => {
     'approvals[1].at',
   )
   const early = approval('chunks', { at: '2026-01-01T00:00:00Z' })
-  fails(planRecord({ stage: 'plan', approvals: [approval('alignment'), early] }), 'approvals[1].at')
+  fails(planRecord({ approvals: [approval('alignment'), early] }), 'approvals[1].at')
 })
 
-test('a chunk record names every missing approval, whatever its stage says', () => {
+test('a record names every missing approval, whatever its stage says', () => {
+  assert.equal(problemsOf(planRecord({ stage: 'nope', approvals: [] })).length, 3)
   for (const stage of ['build', 'nope', null]) {
     const problems = problemsOf(chunkRecord({ stage, approvals: [] }))
     for (const what of whats) assert.ok(problems.includes(`approvals: the ${what} approval is missing`), `${stage} ${what}`)

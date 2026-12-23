@@ -406,7 +406,7 @@ interview ends.
 | O-S2-18 | The lint packages (O-6b-1), all 2026-12-23 | "ESLint 10 set (Recommended)", "import-x alone (Recommended)", "better-tailwindcss (Recommended)" | eslint 10.17.0, typescript-eslint 8.77.0, typescript 6.0.3, eslint-plugin-import-x 4.20.4, eslint-plugin-better-tailwindcss 4.12.0. Task 6b.0 proves the set first. The tools of task 6b.15 are still his to pick |
 | O-S2-19 | Where outerkit's version lives, and the first number (task 6.0, 2026-12-23) | "Its own file (Recommended)", "0.1.0 (Recommended)" | `plugins/khubaib/version.json`, starting at `0.1.0`. `plugin.json` gets no `version`: with one, installed copies stop getting merges until it is raised (https://code.claude.com/docs/en/plugins/host-marketplace) |
 | O-S2-20 | How a status file's row names its chunk (tasks 2.2 and 3.1, 2026-12-23) | "The chunk's file name (Recommended)" | A table with the columns Chunk and Status; the first cell is the chunk's file name, such as `01-login-form` |
-| O-S2-21 | Whether the plan PR may create the status file (task 3.1, 2026-12-23) | "Yes, that one file (Recommended)" | The plan stage may change the plan folder and `docs/plans/status/<work>.md`, nothing else |
+| O-S2-21 | Whether the plan PR may create the status file (task 3.1, 2026-12-23) | "Yes, that one file (Recommended)" | The plan stage may change the plan folder and `docs/plans/status/<work>.md`, nothing else. The stage is changed to `tasks` by O-S2-62 |
 | O-S2-22 | What a PR may change for an approved package (task 3.1, 2026-12-23) | "Only that line (Recommended)" | In `package.json` only that package's line, at the exact version. The lock file may change only when `package.json` passes |
 | O-S2-23 | In which stages the gate lets `.outerkit/design/` change (task 3.1, 2026-12-23) | "Every stage" | Align, plan, tasks and build. He chose this over the recommendation (build only). The guard still limits it to the designer role (O-R8) |
 | O-S2-24 | What the gate's path check receives (task 3.1, 2026-12-23) | "Yes, names and text (Recommended)" | `checkPaths(stage, planFolder, files, { chunk, notes })`, each file as `{ path, mode, base, head }` |
@@ -446,6 +446,7 @@ interview ends.
 | O-S2-58 | The switch for the folder layout (2026-12-24) | ".outerkit/guardrails.json (Recommended)" | One id, `folder-hierarchy`, `on` or `off` per repository, not held. Until the switches work, a line in the repository's docs does the job |
 | O-S2-59 | What checks the folder layout (2026-12-24) | "In the CI placement script (Recommended)" | The placement script of task 6b.9 checks it where the switch is on. Until then it is text only |
 | O-S2-60 | The main component's file name (2026-12-24) | "Always the component name" | `meal-instructions/meal-instructions.tsx`, never `index.tsx`. Files a framework names (`page.tsx`, a router's `index.tsx`) keep their name. No lint rule checks it (O-S2-55) |
+| O-S2-62 | Which approvals the plan PR must prove (task 3.2, 2026-12-24) | "Alignment and plan (Recommended)" | The plan PR's record is at stage `tasks` and lists the `alignment` and the `plan` approval, so the status file belongs to that stage and not to `plan` (changes O-S2-21). The `chunks` approval is the answer that merges the plan PR, so each chunk PR's record proves it |
 
 ### The roles table (W3), as he corrected it
 

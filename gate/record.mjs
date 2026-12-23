@@ -1,7 +1,6 @@
 import { posix } from 'node:path'
 import { allowedPaths } from './paths.mjs'
 
-const stages = ['align', 'plan', 'tasks', 'build']
 const whats = ['alignment', 'plan', 'chunks', 'merge']
 const kinds = ['plan', 'chunk']
 const recordKeys = ['v', 'work', 'kind', 'stage', 'approvals', 'run']
@@ -77,9 +76,8 @@ function approvalProblems(entries, kind) {
   return [...each.flat(), ...orderProblems(entries)]
 }
 
-function neededProblems({ kind, stage, approvals }) {
-  if (kind !== 'chunk' && !stages.includes(stage)) return []
-  const needed = whats.slice(0, kind === 'chunk' ? whats.length : stages.indexOf(stage))
+function neededProblems({ kind, approvals }) {
+  const needed = kind === 'chunk' ? whats : ['alignment', 'plan']
   return needed
     .filter((what) => !approvals.some((entry) => entry?.what === what))
     .map((what) => `approvals: the ${what} approval is missing`)
@@ -97,7 +95,7 @@ export function validateRecord(record, planFolder) {
     kind: [(kind) => kinds.includes(kind), `one of ${kinds.join(', ')}`],
     stage: isChunk
       ? [(stage) => stage === 'build', 'build on a chunk record']
-      : [(stage) => stages.includes(stage), `one of ${stages.join(', ')}`],
+      : [(stage) => stage === 'tasks', 'tasks on a plan record'],
     approvals: [Array.isArray, 'a list'],
     run: [(run) => matchesText(runId, run), 'a workflow run id of plain visible characters'],
   }
