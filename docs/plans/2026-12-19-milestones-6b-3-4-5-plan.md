@@ -826,6 +826,9 @@ O-R3, O-R6 and O-R10.
       folder's `mode` file is written before the plan PR merges, and CI fails any later PR that
       changes it (O-R7, O-F2). Each feature's status file may change only in its own row (O-F1).
 
+**With a project tracker (O-S2-9)** there is no status file and a chunk file has an `issue:` line
+instead of a status line, so the status checks above do not apply. The gate never reads the tracker.
+
 **Which acceptance criterion each task serves:** 1: 3.9. 2: 3.2. 3: 3.1 and 3.3. 4: 3.5. 5: 3.4,
 3.5 and the live run 3.10. 6: 3.8. 7: 3.7 (his app answer is the approval, task 3.6). 8: 3.3 (the
 `yolo` record, the `mode` rule) and 3.1 (the status rows). The acceptance job's own check is

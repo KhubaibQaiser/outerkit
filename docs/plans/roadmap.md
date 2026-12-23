@@ -37,8 +37,8 @@ changed unless he approved the change. No secrets, personal data or local paths 
 | 9 | Visibility and learning | A dashboard of the project's state, evals that prove enforcement, lessons that stop repeat mistakes | 3, 5, 6; follows 8 in its lane |
 
 Beside the main line: the router's measured test set, two sizes of brief, `setup doctor --live`,
-a release only he approves. Later, when he uses them: Codex and OpenCode in T3 Code, a Linear
-mirror, a Notion copy of lessons.
+a release only he approves. Later, when he uses them: Codex and OpenCode in T3 Code,
+a Notion copy of lessons.
 
 ## Proposed for his review: lanes, so it is usable sooner and built in parallel
 
@@ -130,6 +130,9 @@ in one file by hand.
       and the workflow asks through its own `ask` step (O-workflow-ask).
 - [ ] A repository is asked once before code goes to another vendor; on no, the review falls back
       to the builder's vendor and the PR says "not cross-reviewed".
+- [ ] The workflow asks once per repository which project tracker to use, or none. With one, each
+      chunk is an issue there whose state follows the work; the plan and acceptance criteria stay in
+      the repository (O-S2-9).
 - [ ] When a provider reaches its limit, the workflow pauses that work and asks him; it never
       switches provider by itself, reviewers included, and the limit does not count as a failed
       try (O-S2-7, O-S2-8).
@@ -494,7 +497,7 @@ that prove the rules are enforced; lessons that stop a mistake happening twice.
 ## Not on this roadmap yet
 
 - Codex and OpenCode in T3 Code: when he uses them there.
-- A Linear mirror of chunks; a Notion copy of lessons.
+- A Notion copy of lessons.
 - A publisher for UI evidence images, as its own later milestone (O-5-6).
 - Workflows by task type: decided after he has used the flow on real work (O-5-9).
 - Learned bypass rules: not built (O-8-3).

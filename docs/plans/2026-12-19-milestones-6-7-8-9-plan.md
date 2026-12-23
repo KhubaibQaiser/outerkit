@@ -847,6 +847,9 @@ lane B**, see the table above). New doc: `docs/setup.md`.
 
 ### Task 7.1: the interview core and its twelve topics
 
+The tracker question of O-S2-9 (which project tracker, or none) is also asked in setup. It is one
+question beside the twelve topics, not a thirteenth, and its answer goes where the workflow reads it.
+
 **Files:** create `interview.mjs`, `interview-topics.json`, `interview.test.mjs`.
 
 **Interfaces, produced:**

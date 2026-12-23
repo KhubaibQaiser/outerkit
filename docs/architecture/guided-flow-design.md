@@ -588,7 +588,8 @@ docs/plans/2026-12-20-export-feature/
 Evidence screenshots are kept under the work's plan folder, and design tokens and mocks under
 `.outerkit/design/` (O-8-1/4/5, O-R8). Only the workflow hands out chunks, one builder per chunk, so
 two agents cannot hold the same one. Version 2 said a chunk was "claimed by a commit"; the second
-reviewer showed that does not hold across separate worktrees. Linear as a mirror is future work.
+reviewer showed that does not hold across separate worktrees. With a project tracker, status lives there and
+the plan stays here (O-S2-9).
 
 **The per-task loop** (V8, "Two tries, then one level up, then you"). An agent gets two tries at
 a chunk. If its criteria are still not met, the workflow runs the chunk once on the next model
@@ -783,7 +784,7 @@ implementation plan with acceptance criteria, which he approves before it is bui
 | 8. Widen | The typed QA report, dependency notes, the search list, the question page. Learned rules are not built (O-8-3) | The Design stage moved to stage 5 (O-5-2) |
 | 9. Visibility and learning | Dashboard, scenario evals, lessons | |
 | Beside | The router's measured set; two sizes of brief; `setup doctor --live`; version and release; docs | As in the plan of 2026-12-17. Versioning moves before stage 6 |
-| Later | Codex and OpenCode in T3 Code; a Linear mirror; a Notion copy of lessons; an evidence publisher | |
+| Later | Codex and OpenCode in T3 Code; a Notion copy of lessons; an evidence publisher | |
 
 Names and small numbers (the evidence screenshots folder, the shared ESLint config package and
 placement script, the design tokens file, where `outerkit update` lives and what it prints, the
