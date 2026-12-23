@@ -104,14 +104,14 @@ ruled; their rows are listed at the end.
 
 - One task per pull request. A fresh reviewer from another vendor reviews each PR where one is
   available (delivery mode rulings 13 and 14; O-call-5-8 compares vendors); otherwise a fresh
-  same-vendor reviewer and the PR says "not cross-reviewed" (F4). He reviews and merges each PR
-  himself (O-3-2); `yolo` is not how this plan is built. Nothing merges without his word.
+  same-vendor reviewer and the PR says "not cross-reviewed" (F4). O-S2-16 says which PRs merge without
+  asking him; he merges the rest. `yolo` is not how this plan is built.
 - Lanes (F6). Milestone 6 is lane A, after stage 1 (state folder, host edge), stage 4 (lane A's order,
   1 then 4 then 6) and stage 5 (the config format), as the roadmap's table says. Milestones 7 to 9 follow when their inputs exist (roadmap
-  table). At most three lanes at once, one builder each. Lane A owns `plugins/khubaib/hooks/hooks.json`,
+  table). At most five builders at once (O-S2-15). Lane A owns `plugins/khubaib/hooks/hooks.json`,
   `agent-guard/guard.mjs` and the hook wiring in `plugins/khubaib/lib/`; a task of another lane hands
   its script to lane A and does not edit those files (O-F4).
-- **Order inside a milestone is sequential unless a task says otherwise,** since many tasks add to
+- **Order inside a milestone is sequential unless a task says otherwise or stands alone (O-S2-15),** since many tasks add to
   the same test or command file.
 
 - **Pull requests that this plan's tasks make to `gate/`, `.github/workflows/` and `.outerkit/` are
