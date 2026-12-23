@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validateRecord } from './record.mjs'
@@ -101,7 +102,7 @@ test('kind is plan or chunk, and stage is one of the four', () => {
 test('a plan record holds no chunk and a chunk record holds one', () => {
   fails(planRecord({ chunk: '01-login-form' }), 'chunk')
   fails(without(chunkRecord(), 'chunk'), 'chunk')
-  for (const chunk of ['', 'login', '1-a', '01-A', '01-a/../b', '__proto__', 1, null]) {
+  for (const chunk of ['', 'login', '1-a', '01-A', '01-a/../b', 'x01-a', '../01-a', '__proto__', 1, null]) {
     fails(chunkRecord({ chunk }), 'chunk')
   }
 })
@@ -110,8 +111,8 @@ test('a chunk record is at the build stage', () => {
   for (const stage of ['align', 'plan', 'tasks']) fails(chunkRecord({ stage }), 'stage')
 })
 
-test('run is a non-empty id with no spaces', () => {
-  for (const run of ['', ' ', 'a b', 1, null]) fails(planRecord({ run }), 'run')
+test('run is a non-empty id of plain visible characters', () => {
+  for (const run of ['', ' ', 'a b', 'a\u200b', 'a\0', '\u202ea', 'a\n', 1, null]) fails(planRecord({ run }), 'run')
 })
 
 test('each stage needs the approvals of the stages before it', () => {
@@ -186,6 +187,7 @@ test('a time must be a real ISO time in UTC', () => {
     '2026-02-29T00:00:00Z',
     '2026-02-31T00:00:00Z',
     '2026-13-01T00:00:00Z',
+    '2026-01-02T02:00:00.1234567890Z',
     '2026-01-03T24:00:00Z',
     '2026-01-03T23:60:00Z',
     1767398400000,
@@ -213,6 +215,15 @@ test('a later stage approval may not be dated before an earlier one', () => {
     }),
     'approvals[1].at',
   )
+  const early = approval('chunks', { at: '2026-01-01T00:00:00Z' })
+  fails(planRecord({ stage: 'plan', approvals: [approval('alignment'), early] }), 'approvals[1].at')
+})
+
+test('a chunk record names every missing approval, whatever its stage says', () => {
+  for (const stage of ['build', 'nope', null]) {
+    const problems = problemsOf(chunkRecord({ stage, approvals: [] }))
+    for (const what of whats) assert.ok(problems.includes(`approvals: the ${what} approval is missing`), `${stage} ${what}`)
+  }
 })
 
 test('every problem is returned, not only the first', () => {
@@ -221,6 +232,10 @@ test('every problem is returned, not only the first', () => {
 })
 
 test('a very long approvals list is answered, not thrown on or stalled', () => {
-  const long = Array.from({ length: 200000 }, () => approval('plan'))
-  fails(planRecord({ approvals: long }), 'approvals[1].what')
+  const script = `import { validateRecord } from ${JSON.stringify(new URL('./record.mjs', import.meta.url).href)}
+const record = ${JSON.stringify(planRecord())}
+record.approvals = Array.from({ length: 200000 }, () => record.approvals[1])
+process.stdout.write(String(validateRecord(record, ${JSON.stringify(folder)}).ok))`
+  const r = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8', timeout: 20000 })
+  assert.deepEqual([r.error, r.stdout, r.stderr], [undefined, 'false', ''])
 })

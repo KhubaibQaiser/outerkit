@@ -8,7 +8,7 @@ const recordKeys = ['v', 'work', 'kind', 'stage', 'approvals', 'run']
 const approvalKeys = ['what', 'answeredBy', 'at']
 const appAnswer = 'T3 Code Desktop'
 const chunkName = /^\d{2}-[a-z0-9-]+$/u
-const runId = /^\S+$/u
+const runId = /^[!-~]+$/u
 const utcTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/u
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -78,7 +78,7 @@ function approvalProblems(entries, kind) {
 }
 
 function neededProblems({ kind, stage, approvals }) {
-  if (!stages.includes(stage)) return []
+  if (kind !== 'chunk' && !stages.includes(stage)) return []
   const needed = whats.slice(0, kind === 'chunk' ? whats.length : stages.indexOf(stage))
   return needed
     .filter((what) => !approvals.some((entry) => entry?.what === what))
@@ -99,7 +99,7 @@ export function validateRecord(record, planFolder) {
       ? [(stage) => stage === 'build', 'build on a chunk record']
       : [(stage) => stages.includes(stage), `one of ${stages.join(', ')}`],
     approvals: [Array.isArray, 'a list'],
-    run: [(run) => matchesText(runId, run), 'a workflow run id with no spaces'],
+    run: [(run) => matchesText(runId, run), 'a workflow run id of plain visible characters'],
   }
   if (isChunk) rules.chunk = [(chunk) => matchesText(chunkName, chunk), 'a chunk name such as 01-login-form']
 
