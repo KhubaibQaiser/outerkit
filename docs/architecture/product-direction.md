@@ -423,6 +423,9 @@ interview ends.
 | O-S2-35 | Files that steer agents and CI (task 3.1, 2026-12-23) | "Protect them (Recommended)" | Protected in every stage: `.claude/`, `.cursor/`, `.mcp.json`, `.github/actions/`, `.gitattributes`. Outerkit's own `agent-guard/` and `plugins/` are not in the shared list |
 | O-S2-36 | The words in a feature's status table (tasks 2.2 and 3.1, 2026-12-23) | "Same five words (Recommended)" | `todo`, `building`, `in review`, `done`, `stopped`, as in the chunk files. The table starts with `todo`, not `planned`, and the gate refuses any other text |
 | O-S2-37 | Whether the gate compares a lock file with the approved version (task 3.1, 2026-12-23) | "Rely on npm ci (Recommended)" | It does not. Setup makes sure a project's CI installs with `npm ci` or its equivalent, which fails when the two files don't match. A tampered download address in a matching lock file is not caught, and the README says so |
+| O-S2-38 | Where the gate protects a `patches/` folder (task 3.1, 2026-12-23) | "Top level and packages (Recommended)" | At the repository root and directly inside `packages/*` and `apps/*`. A folder of that name elsewhere is ordinary code |
+| O-S2-39 | Code files named `secret` or `secrets` (task 3.1, 2026-12-23) | "Allow code endings (Recommended)" | A file with a code ending, such as `src/Secrets.tsx`, is ordinary. One with no ending, a data ending or an unknown ending stays protected, and so does everything in a folder named `secrets` |
+| O-S2-40 | Which `package.json` the lint runner uses outside a git repository (task 6b.11, 2026-12-23) | "Current folder only (Recommended)" | Only the current folder's, so a script from a parent such as the home folder never runs |
 
 ### The roles table (W3), as he corrected it
 

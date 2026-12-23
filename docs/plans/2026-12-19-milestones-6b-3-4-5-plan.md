@@ -630,6 +630,7 @@ Base: `main`.
 - `findLint(cwd): { command: string[], root: string } | null`. The `lint` script of the nearest
   `package.json` from `cwd` up to the git root, run as `npm run lint --` (O-6b-8/9, O-call-6b-11).
   A monorepo's nearest package wins; running the root's lint for a whole workspace is not built.
+  Outside a git repository only `cwd`'s own `package.json` counts (O-S2-40).
 - `runLint(cwd, files?): { ok: boolean, output: string }`. Runs the command with the changed files
   always appended (O-S2-27). A command that cannot start, or exits with a code other
   than the linter's "violations found", is a fault and throws with the command named. It never
@@ -882,10 +883,11 @@ Base: stage 2 done.
   environment and secrets files, the project's lint and test configuration, and the files that steer
   agents and CI: `.claude/`, `.cursor/`, `.mcp.json`, `.github/actions/`, `.gitattributes`
   (O-S2-35). The names beyond the common ones (O-S2-34):
-  - Dependencies: `.pnpmfile.cjs`, `.yarnrc.yml`, `.yarn/`, `bunfig.toml`, `patches/`,
+  - Dependencies: `.pnpmfile.cjs`, `.yarnrc.yml`, `.yarn/`, `bunfig.toml`, `patches/` (O-S2-38),
     `requirements/*.txt`, `constraints.txt`, `setup.py`, `go.work`, `Podfile` and its lock,
     `Package.swift`, `Package.resolved`, `build.gradle`, `pom.xml`, `pubspec.yaml`, `*.csproj`.
-  - Secrets: everything in a folder named `secrets`, private SSH keys, credentials files, keystores
+  - Secrets: everything in a folder named `secrets`, `secret` and `secrets` files without a code
+    ending (O-S2-39), private SSH keys, credentials files, keystores
     and Apple keys, and Python's package upload settings.
   - Lint and test: `vite.config.*`, `babel.config.*`, `jsconfig.json`, `.oxlintrc.json`,
     `.editorconfig`, `pytest.ini`, `tox.ini`, `ruff.toml`, `.golangci.yml`, `.rubocop.yml`,
