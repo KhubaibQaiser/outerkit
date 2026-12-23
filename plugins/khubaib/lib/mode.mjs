@@ -42,6 +42,7 @@ const FLAG_TO_KNOB = Object.fromEntries(Object.entries(KNOBS).map(([knob, spec])
 const OPTIONS = { deadline: 'deadline', 'plan-file': 'planFile', session: 'session', cwd: 'cwd' };
 const LENGTH = /^(\d+)([mhd])$/;
 const END_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+const STATE_KEYS = ['mode', 'overrides', 'deadlineEnd', 'planFile', 'setAt'];
 const MINUTE = 60_000;
 const UNIT = { m: MINUTE, h: 60 * MINUTE, d: 24 * 60 * MINUTE };
 
@@ -64,9 +65,19 @@ function checkMode(mode) {
   if (!MODES.includes(mode)) throw new ModeError(`unknown mode ${JSON.stringify(mode)}. Modes: ${MODES.join(', ')}`);
 }
 
+const isSavedDeadline = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
+
+function checkYoloOptions({ mode, deadlineEnd, planFile }) {
+  if ((deadlineEnd != null || planFile != null) && mode !== 'yolo') throw new ModeError('a deadline and a plan file are accepted only with yolo');
+}
+
 export function checkState(state) {
   if (!isObject(state)) throw new ModeError('a mode state must be an object with "mode" and optional "overrides"');
   checkMode(state.mode);
+  for (const key of Object.keys(state)) if (!STATE_KEYS.includes(key)) throw new ModeError(`unknown key "${key}" in a mode state. Keys: ${STATE_KEYS.join(', ')}`);
+  checkYoloOptions(state);
+  if (state.deadlineEnd != null && !isSavedDeadline(state.deadlineEnd)) throw new ModeError(`cannot read the deadline ${JSON.stringify(state.deadlineEnd)}`);
+  if (state.planFile != null && (typeof state.planFile !== 'string' || state.planFile === '')) throw new ModeError('"planFile" must be a path');
   if (state.overrides === undefined) return;
   if (!isObject(state.overrides)) throw new ModeError('"overrides" must be an object');
   for (const [knob, raw] of Object.entries(state.overrides)) {
@@ -93,6 +104,7 @@ export function parseDeadline(text, now) {
 
 export function parseArgs(argv, now) {
   const out = { mode: null, overrides: {}, deadlineEnd: null, planFile: null, session: null, cwd: null, json: false };
+  const given = new Set();
   for (let i = 0; i < argv.length; i++) {
     let arg = argv[i];
     if (!arg.startsWith('--')) {
@@ -105,6 +117,8 @@ export function parseArgs(argv, now) {
     const equals = arg.indexOf('=');
     if (equals !== -1) [arg, inline] = [arg.slice(0, equals), arg.slice(equals + 1)];
     const name = arg.slice(2);
+    if (given.has(name)) throw new ModeError(`${arg} is given twice`);
+    given.add(name);
     if (name === 'json') {
       if (inline !== undefined) throw new ModeError(`${arg} takes no value`);
       out.json = true;
@@ -119,7 +133,7 @@ export function parseArgs(argv, now) {
     else if (Object.hasOwn(OPTIONS, name)) out[OPTIONS[name]] = value;
     else out.overrides[FLAG_TO_KNOB[name]] = checkValue(FLAG_TO_KNOB[name], value);
   }
-  if ((out.deadlineEnd !== null || out.planFile !== null) && out.mode !== 'yolo') throw new ModeError('--deadline and --plan-file are accepted only with yolo');
+  checkYoloOptions(out);
   if (out.mode === null && Object.keys(out.overrides).length) throw new ModeError('knob flags need a mode, for example: poc --reviews 2');
   return out;
 }

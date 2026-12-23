@@ -141,6 +141,12 @@ test('parseArgs refuses bad input', () => {
     [['poc', '--deadline', '48h'], /only with yolo/],
     [['standard', '--plan-file', 'plan.md'], /only with yolo/],
     [['--deadline', '48h'], /only with yolo/],
+    [['poc', '--reviews', '2', '--reviews=3'], /--reviews is given twice/],
+    [['yolo', '--deadline', '48h', '--deadline', '2d'], /--deadline is given twice/],
+    [['yolo', '--plan-file', 'a.md', '--plan-file', 'a.md'], /--plan-file is given twice/],
+    [['--session', 'a', '--session=b'], /--session is given twice/],
+    [['--cwd', 'a', '--cwd', 'b'], /--cwd is given twice/],
+    [['--json', '--json'], /--json is given twice/],
   ];
   for (const [argv, message] of cases) {
     assert.throws(() => parseArgs(argv, NOW), ModeError, argv.join(' '));
@@ -194,8 +200,66 @@ test('formatMode shows a deadline and its plan file', () => {
   assert.match(out, /^Plan file: plan\.md$/m);
 });
 
-test('the held rules and the advice', () => {
-  assert.equal(HELD.length, 7);
-  assert.ok(HELD.includes('Merge needs his word, in every mode except `yolo`.'));
-  assert.deepEqual(Object.keys(ADVICE), MODES);
+test('the held rules', () => {
+  assert.deepEqual(HELD, [
+    'The safety guard, and the secrets rules.',
+    'Security findings go to Khubaib privately, never into a public issue.',
+    'The quality guards on edit and on commit.',
+    'Existing tests pass and CI is green before merge.',
+    'Merge needs his word, in every mode except `yolo`.',
+    'No claim without a check. What was not checked is stated.',
+    'Review findings are shared with him, including the ones not fixed.',
+  ]);
+});
+
+test('the flags and the values they accept', () => {
+  const accepted = Object.fromEntries(Object.values(KNOBS).map((spec) => [spec.flag, spec.values ?? spec.int]));
+  assert.deepEqual(accepted, {
+    decisions: ['ask-each', 'batch'],
+    plan: ['design-doc', 'plan', 'short', 'timeboxed'],
+    mockup: ['first', 'build-then-show', 'show-at-slice-end'],
+    'pr-size': ['task', 'slice'],
+    tests: ['test-first-edges', 'test-first', 'breakable-logic', 'core-flows', 'none'],
+    reviews: [1, 5],
+    'review-at': ['each-pr', 'end'],
+    'ui-evidence': ['all', 'main', 'none', 'main-then-end-pass'],
+    docs: ['per-pr-adr', 'per-pr', 'end', 'readme-then-end'],
+    brief: ['full', 'two-sizes', 'short'],
+    findings: ['ask-each', 'slice-end', 'end'],
+    'local-checks': ['full', 'touched'],
+    effort: ['low', 'medium', 'high'],
+  });
+});
+
+test('the advice for the main session', () => {
+  assert.deepEqual(ADVICE, {
+    critical: 'Strongest model, high effort',
+    standard: 'Your usual',
+    poc: 'A faster model or lower effort',
+    yolo: 'Your usual. Raise it for the plan',
+  });
+});
+
+test('checkState accepts what a saved state holds', () => {
+  checkState({ mode: 'yolo', overrides: {}, deadlineEnd: '2026-12-25T10:00:00.000Z', planFile: 'plan.md', setAt: '2026-12-23T10:00:00.000Z' });
+  checkState({ mode: 'yolo', deadlineEnd: '2026-12-01T10:00:00.000Z' });
+  checkState({ mode: 'poc', deadlineEnd: null, planFile: null });
+});
+
+test('checkState refuses a deadline, a plan file or a key it cannot use', () => {
+  const cases = [
+    [{ mode: 'poc', deadlineEnd: '2026-12-25T10:00:00.000Z' }, /only with yolo/],
+    [{ mode: 'standard', planFile: 'plan.md' }, /only with yolo/],
+    [{ mode: 'poc', overide: { reviews: 2 } }, /unknown key "overide"/],
+    [{ mode: 'yolo', deadlineEnd: 'soon' }, /cannot read the deadline "soon"/],
+    [{ mode: 'yolo', deadlineEnd: '2027-02-30T09:00:00.000Z' }, /cannot read the deadline/],
+    [{ mode: 'yolo', deadlineEnd: 48 }, /cannot read the deadline 48/],
+    [{ mode: 'yolo', deadlineEnd: '' }, /cannot read the deadline ""/],
+    [{ mode: 'yolo', planFile: '' }, /"planFile" must be a path/],
+    [{ mode: 'yolo', planFile: 7 }, /"planFile" must be a path/],
+  ];
+  for (const [state, message] of cases) {
+    assert.throws(() => checkState(state), ModeError, JSON.stringify(state));
+    assert.throws(() => checkState(state), message, JSON.stringify(state));
+  }
 });
