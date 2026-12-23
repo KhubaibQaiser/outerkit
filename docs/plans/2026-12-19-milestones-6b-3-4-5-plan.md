@@ -341,7 +341,7 @@ this plan does not touch it for L3.
 
 ## Task 6b.0: preflight and the dependency proof
 
-No PR. **Blocked on his pick of each package and version (O-6b-1).**
+No PR. He picked the packages and versions (O-S2-18).
 
 - [ ] Stage 2 is done (its exit is met and he said the flow is usable). `git rev-parse HEAD` and
       `node --version` (24 or later) are recorded.
@@ -355,7 +355,7 @@ No PR. **Blocked on his pick of each package and version (O-6b-1).**
 
 ## Task 6b.1: the plugin and config skeletons, the case registry and its CI job
 
-Base: `main`. **Blocked on his pick of each package and version (O-6b-1).**
+Base: `main`. He picked the packages and versions (O-S2-18).
 
 **Files:** create `lint-plugin/package.json`, `lint-plugin/package-lock.json`,
 `lint-plugin/index.mjs`, `lint-plugin/test/harness.mjs`, `lint-plugin/test/registry.test.mjs`,
@@ -877,8 +877,10 @@ Base: stage 2 done.
 
 - `allowedPaths(stage, planFolder): { allow: string[], deny: string[] }` for a stage of the stage
   record (`align`, `plan`, `tasks`, `build`).
-- `checkPaths(stage, planFolder, files): { ok: boolean, outside: string[] }`.
-- Align, Plan and Tasks: only files under the work's plan folder. This is in the design ("Align
+- `checkPaths(stage, planFolder, files, { chunk, notes }): { ok: boolean, outside: string[] }`, where
+  `files` is a list of `{ path, mode, base, head }` (O-S2-24).
+- Align, Plan and Tasks: only files under the work's plan folder, plus `.outerkit/design/` in every stage
+  (O-S2-23) and, in the plan stage, `docs/plans/status/<work>.md` (O-S2-21). This is in the design ("Align
   through Tasks may change only the work's plan folder").
 - Build: anything except the deny list (O-3-3), and a chunk PR may change its own chunk file only
   on the status line.
@@ -891,7 +893,8 @@ Base: stage 2 done.
   project's lint and test configuration. Two paths have a rule of their own:
   - A dependency manifest or lock file may change for exactly the approved package and version: the
     gate checks the change against the `Chosen:` line of that package's approved decision note
-    (`docs/plans/<work>/decisions/NN-<package>.md`, read as data from `main`; O-R6, O-call-C8-3).
+    (`docs/plans/<work>/decisions/NN-<package>.md`, read as data from `main`; O-R6, O-call-C8-3). Only that
+    package's line may differ (O-S2-22).
   - The feature's status file `docs/plans/status/<work>.md` is changed only by its own row (O-F1,
     refining O-track and O-R10): the gate reads the file at the base and at the head as data and
     fails a change to any other row, or to another work's file. `docs/plans/STATUS.md` is generated
