@@ -544,7 +544,8 @@ and subagent start, which O-call-5-11 reads as "the session's first line").
 - A bad file (unreadable, a link, over the size set by the caller, or not a rule file) is skipped and
   named in `errors`, never truncated. The other rules load, and a farther rule of the same name
   applies (O-S2-42).
-- A test loads outerkit's own baseline rules and expects no errors, so CI stops a bad one (O-S2-42).
+- A test loads outerkit's own baseline rules from `plugins/khubaib/rules/` (O-S2-46) and expects no
+  errors, so CI stops a bad one (O-S2-42).
 
 **Steps:**
 - [ ] **Step 1: failing tests** for the option he picks: two layers with the same file name, one
