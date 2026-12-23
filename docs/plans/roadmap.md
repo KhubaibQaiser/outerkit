@@ -289,7 +289,7 @@ carries its own `.outerkit/` and a lock file. The nearest layer wins, except the
 which nothing can switch off.
 
 **Accepted when:**
-- [ ] First task (6.0): outerkit gets a version number (`plugin.json` has a version) and a
+- [ ] First task (6.0): outerkit gets a version number (`version.json`, O-S2-19) and a
       `versions()` function before any layer work, so the project lock can record it. The
       release workflow stays the separate Release item (O-call-C6-10, O-F8).
 - [ ] Baseline, personal and project layers load; project beats personal beats baseline. A rule
