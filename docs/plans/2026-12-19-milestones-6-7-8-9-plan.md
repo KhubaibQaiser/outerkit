@@ -541,17 +541,19 @@ and subagent start, which O-call-5-11 reads as "the session's first line").
 - A project's `rules/` are read from disk (O-6-3/4). The function takes the file list as an argument:
   paths, not contents (O-S2-44).
 - A rule file is a `.md` file directly inside `rules/` (O-S2-45).
-- A bad file (unreadable, a link, over the size set by the caller, or not a rule file) is skipped and
+- A bad file (unreadable, a link, over 16 KB (O-S2-49), or not a rule file) is skipped and
   named in `errors`, never truncated. The other rules load, and a farther rule of the same name
   applies (O-S2-42).
+- A bad project `rules/` folder is one entry in `errors`, and only the project's rules are skipped
+  (O-S2-48).
 - A test loads outerkit's own baseline rules from `plugins/khubaib/rules/` (O-S2-46) and expects no
   errors, so CI stops a bad one (O-S2-42).
 
 **Steps:**
 - [ ] **Step 1: failing tests** for the option he picks: two layers with the same file name, one
       winner and one `conflicts` entry; two files of different names both load; the order is
-      baseline, personal, project; a missing folder is an empty layer, and an unreadable folder
-      throws.
+      baseline, personal, project; a missing folder is an empty layer, and an unreadable personal
+      or baseline folder throws.
 - [ ] **Step 2 to 5:** as in task 6.1, with `rules-loader.test.mjs`.
 
 ### Task 6.8: the guard refuses agent writes to the control files

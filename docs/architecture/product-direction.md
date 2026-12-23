@@ -433,6 +433,13 @@ interview ends.
 | O-S2-45 | What counts as a rule file (task 6.7, 2026-12-23) | "Only .md, no subfolders (Recommended)" | A `.md` file directly inside `rules/`. Anything else there is reported as an error, except hidden files, which are ignored unless they end in `.md` |
 | O-S2-46 | Where outerkit's own rule files live (task 6.7, 2026-12-23) | "plugins/khubaib/rules/ (Recommended)" | They ship with the plugin, so they reach every machine. The CI test of O-S2-42 loads this folder |
 | O-S2-47 | A workflow marker file that git tracks (2026-12-23) | "Fix it next (Recommended)" | The hooks refuse it with a visible message, because the workflow keeps its marker out of git (O-G3) |
+| O-S2-48 | A project `rules` folder that is a link, a file or unreadable (task 6.7, 2026-12-23) | "Skip it, show the error (Recommended)" | Only the project's rules are skipped, with one error entry. The personal and baseline rules still load. A bad personal or baseline folder still stops the load |
+| O-S2-49 | The size limit of one rule file (task 6.7, 2026-12-23) | "16 KB" | 16,384 bytes. A larger file is skipped and reported (O-S2-42) |
+| O-S2-50 | Route files and `component-file-name` (task 6b.2, 2026-12-23) | "Skip default exports there (Recommended)" | A file under a folder named `app` or `pages` that has a default export is not checked, because its name is the route. Other components there are |
+| O-S2-51 | Several stories in one Storybook file (task 6b.2, 2026-12-23) | "Allow, in rule and guard (Recommended)" | `*.stories.*` files may hold several components, in the lint rule and in the React guard. The guard change is its own PR |
+| O-S2-52 | File names for components such as `GitHubLink` (task 6b.2, 2026-12-23) | "Either spelling (Recommended)" | Names are compared without hyphens, so `git-hub-link.tsx` and `github-link.tsx` both pass. `contactcard.tsx` passes for `ContactCard` too |
+| O-S2-53 | Rare inputs where the lint rule and the React guard differ (task 6b.2, 2026-12-23) | "Accept and list them (Recommended)" | An exception to O-6b-3. The PR that adds the rule lists them |
+| O-S2-54 | The gate's file rules as built (task 3.1, 2026-12-23) | "Merge now (Recommended)" | He approved the protected names and four choices: the plan stage creates a status file but does not edit it; adding the first `dependencies` block or removing a package is refused; the later of two notes for one package counts; a decision note may not hold HTML, angle-bracket links or code blocks |
 
 ### The roles table (W3), as he corrected it
 

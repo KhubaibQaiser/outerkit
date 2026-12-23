@@ -406,7 +406,11 @@ not components).
 - `one-component-per-file`: reports each component after the first, and holds the small-component
   allowance (O-call-6b-5). Test files, `.d.ts` files and `*.config.*` files are never checked (the
   skill's "When this applies"). An unnamed default export is not counted.
-- `component-file-name`: reports a component file whose name is not the name of its component.
+- `component-file-name`: reports a component file whose name is not the name of its component, compared
+  without hyphens (O-S2-52). It skips Storybook files, and default exports under `app/` or `pages/`
+  (O-S2-50).
+- Storybook files may hold several components (O-S2-51). Rare differences from the guard are accepted
+  and listed in the PR body (O-S2-53).
 - **What exists for rule 1** (the rule-mapping research of 2026-12-19; documentation read that day,
   no plugin run against code). The closest existing rule is `react/no-multi-comp` of
   `eslint-plugin-react` (7.37.5, MIT): it disallows more than one React component in a file, and
@@ -896,6 +900,7 @@ Base: stage 2 done.
   (O-5-6). The evidence publisher's milestone asks him for the exception it needs.
 - Every added or changed symlink and submodule is outside, in every stage (O-S2-33).
 - The gate does not compare a lock file with the approved version (O-S2-37).
+- Four stricter choices made while building are approved (O-S2-54).
 - Two paths have a rule of their own:
   - A dependency manifest or lock file may change for exactly the approved package and version: the
     gate checks the change against the `Chosen:` line of that package's approved decision note
