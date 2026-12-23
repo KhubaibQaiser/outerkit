@@ -6,14 +6,14 @@ const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export function versions(root = PLUGIN_ROOT) {
-  const file = join(root, '.claude-plugin', 'plugin.json');
-  let manifest;
+  const file = join(root, 'version.json');
+  let content;
   try {
-    manifest = JSON.parse(readFileSync(file, 'utf8'));
+    content = JSON.parse(readFileSync(file, 'utf8'));
   } catch (error) {
     throw new Error(`cannot read the version from ${file}: ${error.message}`, { cause: error });
   }
-  const version = manifest?.version;
+  const version = content?.version;
   if (typeof version !== 'string' || !VERSION.test(version)) {
     throw new Error(`${file}: "version" must be a major.minor.patch string, got ${JSON.stringify(version)}`);
   }
