@@ -39,6 +39,9 @@ export const valid = [
   alone('generator.tsx', 'function A() {}\nfunction* B() {}'),
   alone('values.tsx', 'function A() {}\nconst Context = createContext(null)\nconst Theme = { dark: true }\nlet B = () => null'),
   alone('react-memo.tsx', 'function A() {}\nconst B = React.memo(A)'),
+  alone('declared.tsx', 'function A() {}\ndeclare const B: () => null'),
+  alone('button.stories.tsx', pair),
+  alone('button.stories.jsx', pair),
 ]
 
 export const invalid = [
@@ -59,6 +62,8 @@ export const invalid = [
   second('satisfies.tsx', 'B', 'const B = (() => null) satisfies FC'),
   second('typed.tsx', 'B', 'const B: React.FC<Props> = () => null'),
   second('cast.tsx', 'B', 'const B = memo(First) as typeof First'),
+  second('non-null.tsx', 'B', 'const B = (() => null)!'),
+  second('stories.tsx', 'B', 'function B() {}'),
   second('use-thing.tsx', 'B', 'function B() {}'),
   { filename: 'three.tsx', code: `${pair}\nfunction C() {}`, errors: [extra('B'), extra('C', 3)] },
 ]
