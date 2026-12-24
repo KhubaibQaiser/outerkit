@@ -2,7 +2,7 @@ import { basename } from 'node:path'
 
 const HOOK_FILE = /^use-.*\.ts$/
 const SKIPPED_FILE = /\.(test|spec|config)\.ts$/
-const TYPE_ONLY = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion'])
+const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ChainExpression'])
 
 export const EFFECTS = new Set(['useEffect', 'useLayoutEffect'])
 
@@ -10,7 +10,7 @@ export const isHookFile = (filename) => HOOK_FILE.test(basename(filename))
 
 export const namesEffects = (filename) => isHookFile(filename) && !SKIPPED_FILE.test(basename(filename))
 
-export const unwrap = (node) => (TYPE_ONLY.has(node.type) ? unwrap(node.expression) : node)
+export const unwrap = (node) => (WRAPPERS.has(node.type) ? unwrap(node.expression) : node)
 
 export function reactCalls(context) {
   const variableOf = (identifier) => {
@@ -42,7 +42,7 @@ export function reactCalls(context) {
 
   const isNamed = (node) => {
     if (!node) return false
-    if (TYPE_ONLY.has(node.type)) return isNamed(unwrap(node))
+    if (WRAPPERS.has(node.type)) return isNamed(unwrap(node))
     if (node.type === 'FunctionExpression') return Boolean(node.id)
     const definition = definitionOf(node)
     return Boolean(definition) && definition.type !== 'Parameter'
