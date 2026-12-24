@@ -28,7 +28,7 @@ Not covered:
 - A config file that `ignores` the folder.
 - A file written by a shell command, which the hook never sees.
 - In a `.vue` file, a tag or comment marker inside a template attribute's quotes is read as real.
-- A file that takes longer than the hook's timeout is not checked, and with `onFailure: "block"` the edit is refused. A made-up `.vue` file of unclosed tags gets there well under 1 MB (128 KB of `<script ` took 33 s).
+- A file that takes longer than the hook's timeout is not checked. The time grows with the square of the number of unclosed tags, so a made-up `.vue` file can reach the timeout, and with `onFailure: "block"` the edit is then refused.
 - A file of another type, Markdown (`.md`, `.mdx`) included. The hook does not read it, and the shared config lints none.
 - The hook finds comments with a text scanner, not a parser. After a quote or a backtick that it takes as the start of a string, such as an apostrophe in JSX text (to the end of the line) or a backtick inside a regex (to the end of the file), it reads no comments. ESLint still ignores a disable there.
 
