@@ -66,6 +66,16 @@ const UNHELD = {
   'ask-via-tool': ['skills/adhd-replies/scripts/ask-via-tool.mjs', (w) => stop(w, 'Should I merge it?')],
   'ask-evidence': ['skills/adhd-replies/scripts/ask-evidence.mjs', (w) => base(w, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Merge it?', options: [{ label: 'Yes' }] }] } })],
   'skill-router': ['skills/skill-router/scripts/route.mjs', prompt],
+  'lint-commit': [
+    'lib/lint-commit-hook.mjs',
+    (w) => {
+      put(join(w.root, 'package.json'), '{"scripts":{"lint":"exit 1"}}');
+      put(join(w.root, 'a.js'), 'export const a = 1;\n');
+      git(w.root, 'add', 'a.js');
+      return base(w, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
+    },
+    ['--commit-hook'],
+  ],
 };
 
 test('every registry id with a hook is either held or has a switched-off test here', () => {
@@ -73,14 +83,14 @@ test('every registry id with a hook is either held or has a switched-off test he
   assert.deepEqual(hooked.filter((id) => !isHeld(id)).sort(), Object.keys(UNHELD).sort());
 });
 
-for (const [id, [path, input]] of Object.entries(UNHELD)) {
+for (const [id, [path, input, args = []]] of Object.entries(UNHELD)) {
   test(`${id}: switched off, its script answers allow and logs one switched-off line`, () => {
     const w = world();
     const payload = input(w);
-    assert.notDeepEqual(run(w, path, [], payload), SILENT, 'switched on, the script has something to say');
+    assert.notDeepEqual(run(w, path, args, payload), SILENT, 'switched on, the script has something to say');
     rmSync(join(w.state, 'events.jsonl'));
     put(w.project, switches({ [id]: 'off' }));
-    assert.deepEqual(run(w, path, [], payload), SILENT);
+    assert.deepEqual(run(w, path, args, payload), SILENT);
     assert.deepEqual(linesOf(w.state).map((l) => [l.decision, l.rule, l.sessionId]), [['switched-off', id, 's1']]);
   });
 }

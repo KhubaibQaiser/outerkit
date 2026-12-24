@@ -31,6 +31,13 @@
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs\" --tool claude --commit-hook",
             "timeout": 60,
             "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/lint-commit-hook.mjs\" --tool claude --commit-hook",
+            "timeout": 300,
+            "onFailure": "block"
           }
         ]
       },
