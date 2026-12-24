@@ -135,6 +135,7 @@ if (process.argv.includes('--odd')) {
   fs.writeFileSync(' lead.txt', 'x');
   fs.writeFileSync('\\u00fc "q".txt', 'x');
   fs.writeFileSync('\\u00fc.settings', 'x');
+  fs.writeFileSync('repo-\\u00fc.txt', 'x');
   fs.appendFileSync('.gitignore', '\\u00fc.settings\\n');
 }
 if (process.argv[3].startsWith('create-turbo')) {
@@ -854,12 +855,13 @@ test('what is being left out is shown and can be taken back', async () => {
 });
 
 test('names with a leading space, quotes or other letters are read as they are', async () => {
-  const at = repo({ 'README.md': 'mine\n' });
+  const at = repo({ '.gitignore': 'repo-*\n' });
   const owner = mkdtempSync(join(tmpdir(), 'setup-owner-odd-'));
   const run = await runApproved(['npx --yes create-next-app@16.5.3 . --odd --yes'], 'npm', 'o/r', owner, at.root, git(at.root, 'rev-parse', 'origin/trunk'));
   assert.ok(run.files.includes(' lead.txt') && run.files.includes('\u00fc "q".txt'), JSON.stringify(run.files));
   assert.ok(!run.files.includes('\u00fc.settings'), 'what the starter ignores is not committed');
   assert.ok(run.left.includes('\u00fc.settings'), JSON.stringify(run.left));
+  assert.ok(run.left.includes('repo-\u00fc.txt') && !run.files.includes('repo-\u00fc.txt'), JSON.stringify(run.left));
   rmSync(dirname(run.folder), { recursive: true });
 });
 

@@ -123,6 +123,7 @@ test('a name is taken as a whole line before the line is split at commas, also a
   assert.deepEqual(namedFiles(odd, 'a,b.txt'), { gone: ['a,b.txt'], unknown: [] });
   assert.deepEqual(namedFiles(odd, ' lead.txt'), { gone: [' lead.txt'], unknown: [] });
   assert.deepEqual(namedFiles(odd, '  __init__.py  '), { gone: ['__init__.py'], unknown: [] });
+  assert.deepEqual(namedFiles(odd, '  a,b.txt '), { gone: ['a,b.txt'], unknown: [] });
   for (const name of [' lead.txt', 'two\nlines.txt', 'right\u202eleft.txt']) {
     assert.deepEqual(namedFiles(odd, shownName(name)), { gone: [name], unknown: [] }, shownName(name));
   }
