@@ -96,11 +96,11 @@ test('a merge that fails for another reason than a conflict is an error', async 
 test('unfinished work is committed and pushed for the next agent', async () => {
   const { root, worktree } = repo();
   const dir = worktree('a');
-  put(dir, 'half.txt', 'half');
-  await m.handOver(dir, 'feature/x--handover-1');
+  put(dir, 'a.txt', 'half');
+  assert.deepEqual(await m.handOver(dir, 'feature/x--handover-1', 'docs'), []);
   git(root, 'fetch', '-q');
-  assert.equal(git(root, 'show', 'origin/feature/x--handover-1:half.txt'), 'half');
-  await m.handOver(dir, 'feature/x--handover-1');
+  assert.equal(git(root, 'show', 'origin/feature/x--handover-1:a.txt'), 'half');
+  await m.handOver(dir, 'feature/x--handover-1', 'docs');
 });
 
 test('the plan counts as merged only when the default branch holds the same folder', async () => {
@@ -174,7 +174,7 @@ test('a file is written and committed once', async () => {
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
 });
 
-test('checks count as listed only for the commit the branch holds now', async () => {
+test('a pull request is read with its branches, the commit the branch holds and its failing checks', async () => {
   const { root, worktree } = repo();
   const dir = worktree('a');
   commit(dir, 'b.txt', 'b\n');
@@ -186,15 +186,57 @@ test('checks count as listed only for the commit the branch holds now', async ()
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
   try {
-    const listed = async (state, headRefOid, statusCheckRollup) => {
-      writeFileSync(answer, JSON.stringify({ state, headRefOid, statusCheckRollup }));
-      return m.checksListed(root, 'https://github.com/o/r/pull/1', 'feature/x');
-    };
-    assert.equal(await listed('OPEN', sha, [{}]), true);
-    assert.match(readFileSync(join(bin, 'asked'), 'utf8'), /^pr view https:\/\/github.com\/o\/r\/pull\/1 --json state,headRefOid,statusCheckRollup/);
-    assert.equal(await listed('OPEN', sha, []), false);
-    assert.equal(await listed('OPEN', '0'.repeat(40), [{}]), false);
-    assert.equal(await listed('MERGED', '0'.repeat(40), []), true);
+    writeFileSync(answer, JSON.stringify({
+      state: 'OPEN', number: 7, mergeable: 'CONFLICTING', headRefName: 'feature/x', baseRefName: 'trunk', headRefOid: sha,
+      statusCheckRollup: [{ name: 'a', conclusion: 'SUCCESS' }, { name: 'b', conclusion: 'FAILURE' }, { context: 'c', state: 'ERROR' }, { name: 'd', conclusion: '' }],
+    }));
+    assert.deepEqual(await m.pullRequestSeen(root, 'https://github.com/o/r/pull/1', 'feature/x'), {
+      open: true, number: 7, conflicting: true, head: 'feature/x', base: 'trunk', commit: sha, pushed: sha, checks: 4, failing: ['b', 'c'],
+    });
+    assert.match(readFileSync(join(bin, 'asked'), 'utf8'), /^pr view https:\/\/github.com\/o\/r\/pull\/1 --json state,number,mergeable,headRefName,baseRefName,headRefOid,statusCheckRollup/);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test('a handover commits what is tracked and its own folder, and names the other files', async () => {
+  const { worktree } = repo();
+  const dir = worktree('a');
+  writeFileSync(join(dir, 'a.txt'), 'changed\n');
+  mkdirSync(join(dir, 'docs'), { recursive: true });
+  writeFileSync(join(dir, 'docs/own.md'), 'own\n');
+  writeFileSync(join(dir, 'secret.env'), 'x\n');
+  assert.deepEqual(await m.handOver(dir, 'feature/h', 'docs'), ['secret.env']);
+  assert.equal(git(dir, 'show', 'HEAD:docs/own.md'), 'own');
+  assert.equal(git(dir, 'show', 'HEAD:a.txt'), 'changed');
+  assert.equal(git(dir, 'status', '--porcelain'), '?? secret.env');
+});
+
+test('files of a folder that are not in the commit are named', async () => {
+  const { worktree } = repo();
+  const dir = worktree('a');
+  commit(dir, 'docs/a.md', 'a\n');
+  assert.deepEqual(await m.unsaved(dir, 'docs', ['docs/a.md']), []);
+  writeFileSync(join(dir, 'docs/a.md'), 'b\n');
+  writeFileSync(join(dir, 'docs/b.md'), 'b\n');
+  assert.deepEqual(await m.unsaved(dir, 'docs', ['docs/c.md']), ['docs/a.md', 'docs/b.md', 'docs/c.md']);
+});
+
+test('a new branch starts at the branch asked for, also when another fetch runs beside it', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('a');
+  const other = commit(dir, 'other.txt', 'other\n');
+  await m.pushHead(dir, 'other');
+  const bin = mkdtempSync(join(tmpdir(), 'flow-git-'));
+  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n"${real}" "$@" || exit 1\ncase "$*" in *" fetch origin trunk") "${real}" -C "$2" fetch -q origin other ;; esac\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const sha = await m.createBranch(root, 'feature/new', 'trunk');
+    assert.equal(sha, git(root, 'rev-parse', 'origin/trunk'));
+    assert.notEqual(sha, other);
   } finally {
     process.env.PATH = path;
   }

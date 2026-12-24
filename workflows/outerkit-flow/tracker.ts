@@ -1,4 +1,4 @@
-import { AGAIN, STOP } from './questions.ts'
+import { AGAIN, stopChoice } from './questions.ts'
 import type { Ask } from './questions.ts'
 
 export const TRACKER_FILE = '.outerkit/tracker.json'
@@ -36,12 +36,12 @@ export const settingFile = (setting: Setting | null) => `${JSON.stringify(settin
 
 export const trackerAsk = (repository: string): Ask => ({
   title: `Which tracker does ${repository} use? Asked once per repository.`,
-  choices: [{ value: NONE, description: 'No tracker' }, { value: LINEAR }, { value: OTHER_TOOL }, { value: STOP }],
+  choices: [{ value: NONE, description: 'No tracker' }, { value: LINEAR }, { value: OTHER_TOOL }, stopChoice],
 })
 
 export const nameAsk = (repository: string, question: string): Ask => ({
   title: `${repository}: ${question}`,
-  choices: [{ value: 'Type it', requireReason: true }, { value: STOP }],
+  choices: [{ value: 'Type it', requireReason: true }, stopChoice],
 })
 
 export const trackerFailed = (title: string): Ask => ({

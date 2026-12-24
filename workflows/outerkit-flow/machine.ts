@@ -39,7 +39,7 @@ export async function pushHead(worktree: string, branch: string): Promise<string
 
 export async function createBranch(root: string, branch: string, from: string): Promise<string> {
   await git(root, 'fetch', 'origin', from)
-  const sha = await git(root, 'rev-parse', 'FETCH_HEAD')
+  const sha = await git(root, 'rev-parse', `refs/remotes/origin/${from}`)
   await git(root, 'push', 'origin', `${sha}:refs/heads/${branch}`)
   return sha
 }
@@ -79,30 +79,66 @@ export async function mergeChunks(root: string, branch: string, commits: readonl
   }
 }
 
-export async function handOver(worktree: string, branch: string): Promise<void> {
-  await git(worktree, 'add', '-A')
-  if (await git(worktree, 'status', '--porcelain')) await git(worktree, 'commit', '-m', 'Unfinished work, handed to another agent')
+export async function handOver(worktree: string, branch: string, folder: string): Promise<string[]> {
+  await git(worktree, 'add', '-u')
+  if (await git(worktree, 'ls-files', '--others', '--modified', '--exclude-standard', '--', folder)) await git(worktree, 'add', '--', folder)
+  if (await git(worktree, 'diff', '--cached', '--name-only')) await git(worktree, 'commit', '-m', 'Unfinished work, handed to another agent')
   await pushHead(worktree, branch)
+  return (await git(worktree, 'ls-files', '--others', '--exclude-standard')).split('\n').filter(Boolean)
+}
+
+export async function unsaved(worktree: string, folder: string, expected: readonly string[]): Promise<string[]> {
+  const changed = (await git(worktree, 'status', '--porcelain', '--no-renames', '--untracked-files=all', '--', folder)).split('\n').filter(Boolean)
+  const missing = await Promise.all(expected.map(async (path) => ((await git(worktree, 'ls-tree', 'HEAD', '--', path)) ? [] : [path])))
+  return [...new Set([...changed.map((line) => line.replace(/^\s*\S+\s+/u, '')), ...missing.flat()])].sort()
 }
 
 export async function planMerged(root: string, defaultBranch: string, branch: string, pushed: string, folder: string): Promise<boolean> {
   let head = pushed
   if ((await remoteHeads(root, `refs/heads/${branch}`)).includes(branch)) {
     await git(root, 'fetch', 'origin', branch)
-    head = await git(root, 'rev-parse', 'FETCH_HEAD')
+    head = await git(root, 'rev-parse', `refs/remotes/origin/${branch}`)
   }
   await git(root, 'fetch', 'origin', defaultBranch)
   return (await git(root, 'ls-tree', `origin/${defaultBranch}`, folder)) === (await git(root, 'ls-tree', head, folder))
 }
 
-export async function checksListed(root: string, url: string, branch: string): Promise<boolean> {
-  const head = (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
-  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'state,headRefOid,statusCheckRollup'])) as {
+const FAILED = ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']
+
+export type Seen = {
+  open: boolean
+  number: number
+  conflicting: boolean
+  head: string
+  base: string
+  commit: string
+  pushed: string
+  checks: number
+  failing: string[]
+}
+
+export async function pullRequestSeen(root: string, url: string, branch: string): Promise<Seen> {
+  const pushed = (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'state,number,mergeable,headRefName,baseRefName,headRefOid,statusCheckRollup'])) as {
     state: string
+    number: number
+    mergeable: string
+    headRefName: string
+    baseRefName: string
     headRefOid: string
-    statusCheckRollup: unknown[]
+    statusCheckRollup: { name?: string; context?: string; conclusion?: string; state?: string }[]
   }
-  return seen.state !== 'OPEN' || (seen.headRefOid === head && seen.statusCheckRollup.length > 0)
+  return {
+    open: seen.state === 'OPEN',
+    number: seen.number,
+    conflicting: seen.mergeable === 'CONFLICTING',
+    head: seen.headRefName,
+    base: seen.baseRefName,
+    commit: seen.headRefOid,
+    pushed,
+    checks: seen.statusCheckRollup.length,
+    failing: seen.statusCheckRollup.filter((each) => FAILED.includes(each.conclusion || each.state || '')).map((each) => each.name ?? each.context ?? 'a check without a name'),
+  }
 }
 
 export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {

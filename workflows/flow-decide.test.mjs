@@ -85,7 +85,7 @@ test('a path an agent returned stays inside the folder', () => {
   assert.equal(insideFolder('a.html', folder), `${folder}/a.html`);
   assert.equal(insideFolder(`${folder}/a.html`, folder), `${folder}/a.html`);
   for (const bad of ['../x.html', '/etc/passwd', `${folder}/../../x`, '', folder]) {
-    assert.throws(() => insideFolder(bad, folder), /outside/);
+    assert.equal(insideFolder(bad, folder), null);
   }
 });
 
@@ -103,9 +103,18 @@ test('a clean result still says something', () => {
 test('only passing checks are called green, and the others say what happened', () => {
   assert.equal(checksLine('passing'), 'checks are green');
   assert.match(checksLine('failing'), /still fail/);
-  assert.match(checksLine('missing'), /no check appeared .* within 10 minutes/);
+  assert.match(checksLine('missing'), /no checks ran .*10 minutes/);
+  assert.match(checksLine('conflicting'), /conflicts with its base/);
+  assert.equal(checksLine('failing', ['gate', 'lint']), 'checks still fail: gate, lint');
+  assert.equal(checksState({ state: 'open', checks: 'passing', mergeability: 'conflicting' }), 'conflicting');
   assert.match(checksLine('pending'), /still running after 1 hour/);
-  for (const checks of ['failing', 'missing', 'pending']) {
+  for (const checks of ['failing', 'missing', 'pending', 'conflicting']) {
     assert.ok(resultText({ summary: 'S', open: [], checks, crossReviewed: true }).includes(checksLine(checks)), checks);
   }
+});
+
+test('an absolute path counts only when it lies inside the folder of that worktree', () => {
+  assert.equal(insideFolder('/w/docs/m/a.html', 'docs/m', '/w'), 'docs/m/a.html');
+  assert.equal(insideFolder('/other/docs/m/a.html', 'docs/m', '/w'), null);
+  assert.equal(insideFolder('/w/secret', 'docs/m', '/w'), null);
 });

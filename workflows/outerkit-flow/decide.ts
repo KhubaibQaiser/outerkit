@@ -7,17 +7,19 @@ const SERVICES: Record<string, string> = { claudeAgent: 'Claude Code', cursor: '
 
 export type Grouping = { slug: string; title: string; steps: string[][] }
 export type Findings = ReviewResult['findings']
-export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'closed'
+export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed'
 
 export const CHECKS_APPEAR_MINUTES = 10
 const CHECKS_LINES: Record<Checks, string> = {
   passing: 'checks are green',
   failing: 'checks still fail',
-  missing: `no check appeared for the last commit within ${CHECKS_APPEAR_MINUTES} minutes`,
+  missing: `no checks ran on the last commit within ${CHECKS_APPEAR_MINUTES} minutes`,
   pending: 'checks are still running after 1 hour',
+  conflicting: 'the pull request conflicts with its base',
   closed: '',
 }
-export const checksLine = (checks: Checks) => CHECKS_LINES[checks]
+export const checksLine = (checks: Checks, failing: readonly string[] = []) =>
+  checks === 'failing' && failing.length > 0 ? `${CHECKS_LINES.failing}: ${failing.join(', ')}` : CHECKS_LINES[checks]
 
 export function groupingProblem(pullRequests: readonly Grouping[], chunks: readonly string[]): string | null {
   if (pullRequests.length === 0) return 'there is no pull request'
@@ -44,9 +46,10 @@ export function afterReview(fixes: number, findings: number): 'clean' | 'fix' | 
 
 export const cutShort = (reason: string) => reason.startsWith("the agent's turn was cut short")
 
-export function checksState(standing: { state: string; checks: string } | null): Checks {
+export function checksState(standing: { state: string; checks: string; mergeability?: string } | null): Checks {
   if (standing === null) return 'pending'
   if (standing.state !== 'open') return 'closed'
+  if (standing.mergeability === 'conflicting') return 'conflicting'
   if (standing.checks === 'none') return 'missing'
   return standing.checks === 'passing' || standing.checks === 'pending' ? standing.checks : 'failing'
 }
@@ -78,11 +81,11 @@ export function providerChoices({ roles }: Roles, current: Role, authorVendor: s
 export const findingsText = (findings: Findings) =>
   findings.map(({ where, problem, example, fix }) => `- ${where}: ${problem}\n  Example: ${example}\n  Fix: ${fix}`).join('\n')
 
-export function resultText(input: { summary: string; open: Findings; checks: Checks; crossReviewed: boolean }): string {
+export function resultText(input: { summary: string; open: Findings; checks: Checks; failing?: readonly string[]; crossReviewed: boolean }): string {
   return [
     input.summary,
     input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
-    input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks)}.`,
+    input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks, input.failing)}.`,
     input.crossReviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
   ].filter(Boolean).join('\n\n') || 'The review found nothing to report.'
 }
@@ -96,10 +99,10 @@ export function section(markdown: string, heading: string): string {
   return rest.slice(0, end < 0 ? rest.length : end).join('\n').trim()
 }
 
-export function insideFolder(path: string, folder: string): string {
-  const full = posix.normalize(path === folder || path.startsWith(`${folder}/`) ? path : posix.join(folder, path))
-  if (!path || posix.isAbsolute(path) || !full.startsWith(`${folder}/`)) throw new Error(`${JSON.stringify(path)} is outside ${folder}`)
-  return full
+export function insideFolder(path: string, folder: string, worktree?: string): string | null {
+  const local = worktree && path.startsWith(`${worktree}/`) ? path.slice(worktree.length + 1) : path
+  const full = posix.normalize(local !== path || local === folder || local.startsWith(`${folder}/`) ? local : posix.join(folder, local))
+  return !local || posix.isAbsolute(local) || !full.startsWith(`${folder}/`) ? null : full
 }
 
 export function githubBlob(remote: string, sha: string, path: string): string | null {

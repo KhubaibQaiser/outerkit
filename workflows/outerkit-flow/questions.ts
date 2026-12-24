@@ -14,9 +14,12 @@ export type Reply = { choice: string; reason?: string }
 export type Ask = { title: string; body?: string; choices: Choice[] }
 
 const typed = (value: string, description: string): Choice => ({ value, description, requireReason: true })
-const stop: Choice = { value: STOP, description: 'End this part of the work here' }
+export const stopChoice: Choice = { value: STOP, description: 'End this part of the work here' }
 
 const listed = (items: readonly string[] | undefined) => (items ?? []).filter((item) => item.trim() !== '')
+
+const option = (value: string, description: string, { pros, cons }: { pros?: readonly string[]; cons?: readonly string[] }) =>
+  [`**${value}**: ${description}`, '', ...listed(pros).map((item) => `- For: ${item}`), ...listed(cons).map((item) => `- Against: ${item}`)].join('\n').trim()
 
 export const incomplete = ({ decision, choices }: Question) =>
   decision === true && (choices.length < 2 || choices.some(({ pros, cons }) => listed(pros).length === 0 || listed(cons).length === 0))
@@ -27,9 +30,7 @@ export function askOf(asked: Question): Ask & { answer: (reply: Reply) => string
   const first = unique.filter(({ value }) => value === recommended)
   const ordered = [...first, ...unique.filter(({ value }) => value !== recommended)]
   const shown = new Map(ordered.map((c) => [c.value === recommended ? `${c.value}${MARK}` : c.value, c]))
-  const options = [...shown].map(([value, { description, pros, cons }]) =>
-    [`**${value}**: ${description}`, '', ...listed(pros).map((item) => `- For: ${item}`), ...listed(cons).map((item) => `- Against: ${item}`)].join('\n').trim(),
-  )
+  const options = [...shown].map(([value, choice]) => option(value, choice.description, choice))
   return {
     title: incomplete(asked) ? `${question} (incomplete: it lacks two options with pros and cons)` : question,
     body: [`Why it matters: ${why}`, ...options].join('\n\n'),
@@ -45,28 +46,29 @@ export function askOf(asked: Question): Ask & { answer: (reply: Reply) => string
 
 export const approval = (title: string): Ask => ({
   title,
-  choices: [{ value: APPROVE }, typed(CHANGE, 'Type what is wrong'), stop],
+  choices: [{ value: APPROVE }, typed(CHANGE, 'Type what is wrong'), stopChoice],
 })
 
 export const planMergeAsk = (title: string): Ask => ({
   title,
-  choices: [{ value: MERGED, description: 'You merged the plan pull request on GitHub' }, typed(CHANGE, 'Type what is wrong'), stop],
+  choices: [{ value: MERGED, description: 'You merged the plan pull request on GitHub' }, typed(CHANGE, 'Type what is wrong'), stopChoice],
 })
 
-export function mockupAsk<M extends { name: string; idea: string }>(
+export function mockupAsk<M extends { name: string; idea: string; pros: readonly string[]; cons: readonly string[] }>(
   mockups: readonly M[],
   recommended: { name: string; reason: string } | null,
 ): { body: string; choices: Choice[]; pick: (choice: string) => M } {
   const best = mockups.filter(({ name }) => name === recommended?.name)
   const ordered = [...best, ...mockups.filter(({ name }) => name !== recommended?.name)]
-  const shown = new Map(ordered.map((m) => [m.name === recommended?.name ? `${m.name}${MARK}` : m.name, m]))
+  const label = ({ name }: M) => `${name === STOP || name === CHANGE ? `${name} (design)` : name}${name === recommended?.name ? MARK : ''}`
+  const shown = new Map(ordered.map((m) => [label(m), m]))
   const described = [...shown].map(([value, m]) => ({ value, description: m.name === recommended?.name ? `${m.idea} Recommended because: ${recommended.reason}` : m.idea }))
   return {
-    body: described.map(({ value, description }) => `**${value}**: ${description}`).join('\n\n'),
+    body: described.map(({ value, description }) => option(value, description, shown.get(value)!)).join('\n\n'),
     choices: [
       ...described,
       typed(CHANGE, 'Type what to change'),
-      stop,
+      stopChoice,
     ],
     pick: (choice) => {
       const mockup = shown.get(choice)
@@ -81,4 +83,4 @@ export const handover = (title: string): Ask => ({
   choices: [{ value: TAKE_OVER, description: 'You review and merge it on GitHub' }, typed(CHANGE, 'Type what to change')],
 })
 
-export const retryAsk = (title: string): Ask => ({ title, choices: [{ value: AGAIN }, stop] })
+export const retryAsk = (title: string): Ask => ({ title, choices: [{ value: AGAIN }, stopChoice] })
