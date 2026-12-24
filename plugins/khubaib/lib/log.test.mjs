@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { append, DECISIONS, FIELDS, hookName, lastSeen, MAX_BYTES, record } from './log.mjs';
+import { LAYERS } from './layers.mjs';
+import { append, DECISIONS, FIELDS, hookName, lastSeen, LOG_LAYERS, MAX_BYTES, record } from './log.mjs';
 import './test-temp.mjs';
 
 const tmp = (prefix = 'log-') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -30,6 +31,7 @@ const full = {
   attendedSource: 'unknown',
   launcher: 't3-code',
   toolVersion: '2.1.345',
+  layer: 'project',
 };
 
 test('a line round-trips with exactly the listed fields; any other key is dropped', () => {
@@ -261,4 +263,22 @@ test('the gate kinds are in the list and reach the log', () => {
   const dir = tmp();
   for (const decision of ['stage-refused', 'allowance']) assert.equal(append({ ...full, decision }, { OUTERKIT_STATE_DIR: dir }), true, decision);
   assert.deepEqual(lines(dir).map((line) => line.decision), ['stage-refused', 'allowance']);
+});
+
+test('the layer values are in the list and reach the log with each of the three layers', () => {
+  const dir = tmp();
+  const values = ['switch-off', 'switch-refused', 'layer-invalid', 'layer-conflict', 'control-changed'];
+  for (const decision of values) assert.equal(append({ ...full, decision }, { OUTERKIT_STATE_DIR: dir }), true, decision);
+  for (const layer of ['baseline', 'personal']) assert.equal(append({ ...full, layer }, { OUTERKIT_STATE_DIR: dir }), true, layer);
+  assert.deepEqual(lines(dir).map((line) => `${line.decision} ${line.layer}`), [...values.map((value) => `${value} project`), 'sendback baseline', 'sendback personal']);
+});
+
+test('a line with a layer outside the three is dropped', () => {
+  const dir = tmp();
+  for (const layer of ['team', 'Project', '', 3]) assert.equal(append({ ...full, layer }, { OUTERKIT_STATE_DIR: dir }), false, String(layer));
+  assert.ok(!existsSync(join(dir, 'events.jsonl')));
+});
+
+test('the log knows the same layers as the resolver', () => {
+  assert.deepEqual(LOG_LAYERS, LAYERS);
 });
