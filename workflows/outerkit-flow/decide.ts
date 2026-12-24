@@ -5,7 +5,7 @@ import type { ReviewResult } from './briefs.ts'
 export const MAX_ROUNDS = 2
 const SERVICES: Record<string, string> = {
   claudeAgent: 'Anthropic (Claude Code)',
-  cursor: 'Anysphere, part of SpaceX (Grok Build, formerly Cursor)',
+  cursor: 'Anysphere (Grok Build, formerly Cursor)',
 }
 const VENDORS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI' }
 
