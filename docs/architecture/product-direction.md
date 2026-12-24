@@ -511,6 +511,8 @@ interview ends.
 | O-S2-123 | D10: how setup tells a new project from an existing one (the setup flow, 2026-12-24) | "Setup looks, I confirm (Recommended)" | Setup shows what it found and asks. It never decides alone |
 | O-S2-124 | D11: which setup command is built for 2026-12-26 (the setup flow, 2026-12-24) | "The T3 Code workflow first (Recommended)" | `outerkit-setup` as a small workflow, with one setup PR and no plan PR before it. The Claude Code command (O-7-1) follows with milestone 7 |
 | O-S2-125 | The flow as a whole (2026-12-24) | "Yes, agreed as written (Recommended)" | `project-setup-flow.md` is agreed, with three points he did not answer one by one: "set up" means `.outerkit/` is on the default branch; the tracker question moves from the feature run into setup; and the design's D9 choice |
+| O-S2-126 | GitHub repository settings and the safety guard (task 2.7, 2026-12-24) | "Yes, ask me first (Recommended)" | The guard asks him before an agent changes merge protection or visibility, deletes a repository, switches a workflow off, or merges past the checks. Reading stays free |
+| O-S2-127 | GitHub access for agents (KHU-173, 2026-12-24) | "Yes after sunday create a linear task for it" | Agents get a GitHub token of their own without the "Administration" permission. He creates and stores it. Work starts after 2026-12-27 |
 
 ### The roles table (W3), as he corrected it
 
