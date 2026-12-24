@@ -48,12 +48,12 @@ test('there is one function per brief, each with its sections', () => {
   }
 });
 
-test('each brief stays at about 700 words at most, its data left out', () => {
+test('each brief stays under 950 words, its data left out', () => {
   const all = [...names.map((name) => make(name)), ready(),
     make('builderBrief', { findings: 'F', branch: 'work/export', mockup: 'a.html' }), make('uiReviewBrief', { mockup: 'a.html' })];
   for (const text of all) {
     const words = text.split('\n## Data\n')[0].split(/\s+/).length;
-    assert.ok(words < 750, `${words} words: ${text.slice(0, 120)}`);
+    assert.ok(words < 950, `${words} words: ${text.slice(0, 120)}`);
   }
 });
 
@@ -95,8 +95,13 @@ test('reviewers, the PR handler and the tracker change no file of the repository
 });
 
 const listLines = (text) => text.split('\n').filter((line) => /^ *- (Control files|Dependency files|Secrets|Lint and test configuration|Links):/.test(line));
+const braces = (token) => {
+  const group = /\{([^}]*)\}/.exec(token);
+  return group ? group[1].split(',').flatMap((part) => braces(token.replace(group[0], part))) : [token];
+};
+const tokens = () => listLines(make('builderBrief')).flatMap((line) => [...line.matchAll(/`([^`]+)`/g)].flatMap((match) => braces(match[1])));
 const sample = (token) => `${token}${token.endsWith('/') ? 'x' : ''}`.replaceAll('*', 'x');
-const listed = () => listLines(make('builderBrief')).flatMap((line) => [...line.matchAll(/`([^`]+)`/g)].map((match) => sample(match[1])));
+const listed = () => tokens().map(sample);
 
 test('the builder, the reviewers, the planner and the task creator get one list of closed paths', () => {
   const list = listLines(make('builderBrief'));
@@ -128,11 +133,65 @@ function alternatives(pattern) {
   return parts.map((part) => `(^|/)(${part})$`);
 }
 
-test('the merge check refuses no other kind of path in a build than the list names, its secrets patterns apart', () => {
-  const paths = listed().flatMap((path) => [path, `a/${path}`]);
+function variants(source) {
+  let at = 0;
+  const branch = () => {
+    const found = [];
+    let current = [''];
+    while (at < source.length && source[at] !== ')') {
+      if (source[at] === '|') {
+        at += 1;
+        found.push(...current);
+        current = [''];
+        continue;
+      }
+      let atom = atomAt();
+      if (source[at] === '?') {
+        at += 1;
+        atom = ['', ...atom];
+      }
+      current = current.flatMap((head) => atom.map((tail) => head + tail));
+    }
+    return [...found, ...current];
+  };
+  const atomAt = () => {
+    const letter = source[at++];
+    if (letter === '(') {
+      const lookahead = source.startsWith('?!', at);
+      if (lookahead) at += 2;
+      const inside = branch();
+      at += 1;
+      return lookahead ? [''] : inside;
+    }
+    if (letter === '[') {
+      at = source.indexOf(']', at) + 1;
+      const repeat = source[at++];
+      assert.ok(repeat === '*' || repeat === '+', source);
+      return [repeat === '*' ? '.x' : 'x'];
+    }
+    if (letter === '\\') return [source[at++]];
+    return letter === '^' || letter === '$' ? [''] : [letter];
+  };
+  return branch();
+}
+
+const globbed = (token) => {
+  const body = token.replace(/[.+?^$()|[\]\\]/g, '\\$&').replaceAll('*', '[^/]*');
+  return new RegExp(`(^|/)${body}${token.endsWith('/') ? '' : '$'}`, 'iu');
+};
+
+test('the list names every file name the merge check refuses in a build, its secrets patterns apart', () => {
+  const globs = tokens().map(globbed);
+  const isNamed = (path) => globs.some((glob) => glob.test(path) || glob.test(`${path}/`));
   const patterns = allowedPaths('build', folder).deny.filter((pattern) => !pattern.startsWith('^docs/plans/')).flatMap(alternatives);
   assert.ok(patterns.length > 80);
-  const unnamed = patterns.filter((pattern) => !paths.some((path) => new RegExp(pattern, 'iu').test(path)));
+  const unnamed = [];
+  for (const pattern of patterns) {
+    const all = variants(pattern);
+    const missing = all.filter((path) => !isNamed(path));
+    if (missing.length === all.length) unnamed.push(pattern);
+    else assert.deepEqual(missing, [], pattern);
+  }
   assert.equal(unnamed.length, 11, unnamed.join('\n'));
   has(listLines(make('builderBrief')).join('\n'), '  - Secrets: environment files, secret and credential files');
 });
@@ -259,7 +318,7 @@ test('the designer makes two clickable directions in the real look and looks at 
 
 test('the plan holds its sections, the diagrams and the pull requests it takes', () => {
   has(make('planBrief'), 'superpowers:writing-plans', 'no skill header', 'no `Task N` blocks', 'Brief', 'Problem', 'Scope',
-    'Functional requirements', 'Non-functional requirements', 'Acceptance criteria', 'Pull requests', 'diagram', 'how many and why',
+    'Functional requirements', 'Non-functional requirements', 'Acceptance criteria', 'Pull requests', 'Decisions', 'Assumptions', 'diagram', 'how many and why',
     'delivered on its own', 'share one', 'waits for another to be merged', 'One pull request is right');
 });
 
@@ -417,4 +476,48 @@ test('issue keys are refused when malformed, not one per chunk, or given to the 
     assert.throws(() => make('prHandlerBrief', { issues }), /issues/, JSON.stringify(issues));
   }
   assert.throws(() => briefs.prHandlerBrief({ ...base, branch: 'work/export', title: 'Plan', issues: ['ABC-12'] }), /issues/);
+});
+
+test('the person takes every design decision, in the planner and the builder alike', () => {
+  for (const name of ['alignBrief', 'planBrief', 'builderBrief']) has(make(name), 'The person takes every design and system design decision', 'never decide');
+});
+
+test('a decision question carries the pros and cons of each choice', () => {
+  for (const name of names) has(section(make(name), 'Return'), '`decision`', '`pros`', '`cons`');
+});
+
+test('Align and Plan name what counts as a decision, and do not ask what the project settles', () => {
+  for (const name of ['alignBrief', 'planBrief']) {
+    has(make(name), 'costly to change later', 'outside service or API', 'limits, cost, terms, keys', 'when it is down', 'browser or server',
+      'shape of the API', 'stored, where and for how long', 'caching', 'errors, retries and time limits', 'sign-in and permissions',
+      'a new package', 'layout, navigation and interaction', 'already settle is not asked');
+  }
+});
+
+test('product questions come first, then system design, then screen design', () => {
+  has(make('alignBrief'), 'product questions first, then system design, then screen design', 'if it changes the result, otherwise in the Plan stage');
+  has(make('planBrief'), 'system design before screen design', '`done` false', 'as if it were settled');
+});
+
+test('the alignment note and the plan record the decisions and the assumptions', () => {
+  for (const [name, file] of [['alignBrief', 'alignment.md'], ['planBrief', 'plan.md']]) {
+    has(make(name), `${file} has a section "Decisions"`, 'the options', 'what the person chose', 'in their words', '"Assumptions"',
+      'List nothing as decided that the person was not asked');
+  }
+});
+
+test('a fact about an outside service is looked up, and a key is never written down', () => {
+  for (const name of ['alignBrief', 'planBrief']) has(make(name), 'official documentation', 'the link', 'not from memory', 'needs a key');
+  for (const name of ['alignBrief', 'planBrief', 'builderBrief']) has(make(name), 'Keys never go into code, notes or questions');
+});
+
+test('a decision that turns up while building comes back as a question', () => {
+  has(make('builderBrief'), `${folder}/alignment.md`, 'neither alignment.md nor plan.md settles', 'as a question', 'never decide it alone');
+});
+
+test('a reviewer reports a decision that nobody was asked about', () => {
+  for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
+    has(make(name), `${folder}/alignment.md`, 'decision in the diff that neither alignment.md nor plan.md records under "Decisions" is a finding');
+  }
+  has(make('planReviewBrief'), 'a decision the plan takes that the person was not asked');
 });
