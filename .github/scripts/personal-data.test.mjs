@@ -1,9 +1,9 @@
 import '../../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +17,10 @@ const git = (cwd, ...args) => assert.equal(spawnSync('git', ['-C', cwd, ...args]
 function scan(files, { links = {}, untracked = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'personal-'));
   git(dir, 'init', '-q');
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
   for (const [name, target] of Object.entries(links)) symlinkSync(target, join(dir, name));
   git(dir, 'add', '-A');
   for (const [name, text] of Object.entries(untracked)) writeFileSync(join(dir, name), text);
@@ -110,7 +113,7 @@ test('ordinary text that only looks like a path or an address passes', () => {
     `${['', 'home', 'node', 'app', 'src'].join('/')}`,
     'class="go-home-button" style="--home-bg: red" data-x="my-Users-list"',
   ];
-  const r = scan({ 'a.md': `${ordinary.join('\n')}\n` });
+  const r = scan({ 'a.md': `${ordinary.join('\n')}\n`, 'home/settings.json': '{}\n' });
   assert.equal(r.status, 0, r.stderr);
 });
 
@@ -120,4 +123,25 @@ test('an address is still flagged before a full stop, after a colon and with let
     assert.equal(r.status, 1, text);
     assert.match(r.stderr, /^a\.md:1: email address$/m);
   }
+});
+
+test('a home path right after a tag or placeholder is flagged unless it names a tracked file', () => {
+  const planted = [
+    `<code>${['', 'home', 'someone'].join('/')}`,
+    `<br>${home('home', 'someone')}`,
+    `<td>${['', 'home', 'some.one'].join('/')}</td>`,
+    `<br>${['', 'Users', 'someone'].join('/')}`,
+    `<repo>${['', 'home', 'other.json'].join('/')}`,
+    `<repo>${['', 'home', 'settings.json'].join('/')} and <br>${['', 'home', 'someone'].join('/')}`,
+  ];
+  for (const text of planted) {
+    const r = scan({ 'a.md': `${text}\n`, 'home/settings.json': '{}\n' });
+    assert.equal(r.status, 1, text);
+    assert.match(r.stderr, /^a\.md:1: home folder path$/m);
+  }
+});
+
+test('a sentence may end after a placeholder path to a tracked file', () => {
+  const r = scan({ 'a.md': `see <repo>${['', 'home', 'settings.json'].join('/')}.\n`, 'home/settings.json': '{}\n' });
+  assert.equal(r.status, 0, r.stderr);
 });

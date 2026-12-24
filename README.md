@@ -344,8 +344,8 @@ tracked file:
   form with dashes for slashes) and email addresses. Not covered: a path written straight after other
   letters (a command flag is covered), user names with spaces, addresses inside a URL or before
   `:path`, binary files, and file names (only contents are checked). The service folders
-  `runner/work` and `node/app`, and a `home` folder written after `~` or a `<placeholder>`, are not
-  reported.
+  `runner/work` and `node/app`, a `home` folder written after `~`, and a `<placeholder>` path to a
+  file this repository tracks in `home/`, are not reported.
 
 On a pull request the job summary shows the byte change of each edited skill description and baseline
 rules file. To check the secrets scan itself, set `GITLEAKS` to a gitleaks 8.30.1 program and run
