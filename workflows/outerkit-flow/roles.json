@@ -8,6 +8,7 @@
     "builderUp": { "instance": "claudeAgent", "model": "opus", "vendor": "anthropic", "level": "frontier" },
     "codeReviewer": { "instance": "cursor", "model": "gpt-6.3-astra", "vendor": "openai", "level": "mid" },
     "uiReviewer": { "instance": "cursor", "model": "gpt-6.3-astra", "vendor": "openai", "level": "frontier" },
+    "designer": { "instance": "claudeAgent", "model": "fable", "vendor": "anthropic", "level": "frontier" },
     "prHandler": { "instance": "claudeAgent", "model": "haiku", "vendor": "anthropic", "level": "low" },
     "tracker": { "instance": "claudeAgent", "model": "haiku", "vendor": "anthropic", "level": "low" }
   }

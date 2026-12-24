@@ -1,4 +1,4 @@
-const REQUIRED = ['planner', 'taskCreator', 'builder', 'codeReviewer', 'uiReviewer', 'prHandler', 'tracker'] as const;
+const REQUIRED = ['planner', 'taskCreator', 'builder', 'codeReviewer', 'uiReviewer', 'designer', 'prHandler', 'tracker'] as const;
 const OPTIONAL = ['builderUp'] as const;
 const LEVELS = ['low', 'mid', 'frontier'] as const;
 const MAX_AGENTS = 8;

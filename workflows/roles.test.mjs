@@ -16,6 +16,7 @@ const config = () => ({
     builderUp: role('one', 'frontier'),
     codeReviewer: role('two'),
     uiReviewer: role('two', 'frontier'),
+    designer: role('one', 'frontier'),
     prHandler: role('one', 'low'),
     tracker: role('one', 'low'),
   },
@@ -25,7 +26,7 @@ const read = (change = () => {}) => {
   change(value);
   return readRoles(JSON.stringify(value));
 };
-const REQUIRED = ['planner', 'taskCreator', 'builder', 'codeReviewer', 'uiReviewer', 'prHandler', 'tracker'];
+const REQUIRED = ['planner', 'taskCreator', 'builder', 'codeReviewer', 'uiReviewer', 'designer', 'prHandler', 'tracker'];
 
 test('a valid file reads', () => {
   assert.deepEqual(read(), config());
