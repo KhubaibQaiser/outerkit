@@ -1,16 +1,20 @@
-import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { linkSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 
 import { isObject } from './layers.mjs';
 import { append } from './log.mjs';
 import { repoKey, readJson, setAside, StateError, stateDir, writeJsonAtomic } from './state.mjs';
+import { gitFolderOf } from './workflow-ask.mjs';
 
 const CONTROL = {
   personal: ['guardrails.json', 'skills.json', 'lessons.md'],
   project: ['guardrails.json', 'skills.json', 'profile.json', 'outerkit.lock', 'config.json', 'lessons.md'],
 };
 const MAX_SHOWN = 160;
+const ID_FILE = 'outerkit-copy-id';
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const UNWRITABLE = ['EACCES', 'EPERM', 'EROFS', 'ENOTSUP', 'ENOSPC'];
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const QUOTED = /"(?:[^"\\]|\\.)*"/g;
 const SAFE_QUOTED = /^"(?:[a-z0-9][a-z0-9:.-]{0,63}|…)"$/;
@@ -163,11 +167,51 @@ function readRecord(file) {
 
 const folderOf = (key) => key.slice('project:'.length).match(/^(?:.*?\/)?\.outerkit(?=\/|$)/s)?.[0];
 const scopeOf = (key) => (key.startsWith('personal:') ? 'personal' : folderOf(key));
-const copyOf = (root) => (root === null ? 'none' : sha(realpathSync(root)).slice(0, 16));
+function createOnce(file, text) {
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temporary, text);
+    linkSync(temporary, file);
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+function readId(file) {
+  const { value, failed } = look((path) => readFileSync(path, 'utf8'), file);
+  if (failed !== undefined) throw new Error(`the copy id ${file} cannot be read: ${failed}`);
+  return value;
+}
+
+function copyId(root, now) {
+  const { folder, why } = gitFolderOf(root);
+  if (why !== undefined) throw new Error(`git can't say where the git folder of ${root} is: ${why}`);
+  const file = join(folder, ID_FILE);
+  const found = readId(file);
+  if (ID.test(found)) return found;
+  try {
+    if (found !== undefined) setAside(file, now);
+    createOnce(file, randomUUID());
+  } catch (error) {
+    if (!UNWRITABLE.includes(error.code)) throw error;
+    return null;
+  }
+  const made = readId(file);
+  return ID.test(made) ? made : null;
+}
+
+function copyOf(root, now) {
+  if (root === null) return 'none';
+  const at = sha(realpathSync(root)).slice(0, 16);
+  const id = copyId(root, now);
+  return id === null ? at : `${at}-${id}`;
+}
 const pick = (files = {}, wanted) => Object.fromEntries(Object.entries(files).filter(([key]) => wanted(scopeOf(key))));
 
 export function controlChanges({ env = process.env, cwd, personalDir, root, projectDirs, now = new Date() }) {
-  const file = join(stateDir(env), 'layers', 'digests', `${repoKey(cwd) ?? 'no-repo'}-${copyOf(root)}.json`);
+  const file = join(stateDir(env), 'layers', 'digests', `${repoKey(cwd) ?? 'no-repo'}-${copyOf(root, now)}.json`);
   const previous = readRecord(file);
   if (previous.record === 'damaged') setAside(file, now);
   const seen = new Set(previous.seen);

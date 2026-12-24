@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -572,4 +572,91 @@ test('a hidden .md file in rules/ is digested', () => {
 test('hidden characters in a rule name or a file path are escaped', () => {
   const rules = { rules: [], conflicts: [{ name: 'a\nb\u2029.md', winner: 'project', loser: 'baseline' }], errors: [{ layer: 'project', file: '/w/.outerkit/rules/c\u2028d.md', message: 'project layer file /w/.outerkit/rules/c\u2028d.md: not a regular file' }] };
   assert.deepEqual(notes({ rules }), ['layer file invalid: .outerkit/rules/c\\u{2028}d.md: not a regular file', 'rule a\\u{a}b\\u{2029}.md from project replaces baseline']);
+});
+
+const ID_FILE = 'outerkit-copy-id';
+const idFile = (at) => join(at.root, '.git', ID_FILE);
+
+test('a working copy removed and added again at the same path has no earlier record', () => {
+  const at = setup();
+  put(join(at.root, GUARD), '1');
+  const copy = worktree(at);
+  put(join(copy.root, '.outerkit', 'lessons.md'));
+  session(copy);
+  assert.equal(session(copy).record, 'read');
+  git(at.root, 'worktree', 'remove', '--force', copy.root);
+  git(at.root, 'worktree', 'add', '-q', '--force', copy.root);
+  const again = session(copy);
+  assert.deepEqual([again.record, again.changes], ['none', []]);
+  assert.equal(session(copy).record, 'read');
+});
+
+const together = (at, count) => {
+  const module = new URL('./layer-notes.mjs', import.meta.url).href;
+  const script = `
+    const { controlChanges } = await import(${JSON.stringify(module)});
+    const [root, personal, state, start] = process.argv.slice(1);
+    while (Date.now() < Number(start));
+    controlChanges({ env: { OUTERKIT_STATE_DIR: state }, cwd: root, personalDir: personal, root, projectDirs: [] }).save();
+  `;
+  const start = String(Date.now() + 1500);
+  return Promise.all(Array.from({ length: count }, () => new Promise((done) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script, at.root, at.personal, at.state, start], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    child.on('close', (status) => done({ status, stderr }));
+  })));
+};
+
+test('sessions that start at once in a new copy end up with one id and one record', async () => {
+  for (let round = 0; round < 3; round += 1) {
+    const at = setup();
+    for (const { status, stderr } of await together(at, 8)) assert.equal(status, 0, stderr);
+    assert.equal(readdirSync(records(at)).length, 1);
+    assert.match(readFileSync(idFile(at), 'utf8'), /^[0-9a-f-]{36}$/);
+    assert.deepEqual(readdirSync(join(at.root, '.git')).filter((name) => name.startsWith(ID_FILE)), [ID_FILE]);
+  }
+});
+
+test('a git folder that cannot be written gives the same lines, not an error', () => {
+  const at = setup();
+  put(join(at.root, GUARD), '1');
+  withModes(join(at.root, '.git'), 0o500, () => {
+    assert.equal(session(at).record, 'none');
+    put(join(at.root, GUARD), '2');
+    const second = session(at);
+    assert.deepEqual([second.record, second.changes], ['read', [change(GUARD)]]);
+  });
+  assert.ok(!existsSync(idFile(at)));
+});
+
+test('an id that is not one is set aside and replaced, and never reaches the record name', () => {
+  const at = setup();
+  session(at);
+  writeFileSync(idFile(at), '../../elsewhere');
+  assert.equal(session(at).record, 'none');
+  assert.match(readFileSync(idFile(at), 'utf8'), /^[0-9a-f-]{36}$/);
+  assert.equal(session(at).record, 'read');
+  assert.equal(readdirSync(records(at)).length, 2);
+});
+
+test('a folder duplicated from a working copy shares its id and still has its own record', () => {
+  const at = setup();
+  put(join(at.root, GUARD), '1');
+  const copy = worktree(at);
+  session(copy);
+  const root = join(tmp(), 'duplicate');
+  cpSync(copy.root, root, { recursive: true });
+  put(join(root, GUARD), '2');
+  const first = session({ ...copy, root, cwd: root, dirs: [join(root, '.outerkit')] });
+  assert.deepEqual([first.record, first.changes], ['none', []]);
+  assert.deepEqual(session(copy).changes, []);
+});
+
+test('an id that can neither be read nor made gives the record named by the path alone, not an error', () => {
+  const at = setup();
+  symlinkSync(join(tmp(), 'nowhere'), idFile(at));
+  assert.equal(session(at).record, 'none');
+  assert.equal(session(at).record, 'read');
+  assert.match(readdirSync(records(at)).join(), /^[0-9a-f]{16}-[0-9a-f]{16}\.json$/);
 });
