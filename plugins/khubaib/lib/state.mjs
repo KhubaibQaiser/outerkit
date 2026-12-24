@@ -94,11 +94,16 @@ export function writeJsonAtomic(file, value) {
   }
 }
 
-/** Renames a file that could not be read to `<name>.bad-<timestamp>` and returns that path. */
+/** Renames a file that could not be read to `<name>.bad-<timestamp>` and returns that path, or null when it is already gone. */
 export function setAside(file, now) {
   const moved = `${file}.bad-${now.toISOString().replace(/[:.]/g, '-')}`;
-  if (existsSync(moved)) throw new Error(`cannot set ${basename(file)} aside: ${basename(moved)} already exists`);
-  renameSync(file, moved);
+  if (existsSync(moved) && existsSync(file)) throw new Error(`cannot set ${basename(file)} aside: ${basename(moved)} already exists`);
+  try {
+    renameSync(file, moved);
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    return null;
+  }
   return moved;
 }
 
@@ -110,10 +115,14 @@ export function prune(dir, days, now) {
   for (const name of readdirSync(dir)) {
     if (name === MARKER) continue; // uninstall needs it to know the folder is outerkit's
     const path = join(dir, name);
-    const st = statSync(path);
-    if (st.isFile() && now.getTime() - st.mtimeMs > days * DAY) {
-      unlinkSync(path);
-      removed++;
+    try {
+      const st = statSync(path);
+      if (st.isFile() && now.getTime() - st.mtimeMs > days * DAY) {
+        unlinkSync(path);
+        removed++;
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
     }
   }
   return removed;

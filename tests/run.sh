@@ -44,7 +44,7 @@ fresh() {
   export HOME="$T/home"
   mkdir -p "$HOME"
   REPO="$T/repo"
-  rsync -a --exclude .git "$SRC/" "$REPO/"
+  rsync -a --exclude .git --exclude node_modules "$SRC/" "$REPO/"
   # managed-install copies only committed files, so the copy is a repo with one commit.
   git -C "$REPO" -c init.defaultBranch=main init -q
   git -C "$REPO" add -A
@@ -897,7 +897,7 @@ check "the Stop hooks are summary-block then ask-via-tool, with no matcher" 'jq 
 check "each commit gate runs on git commands and blocks when it fails" 'jq -e ".hooks.PreToolUse | length == 2 and .[0].matcher == \"Bash\" and (.[0].hooks | all(.if == \"Bash(git *)\" and .onFailure == \"block\" and (.command | endswith(\"--commit-hook\"))))" "$PL/hooks/hooks.json" >/dev/null'
 check "the ask-evidence guard runs before AskUserQuestion and does not block on its own failure" 'jq -e ".hooks.PreToolUse[1] | .matcher == \"AskUserQuestion\" and (.hooks | length == 1) and (.hooks[0].command | test(\"adhd-replies/scripts/ask-evidence\\\\.mjs\")) and (.hooks[0] | has(\"onFailure\") | not)" "$PL/hooks/hooks.json" >/dev/null'
 check "the router hooks have no matcher and no blocking shape" 'jq -e "[.hooks.UserPromptSubmit, .hooks.SubagentStart] | all(length == 1 and (.[0] | has(\"matcher\") | not) and .[0].hooks[0].type == \"command\")" "$PL/hooks/hooks.json" >/dev/null'
-check "the plugin carries the nine commands and twelve skills" '[ "$(cd "$PL" && ls commands | tr "\n" " ")" = "audit.md react-cleanup.md share-progress.md ship-pr.md skill-add.md skill-remove.md skills-refresh.md skills.md ui-check.md " ] && [ "$(cd "$PL" && ls skills | tr "\n" " ")" = "adhd-replies backend-quality-bar design-doc engineering-principles fe-quality-bar learn no-workarounds postgres-quality-bar pr-pipeline react-practices ship-readiness-audit skill-router " ]'
+check "the plugin carries the ten commands and twelve skills" '[ "$(cd "$PL" && ls commands | tr "\n" " ")" = "audit.md mode.md react-cleanup.md share-progress.md ship-pr.md skill-add.md skill-remove.md skills-refresh.md skills.md ui-check.md " ] && [ "$(cd "$PL" && ls skills | tr "\n" " ")" = "adhd-replies backend-quality-bar design-doc engineering-principles fe-quality-bar learn no-workarounds postgres-quality-bar pr-pipeline react-practices ship-readiness-audit skill-router " ]'
 check "skill-add and skill-remove check arguments, quote them, ask first and name the clean-up" '( for f in skill-add skill-remove; do c="$PL/commands/$f.md"; grep -q "Check the arguments before you compose any shell command" "$c" && grep -qF "^[a-z0-9][a-z0-9-]*(:[a-z0-9][a-z0-9-]*)?\$" "$c" && grep -q "write each argument inside single quotes" "$c" && grep -q "Stop and ask for an explicit go-ahead" "$c" && grep -q "Without a clear yes, change nothing" "$c" && grep -q "rm -rf -- .<tmp>." "$c" && grep -q "never through a variable or a wildcard" "$c" && grep -q "pushed but no PR was opened" "$c" || { echo "missing in $f"; exit 1; }; done )'
 check "the inventory names only khubaib skills that exist" '( for n in $(jq -r ".skills[].name | select(startswith(\"khubaib:\")) | sub(\"khubaib:\"; \"\")" "$PL/skill-inventory.json"); do [ -f "$PL/skills/$n/SKILL.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "workflow-ask runs on a prompt and on a subagent start" 'jq -e "[.hooks.UserPromptSubmit, .hooks.SubagentStart] | all(any(.[].hooks[]; .command | endswith(\"/lib/workflow-ask.mjs\\\" --tool claude\")))" "$PL/hooks/hooks.json" >/dev/null'

@@ -18,21 +18,12 @@ const isCheckedFile = (filename) => {
   return CHECKED_FILE.test(name) && !SKIPPED_FILE.test(name)
 }
 
-const isComponentValue = (node) => {
-  if (!node) return false
-  if (TYPE_ONLY.has(node.type)) return isComponentValue(node.expression)
-  if (node.type === 'CallExpression') return WRAPPERS.has(node.callee.name)
-  return FUNCTION_VALUES.has(node.type)
-}
-
-const declaredIds = (statement) => {
+const declaredIds = (sourceCode) => (statement) => {
   const node = statement.type.startsWith('Export') ? statement.declaration : statement
   if (node?.type === 'FunctionDeclaration') return node.id && !node.generator ? [node.id] : []
   if (node?.kind !== 'const') return []
-  return node.declarations.filter((declarator) => isComponentValue(declarator.init)).map((declarator) => declarator.id)
+  return node.declarations.filter((declarator) => isComponentValue(sourceCode, declarator.init)).map((declarator) => declarator.id)
 }
-
-const componentIds = (program) => program.body.flatMap(declaredIds).filter((id) => COMPONENT_NAME.test(id.name))
 
 const importOf = (sourceCode, identifier) => {
   let scope = sourceCode.getScope(identifier)
@@ -43,13 +34,32 @@ const importOf = (sourceCode, identifier) => {
   return { source: definition.parent.source?.value, imported: imported?.name ?? imported?.value }
 }
 
+const isReactObject = (sourceCode, object) => object.name === 'React' || importOf(sourceCode, object)?.source === 'react'
+
+const wrapperName = (sourceCode, callee) => {
+  if (callee.type === 'MemberExpression') {
+    return isReactObject(sourceCode, callee.object) && !callee.computed ? callee.property.name : undefined
+  }
+  const from = importOf(sourceCode, callee)
+  return from?.source === 'react' ? from.imported : callee.name
+}
+
+const isComponentValue = (sourceCode, node) => {
+  if (!node) return false
+  if (TYPE_ONLY.has(node.type)) return isComponentValue(sourceCode, node.expression)
+  if (node.type === 'CallExpression') return WRAPPERS.has(wrapperName(sourceCode, node.callee))
+  return FUNCTION_VALUES.has(node.type)
+}
+
+const componentIds = (sourceCode, program) =>
+  program.body.flatMap(declaredIds(sourceCode)).filter((id) => COMPONENT_NAME.test(id.name))
+
 const isHookModule = (source) => Boolean(source?.split('/').at(-1).startsWith('use-'))
 
 const calledName = (sourceCode, callee) => {
   if (callee.type === 'MemberExpression') {
     const { object, property, computed } = callee
-    const isReact = object.name === 'React' || importOf(sourceCode, object)?.source === 'react'
-    return isReact && !computed ? property.name : undefined
+    return isReactObject(sourceCode, object) && !computed ? property.name : undefined
   }
   const from = importOf(sourceCode, callee)
   if (isHookModule(from?.source)) return undefined
@@ -81,7 +91,7 @@ export default {
         if (isLogicHook(name)) hooks.push({ node: node.callee, name })
       },
       'Program:exit'(program) {
-        const components = componentIds(program)
+        const components = componentIds(sourceCode, program)
         if (components.length === 0) return
         if (!STORY_FILE.test(context.filename)) {
           for (const id of components.slice(1)) context.report({ node: id, messageId: 'extra', data: { name: id.name } })

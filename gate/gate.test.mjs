@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writ
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import '../plugins/khubaib/lib/test-temp.mjs'
 import { checkPr, GATE_IMPORTS } from './check.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))

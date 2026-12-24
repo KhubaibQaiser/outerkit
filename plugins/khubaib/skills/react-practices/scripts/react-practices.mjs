@@ -41,7 +41,7 @@ const tokensOf = (text) => text.match(CLASS_TOKEN) ?? [];
 // One capital, or PascalCase with a lower-case letter, so constants such as MAX or API_URL are not components.
 const PASCAL = '[A-Z](?:[A-Za-z0-9]*[a-z][A-Za-z0-9]*)?';
 const COMPONENT_DECL = new RegExp(
-  `^(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?(?:function\\s+(${PASCAL})\\s*[<(]|const\\s+(${PASCAL})\\s*(?::[^=\\n]+)?=\\s*(?:memo\\s*(?:<[^>\\n]*>)?\\(|forwardRef\\s*(?:<[^>\\n]*>)?\\(|<[^>\\n]*>\\s*\\(|\\(|function\\b|async\\s*\\(|[a-z_$][\\w$]*\\s*=>))`,
+  `^(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?(?:function\\s+(${PASCAL})\\s*[<(]|const\\s+(${PASCAL})\\s*(?::[^=\\n]+)?=\\s*(?:(?:React\\.)?(?:memo|forwardRef)\\s*[<(]|<[^>\\n]*>\\s*\\(|\\(|function\\b|async\\s*\\(|[a-z_$][\\w$]*\\s*=>))`,
   'gm',
 );
 // An index file that re-exports is a barrel (rule 9), unless a package.json names it as the

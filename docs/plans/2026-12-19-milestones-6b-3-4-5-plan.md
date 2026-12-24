@@ -516,14 +516,15 @@ existing plugin's strict config (O-call-6b-8). The custom rule flags an effect t
 setters, local functions and pure built-ins, by syntax (O-call-6b-8). The test is syntactic, so the
 rule is deterministic:
 
-1. **State set from props or other state:** the effect callback's body consists only of calls to
-   state setters (the second element of a `useState` pair declared in the same function) and the
-   arguments of those calls use only identifiers that appear in the dependency array.
-2. **An effect with no outside system in it:** the callback's body has no call except state setters
-   and a fixed list of pure built-ins (`Math.*`, `JSON.*`, `Object.keys/values/entries`, array
-   methods, string methods), no `await`, no `new`, no reference to a name that is a global object
-   (`window`, `document`, `navigator`, `localStorage`, `sessionStorage`, `globalThis`), no call to
-   an imported function, and returns no cleanup.
+1. **State set from props or other state:** the effect calls a `useState` setter, and every value it
+   uses comes from names the rule can be sure about (O-S2-67, strict): props and state themselves
+   (`a`, `props.a` where `props` is the function's own parameter), fixed values, and sums,
+   templates, comparisons and conditions of those, and pure built-ins on them (`Math.*` except
+   `Math.random`, `String`, `Number`, `Boolean`, `JSON.parse/stringify`, `Object.keys/values/entries`).
+2. **An effect with no outside system in it:** the same test on the whole body. Any other property
+   read or method call counts as outside, and so does everything that is not pure. Local functions are
+   followed only when they pass the same test. There is no exception for setting a fixed value once
+   on mount (O-S2-68). An effect that calls no setter is not reported.
 
 It runs in every file. When `no-unnamed-effect` or an effect-in-file rule already reports a
 line, this one skips it (one message per line).
