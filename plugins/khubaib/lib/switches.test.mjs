@@ -3,22 +3,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { GUARDRAILS, isHeld } from './guardrail-registry.mjs';
 import { guardrailOn, resolvedSwitches } from './switches.mjs';
+import './test-temp.mjs';
 
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const LATER = () => Date.now() + 10_000;
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
-const made = [];
-const tmp = (name = 'switches-') => {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), name)));
-  made.push(folder);
-  return folder;
-};
-after(() => made.forEach((folder) => rmSync(folder, { recursive: true, force: true })));
+const tmp = (name = 'switches-') => realpathSync(mkdtempSync(join(tmpdir(), name)));
 const put = (file, text) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
@@ -317,6 +312,61 @@ test('a cache that lacks what it was built from, or its answer, is rebuilt', () 
     assert.equal(stateOf(w), 'on', key);
     assert.ok(JSON.parse(readFileSync(cacheOf(w), 'utf8'))[key], key);
   }
+});
+
+const WRONG_SHAPES = {
+  'no states': (c) => (c.resolved.state = {}),
+  'states that are not an object': (c) => (c.resolved.state = 'off'),
+  'a state entry that is null': (c) => (c.resolved.state['summary-block'] = null),
+  'a state that is neither on nor off': (c) => (c.resolved.state['summary-block'] = { state: 'maybe' }),
+  'an id added by an upgrade': (c) => delete c.resolved.state['workflow-ask'],
+  'an id removed by an upgrade': (c) => (c.resolved.state['gone-guardrail'] = { state: 'off', layer: 'project' }),
+  'a watched entry that is null': (c) => (c.watched = [null]),
+  'a watched entry with no signature': (c) => (c.watched = [[c.watched[0][0], null]]),
+  'no refused list': (c) => delete c.resolved.refused,
+  'no error list': (c) => delete c.resolved.errors,
+  'no switched-off list': (c) => delete c.resolved.switchedOff,
+};
+
+for (const [name, breakIt] of Object.entries(WRONG_SHAPES)) {
+  test(`a cache with ${name} is rebuilt`, () => {
+    const w = world();
+    const whole = resolveIn(w);
+    const cache = JSON.parse(readFileSync(cacheOf(w), 'utf8'));
+    breakIt(cache);
+    writeFileSync(cacheOf(w), JSON.stringify(cache));
+    assert.deepEqual(resolveIn(w), whole);
+    assert.deepEqual(JSON.parse(readFileSync(cacheOf(w), 'utf8')).resolved, whole);
+  });
+}
+
+test('a linked working folder that now points at another project gets that project’s answer', () => {
+  const first = world();
+  const second = world();
+  put(first.project, switches({ 'summary-block': 'off' }));
+  const link = join(tmp(), 'link');
+  symlinkSync(first.root, link);
+  assert.equal(stateOf(first, 'summary-block', { cwd: link }), 'off');
+  rmSync(link);
+  symlinkSync(second.root, link);
+  assert.equal(stateOf(first, 'summary-block', { cwd: link }), 'on');
+});
+
+test('a switch added later at the project root is seen from a subfolder', () => {
+  const w = world();
+  const inner = join(w.root, 'packages', 'app');
+  mkdirSync(inner, { recursive: true });
+  assert.equal(stateOf(w, 'summary-block', { cwd: inner }), 'on');
+  put(w.project, switches({ 'summary-block': 'off' }));
+  assert.equal(stateOf(w, 'summary-block', { cwd: inner }), 'off');
+});
+
+test('a changed XDG_CONFIG_HOME is noticed', () => {
+  const w = world();
+  assert.equal(stateOf(w), 'on');
+  const other = tmp();
+  put(join(other, 'outerkit', 'personal', 'guardrails.json'), switches({ 'summary-block': 'off' }));
+  assert.equal(stateOf(w, 'summary-block', { env: { ...w.env, XDG_CONFIG_HOME: other } }), 'off');
 });
 
 test('a cache that cannot be saved is logged, and the answer is still right', () => {

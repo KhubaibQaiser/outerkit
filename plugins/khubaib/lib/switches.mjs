@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 import { GUARDRAILS, isHeld, knownGuardrail } from './guardrail-registry.mjs';
-import { LayerError, personalDir, projectDir, resolveSwitches } from './layers.mjs';
+import { isObject, LayerError, personalDir, projectDir, resolveSwitches } from './layers.mjs';
 import { append } from './log.mjs';
 import { findProjectRoot, loadProjectLayer, projectDirs } from './project-layer.mjs';
 import { checkSessionId, prune, readJson, StateError, stateDir, writeJsonAtomic } from './state.mjs';
@@ -119,9 +119,24 @@ function cacheFile(run) {
   }
 }
 
+const isWatched = (entry) => Array.isArray(entry) && typeof entry[0] === 'string' && isObject(entry[1]);
+
+function isWellFormed({ watched, resolved }) {
+  const states = resolved?.state;
+  return (
+    Array.isArray(watched) &&
+    watched.every(isWatched) &&
+    isObject(states) &&
+    Object.keys(states).join() === IDS.join() &&
+    Object.values(states).every((entry) => entry?.state === 'on' || entry?.state === 'off') &&
+    [resolved.refused, resolved.errors, resolved.switchedOff].every(Array.isArray)
+  );
+}
+
 function readCache(file) {
   try {
-    return readJson(file);
+    const cache = readJson(file);
+    return cache !== null && isWellFormed(cache) ? cache : null;
   } catch (error) {
     if (!(error instanceof StateError) && typeof error.code !== 'string') throw error;
     return null;
@@ -129,7 +144,7 @@ function readCache(file) {
 }
 
 function isCurrent(cached, env, cwd) {
-  if (cached?.cwd !== cwd || cached.ids !== IDS.join() || !Array.isArray(cached.watched) || !cached.resolved?.state) return false;
+  if (cached.cwd !== cwd) return false;
   if (!cached.watched.some(([path]) => path === join(personalDir(env), FILE))) return false;
   return cached.watched.every(([path, seen]) => settled(seen, cached.builtAt) && JSON.stringify(signature(path)) === JSON.stringify(seen));
 }
@@ -144,9 +159,18 @@ function save(file, value, run) {
   }
 }
 
+function realFolder(folder) {
+  try {
+    return realpathSync(folder);
+  } catch (error) {
+    if (typeof error.code !== 'string') throw error;
+    return folder;
+  }
+}
+
 export function resolvedSwitches({ env = process.env, cwd, sessionId, now = Date.now() } = {}) {
   const run = { env, sessionId, now };
-  const folder = resolve(typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd());
+  const folder = realFolder(resolve(typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd()));
   const cache = cacheFile(run);
   const cached = cache === null ? null : readCache(cache);
   if (cached !== null && isCurrent(cached, env, folder)) return cached.resolved;
@@ -154,7 +178,7 @@ export function resolvedSwitches({ env = process.env, cwd, sessionId, now = Date
   const resolved = resolveSwitches({ kind: 'guardrails', registryIds: IDS, files });
   resolved.errors.push(...failed);
   for (const { layer } of resolved.errors) logFault(`layer-${layer}`, run);
-  if (cache !== null && failed.length === 0) save(cache, { cwd: folder, ids: IDS.join(), builtAt: now, watched, resolved }, run);
+  if (cache !== null && failed.length === 0) save(cache, { cwd: folder, builtAt: now, watched, resolved }, run);
   return resolved;
 }
 
