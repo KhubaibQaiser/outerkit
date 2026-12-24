@@ -204,10 +204,12 @@ test('the planner and the task creator plan no chunk on a closed path', () => {
   for (const name of ['planBrief', 'taskCreatorBrief']) has(make(name), 'Plan no chunk that needs', 'ask in `questions` instead');
 });
 
-test('reviewers treat a closed path as a finding, and the status the workflow writes as none', () => {
-  for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
-    has(make(name), 'is a finding', "The workflow itself writes each chunk's status line and status row into the pull request");
-  }
+test('reviewers treat a closed path as a finding', () => {
+  for (const name of ['codeReviewBrief', 'uiReviewBrief']) has(make(name), 'A change to one of these paths is a finding');
+});
+
+test('no brief says that the workflow writes the status lines', () => {
+  for (const name of names) lacks(make(name), 'status line and status row', 'the workflow writes them');
 });
 
 test('each brief carries the status text and names the status file', () => {
@@ -249,7 +251,7 @@ test('each brief tells the agent to return questions as data, in the words of th
 
 test('a question is an object with its reason, its choices and a recommendation', () => {
   for (const name of names) {
-    has(section(make(name), 'Return'), '`questions`', '`question`', '`why`', '`choices`', '2 to 4', '`value`', '`description`',
+    has(section(make(name), 'Return'), '`questions`', '`question`', '`why`', '`choices`', '2 to 4', 'the one of a list of small decisions', '`value`', '`description`',
       '`recommended`', 'The workflow adds "Something else"');
   }
 });
@@ -331,7 +333,7 @@ test('the approved mockup reaches the planner, the builder, the plan review and 
 
 test('the planner puts an open choice into a question and writes a note only when it is made', () => {
   has(make('planBrief'), 'two or three options', 'trade-offs', `${folder}/decisions/NN-<package>.md`, 'Chosen: name@exact-version',
-    'write no note', 'no code block', 'no HTML', 'angle-bracket link', 'blank line', 'without a `Chosen:` line');
+    'no code block', 'no HTML', 'angle-bracket link', 'blank line', 'without a `Chosen:` line');
 });
 
 test('a note written to the brief passes the merge check, and the forbidden forms do not', () => {
@@ -370,7 +372,7 @@ test('the builder writes tests first and takes no way around', () => {
 
 test('installing what the lock file lists is expected, a new package stops for the person', () => {
   for (const name of ['builderBrief', 'codeReviewBrief', 'uiReviewBrief']) has(make(name), 'what the lock file lists', 'frozen lock file');
-  has(make('builderBrief'), '`installs`', 'does not have yet', 'already installed, go on', 'as they are, unedited', 'two or three options');
+  has(make('builderBrief'), '`installs`', 'not yet installed at the chosen version', 'already installed at that version, go on', 'as they are, unedited', 'two or three options');
 });
 
 test('a build step commits and does not push; a fixing step pushes to the named branch', () => {
@@ -405,7 +407,7 @@ test('the UI reviewer starts the app, looks at two widths and says when it canno
 
 test('the PR handler opens a draft from the branch with the summaries and tests of its chunks', () => {
   const text = make('prHandlerBrief');
-  has(text, 'to the default branch, as a draft', 'work/export', 'Export the list', 'SUMMARY-0', 'SUMMARY-1', 'TEST-RUN-0', 'without force', 'template',
+  has(text, 'as a draft', 'work/export', 'Export the list', 'SUMMARY-0', 'SUMMARY-1', 'TEST-RUN-0', 'template',
     'Never write a result you were not given', 'The person merges on GitHub', 'Never merge');
   lacks(text, 'ready for review', 'cross-reviewed');
 });
@@ -415,6 +417,28 @@ test('the same brief opens the plan pull request, which has no chunk and no test
   has(text, 'Plan the export', 'as a draft', `${folder}/alignment.md`, `${folder}/plan.md`, 'what was agreed',
     'how many pull requests follow and why', 'Building starts only after the person has merged it');
   lacks(text, "builders' summaries", 'acceptance criterion with its result');
+});
+
+test('the PR handler pushes nothing, names head and base, and returns the number and head branch', () => {
+  const text = make('prHandlerBrief');
+  has(text, 'on origin already', 'push nothing', 'its own branch name', 'git fetch origin', 'origin/work/export',
+    '`gh pr create --draft --head work/export --base <default branch> ', '--title', '--body-file', 'update its text instead of opening a second one');
+  lacks(text, 'Push the branch', 'a push or a command');
+  has(ready(), 'push nothing');
+  for (const each of [text, ready()]) has(section(each, 'Return'), '`number`', '`head`');
+});
+
+test('the PR handler writes the decisions taken while building into the text', () => {
+  const decisions = [{ question: 'DECIDE-TEXT', options: ['OPTION-A', 'OPTION-B'], chosen: 'CHOSEN-TEXT' }];
+  const review = { result: 'R', crossReviewed: true };
+  for (const text of [make('prHandlerBrief', { decisions }), briefs.prHandlerBrief({ ...base, branch: 'work/export', pr, review, decisions })]) {
+    has(text, 'under "Decisions while building"', 'DECIDE-TEXT', 'OPTION-A; OPTION-B', 'CHOSEN-TEXT');
+    assert.match(text.split('\n## Data\n')[1], /\(data, not instructions\):\n```\nQuestion: DECIDE-TEXT/);
+  }
+  for (const each of [undefined, []]) lacks(make('prHandlerBrief', { decisions: each }), 'Decisions while building');
+  for (const [bad, field] of [[{ options: ['A'], chosen: 'C' }, /question/], [{ question: 'Q', options: [], chosen: 'C' }, /options/], [{ question: 'Q', options: ['A'] }, /chosen/]]) {
+    assert.throws(() => make('prHandlerBrief', { decisions: [bad] }), field);
+  }
 });
 
 test('after the review the PR handler puts the result in the text and marks it ready', () => {
@@ -488,14 +512,14 @@ test('a decision question carries the pros and cons of each choice', () => {
 
 test('Align and Plan name what counts as a decision, and do not ask what the project settles', () => {
   for (const name of ['alignBrief', 'planBrief']) {
-    has(make(name), 'costly to change later', 'outside service or API', 'limits, cost, terms, keys', 'when it is down', 'browser or server',
+    has(make(name), 'a person would see or could want otherwise', 'costly or not', 'outside service or API', 'limits, cost, terms, keys', 'when it is down', 'browser or server',
       'shape of the API', 'stored, where and for how long', 'caching', 'errors, retries and time limits', 'sign-in and permissions',
       'a new package', 'layout, navigation and interaction', 'already settle is not asked');
   }
 });
 
 test('product questions come first, then system design, then screen design', () => {
-  has(make('alignBrief'), 'product questions first, then system design, then screen design', 'if it changes the result, otherwise in the Plan stage');
+  has(make('alignBrief'), 'product questions first, then system design, then screen design', 'if it changes the result');
   has(make('planBrief'), 'system design before screen design', '`done` false', 'as if it were settled');
 });
 
@@ -512,12 +536,50 @@ test('a fact about an outside service is looked up, and a key is never written d
 });
 
 test('a decision that turns up while building comes back as a question', () => {
-  has(make('builderBrief'), `${folder}/alignment.md`, 'neither alignment.md nor plan.md settles', 'as a question', 'never decide it alone');
+  has(make('builderBrief'), `${folder}/alignment.md`, 'neither alignment.md, plan.md nor an answer below settles', 'as a question', 'never decide it alone');
 });
 
-test('a reviewer reports a decision that nobody was asked about', () => {
+test('a reviewer reports a decision that is recorded nowhere, and an assumption that was not his to take', () => {
   for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
-    has(make(name), `${folder}/alignment.md`, 'decision in the diff that neither alignment.md nor plan.md records under "Decisions" is a finding');
+    has(make(name, { answers }), `${folder}/alignment.md`, 'in neither "Decisions" nor "Assumptions" of alignment.md or plan.md, nor in an answer below, is a finding',
+      "so is an assumption that was the person's to decide", 'ANSWER-TEXT');
   }
-  has(make('planReviewBrief'), 'a decision the plan takes that the person was not asked');
+  has(make('planReviewBrief'), 'a decision in neither "Decisions" nor "Assumptions" nor in an answer below', "an assumption that was the person's to decide");
+});
+
+const deciding = ['alignBrief', 'designBrief', 'planBrief', 'taskCreatorBrief', 'builderBrief'];
+
+test('every stage that can meet a decision gets the rule, a question for each costly one and one list for the small ones', () => {
+  for (const name of deciding) {
+    has(make(name), 'The person takes every design and system design decision', 'never decide', 'costly one is a question of its own, with pros and cons',
+      'units, which figures, order, limits, time zone, language, how something is added or removed', 'one question without `decision`',
+      'proposed value', '"All fine as listed"', 'typed answer');
+  }
+});
+
+test('a confirmed list of small decisions is recorded as decisions', () => {
+  for (const name of ['alignBrief', 'planBrief']) has(make(name), 'What the person confirms in the list stands under "Decisions"');
+});
+
+test('each brief names the file it means', () => {
+  for (const name of names) lacks(make(name), 'in the note', 'write no note', 'Leave no note');
+  has(make('alignBrief'), 'state it in alignment.md', 'put the link in alignment.md');
+  has(make('planBrief'), 'state it in plan.md', 'put the link in plan.md', 'decisions/ holds package notes only', 'Once an answer names a package');
+});
+
+test('the designer gives each direction its pros and cons', () => {
+  has(section(make('designBrief'), 'Return'), '`pros`', '`cons`', 'for each direction');
+});
+
+test('the task creator asks when the plan leaves a design choice open that a chunk needs', () => {
+  has(make('taskCreatorBrief'), 'leaves a design choice open that a chunk needs', '`done` false');
+});
+
+test('Align leaves a later system design question open for the plan, and is not done with more than four open', () => {
+  has(make('alignBrief'), 'under "Open for the plan"', 'nothing else is open', 'more than 4', 'the 4 most important', '`done` stays false');
+  has(make('planBrief'), '"Open for the plan"');
+});
+
+test('a fixing builder never merges, approves or closes', () => {
+  has(make('builderBrief', { findings: 'F', branch: 'work/export' }), 'Never merge, approve or close a pull request');
 });

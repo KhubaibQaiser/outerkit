@@ -2,6 +2,7 @@ export type Answer = { question: string; answer: string }
 export type Common = { work: string; statusFile: string | null; statusBoard: string | null; answers?: readonly Answer[] }
 export type Chunk = { name: string; text: string }
 export type BuiltChunk = Chunk & { summary: string; tests: readonly string[] }
+export type Decision = { question: string; options: readonly string[]; chosen: string }
 
 export type AlignInput = Common & { request: string }
 export type DesignInput = Common & { alignmentText: string; mockupFolder: string; remarks?: string }
@@ -11,7 +12,7 @@ export type BuilderInput = Common & { chunk: string; chunkText: string; mockup?:
 export type PlanReviewInput = Common & { alignmentText: string; planText: string; mockup?: string }
 export type CodeReviewInput = Common & { pr: string; chunks: readonly Chunk[] }
 export type UiReviewInput = CodeReviewInput & { mockup?: string }
-export type PrHandlerInput = Common & { branch: string } & (
+export type PrHandlerInput = Common & { branch: string; decisions?: readonly Decision[] } & (
   | { title: string; chunks?: readonly BuiltChunk[]; issues?: readonly string[] }
   | { pr: string; review: { result: string; crossReviewed: boolean } }
 )
@@ -28,7 +29,7 @@ type Asks = { questions: Question[] }
 export type AlignResult = Asks & { done: boolean; ui: boolean; summary: string }
 export type DesignResult = Asks & {
   done: boolean
-  mockups: { name: string; idea: string; page: string; screenshots: string[] }[]
+  mockups: { name: string; idea: string; page: string; screenshots: string[]; pros: string[]; cons: string[] }[]
   recommended: { name: string; reason: string } | null
 }
 export type PlanResult = Asks & { done: boolean; summary: string }
@@ -42,7 +43,7 @@ export type ReviewResult = Asks & {
   findings: { where: string; problem: string; example: string; fix: string }[]
   summary: string
 }
-export type PrHandlerResult = Asks & { done: boolean; url: string; summary: string }
+export type PrHandlerResult = Asks & { done: boolean; url: string; number: number; head: string; summary: string }
 export type TrackerResult = Asks & {
   items: {
     id: string
@@ -138,7 +139,7 @@ function brief(common: Common, { role, goal, inputs, files, rules, returns, stop
     ])}`,
     `## Return\n${list([
       ...returns,
-      '`questions`: a list, empty if none; each with `question`, `why` (one line: what depends on it), `choices` (2 to 4, each `value` and `description`) and `recommended` (one `value`). A design or system design choice also has `decision` true, and each of its choices `pros` and `cons` (lists of short strings). The workflow adds "Something else" with a typed answer itself.',
+      '`questions`: a list, empty if none; each with `question`, `why` (what depends on it), `choices` (2 to 4, or the one of a list of small decisions; each `value` and `description`) and `recommended` (a `value`). A costly design decision also has `decision` true and, per choice, `pros` and `cons` (lists). The workflow adds "Something else" itself.',
     ])}`,
     `## Stop when\n${stop}\nAlso stop, and return, when you cannot go on without an answer.`,
     `## Data\n${blocks.map(block).join('\n\n')}`,
@@ -159,10 +160,11 @@ const unplannable = closedRule(
 )
 
 const owner = 'The person takes every design and system design decision: recommend, never decide.'
-const areas = "A decision is anything a person could reasonably want otherwise and that is costly to change later: the outside service or API (limits, cost, terms, keys, what happens when it is down); logic in the browser or server; the shape of the API between them; what is stored, where and for how long; caching and how fresh data must be; errors, retries and time limits; sign-in and permissions; a new package; layout, navigation and interaction on screen. What the project's patterns already settle is not asked: state it in the note."
+const asking = 'A costly one is a question of its own, with pros and cons. The small ones of a round (units, which figures, order, limits, time zone, language, how something is added or removed) are one question without `decision`: `question` lists each with its proposed value, one per line; its only choice and `recommended` are "All fine as listed"; changes come as the typed answer.'
+const areas = (file: string) => `Such a decision is each choice a person would see or could want otherwise, costly or not: the outside service or API (limits, cost, terms, keys, what happens when it is down); logic in the browser or server; the shape of the API between them; what is stored, where and for how long; caching and how fresh data must be; errors, retries and time limits; sign-in and permissions; a new package; layout, navigation and interaction on screen. What the project's patterns already settle is not asked: state it in ${file}.`
 const noKeys = 'Keys never go into code, notes or questions.'
-const facts = `Look up each fact about an outside service (address, limits, terms) in its official documentation and put the link in the note, not from memory. An option whose API needs a key says so. ${noKeys}`
-const record = (file: string) => `${file} has a section "Decisions" (each decision, the options, what the person chose, and why, in their words where they gave a reason) and a section "Assumptions" (what you assumed). List nothing as decided that the person was not asked.`
+const facts = (file: string) => `Look up each fact about an outside service (address, limits, terms) in its official documentation and put the link in ${file}, not from memory. An option whose API needs a key says so. ${noKeys}`
+const record = (file: string) => `${file} has a section "Decisions" (each decision, the options, what the person chose, and why, in their words where given) and a section "Assumptions" (what you assumed). What the person confirms in the list stands under "Decisions". List nothing as decided that the person was not asked.`
 const only = (...paths: string[]) => [...paths, 'Change no other file.']
 const noFiles = ['None of the repository: edit, create, delete and commit nothing in it.']
 const commit = 'Commit your change on the current branch, as the repository\'s commit rules say. Do not push, open a pull request or merge.'
@@ -182,17 +184,18 @@ export function alignBrief(input: AlignInput): string {
       'Use the skill `superpowers:brainstorming` for how to question. Hold no turn-by-turn conversation, write no separate design document, plan or code, and start no subagent.',
       'Read the repository first. Never ask what you can find there.',
       owner,
-      areas,
-      'Order: product questions first, then system design, then screen design. Ask a system design decision now if it changes the result, otherwise in the Plan stage.',
-      facts,
+      areas('alignment.md'),
+      asking,
+      'Order: product questions first, then system design, then screen design. Ask a system design decision now if it changes the result; otherwise list it in alignment.md under "Open for the plan".',
+      facts('alignment.md'),
       record('alignment.md'),
-      'Return at most 4 questions a round, those that change the result most first, building on the answers so far. There is no fixed number of rounds, and no question for the sake of asking.',
+      'Return at most 4 questions a round, building on the answers so far. With more than 4 open points, ask the 4 most important, those that change the result most, and `done` stays false. There is no fixed number of rounds, and no question for the sake of asking.',
       'Cover: the purpose and who it is for; what is in and out; behaviour at the edges (empty, wrong, twice, no connection, no permission); data and what already exists; how the person will see that it is done.',
       'Set `ui` to true when a person will see a new or changed screen, and say so in one line of alignment.md. Then ask about its design too: on which screen and where it lives, which screen or component it should resemble, what the person must notice first, wide and narrow screens, the states, the tone of the text. Ask only what the design documents leave open.',
-      'Each round, write alignment.md: what is agreed, what is out, and the open points. With open points, return them as `questions` and `done` false; with none, `done` true.',
+      'Each round, write alignment.md: what is agreed, what is out, and the open points. Open points are questions and `done` false; when nothing else is open but what stands under "Open for the plan", `done` true.',
       commit,
     ],
-    returns: ['`done`: true only when nothing is open and alignment.md is committed.', '`ui`: true or false.', '`summary`: what is agreed, in a few sentences.'],
+    returns: ['`done`: true only when nothing else is open and alignment.md is committed.', '`ui`: true or false.', '`summary`: what is agreed, in a few sentences.'],
     stop: 'alignment.md is committed, and every open point of this round is in `questions`.',
     data: [['The request', need(input.request, 'request')]],
   })
@@ -216,13 +219,16 @@ export function designBrief(input: DesignInput): string {
       "Each direction is one self-contained HTML page the person can click through, in the project's real look: its tokens, type, spacing and existing components, read from the design documents and code. Real wording, no filler.",
       'Each page shows the main state and the empty, loading and error states, at a phone and a desktop width.',
       'No request to any outside address: styles, scripts, fonts and images are in the page.',
+      owner,
+      'Ask each design choice that alignment.md leaves open, unless the directions themselves are that choice.',
+      asking,
       'Save a screenshot of each page at both widths next to it. Open and look at your own pages before you return; if you cannot, return `done` false and say why in a question.',
       install,
       commit,
     ],
     returns: [
       '`done`: true only when the pages and screenshots are committed and you have looked at them.',
-      '`mockups`: each with `name`, `idea` (one sentence), `page` (its path) and `screenshots` (their paths).',
+      '`mockups`: each with `name`, `idea` (one sentence), `page` (its path), `screenshots` (their paths), and `pros` and `cons` (short strings) for each direction.',
       '`recommended`: `name` and `reason`, or null when there is none.',
     ],
     stop: 'each direction has its page and screenshots, and you have looked at them.',
@@ -245,21 +251,22 @@ export function planBrief(input: PlanInput): string {
     ],
     files: only(`${folder}/plan.md`, `${folder}/decisions/`),
     rules: [
-      'Use the skill `superpowers:writing-plans` for its care (exact files, no placeholders), but plan.md gets no skill header and no `Task N` blocks: only the sections below.',
+      'Use the skill `superpowers:writing-plans` for its care; plan.md gets no skill header and no `Task N` blocks.',
       owner,
-      areas,
-      'Ask what is still open, system design before screen design. Return each open decision as a question with `done` false, and write no part of plan.md as if it were settled.',
-      facts,
+      areas('plan.md'),
+      asking,
+      'Ask "Open for the plan" of alignment.md first, system design before screen design. Each open decision is a question with `done` false; write nothing as if it were settled.',
+      facts('plan.md'),
       record('plan.md'),
-      'The sections: Brief, Problem, Scope, Functional requirements, Non-functional requirements (by the standard engineering principles), Acceptance criteria (what the end result looks like), Pull requests, Decisions and Assumptions. Add a Mermaid diagram wherever one fits: architecture, flow, user journey, class.',
-      'Pull requests: how many and why, and what each delivers. A part that can be delivered on its own gets its own pull request. Parts that need each other share one, so that no pull request waits for another to be merged. One pull request is right when nothing can be delivered on its own.',
-      'A new or upgraded dependency is such a decision: research two or three options and their trade-offs, and write no note while it is open.',
-      `Once an answer names the choice, write ${folder}/decisions/NN-<package>.md (NN from 01): plain Markdown with no code block, no HTML (no \`<\` before a word) and no angle-bracket link. After a blank line it ends with its only line that starts \`Chosen:\`, in the form \`Chosen: name@exact-version\`. Leave no note without a \`Chosen:\` line.`,
+      'The sections: Brief, Problem, Scope, Functional requirements, Non-functional requirements (by standard engineering principles), Acceptance criteria, Pull requests, Decisions and Assumptions. Add a Mermaid diagram wherever one fits: architecture, flow, user journey, class.',
+      'Pull requests: how many and why, and what each delivers. A part that can be delivered on its own gets its own. Parts that need each other share one, so that no pull request waits for another to be merged. One pull request is right when nothing can be delivered on its own.',
+      'A new or upgraded dependency is such a decision: research two or three options and their trade-offs.',
+      `decisions/ holds package notes only. Once an answer names a package, write ${folder}/decisions/NN-<package>.md (NN from 01): plain Markdown with no code block, no HTML (no \`<\` before a word) and no angle-bracket link. After a blank line it ends with its only line that starts \`Chosen:\`, in the form \`Chosen: name@exact-version\`. Leave no decision note without a \`Chosen:\` line.`,
       unplannable,
       commit,
     ],
     returns: ['`done`: true only when plan.md is written and committed and no decision is open.', '`summary`: what you wrote, in a few sentences.'],
-    stop: 'plan.md has every section, each chosen dependency has its note, and both are committed; or each open decision is in `questions`.',
+    stop: 'every section and decision note is written and committed, or each open decision is in `questions`.',
     data,
   })
 }
@@ -281,6 +288,9 @@ export function taskCreatorBrief(input: TaskCreatorInput): string {
       'Exactly one line `Builder: builder`, or `Builder: builderUp` for a complex or security-related chunk.',
       status,
       'A builder who reads only its chunk and the plan can build it.',
+      owner,
+      'When the plan leaves a design choice open that a chunk needs, return it as a question and `done` false.',
+      asking,
       'Follow the "Pull requests" section of the plan. Each pull request lists its chunks in steps: chunks in one step are built at the same time and touch different files, a later step builds on the earlier ones. Every chunk is in exactly one place.',
       unplannable,
       commit,
@@ -314,7 +324,7 @@ export function builderBrief(input: BuilderInput): string {
     ],
     files: [
       'Any file in your worktree that the chunk needs, but:',
-      `Not ${folder}/, docs/plans/status/ or docs/plans/STATUS.md: the workflow writes them.`,
+      `Not ${folder}/, docs/plans/status/ or docs/plans/STATUS.md.`,
       closedRule("Not these, except what the person's install of an approved package changed:"),
     ],
     rules: [
@@ -323,10 +333,11 @@ export function builderBrief(input: BuilderInput): string {
       'Use the skill `superpowers:verification-before-completion` before you report the chunk as done.',
       'No workaround (private or unstable API, hand-written library feature, cast or swallowed error): without a clean way, ask.',
       'No lint disable of any kind.',
-      `${owner} One that turns up and that neither alignment.md nor plan.md settles (a person could want it otherwise and it is costly to change later) comes back as a question with its choices: never decide it alone, and stop.`,
+      `${owner} One that turns up and that neither alignment.md, plan.md nor an answer below settles (a person would see it or could want it otherwise) comes back as a question: never decide it alone, and stop.`,
+      asking,
       noKeys,
       install,
-      `Add or upgrade no package yourself. \`installs\` holds only a package the repository does not have yet, chosen by a \`Chosen: name@version\` line in ${folder}/decisions/: return it and stop. When it is already installed, go on and commit what the install changed as they are, unedited. Without that line, ask with two or three options and their trade-offs.`,
+      `Add or upgrade no package yourself. \`installs\` holds only a package not yet installed at the chosen version, chosen by a \`Chosen: name@version\` line in ${folder}/decisions/: return it and stop. When it is already installed at that version, go on and commit what the install changed as they are, unedited. Without that line, ask with two or three options and their trade-offs.`,
       ...(input.findings
         ? ['For a merge conflict: fetch, merge origin/main (no rebase), keep the intent of both sides, run the full test suite. In status tables and chunk files take origin/main, but keep your branch\'s own rows and status lines.']
         : []),
@@ -334,6 +345,7 @@ export function builderBrief(input: BuilderInput): string {
         ? [commit]
         : [
             `The open pull request of ${branch} takes your work: fetch, merge what origin/${branch} has that you lack, commit, \`git push origin HEAD:${branch}\` without force. If the push is refused, return \`done\` false with the exact message; \`done\` true needs the push.`,
+            'Never merge, approve or close a pull request.',
           ]),
       person,
     ],
@@ -368,7 +380,7 @@ export function planReviewBrief(input: PlanReviewInput): string {
     inputs: ['The alignment note the person approved and the plan, below.', ...approved(mockup), `The decision notes: ${folder}/decisions/`, 'The code of the repository, to check what the plan says about it.'],
     files: noFiles,
     rules: [
-      ...reviewRules('a defect that would make the work come out wrong: something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, a decision the plan takes that the person was not asked, or work that needs one of the paths below.'),
+      ...reviewRules('a defect that would make the work come out wrong: something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, a decision in neither "Decisions" nor "Assumptions" nor in an answer below, an assumption that was the person\'s to decide, or work that needs one of the paths below.'),
       closedRule('The paths no chunk may change:'),
     ],
     returns: findingsReturn('the section of the plan'),
@@ -400,9 +412,8 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       "Your worktree is on the pull request's branch. Run `git fetch origin` and read `git diff origin/main...HEAD`. You may run the tests and the app.",
       install,
       ...rules,
-      'A design or system design decision in the diff that neither alignment.md nor plan.md records under "Decisions" is a finding; its example is the other choice the person could have made.',
+      'A design or system design decision in the diff that is in neither "Decisions" nor "Assumptions" of alignment.md or plan.md, nor in an answer below, is a finding; so is an assumption that was the person\'s to decide. Its example is the other choice they could have made.',
       closedRule("A change to one of these paths is a finding, except what the person's install of an approved package changed:"),
-      "The workflow itself writes each chunk's status line and status row into the pull request: that is not a finding.",
       `Do not comment on, approve or merge the pull request. ${person}`,
     ],
     returns: findingsReturn('file and line, or screen'),
@@ -432,9 +443,18 @@ export function prHandlerBrief(input: PrHandlerInput): string {
   const returns = [
     '`done`: true only when the pull request is as the goal says.',
     '`url`: the link of the pull request; empty if there is none.',
+    '`number`: its number, 0 if there is none. `head`: its head branch, empty if there is none.',
     '`summary`: what you did, or why you could not.',
   ]
-  const stopped = 'or a push or a command fails: then return the exact message and try no way around it.'
+  const stopped = 'or a command fails: then return the exact message and try no way around it.'
+  const pushed = `The branch ${branch} is on origin already, and your worktree has its own branch name: push nothing.`
+  const taken = (input.decisions ?? []).map(
+    (each) => `Question: ${need(each.question, 'decisions.question')}\nOptions: ${some(each.options, 'decisions.options').join('; ')}\nChosen: ${need(each.chosen, 'decisions.chosen')}`,
+  )
+  const decided: Data[] = taken.length ? [['Decisions made while building', taken.join('\n\n')]] : []
+  const deciding = taken.length
+    ? ['Put each decision made while building, below, into the text under "Decisions while building": the question, its options and what the person chose. Keep the entries already there.']
+    : []
 
   if ('review' in input) {
     const pr = need(input.pr, 'pr', oneWord)
@@ -449,12 +469,14 @@ export function prHandlerBrief(input: PrHandlerInput): string {
       rules: [
         "Add the result in the form the repository's pull request template or rules ask for, and keep the rest of the text: its `Fixes` lines stay at the end.",
         ...mark,
+        ...deciding,
+        pushed,
         honest,
         never,
       ],
       returns,
       stop: `the text holds the result and the pull request is ready for review, ${stopped}`,
-      data: [['The result of the review', need(input.review.result, 'result')]],
+      data: [['The result of the review', need(input.review.result, 'result')], ...decided],
     })
   }
 
@@ -480,24 +502,26 @@ export function prHandlerBrief(input: PrHandlerInput): string {
     inputs: [
       `The branch: ${branch}`,
       planPr
-        ? `The plan, in your worktree: ${folder}/alignment.md, ${folder}/plan.md and the chunk files. Read them and the diff.`
+        ? `The plan, on origin/${branch}: ${folder}/alignment.md, ${folder}/plan.md and the chunk files. Read them and the diff.`
         : "Its chunks with the builders' summaries and tests, below.",
     ],
     files: noFiles,
     rules: [
-      'Push the branch without force and open one pull request from it to the default branch, as a draft. If one is open for the branch, update and return that one.',
+      `${pushed} Run \`git fetch origin\` and read \`origin/${branch}\`, not a local branch.`,
+      `Open one pull request with \`gh pr create --draft --head ${branch} --base <default branch> --title <the title> --body-file <a file outside the repository>\`. If one is open for the branch, update its text instead of opening a second one, and return that one.`,
       "Follow the repository's pull request template if it has one.",
       planPr
         ? 'The text says what was agreed, and how many pull requests follow and why. It holds no test results. Building starts only after the person has merged it.'
         : "Write the text from the builders' summaries and tests: what changed and why, how it was tested, and each acceptance criterion with its result.",
       ...(closing.length ? [`End the text with these lines, each on its own line, so that the merge closes the issues:\n${closing.join('\n')}`] : []),
       'Write no issue key you were not given.',
+      ...deciding,
       honest,
       never,
     ],
     returns,
     stop: `the draft pull request is open, ${stopped}`,
-    data,
+    data: [...data, ...decided],
   })
 }
 
