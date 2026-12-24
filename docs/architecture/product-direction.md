@@ -479,6 +479,7 @@ interview ends.
 | O-S2-91 | Chunk PRs of one feature conflict in its status table, whose rows are neighbours (tasks 2.2 and 2.5, 2026-12-24) | "Yes, update, then merge (Recommended)" | After his "merge" the workflow merges one chunk PR at a time: update the branch from `main`, write its row again, wait for green checks, merge. The table and the chunk files keep their format |
 | O-S2-92 | The status part of the merge check in a repository with a tracker (task 3.4, 2026-12-24) | "Yes, skip it there (Recommended)" | Narrows O-S2-82: the check skips the status part for a chunk whose file on the base branch has an `issue:` line and no status line. A chunk the plan does not have is still refused. A second PR for a finished chunk is not, and `docs/gate.md` says so |
 | O-S2-93 | A chunk marked `builderUp` when the builder is already at `frontier` (tasks 2.2 and 2.4, 2026-12-24) | "Use the normal builder (Recommended)" | It runs at `builder`: two tries, then ask him |
+| O-S2-94 | How the workflow notices a used-up limit (task 2.5, 2026-12-24). T3 Code 0.1.16 tells a workflow only that a turn was cut short | "Yes, ask me each time (Recommended)" | Refines O-S2-7: at every turn that is cut short, the workflow asks him with the last error text of the thread. Choices: try again after a wait, another provider, stop. It never counts as a failed try. The reset time is shown only when that text holds it |
 
 ### The roles table (W3), as he corrected it
 
