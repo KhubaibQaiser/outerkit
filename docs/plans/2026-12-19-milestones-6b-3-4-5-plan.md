@@ -607,6 +607,8 @@ The script also checks the folder layout of O-S2-57: subcomponents in `component
 component's folder. This task adds the id `folder-hierarchy` to `guardrail-registry.mjs`, not held
 (O-S2-58), and the script skips the layout check where the project switches it off (O-S2-59).
 
+A file in `components/ui/`, `components/form/` or `lib/` stays there while one place uses it (O-S2-90).
+
 - [ ] **Step 1: failing tests** with throwaway folders: one violation of each rule, and a clean
       repository, and the layout check switched off. **Steps 2 to 5** as task 6b.2.
 
@@ -1898,6 +1900,9 @@ read from `modes.json` (task 5.1), so the table is data and the function has no 
 - [ ] **Steps 2 to 5.**
 
 ## Task 5.4a: the Design stage (moved from stage 8)
+
+A first version ships in stage 2 (O-S2-100). This task adds the levels per mode and the mock checks, and uses
+`docs/plans/<work>/mockups/` instead of `.outerkit/design/` for mocks.
 
 Base: 5.4. He moved the Design stage forward to this milestone (O-5-2). **Hand-off to lane A**
 (overlap 2): the designer exception in `agent-guard/guard.mjs`.
