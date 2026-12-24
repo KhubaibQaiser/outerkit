@@ -456,6 +456,7 @@ interview ends.
 | O-S2-68 | An effect that sets a fixed value once, when the component first appears (task 6b.6, 2026-12-24) | "No, report it" | `useEffect(function markMounted() { setMounted(true) }, [])` is reported. Projects use `useSyncExternalStore` instead. He chose this over the recommendation to allow it |
 | O-S2-69 | An effect whose function is a parameter (task 6b.5, 2026-12-24) | "Yes, report it (Recommended)" | `outerkit/no-unnamed-effect` reports it, as in `const useMount = (run) => { useEffect(run, []) }`. Functions imported or declared in the file pass. Extends O-S2-29 |
 | O-S2-70 | `React.memo` and `React.forwardRef` (tasks 6b.2 and 6b.4, 2026-12-24) | "Yes, in both (Recommended)" | The React guard and `outerkit/one-component-per-file` treat both as components, as they do `memo` and `forwardRef`. Other wrappers such as `observer` stay unrecognised |
+| O-S2-71 | Whether the merge check runs before or after his "merge" answer (tasks 3.4 and 3.6, 2026-12-24) | "Ask, then check again (Recommended)" | The workflow waits for every check except `outerkit-gate`, asks him, records the answer, runs `outerkit-gate` again with no new commit, waits until it is green and only then merges. The check stays red until he answers. Changes step 5 of the stage 2 workflow |
 
 ### The roles table (W3), as he corrected it
 
