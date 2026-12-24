@@ -662,7 +662,7 @@ Base: 6b.11 and 6b.1.
 **Files:** create `plugins/khubaib/lib/lint-commit-hook.mjs` and its test. **Hand-off to lane A**
 (overlap 1): a new `PreToolUse` Bash entry in `hooks.json` with `"if": "Bash(git *)"` and
 `"onFailure": "block"`, as the other commit gates have, and the pin changes in `tests/run.sh`.
-This wiring is its own PR and waits for task 6.5 (O-S2-76). `lint-commit` can be switched off
+The wiring was its own PR, after task 6.5 (O-S2-76). `lint-commit` can be switched off
 (O-S2-77), and a partly staged file refuses the commit (O-S2-78).
 
 - The hook uses the host edge's `read` and `reply` (stage 1) and the existing commit finder of
@@ -675,11 +675,9 @@ This wiring is its own PR and waits for task 6.5 (O-S2-76). `lint-commit` can be
   hook, not a git hook), but a commit made by a script or from his terminal is never seen. CI is
   what decides (task 6b.14, and the gate in milestone 3), which is O-4-3's rule: the same check
   runs locally and in CI.
-- **Pins** (in the wiring PR): `hooks.json` gains one entry, so the pins at `tests/run.sh` lines 743
-  to 749 change: the count of commands, the path pattern (the script sits under `lib/`, not
-  `skills/`), and the `PreToolUse` indexes (this entry's command does not end `--commit-hook`, so
-  it cannot join group 0 as it stands). The wiring PR names each pin, quotes each old and new value
-  and asks for his approval.
+- **Pins** (in the wiring PR): `hooks.json` gains one entry in the commit-gate group, so the count of
+  commands pinned in `tests/run.sh` goes from fifteen to sixteen. The other pins hold as they are.
+  The wiring PR quotes each old and new value and asks for his approval.
 
 - [ ] **Step 1: failing tests** (a commit with a violating file is denied with the file and rule
       named; a clean commit passes; a lint fault blocks and names the cause; a repo with no lint

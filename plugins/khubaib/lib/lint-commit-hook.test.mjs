@@ -441,3 +441,38 @@ test('without --commit-hook it prints its usage and fails', () => {
   assert.equal(result.code, 1);
   assert.match(result.stderr, /usage/);
 });
+
+const decisions = (r) => readFileSync(join(r.env.OUTERKIT_STATE_DIR, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).map(({ decision, rule }) => [decision, rule]);
+
+function switched(text) {
+  const r = repo();
+  r.stage({ 'a.js': 'BAD\n' });
+  r.env = { ...r.env, XDG_CONFIG_HOME: temp(), OUTERKIT_STATE_DIR: temp() };
+  mkdirSync(join(r.root, '.outerkit'));
+  writeFileSync(join(r.root, '.outerkit', 'guardrails.json'), text);
+  return r;
+}
+
+test('the lint-commit switch set to off lets the commit pass, runs no lint and logs one switched-off line', () => {
+  const r = switched('{"version":1,"switches":{"lint-commit":"off"}}');
+  passes(hook(r));
+  assert.deepEqual(r.linted(), []);
+  assert.deepEqual(decisions(r), [['switched-off', 'lint-commit']]);
+});
+
+test('the lint-commit switch set to on keeps the check', () => {
+  const r = switched('{"version":1,"switches":{"lint-commit":"on"}}');
+  assert.match(hook(r).stdout, /no-bad/);
+});
+
+test('a broken layer file leaves the lint check on', () => {
+  const r = switched('{"version":1,"switches":{"lint-commit":"off"');
+  assert.match(hook(r).stdout, /no-bad/);
+});
+
+test('a switched-off check logs nothing about a git command that commits nothing', () => {
+  const r = switched('{"version":1,"switches":{"lint-commit":"off"}}');
+  passes(hook(r, 'git status'));
+  assert.deepEqual(decisions(r), [['allow', undefined]]);
+});
+
