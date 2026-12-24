@@ -588,7 +588,7 @@ cmd_managed_uninstall() {
     cur=$(managed_current) || exit 1 # managed_current printed why
     json=$(printf '%s' "$cur" | jq --arg guard "$MGUARD/run.sh" "$JQ_STRIP") ||
       die "step merge: couldn't remove the hook entries from $MFILE. Nothing was changed."
-    if [ "$json" = "{}" ] && echo "$made" | grep -qx "created $DROPIN"; then
+    if [ "$json" = "{}" ] && grep -qx "created $DROPIN" <<<"$made"; then
       rm "$MFILE"
       echo "removed $MFILE"
     else
@@ -600,12 +600,12 @@ cmd_managed_uninstall() {
     rm -rf "$MGUARD"
     echo "removed $MGUARD"
   fi
-  if echo "$made" | grep -qx 'created managed-settings.d' && [ -d "$MDIR/managed-settings.d" ] &&
+  if grep -qx 'created managed-settings.d' <<<"$made" && [ -d "$MDIR/managed-settings.d" ] &&
     [ -z "$(ls -A "$MDIR/managed-settings.d")" ]; then
     rmdir "$MDIR/managed-settings.d" || die "step remove: couldn't remove $MDIR/managed-settings.d"
     echo "removed $MDIR/managed-settings.d"
   fi
-  if echo "$made" | grep -qx 'created \.' && [ -d "$MDIR" ] && [ -z "$(ls -A "$MDIR")" ]; then
+  if grep -qx 'created \.' <<<"$made" && [ -d "$MDIR" ] && [ -z "$(ls -A "$MDIR")" ]; then
     rmdir "$MDIR" || die "step remove: couldn't remove $MDIR"
     echo "removed $MDIR"
   fi
