@@ -108,13 +108,19 @@ test('the plan counts as merged only when the default branch holds the same fold
   const dir = worktree('plan');
   const sha = commit(dir, 'docs/plans/w/plan.md', 'plan\n');
   await m.pushHead(dir, 'work/w');
-  assert.equal(await m.planMerged(root, 'trunk', sha, 'docs/plans/w'), false);
+  assert.equal(await m.planMerged(root, 'trunk', 'work/w', sha, 'docs/plans/w'), false);
   git(root, 'merge', '-q', '--squash', sha);
   git(root, 'commit', '-qm', 'squashed');
   git(root, 'push', '-q', 'origin', 'trunk');
-  assert.equal(await m.planMerged(root, 'trunk', sha, 'docs/plans/w'), true);
+  assert.equal(await m.planMerged(root, 'trunk', 'work/w', sha, 'docs/plans/w'), true);
   const newer = commit(dir, 'docs/plans/w/plan.md', 'changed\n');
-  assert.equal(await m.planMerged(root, 'trunk', newer, 'docs/plans/w'), false);
+  assert.equal(await m.planMerged(root, 'trunk', 'work/gone', newer, 'docs/plans/w'), false);
+  await m.pushHead(dir, 'work/w');
+  assert.equal(await m.planMerged(root, 'trunk', 'work/w', sha, 'docs/plans/w'), false);
+  git(root, 'merge', '-q', '--squash', '-X', 'theirs', newer);
+  git(root, 'commit', '-qm', 'edited on the pull request');
+  git(root, 'push', '-q', 'origin', 'trunk');
+  assert.equal(await m.planMerged(root, 'trunk', 'work/w', sha, 'docs/plans/w'), true);
 });
 
 test('the marker is written in the git folder of the worktree', async () => {

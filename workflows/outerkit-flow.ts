@@ -366,7 +366,7 @@ workflow(
         for (;;) {
           reply = yield* put('plan', planMergeAsk(`${facts}${note}`), [{ label: 'Plan pull request', url: planUrl }])
           if (reply.choice !== MERGED) break
-          const merged: boolean = yield* io('plan-merged', flag, () => planMerged(repo.root, repo.defaultBranch, sha, folder))
+          const merged: boolean = yield* io('plan-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder))
           if (merged) break
           note = `\n${repo.defaultBranch} does not hold this plan yet: it is not merged.`
         }

@@ -85,10 +85,14 @@ export async function handOver(worktree: string, branch: string): Promise<void> 
   await pushHead(worktree, branch)
 }
 
-export async function planMerged(root: string, defaultBranch: string, sha: string, folder: string): Promise<boolean> {
+export async function planMerged(root: string, defaultBranch: string, branch: string, pushed: string, folder: string): Promise<boolean> {
+  let head = pushed
+  if ((await remoteHeads(root, `refs/heads/${branch}`)).includes(branch)) {
+    await git(root, 'fetch', 'origin', branch)
+    head = await git(root, 'rev-parse', 'FETCH_HEAD')
+  }
   await git(root, 'fetch', 'origin', defaultBranch)
-  const merged = await git(root, 'ls-tree', `origin/${defaultBranch}`, folder)
-  return merged === (await git(root, 'ls-tree', sha, folder))
+  return (await git(root, 'ls-tree', `origin/${defaultBranch}`, folder)) === (await git(root, 'ls-tree', head, folder))
 }
 
 export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {
