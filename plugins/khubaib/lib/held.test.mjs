@@ -12,6 +12,7 @@ const RULES = [
   [5, 'Merge needs his word, in every mode except `yolo`.', ['merge-needs-his-word'], "The workflow's question, answered in the app. GitHub cannot prove the answer. In `yolo` the workflow merges each slice PR when CI is green, and the one review runs at the end of the run"],
   [6, 'No claim without a check. What was not checked is stated.', ['no-claim-without-check'], 'Text only. No script can check it'],
   [7, 'Review findings are shared with him, including the ones not fixed.', ['review-findings-shared'], "Text, and the review step's typed result reaching his question"],
+  [8, 'A workflow agent returns its questions as data.', ['workflow-ask'], 'A hook on each prompt and subagent start (it instructs, it cannot prevent)'],
 ];
 
 const DESIGN_ROWS = [
@@ -23,6 +24,7 @@ const DESIGN_ROWS = [
   ['No claim without a check', 6],
   ['Review findings are shared with him', 7],
   ['Security findings go to him privately', 2],
+  ['A workflow agent returns its questions as data', 8],
 ];
 
 const designTable = () => {

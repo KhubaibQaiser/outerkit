@@ -146,6 +146,7 @@ entries are things a switch could touch. So each is named with where it is enfor
 | No claim without a check | Text only. No script can check it |
 | Review findings are shared with him | Text, and the review step's typed result reaching his question |
 | Security findings go to him privately | Text only |
+| A workflow agent returns its questions as data (O-S2-83) | A hook on each prompt and subagent start (it instructs, it cannot prevent) |
 
 "A project's own rules win where they are stricter" left the held list, since no script can
 judge it (O-6-9).
