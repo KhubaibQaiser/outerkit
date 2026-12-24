@@ -5,7 +5,7 @@ import {
 } from './outerkit-flow/briefs.ts'
 import type { Answer, BuilderResult, Decision, PrHandlerResult, Question, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
+  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, receiverKey, resultText, section,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Seen } from './outerkit-flow/machine.ts'
@@ -15,7 +15,7 @@ import {
 } from './outerkit-flow/machine.ts'
 import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
-import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, askOf, handover, incomplete, mockupAsk, planMergeAsk, retryAsk, stopChoice } from './outerkit-flow/questions.ts'
+import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, askOf, handover, incomplete, mockupAsk, planMergeAsk, retryAsk, stopChoice, tooFew } from './outerkit-flow/questions.ts'
 import type { Ask } from './outerkit-flow/questions.ts'
 import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
@@ -30,7 +30,7 @@ const POOL = 'outerkit-builders'
 const ASK_TIMEOUT = '7 days'
 const TIMEOUT = { open: '10 minutes', plan: '1 hour', design: '2 hours', build: '2 hours', review: '1 hour', handler: '30 minutes', tracker: '20 minutes', checks: '1 hour' }
 const COMPLETE_BRIEF =
-  'A decision question of your last result lacks two options with pros and cons. Change no file. Return your whole result again, with each decision question completed: at least two choices, each with `pros` and `cons`. Keep every question; decide none yourself.'
+  'A decision question of your last result lacks two options with pros and cons. Change no file. Return your whole result again, with each decision question completed: at least two choices, each with `pros` and `cons`. Keep every question with its text unchanged; decide none yourself.'
 const OPEN_BRIEF = 'This turn only opens the worktree of an outerkit step. Read nothing, change nothing and return `ready` true.'
 const PAUSED = 'Paused: there is no answer about the tracker, and nothing goes on without one. Resume the run to be asked again: t3 workflow resume <run>'
 const CHECKS_FAIL = (url: string) => `The checks of the pull request fail. Read them with \`gh pr checks ${url}\` and their logs, and fix the cause.`
@@ -170,13 +170,15 @@ workflow(
       let consented = false
       const others = otherVendors(roles)
       if (others.length > 0) {
-        const entry = store.entry(`outerkit-flow/consent/${repo.remote}`, flag)
-        const known = yield* step(name('consent-read'), { returns: Schema.NullOr(flag) }, Effect.map(entry.get, Option.getOrNull))
-        if (known === null) {
+        const consent = record({ yes: flag, to: list(text) })
+        const entry = store.entry(`outerkit-flow/consent-to/${repo.remote}`, consent)
+        const known = yield* step(name('consent-read'), { returns: Schema.NullOr(consent) }, Effect.map(entry.get, Option.getOrNull))
+        const to = others.map(receiverKey)
+        if (known === null || !to.every((receiver) => known.to.includes(receiver))) {
           const reply = yield* put('consent', { title: consentQuestion(others, repo.remote), choices: [{ value: 'Yes' }, { value: 'No' }] })
           consented = reply.choice === 'Yes'
-          yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set(consented)))
-        } else consented = known
+          yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set({ yes: consented, to })))
+        } else consented = known.yes
       }
       const reviewsFor = (writers: Level[]) => ({ chosen: reviewPlan(roles, consented, writers), inside: reviewPlan(roles, false, writers) })
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
@@ -193,7 +195,7 @@ workflow(
           Effect.gen(function* () {
             const last = limited[role.instance]
             if (last && (last.other || last.count > seen)) return { other: last.other }
-            const providers = providerChoices(roles, role, roles.roles.builder.vendor, consented)
+            const providers = providerChoices(roles, role, consented)
             const labels = providers.map((other) => `Continue on ${other.model} (${other.instance})`)
             const wait = 'Wait, then try again'
             limits.push(`${role.instance} (${role.model}): ${error}`)
@@ -259,7 +261,8 @@ workflow(
         if (result.outcome === 'done') {
           if (!result.value.questions?.some(incomplete)) return { ref, value: result.value }
           const again = yield* send(COMPLETE_BRIEF)
-          return { ref, value: again.outcome === 'done' && again.value.questions.length > 0 ? again.value : result.value }
+          const kept = again.outcome === 'done' && result.value.questions.every(({ question }: Question) => again.value.questions.some((q: Question) => q.question === question))
+          return { ref, value: kept ? again.value : result.value }
         }
         if (options.counted && !cutShort(result.reason)) return { ref, value: null }
         const other = yield* trouble(ref.base, ref.role, result.reason, ref.thread.threadId, seen)
@@ -436,8 +439,8 @@ workflow(
             const screenshots = m.screenshots.flatMap((path) => local(path, designer.worktree) ?? [])
             return page && !/\s/u.test(page) && screenshots.length === m.screenshots.length ? [{ ...m, page, screenshots }] : []
           })
-          if (!value.done || mockups.length === 0 || mockups.length !== value.mockups.length) {
-            yield* put('failed-designer', retryAsk(`${work}: the designer made no usable mockup. Every page and screenshot lies in ${mockupFolder(work)}, and a page path holds no space.`))
+          if (!value.done || mockups.length !== value.mockups.length || tooFew(mockups, remarks === undefined ? 2 : 1)) {
+            yield* put('failed-designer', retryAsk(`${work}: the designer made no usable mockup. The first time it makes two, after your remarks one, each with its own name and with pros and cons. Every page and screenshot lies in ${mockupFolder(work)}, and a page path holds no space.`))
             continue
           }
           yield* io('open-pages', Schema.Void, () => openPages(designer.worktree, mockups.map((m) => m.page)))
@@ -811,8 +814,9 @@ workflow(
             crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
             tracked.note,
           ].filter(Boolean).join(', ')
-          const reply = yield* put(`handover-${pr.slug}`, handover(`"${heading}": ${state}`), [{ label: heading, url }])
-          if (reply.choice === TAKE_OVER) break
+          const answer = yield* shown(`handover-${pr.slug}`, handover(`"${heading}": ${state}`), [{ label: heading, url }])
+          if (Option.isNone(answer) || answer.value.choice === TAKE_OVER) break
+          const reply = answer.value as { reason?: string }
           yield* fix('change', `The person wants this changed: ${reply.reason ?? ''}`)
           const seen = yield* greenChecks()
           ;({ checks, failing } = seen)

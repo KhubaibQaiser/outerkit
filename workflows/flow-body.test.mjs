@@ -227,8 +227,8 @@ function start(script = {}) {
       return { done: true, ui: true, summary: 'agreed', questions: [] };
     },
     design: (input, dir) => {
-      save(dir, { [`${input.mockupFolder}/tabs.html`]: '<p>tabs</p>', [`${input.mockupFolder}/tabs.png`]: 'png' }, 'design');
-      return { done: true, questions: [], recommended: { name: 'Tabs', reason: 'r' }, mockups: [{ name: 'Tabs', idea: 'two tabs', page: 'tabs.html', screenshots: ['tabs.png'], pros: ['quick to scan'], cons: ['two clicks'] }] };
+      save(dir, { [`${input.mockupFolder}/tabs.html`]: '<p>tabs</p>', [`${input.mockupFolder}/tabs.png`]: 'png', [`${input.mockupFolder}/list.html`]: '<p>list</p>', [`${input.mockupFolder}/list.png`]: 'png' }, 'design');
+      return { done: true, questions: [], recommended: { name: 'Tabs', reason: 'r' }, mockups: [{ name: 'Tabs', idea: 'two tabs', page: 'tabs.html', screenshots: ['tabs.png'], pros: ['quick to scan'], cons: ['two clicks'] }, { name: 'List', idea: 'one list', page: 'list.html', screenshots: ['list.png'], pros: ['nothing hidden'], cons: ['long'] }] };
     },
     plan: (input, dir) => {
       save(dir, { [`${work(input)}/plan.md`]: `# Plan\n\n## Pull requests\nTwo, they stand alone.\n${input.findings ?? ''}\n` }, 'plan');
@@ -656,9 +656,6 @@ test('no question is taken as answered when nobody answers it', async () => {
     await assert.rejects(flow.run(), Stop, prefix);
     assert.equal(flow.seen.briefs.some((b) => b.input.kind === 'builder'), false, prefix);
   }
-  const flow = start({ answer: (name) => (name.startsWith('handover-one') ? null : undefined) });
-  const result = await flow.run();
-  assert.match(result.pullRequests[0].state, /^stopped: no answer/);
 });
 
 test('the plan review is fixed for two rounds and no more', async () => {
@@ -734,7 +731,7 @@ test('a mockup path inside the worktree is taken, and any other goes back to the
       design: (input, dir) => {
         const value = flow.replies.design(input, dir);
         const page = ++calls === 1 ? '/etc/hosts' : `${dir}/${input.mockupFolder}/tabs.html`;
-        return { ...value, mockups: [{ ...value.mockups[0], page }] };
+        return { ...value, mockups: [{ ...value.mockups[0], page }, value.mockups[1]] };
       },
     },
   });
@@ -917,4 +914,64 @@ test('a pull request that conflicts with its base is reported as conflicting', a
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['conflicting', 'conflicting']);
   assert.match(titled(flow, 'handover-one'), /conflicts with its base/);
+});
+
+test('the first mockups are two, each with pros and cons, and a changed one comes alone', async () => {
+  let calls = 0;
+  let changes = 0;
+  const flow = start({
+    replies: {
+      design: (input, dir) => {
+        const value = flow.replies.design(input, dir);
+        const [tabs, list] = value.mockups;
+        const given = [[tabs], [tabs, { ...list, cons: [' '] }], [tabs, { ...list, name: tabs.name }], [tabs, list], [{ ...tabs, pros: [] }], [tabs]][calls++];
+        return { ...value, mockups: given };
+      },
+    },
+    answer: (name) => (name.startsWith('mockup') && ++changes === 1 ? { choice: 'Change something', reason: 'bigger' } : undefined),
+  });
+  await flow.run();
+  assert.equal(calls, 6);
+  assert.deepEqual(flow.world.asked.filter((q) => q.name.startsWith('mockup')).map((q) => q.choices.length), [4, 3]);
+  assert.match(titled(flow, 'failed-designer'), /pros and cons/);
+});
+
+test('a second go that leaves a question out is not taken, so every question is still asked', async () => {
+  let calls = 0;
+  const flow = start({
+    replies: {
+      codeReview: () => {
+        calls++;
+        const questions = calls === 1 ? [open('Which store?', [{ value: 'A', description: 'a' }]), open('Which port?')] : calls === 2 ? [open('Which store?')] : [];
+        return { findings: [], summary: 's', questions };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(questionsAsked(flow, 'Which port?').length, 1);
+  assert.equal(questionsAsked(flow, 'Which store?').length, 1);
+});
+
+test('a stored consent covers only the receivers it named', async () => {
+  const flow = start();
+  const key = `outerkit-flow/consent-to/${git(flow.at.root, 'remote', 'get-url', 'origin')}`;
+  const again = async (stored) => {
+    Object.assign(flow.world, { claimed: new Set(), journal: new Map(), asked: [] });
+    flow.world.store = new Map(stored);
+    await flow.run();
+    return flow.world.asked.some((q) => q.name.startsWith('consent'));
+  };
+  await flow.run();
+  const saved = flow.world.store.get(key);
+  assert.deepEqual(saved, { yes: true, to: ['cursor openai'] });
+  assert.equal(await again([[key, saved]]), false);
+  assert.equal(await again([[key, { yes: true, to: ['another openai'] }]]), true);
+  assert.equal(await again([[key.replace('consent-to', 'consent'), true]]), true);
+});
+
+test('no answer at the handover leaves a finished pull request yours to merge and its items as they are', async () => {
+  const flow = start({ answer: (name) => (name.startsWith('handover-') ? null : linear(name)) });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  assert.equal(tracked(flow).map(stateOf).some((state) => state.includes('stopped')), false);
 });

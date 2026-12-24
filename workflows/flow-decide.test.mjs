@@ -56,15 +56,15 @@ test('consent is asked about each other vendor and names every company that gets
   for (const part of [/o\/r/, /Anysphere/, /Grok Build, formerly Cursor/, /OpenAI/, /"cursor"/]) assert.match(title, part);
   assert.doesNotMatch(title, /SpaceX/);
   const same = roles();
-  for (const role of Object.values(same.roles)) role.vendor = 'anthropic';
+  for (const role of Object.values(same.roles)) Object.assign(role, { vendor: 'anthropic', instance: 'claudeAgent' });
   assert.deepEqual(otherVendors(same), []);
 });
 
 test('another provider is one the code may go to, never the one that stopped', () => {
   const shipped = roles();
-  assert.deepEqual(providerChoices(shipped, shipped.roles.builder, 'anthropic', true).map((p) => p.instance), ['cursor']);
-  assert.deepEqual(providerChoices(shipped, shipped.roles.builder, 'anthropic', false), []);
-  assert.deepEqual(providerChoices(shipped, shipped.roles.codeReviewer, 'anthropic', false).map((p) => p.instance), ['claudeAgent']);
+  assert.deepEqual(providerChoices(shipped, shipped.roles.builder, true).map((p) => p.instance), ['cursor']);
+  assert.deepEqual(providerChoices(shipped, shipped.roles.builder, false), []);
+  assert.deepEqual(providerChoices(shipped, shipped.roles.codeReviewer, false).map((p) => p.instance), ['claudeAgent']);
 });
 
 test('the result of a pull request states what is still open and whether it was cross reviewed', () => {
@@ -122,4 +122,19 @@ test('an absolute path counts only when it lies inside the folder of that worktr
 
 test('a pull request without a title is refused with the grouping', () => {
   assert.match(groupingProblem([{ slug: 'one', title: '  ', steps: [['01-a']] }], ['01-a']), /one.*title/);
+});
+
+test('the same vendor at another company needs consent too', () => {
+  const moved = roles();
+  Object.assign(moved.roles.codeReviewer, { vendor: 'anthropic' });
+  Object.assign(moved.roles.uiReviewer, { vendor: 'anthropic' });
+  assert.deepEqual(otherVendors(moved), [{ instance: 'cursor', vendor: 'anthropic' }]);
+  assert.deepEqual(providerChoices(moved, moved.roles.builder, false), []);
+  assert.deepEqual(providerChoices(moved, moved.roles.builder, true).map((p) => p.instance), ['cursor']);
+});
+
+test('consent never covers an instance the question did not name', () => {
+  const extra = roles();
+  extra.roles.designer = { instance: 'third', model: 'm', vendor: 'google', level: 'mid' };
+  assert.deepEqual(providerChoices(extra, extra.roles.builder, true).map((p) => p.instance), ['cursor']);
 });

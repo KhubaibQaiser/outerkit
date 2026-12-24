@@ -24,6 +24,9 @@ const option = (value: string, description: string, { pros, cons }: { pros?: rea
 export const incomplete = ({ decision, choices }: Question) =>
   decision === true && (choices.length < 2 || choices.some(({ pros, cons }) => listed(pros).length === 0 || listed(cons).length === 0))
 
+export const tooFew = (mockups: readonly { name: string; pros: readonly string[]; cons: readonly string[] }[], wanted: number) =>
+  new Set(mockups.map(({ name }) => name)).size < wanted || mockups.some(({ pros, cons }) => listed(pros).length === 0 || listed(cons).length === 0)
+
 export function askOf(asked: Question): Ask & { answer: (reply: Reply) => string } {
   const { question, why, choices, recommended } = asked
   const unique = choices.filter(({ value }, at) => value !== OTHER && choices.findIndex((c) => c.value === value) === at)

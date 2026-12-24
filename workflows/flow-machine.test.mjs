@@ -284,3 +284,15 @@ test('every merge works in a worktree folder of its own name', async () => {
   assert.equal(new Set(folders).size, 2);
   assert.ok(folders.every((folder) => folder.startsWith('outerkit-merge-')));
 });
+
+test('a user name and password in the address of origin are left out', async () => {
+  const { base, origin, root } = repo();
+  const ssh = join(base, 'ssh');
+  writeFileSync(ssh, '#!/bin/sh\nfor last; do :; done\nexec sh -c "$last"\n');
+  chmodSync(ssh, 0o755);
+  git(root, 'config', 'core.sshCommand', ssh);
+  git(root, 'remote', 'set-url', 'origin', `ssh://tester:not-a-real-pass@example.invalid${origin}`);
+  assert.equal((await m.repository(root)).remote, `ssh://example.invalid${origin}`);
+  git(root, 'remote', 'set-url', 'origin', `tester@example.invalid:${origin}`);
+  assert.equal((await m.repository(root)).remote, `example.invalid:${origin}`);
+});

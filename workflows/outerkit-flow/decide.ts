@@ -59,26 +59,33 @@ export function checksState(standing: { state: string; checks: string; mergeabil
   return standing.checks === 'passing' || standing.checks === 'pending' ? standing.checks : 'failing'
 }
 
-export function otherVendors({ roles }: Roles): { instance: string; vendor: string }[] {
-  const found = new Map<string, { instance: string; vendor: string }>()
+type Receiver = Pick<Role, 'instance' | 'vendor'>
+
+export const receiverKey = ({ instance, vendor }: Receiver) => `${instance} ${vendor}`
+
+const elsewhere = ({ builder }: Roles['roles'], { instance, vendor }: Receiver) => instance !== builder.instance || vendor !== builder.vendor
+
+export function otherVendors({ roles }: Roles): Receiver[] {
+  const found = new Map<string, Receiver>()
   for (const { instance, vendor } of [roles.codeReviewer, roles.uiReviewer]) {
-    if (vendor !== roles.builder.vendor) found.set(`${instance} ${vendor}`, { instance, vendor })
+    if (elsewhere(roles, { instance, vendor })) found.set(receiverKey({ instance, vendor }), { instance, vendor })
   }
   return [...found.values()]
 }
 
-const receiver = ({ instance, vendor }: { instance: string; vendor: string }) =>
+const receiver = ({ instance, vendor }: Receiver) =>
   `${SERVICES[instance] ?? instance}, provider "${instance}" in T3 Code, and from there to ${VENDORS[vendor] ?? vendor}, whose model reviews`
 
-export function consentQuestion(others: readonly { instance: string; vendor: string }[], repository: string): string {
-  return `May the code of ${repository} go to other companies for review? It would go to ${others.map(receiver).join('; and to ')}. Asked once per repository.`
+export function consentQuestion(others: readonly Receiver[], repository: string): string {
+  return `May the code of ${repository} go to other companies for review? It would go to ${others.map(receiver).join('; and to ')}. Asked once per repository and receiver.`
 }
 
-export function providerChoices({ roles }: Roles, current: Role, authorVendor: string, consented: boolean): Role[] {
+export function providerChoices(file: Roles, current: Role, consented: boolean): Role[] {
+  const named = consented ? otherVendors(file).map(receiverKey) : []
   const found = new Map<string, Role>()
-  for (const role of Object.values(roles)) {
+  for (const role of Object.values(file.roles)) {
     if (role.instance === current.instance || found.has(role.instance)) continue
-    if (role.vendor === authorVendor || consented) found.set(role.instance, role)
+    if (!elsewhere(file.roles, role) || named.includes(receiverKey(role))) found.set(role.instance, role)
   }
   return [...found.values()]
 }

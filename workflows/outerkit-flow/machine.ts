@@ -18,7 +18,7 @@ export type Commit = { chunk: string; sha: string }
 
 export async function repository(project: string): Promise<Repository> {
   const root = await git(project, 'rev-parse', '--show-toplevel')
-  const remote = await git(root, 'remote', 'get-url', 'origin')
+  const remote = (await git(root, 'remote', 'get-url', 'origin')).replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/iu, '$1')
   const head = await git(root, 'ls-remote', '--symref', 'origin', 'HEAD')
   const defaultBranch = /^ref: refs\/heads\/(\S+)\s+HEAD$/mu.exec(head)?.[1]
   if (!defaultBranch) throw new Error(`${remote}: origin names no default branch`)
