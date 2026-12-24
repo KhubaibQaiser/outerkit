@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 
 import { isObject } from './layers.mjs';
@@ -23,7 +23,7 @@ const printable = (text) => {
 };
 
 function shownFile(file, layer) {
-  const inside = file.match(/(?:^|\/)(\.outerkit(?:\/.*)?)$/s) ?? file.match(/\/outerkit\/personal\/(.+)$/s) ?? file.match(/\/(rules(?:\/[^/]*)?)$/s);
+  const inside = file.match(/(?:^|\/)(\.outerkit(?:\/.*)?)$/s) ?? file.match(/\/(rules(?:\/[^/]*)?)$/s);
   if (inside) return printable(inside[1]);
   return CONTROL.project.includes(basename(file)) ? basename(file) : `the ${layer} layer`;
 }
@@ -54,6 +54,7 @@ function findings({ resolved, rules, digests, versions }) {
     ...(versions.locked !== undefined && versions.locked !== versions.installed ? [{ note: `baseline ${versions.installed} differs from the project lock (${versions.locked})` }] : []),
     ...(digests.record === 'none' ? [{ note: FIRST_RUN }] : []),
     ...(digests.record === 'damaged' ? [{ note: DAMAGED, decision: 'error', rule: 'digest-record' }] : []),
+    ...digests.unseen.map((folder) => ({ note: `no earlier record of ${folder === 'personal' ? 'the personal folder' : printable(folder)}: changes there are not shown this time` })),
     ...digests.changes.map(({ name, layer, change }) => ({ note: `control file ${change}: ${printable(name)} (${layer})`, decision: 'control-changed', rule: change, layer })),
   ];
 }
@@ -64,7 +65,7 @@ export function layerNotes(args) {
 
 export function logLayers(args, { env = process.env, sessionId, now = new Date() }) {
   for (const { decision, rule, layer } of findings(args)) {
-    if (decision !== undefined) append({ ts: now.toISOString(), hook: 'layers', decision, rule, layer, sessionId }, env);
+    append({ ts: now.toISOString(), hook: 'layers', decision, rule, layer, sessionId }, env);
   }
 }
 
@@ -92,35 +93,46 @@ function describeEntry(path) {
   return sha(link, target.isDirectory() ? 'folder' : 'other');
 }
 
-function digestOf(path) {
+function fileDigest(path, isRecorded) {
+  const entry = look(lstatSync, path);
+  if (entry.failed !== undefined) return isRecorded ? sha('unreadable', entry.failed) : undefined;
+  if (entry.value === undefined) return undefined;
   const { value, failed } = look(describeEntry, path);
   return failed === undefined ? value : sha('unreadable', failed);
 }
 
 const isShown = (name) => !name.startsWith('.') || name.endsWith('.md');
+const UNLISTED = ' (cannot be listed)';
 
-function ruleEntries(path, name, top) {
-  if (!look(top ? statSync : lstatSync, path).value?.isDirectory()) return [[name, digestOf(path)]];
-  const listed = look(readdirSync, path);
-  if (listed.failed !== undefined) return [[name, sha('unreadable', listed.failed)]];
-  const own = top && look(lstatSync, path).value?.isSymbolicLink() ? [[name, digestOf(path)]] : [];
-  return [...own, ...(listed.value ?? []).filter(isShown).flatMap((child) => ruleEntries(join(path, child), `${name}/${child}`, false))];
+function recordedUnder(path, name, recorded) {
+  return [...recorded]
+    .filter((known) => known.startsWith(`${name}/`) && !known.endsWith(UNLISTED))
+    .map((known) => [known, join(path, known.slice(name.length + 1))])
+    .filter(([, file]) => !look(lstatSync, file).value?.isDirectory())
+    .map(([known, file]) => [known, fileDigest(file, true)]);
 }
 
-function folderEntries(layer, dir, label, prefix) {
-  const { failed } = look(readdirSync, dir);
-  if (failed !== undefined) return [[`${layer}:${label}`, sha('unreadable', failed)]];
-  const entry = look(lstatSync, dir).value;
-  const own = entry && !entry.isDirectory() ? [[label, digestOf(dir)]] : [];
-  const files = CONTROL[layer].map((name) => [`${prefix}${name}`, digestOf(join(dir, name))]);
-  return [...own, ...files, ...ruleEntries(join(dir, 'rules'), `${prefix}rules`, true)]
+function ruleEntries(path, name, top, recorded) {
+  const entry = look(top ? statSync : lstatSync, path);
+  const listed = entry.value?.isDirectory() ? look(readdirSync, path) : undefined;
+  const failed = entry.failed ?? listed?.failed;
+  if (failed !== undefined && (top || listed)) return [[`${name}${UNLISTED}`, sha('unreadable', failed)], ...recordedUnder(path, name, recorded)];
+  if (listed === undefined) return [[name, fileDigest(path, recorded.has(name))]];
+  const own = top && look(lstatSync, path).value?.isSymbolicLink() ? [[name, fileDigest(path, true)]] : [];
+  return [...own, ...(listed.value ?? []).filter(isShown).flatMap((child) => ruleEntries(join(path, child), `${name}/${child}`, false, recorded))];
+}
+
+function folderEntries(layer, dir, prefix, recorded) {
+  const names = new Set(Object.keys(recorded).filter((key) => key.startsWith(`${layer}:`)).map((key) => key.slice(layer.length + 1)));
+  const files = CONTROL[layer].map((name) => [`${prefix}${name}`, fileDigest(join(dir, name), names.has(`${prefix}${name}`))]);
+  return [...files, ...ruleEntries(join(dir, 'rules'), `${prefix}rules`, true, names)]
     .filter(([, digest]) => digest !== undefined)
     .map(([name, digest]) => [`${layer}:${name}`, digest]);
 }
 
-export function controlDigests({ personalDir, root, projectDirs }) {
-  const personal = personalDir === null ? [] : folderEntries('personal', personalDir, 'personal folder', '');
-  const project = projectDirs.flatMap((dir) => folderEntries('project', dir, relative(root, dir), `${relative(root, dir)}/`));
+export function controlDigests({ personalDir, root, projectDirs, recorded = {} }) {
+  const personal = personalDir === null ? [] : folderEntries('personal', personalDir, '', recorded);
+  const project = projectDirs.flatMap((dir) => folderEntries('project', dir, `${relative(root, dir)}/`, recorded));
   return Object.fromEntries([...personal, ...project]);
 }
 
@@ -145,23 +157,33 @@ function readRecord(file) {
   }
   if (saved === null) return { record: 'none' };
   if (!isObject(saved.files) || !Object.values(saved.files).every((digest) => typeof digest === 'string')) return { record: 'damaged' };
-  return { record: 'read', files: saved.files };
+  if (!Array.isArray(saved.seen) || !saved.seen.every((scope) => typeof scope === 'string')) return { record: 'damaged' };
+  return { record: 'read', files: saved.files, seen: saved.seen };
 }
 
 const folderOf = (key) => key.slice('project:'.length).match(/^(?:.*?\/)?\.outerkit(?=\/|$)/s)?.[0];
+const scopeOf = (key) => (key.startsWith('personal:') ? 'personal' : folderOf(key));
+const copyOf = (root) => (root === null ? 'none' : sha(realpathSync(root)).slice(0, 16));
+const pick = (files = {}, wanted) => Object.fromEntries(Object.entries(files).filter(([key]) => wanted(scopeOf(key))));
 
 export function controlChanges({ env = process.env, cwd, personalDir, root, projectDirs, now = new Date() }) {
-  const file = join(stateDir(env), 'digests', `${repoKey(cwd) ?? 'no-repo'}.json`);
+  const file = join(stateDir(env), 'layers', 'digests', `${repoKey(cwd) ?? 'no-repo'}-${copyOf(root)}.json`);
   const previous = readRecord(file);
   if (previous.record === 'damaged') setAside(file, now);
-  const known = Object.keys(previous.files ?? {}).filter((key) => key.startsWith('project:')).map(folderOf);
-  const folders = new Set(root === null ? [] : [...projectDirs.map((dir) => relative(root, dir)), ...known]);
-  const isLooked = (key) => (key.startsWith('personal:') ? personalDir !== null : folders.has(folderOf(key)));
-  const only = (files, keep) => Object.fromEntries(Object.entries(files).filter(([key]) => isLooked(key) === keep));
-  const current = controlDigests({ personalDir, root, projectDirs: [...folders].map((folder) => join(root, folder)) });
+  const seen = new Set(previous.seen);
+  const known = [...seen].filter((scope) => scope !== 'personal');
+  const folders = root === null ? [] : [...new Set(['.outerkit', ...projectDirs.map((dir) => relative(root, dir)), ...known])];
+  const looked = new Set([...(personalDir === null ? [] : ['personal']), ...folders]);
+  const current = controlDigests({ personalDir, root, projectDirs: folders.map((folder) => join(root, folder)), recorded: previous.files });
+  const comparable = (scope) => looked.has(scope) && seen.has(scope);
   return {
     record: previous.record,
-    changes: previous.record === 'read' ? diffDigests(only(previous.files, true), current) : [],
-    save: () => writeJsonAtomic(file, { files: { ...only(readRecord(file).files ?? {}, false), ...current } }),
+    changes: diffDigests(pick(previous.files, comparable), pick(current, comparable)),
+    unseen: previous.record === 'read' ? [...looked].filter((scope) => !seen.has(scope)) : [],
+    save: () => {
+      const latest = readRecord(file);
+      const kept = pick(latest.files, (scope) => !looked.has(scope));
+      writeJsonAtomic(file, { seen: [...new Set([...(latest.seen ?? []), ...looked])], files: { ...kept, ...current } });
+    },
   };
 }
