@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { append, DECISIONS, FIELDS, hookName, lastSeen, MAX_BYTES, record } from './log.mjs';
+import './test-temp.mjs';
 
 const tmp = (prefix = 'log-') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
@@ -254,4 +255,10 @@ test('lastSeen refuses a line without a string hook and ts, naming the file and 
   const dir = tmp();
   writeFileSync(join(dir, 'events.jsonl'), `${JSON.stringify(full)}\n${JSON.stringify({ ...full, ts: 5 })}\n`);
   assert.throws(() => lastSeen({ OUTERKIT_STATE_DIR: dir }), /events\.jsonl line 2 is not a decision log line/);
+});
+
+test('the gate kinds are in the list and reach the log', () => {
+  const dir = tmp();
+  for (const decision of ['stage-refused', 'allowance']) assert.equal(append({ ...full, decision }, { OUTERKIT_STATE_DIR: dir }), true, decision);
+  assert.deepEqual(lines(dir).map((line) => line.decision), ['stage-refused', 'allowance']);
 });
