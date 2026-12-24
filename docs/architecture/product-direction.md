@@ -476,6 +476,9 @@ interview ends.
 | O-S2-88 | PRs that only record his answers (2026-12-24) | "Yes, merge those (Recommended)" | A PR that changes only `docs/` and only records rulings he gave merges without asking, once GitHub's tests pass. A new decision, an ADR, a guard or a workflow file still goes to him. This narrows the "always ask" part of O-S2-16 |
 | O-S2-89 | The commit lint check in a project whose `lint` script always lints everything (2026-12-24) | "Yes, keep it on (Recommended)" | It stays on, so an old error in another file blocks an agent's commit until it is fixed or the project switches `lint-commit` off |
 | O-S2-90 | A shared file that only one place uses, in the placement script (task 6b.9, 2026-12-24) | "Yes, let them stay (Recommended)" | Files in `components/ui/`, `components/form/` and `lib/` are not reported for having one user. A file inside one feature that another uses still is. PR 135 also adds this to rule 7 of `react-practices` |
+| O-S2-91 | Chunk PRs of one feature conflict in its status table, whose rows are neighbours (tasks 2.2 and 2.5, 2026-12-24) | "Yes, update, then merge (Recommended)" | After his "merge" the workflow merges one chunk PR at a time: update the branch from `main`, write its row again, wait for green checks, merge. The table and the chunk files keep their format |
+| O-S2-92 | The status part of the merge check in a repository with a tracker (task 3.4, 2026-12-24) | "Yes, skip it there (Recommended)" | Narrows O-S2-82: the check skips the status part for a chunk whose file on the base branch has an `issue:` line and no status line. A chunk the plan does not have is still refused. A second PR for a finished chunk is not, and `docs/gate.md` says so |
+| O-S2-93 | A chunk marked `builderUp` when the builder is already at `frontier` (tasks 2.2 and 2.4, 2026-12-24) | "Use the normal builder (Recommended)" | It runs at `builder`: two tries, then ask him |
 
 ### The roles table (W3), as he corrected it
 
