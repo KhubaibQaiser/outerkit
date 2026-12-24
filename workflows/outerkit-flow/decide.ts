@@ -7,7 +7,17 @@ const SERVICES: Record<string, string> = { claudeAgent: 'Claude Code', cursor: '
 
 export type Grouping = { slug: string; title: string; steps: string[][] }
 export type Findings = ReviewResult['findings']
-export type Checks = 'passing' | 'failing' | 'closed'
+export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'closed'
+
+export const CHECKS_APPEAR_MINUTES = 10
+const CHECKS_LINES: Record<Checks, string> = {
+  passing: 'checks are green',
+  failing: 'checks still fail',
+  missing: `no check appeared for the last commit within ${CHECKS_APPEAR_MINUTES} minutes`,
+  pending: 'checks are still running after 1 hour',
+  closed: '',
+}
+export const checksLine = (checks: Checks) => CHECKS_LINES[checks]
 
 export function groupingProblem(pullRequests: readonly Grouping[], chunks: readonly string[]): string | null {
   if (pullRequests.length === 0) return 'there is no pull request'
@@ -35,9 +45,10 @@ export function afterReview(fixes: number, findings: number): 'clean' | 'fix' | 
 export const cutShort = (reason: string) => reason.startsWith("the agent's turn was cut short")
 
 export function checksState(standing: { state: string; checks: string } | null): Checks {
-  if (standing === null) return 'failing'
+  if (standing === null) return 'pending'
   if (standing.state !== 'open') return 'closed'
-  return standing.checks === 'passing' || standing.checks === 'none' ? 'passing' : 'failing'
+  if (standing.checks === 'none') return 'missing'
+  return standing.checks === 'passing' || standing.checks === 'pending' ? standing.checks : 'failing'
 }
 
 export function otherVendors({ roles }: Roles): { instance: string; vendor: string }[] {
@@ -71,7 +82,7 @@ export function resultText(input: { summary: string; open: Findings; checks: Che
   return [
     input.summary,
     input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
-    input.checks === 'failing' ? 'The checks still fail.' : '',
+    input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks)}.`,
     input.crossReviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
   ].filter(Boolean).join('\n\n') || 'The review found nothing to report.'
 }

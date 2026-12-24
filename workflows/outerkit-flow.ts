@@ -5,11 +5,11 @@ import {
 } from './outerkit-flow/briefs.ts'
 import type { Answer, BuilderResult, Question, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
-  MAX_ROUNDS, afterReview, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
+  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import {
-  commitFile, createBranch, handOver, headOf, holds, mergeChunks, openPages, planMerged, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
+  checksListed, commitFile, createBranch, handOver, headOf, holds, mergeChunks, openPages, planMerged, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
   threadWorktree, writeMarker,
 } from './outerkit-flow/machine.ts'
 import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
@@ -20,7 +20,7 @@ import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
-import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, settingFile, trackerAsk, trackerFailed, typedSetting } from './outerkit-flow/tracker.ts'
+import { LINEAR, NONE, TRACKER_FILE, WITHOUT, issuesOf, keysOf, nameAsk, readSetting, settingFile, trackerAsk, trackerFailed } from './outerkit-flow/tracker.ts'
 import type { Setting } from './outerkit-flow/tracker.ts'
 
 const { workflow, step, agent, ask, within, title, stop, sleep, store, pullRequests } = T3
@@ -74,8 +74,8 @@ type Ref = { base: string; kind: string; role: Role; thread: { threadId: string 
 type Built = { name: string; text: string; summary: string; tests: string[] }
 type Work = { sha: string; summary: string; tests: string[]; level: Level; vendor: string }
 type Status = 'todo' | 'building' | 'in review' | 'stopped'
-type Tracking = { off: boolean }
-type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean }
+type Tracking = { off: boolean; note: string | null; ref: Ref | null }
+type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; tracker: string | null }
 
 class Stopped extends Error {}
 
@@ -216,8 +216,13 @@ workflow(
         }
       }
 
-      function* waitChecks(base: string, url: string) {
-        yield* sleep(name(`settle-${base}`), '1 minute')
+      function* waitChecks(base: string, url: string, branch: string): Generator<unknown, Checks, any> {
+        for (let minute = 0; ; minute++) {
+          const listed: boolean = yield* io(`listed-${base}`, flag, () => checksListed(repo.root, url, branch))
+          if (listed) break
+          if (minute === CHECKS_APPEAR_MINUTES) return 'missing'
+          yield* sleep(name(`appear-${base}`), '1 minute')
+        }
         const standing = yield* pullRequests.wait(name(`checks-${base}`), { project: repo.root, url }, { until: 'checks', timeout: TIMEOUT.checks })
         return checksState(Option.getOrNull(standing))
       }
@@ -255,10 +260,19 @@ workflow(
       const saved: string | null = yield* io('tracker-read', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
       if (saved !== null) setting = readSetting(saved)
       else {
-        let note = ''
-        while (setting === undefined) {
-          setting = typedSetting(yield* put('tracker-choice', trackerAsk(repo.remote, note)))
-          note = ' The names were not understood: type them with " / " between them.'
+        function* typed(base: string, question: string) {
+          for (;;) {
+            const value = (yield* put(base, nameAsk(repo.remote, question))).reason?.trim()
+            if (value) return value
+          }
+        }
+        const { choice } = yield* put('tracker-choice', trackerAsk(repo.remote))
+        if (choice === NONE) setting = null
+        else {
+          const linear = choice === LINEAR
+          const tracker = linear ? LINEAR : yield* typed('tracker-tool', 'Which tool is it?')
+          const space = yield* typed('tracker-space', linear ? 'Which team?' : 'Which space?')
+          setting = { tracker, space, container: yield* typed('tracker-container', linear ? 'Which project?' : 'Which project or board?') }
         }
         const content = settingFile(setting)
         const worktree = planner.worktree
@@ -389,7 +403,7 @@ workflow(
         planUrl = opened.url
         const result = resultText({ summary: planReview, open: planOpen, checks: 'passing', crossReviewed: planCrossReviewed })
         handler = (yield* handlerTurn(handler, prHandlerBrief({ ...common(), branch: planBranch, pr: planUrl, review: { result, crossReviewed: planCrossReviewed } }))).ref
-        const checks = yield* waitChecks('plan', planUrl)
+        const checks = yield* waitChecks('plan', planUrl, planBranch)
         const sha: string = yield* io('plan-head', text, () => headOf((taskCreator as Ref).worktree))
 
         const facts = [
@@ -398,7 +412,7 @@ workflow(
           section(planText, 'Pull requests'),
           planOpen.length > 0 ? `${planOpen.length} review finding(s) are still open, see the pull request.` : '',
           planCrossReviewed ? '' : 'The plan was not cross-reviewed.',
-          checks === 'failing' ? 'Its checks fail.' : '',
+          checks === 'passing' || checks === 'closed' ? '' : `On its pull request, ${checksLine(checks)}.`,
         ].filter(Boolean).join('\n')
 
         let note = ''
@@ -416,16 +430,22 @@ workflow(
 
       const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
       const trackedBy = setting as Setting | null
-      let tracker: Ref | null = null
 
-      function* goOn(label: string, problem: string) {
+      function* goOn(tracked: Tracking, label: string, problem: string) {
         const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)
         const answer = yield* ask(name(`tracker-failed-${label}`), { title: asked.title, choices: asked.choices, timeout: ASK_TIMEOUT })
-        return !Option.isNone(answer) && answer.value.choice !== WITHOUT
+        if (!Option.isNone(answer) && answer.value.choice !== WITHOUT) return true
+        const why = Option.isNone(answer) ? 'no answer to the question about it' : 'you chose to go on without it'
+        tracked.off = true
+        tracked.note = `tracker not updated from ${label} on: ${why}`
+        return false
       }
 
-      function* track(tracked: Tracking, label: string, names: string[], status: Status, url: string | null): Generator<unknown, Record<string, string>, any> {
-        if (!trackedBy || !tracker || tracked.off) return {}
+      function* track(tracked: Tracking, slug: string, stage: string, names: string[], status: Status, url: string | null): Generator<unknown, Record<string, string>, any> {
+        if (!trackedBy || tracked.off) return {}
+        tracked.ref ??= yield* open(`tracker-${slug}`, 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason) => goOn(tracked, `${slug}-open`, reason))
+        if (!tracked.ref) return {}
+        const label = `${slug}-${stage}`
         const states = Object.fromEntries(
           names.map((chunk) => {
             const level: Level = roles.roles.builderUp ? chunkOf(chunk).builder : 'builder'
@@ -433,7 +453,7 @@ workflow(
           }),
         )
         const items = trackerItems(names.map(chunkOf), { work, title: short, status: 'building', chunks: states }, roles)
-        const thread = tracker.thread
+        const thread = tracked.ref.thread
         for (;;) {
           const result = yield* within(
             `outerkit-tracker-${work}`,
@@ -455,21 +475,12 @@ workflow(
             if (wrong.length === 0) return keys
             problem = wrong.join('; ')
           }
-          if (!(yield* goOn(label, problem))) {
-            tracked.off = true
-            return {}
-          }
+          if (!(yield* goOn(tracked, label, problem))) return {}
         }
       }
 
-      const tracking: Tracking = { off: false }
-      if (trackedBy) {
-        tracker = yield* open('tracker', 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason) => goOn('open', reason))
-      }
-      const keys = yield* track(tracking, 'create', chunks.map((c) => c.name), 'todo', null)
-
-      function* beside<T>(update: () => Generator<unknown, unknown, any>, main: () => Generator<unknown, T, any>): Generator<unknown, T, any> {
-        const [, ended]: [unknown, { value: T } | { stopped: string }] = yield* Effect.all(
+      function* beside<U, T>(update: () => Generator<unknown, U, any>, main: () => Generator<unknown, T, any>): Generator<unknown, [U, T], any> {
+        const [updated, ended]: [U, { value: T } | { stopped: string }] = yield* Effect.all(
           [
             Effect.gen(update),
             Effect.gen(function* () {
@@ -484,7 +495,7 @@ workflow(
           { concurrency: 'unbounded' },
         )
         if ('stopped' in ended) throw new Stopped(ended.stopped)
-        return ended.value
+        return [updated, ended.value]
       }
 
       yield* title(`${short}: building ${grouping.length} pull request(s)`)
@@ -587,7 +598,7 @@ workflow(
           }
         }
 
-        yield* beside(() => track(tracked, `${pr.slug}-building`, names, 'building', null), buildSteps)
+        const [keys] = yield* beside(() => track(tracked, pr.slug, 'building', names, 'building', null), buildSteps)
 
         const chunksForReview = built.map(({ name, text }) => ({ name, text }))
         const issues = tracked.off ? undefined : issuesOf(keys, built.map((chunk) => chunk.name))
@@ -628,7 +639,7 @@ workflow(
 
         function* greenChecks() {
           for (let fixes = 0; ; fixes++) {
-            const checks = yield* waitChecks(pr.slug, url)
+            const checks = yield* waitChecks(pr.slug, url, branch)
             if (checks !== 'failing' || fixes >= MAX_ROUNDS) return checks
             yield* fix('checks', CHECKS_FAIL(url))
           }
@@ -638,19 +649,20 @@ workflow(
           yield* reviewRounds()
           yield* writeResult('passing')
           const checks = yield* greenChecks()
-          if (checks === 'failing') yield* writeResult(checks)
+          if (checks !== 'passing' && checks !== 'closed') yield* writeResult(checks)
           return checks
         }
 
-        let checks: Checks = yield* beside(() => track(tracked, `${pr.slug}-review`, names, 'in review', url), reviewAndCheck)
+        let [, checks] = yield* beside(() => track(tracked, pr.slug, 'review', names, 'in review', url), reviewAndCheck)
         Object.assign(report, { checks, openFindings: openFindings.length, crossReviewed })
 
         while (checks !== 'closed') {
           const state = [
-            checks === 'failing' ? 'checks still fail' : 'checks are green',
+            checksLine(checks),
             openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
             crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
-          ].join(', ')
+            tracked.note,
+          ].filter(Boolean).join(', ')
           const reply = yield* put(`handover-${pr.slug}`, handover(`"${heading}": ${state}`), [{ label: heading, url }])
           if (reply.choice === TAKE_OVER) break
           yield* fix('change', `The person wants this changed: ${reply.reason ?? ''}`)
@@ -664,15 +676,16 @@ workflow(
       const reports: Report[] = yield* Effect.all(
         grouping.map((pr) =>
           Effect.gen(function* () {
-            const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false }
-            const tracked: Tracking = { ...tracking }
+            const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false, tracker: null }
+            const tracked: Tracking = { off: false, note: null, ref: null }
             try {
               yield* buildPr(pr, report, tracked)
             } catch (error) {
               if (!(error instanceof Stopped)) throw error
               report.state = `stopped: ${error.message}`
-              yield* track(tracked, `${pr.slug}-stopped`, pr.steps.flat(), 'stopped', report.url)
+              yield* track(tracked, pr.slug, 'stopped', pr.steps.flat(), 'stopped', report.url)
             }
+            report.tracker = tracked.note
             return report
           }),
         ),

@@ -95,6 +95,16 @@ export async function planMerged(root: string, defaultBranch: string, branch: st
   return (await git(root, 'ls-tree', `origin/${defaultBranch}`, folder)) === (await git(root, 'ls-tree', head, folder))
 }
 
+export async function checksListed(root: string, url: string, branch: string): Promise<boolean> {
+  const head = (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'state,headRefOid,statusCheckRollup'])) as {
+    state: string
+    headRefOid: string
+    statusCheckRollup: unknown[]
+  }
+  return seen.state !== 'OPEN' || (seen.headRefOid === head && seen.statusCheckRollup.length > 0)
+}
+
 export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {
   const path = await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json')
   await writeFile(resolve(worktree, path), `${JSON.stringify(marker, null, 2)}\n`)

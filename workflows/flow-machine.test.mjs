@@ -173,3 +173,29 @@ test('a file is written and committed once', async () => {
   await m.commitFile(dir, '.outerkit/tracker.json', '{}\n', 'Record the tracker');
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
 });
+
+test('checks count as listed only for the commit the branch holds now', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('a');
+  commit(dir, 'b.txt', 'b\n');
+  const sha = await m.pushHead(dir, 'feature/x');
+  const bin = mkdtempSync(join(tmpdir(), 'flow-gh-'));
+  const answer = join(bin, 'answer.json');
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" > "${bin}/asked"\ncat "${answer}"\n`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const listed = async (state, headRefOid, statusCheckRollup) => {
+      writeFileSync(answer, JSON.stringify({ state, headRefOid, statusCheckRollup }));
+      return m.checksListed(root, 'https://github.com/o/r/pull/1', 'feature/x');
+    };
+    assert.equal(await listed('OPEN', sha, [{}]), true);
+    assert.match(readFileSync(join(bin, 'asked'), 'utf8'), /^pr view https:\/\/github.com\/o\/r\/pull\/1 --json state,headRefOid,statusCheckRollup/);
+    assert.equal(await listed('OPEN', sha, []), false);
+    assert.equal(await listed('OPEN', '0'.repeat(40), [{}]), false);
+    assert.equal(await listed('MERGED', '0'.repeat(40), []), true);
+  } finally {
+    process.env.PATH = path;
+  }
+});

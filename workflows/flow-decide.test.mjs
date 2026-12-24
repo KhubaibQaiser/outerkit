@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  MAX_ROUNDS, afterReview, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
+  MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
 } from './outerkit-flow/decide.ts';
 import { readRoles } from './outerkit-flow/roles.ts';
 
@@ -42,10 +42,10 @@ test('only a turn that was cut short is a cut short turn', () => {
 
 test('checks that never settle are failing and a repository without checks passes', () => {
   assert.equal(checksState({ state: 'open', checks: 'passing' }), 'passing');
-  assert.equal(checksState({ state: 'open', checks: 'none' }), 'passing');
+  assert.equal(checksState({ state: 'open', checks: 'none' }), 'missing');
   assert.equal(checksState({ state: 'open', checks: 'failing' }), 'failing');
-  assert.equal(checksState({ state: 'open', checks: 'pending' }), 'failing');
-  assert.equal(checksState(null), 'failing');
+  assert.equal(checksState({ state: 'open', checks: 'pending' }), 'pending');
+  assert.equal(checksState(null), 'pending');
   assert.equal(checksState({ state: 'merged', checks: 'passing' }), 'closed');
   assert.equal(checksState({ state: 'closed', checks: 'failing' }), 'closed');
 });
@@ -98,4 +98,14 @@ test('a link to a file on GitHub is built from the address of the remote', () =>
 
 test('a clean result still says something', () => {
   assert.notEqual(resultText({ summary: '', open: [], checks: 'passing', crossReviewed: true }), '');
+});
+
+test('only passing checks are called green, and the others say what happened', () => {
+  assert.equal(checksLine('passing'), 'checks are green');
+  assert.match(checksLine('failing'), /still fail/);
+  assert.match(checksLine('missing'), /no check appeared .* within 10 minutes/);
+  assert.match(checksLine('pending'), /still running after 1 hour/);
+  for (const checks of ['failing', 'missing', 'pending']) {
+    assert.ok(resultText({ summary: 'S', open: [], checks, crossReviewed: true }).includes(checksLine(checks)), checks);
+  }
 });

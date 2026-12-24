@@ -1,11 +1,11 @@
-import { AGAIN } from './questions.ts'
-import type { Ask, Reply } from './questions.ts'
+import { AGAIN, STOP } from './questions.ts'
+import type { Ask } from './questions.ts'
 
 export const TRACKER_FILE = '.outerkit/tracker.json'
 export const WITHOUT = 'Go on without the tracker'
 const ISSUE_KEY = /^#?[A-Za-z0-9][A-Za-z0-9_-]*$/u
-const NONE = 'None'
-const LINEAR = 'Linear'
+export const NONE = 'None'
+export const LINEAR = 'Linear'
 const OTHER_TOOL = 'Another tool'
 
 export type Setting = { tracker: string; space: string; container: string }
@@ -34,23 +34,15 @@ export function readSetting(text: string): Setting | null {
 
 export const settingFile = (setting: Setting | null) => `${JSON.stringify(setting ?? { tracker: 'none' }, null, 2)}\n`
 
-export const trackerAsk = (repository: string, note: string): Ask => ({
-  title: `Which tracker does ${repository} use? Asked once per repository.${note}`,
-  choices: [
-    { value: NONE, description: 'No tracker' },
-    { value: LINEAR, description: 'Type: team / project', requireReason: true },
-    { value: OTHER_TOOL, description: 'Type: tool / space / project or board', requireReason: true },
-  ],
+export const trackerAsk = (repository: string): Ask => ({
+  title: `Which tracker does ${repository} use? Asked once per repository.`,
+  choices: [{ value: NONE, description: 'No tracker' }, { value: LINEAR }, { value: OTHER_TOOL }, { value: STOP }],
 })
 
-export function typedSetting({ choice, reason }: Reply): Setting | null | undefined {
-  if (choice === NONE) return null
-  const typed = (reason ?? '').split('/').map((part) => part.trim())
-  const parts = choice === LINEAR ? [LINEAR, ...typed] : typed
-  if (parts.length !== 3 || !parts.every(filled)) return undefined
-  const [tracker, space, container] = parts as [string, string, string]
-  return { tracker, space, container }
-}
+export const nameAsk = (repository: string, question: string): Ask => ({
+  title: `${repository}: ${question}`,
+  choices: [{ value: 'Type it', requireReason: true }, { value: STOP }],
+})
 
 export const trackerFailed = (title: string): Ask => ({
   title,

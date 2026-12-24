@@ -87,7 +87,7 @@ globalThis.T3 = {
     world.pools.add(`${pool} ${limit}`);
     return inner.run();
   }),
-  sleep: (name) => claim(name, async () => undefined),
+  sleep: (name) => claim(name, async () => { world.slept.push(name); }),
   title: (text) => effect(async () => { world.titles.push(text); }),
   stop: (reason) => effect(async () => { throw new Stop(reason); }),
   store: { entry: (key) => ({
@@ -114,6 +114,22 @@ const threads = join(bin, 'threads');
 mkdirSync(threads);
 put(join(bin, 't3'), `#!/bin/sh\ncat "${threads}/$3.json"\n`);
 put(join(bin, 'open'), `#!/bin/sh\necho "$1" >> "${bin}/opened"\n`);
+put(
+  join(bin, 'gh'),
+  `#!${process.execPath}
+const { execFileSync } = require('node:child_process');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+const url = process.argv[4];
+const key = url.split('/').pop();
+const heads = execFileSync('git', ['-C', process.env.FLOW_ORIGIN, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads'], { encoding: 'utf8' });
+const head = heads.trim().split('\\n').map((line) => line.split(' ')).find(([, name]) => name.replace(/\\W/g, '') === key);
+const file = ${JSON.stringify(join(bin, 'unlisted'))};
+const left = existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0;
+if (left > 0) writeFileSync(file, String(left - 1));
+console.log(JSON.stringify({ state: 'OPEN', headRefOid: head[0], statusCheckRollup: left > 0 ? [] : [{}] }));
+`,
+);
+chmodSync(join(bin, 'gh'), 0o755);
 chmodSync(join(bin, 't3'), 0o755);
 chmodSync(join(bin, 'open'), 0o755);
 process.env.PATH = `${bin}:${process.env.PATH}`;
@@ -141,6 +157,8 @@ const finding = { where: 'a.txt:1', problem: 'wrong', example: 'x', fix: 'y' };
 
 function start(script = {}) {
   const at = repo();
+  process.env.FLOW_ORIGIN = at.origin;
+  put(join(bin, 'unlisted'), String(script.unlisted ?? 0));
   let worktrees = Promise.resolve();
   const seen = { briefs: [], agents: [], merged: false };
   const threadInfo = new Map();
@@ -200,7 +218,7 @@ function start(script = {}) {
   };
 
   world = {
-    claimed: new Set(), journal: new Map(), asked: [], titles: [], pools: new Set(), store: new Map(), replay: false,
+    claimed: new Set(), journal: new Map(), asked: [], slept: [], titles: [], pools: new Set(), store: new Map(), replay: false,
     checks: script.checks ?? (() => ({ state: 'open', checks: 'passing' })),
     agent: async (name, options) => {
       assert.ok(options.timeout, `${name} has no timeout`);
@@ -371,7 +389,12 @@ test('every worktree is marked with the role of its thread and the plan folder',
   }
 });
 
-const linear = (name) => (name.startsWith('tracker-choice') ? { choice: 'Linear', reason: 'Team / Project' } : undefined);
+const linear = (name) => {
+  if (name.startsWith('tracker-choice')) return 'Linear';
+  if (name.startsWith('tracker-space')) return { choice: 'Type it', reason: 'Team' };
+  if (name.startsWith('tracker-container')) return { choice: 'Type it', reason: ' Web / App ' };
+  return undefined;
+};
 const tracked = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'tracker');
 const opening = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.chunks);
 const stateOf = (brief) => brief.input.items.slice(1).map((item) => `${item.id.split('/')[1]} ${item.status}`).join(', ');
@@ -382,10 +405,9 @@ test('with a tracker the items are made after the plan is merged, follow the sta
   flow = start({ answer: (name) => (name.startsWith('plan-') ? void (beforeMerge = tracked(flow).length) : linear(name)) });
   await flow.run();
   assert.equal(beforeMerge, 0);
-  assert.deepEqual(JSON.parse(onOrigin(flow.at, 'trunk', '.outerkit/tracker.json')), { tracker: 'Linear', space: 'Team', container: 'Project' });
+  assert.deepEqual(JSON.parse(onOrigin(flow.at, 'trunk', '.outerkit/tracker.json')), { tracker: 'Linear', space: 'Team', container: 'Web / App' });
   const seen = tracked(flow).map(stateOf);
-  assert.equal(seen[0], '01 todo, 02 todo, 03 todo');
-  assert.deepEqual(seen.slice(1).sort(), ['01 building, 02 building', '01 in review, 02 in review', '03 building', '03 in review']);
+  assert.deepEqual(seen.sort(), ['01 building, 02 building', '01 in review, 02 in review', '03 building', '03 in review']);
   assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
 });
 
@@ -415,9 +437,42 @@ test('a tracker that cannot be reached is asked about and building goes on witho
   });
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
-  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('tracker-failed')).length, 1);
-  assert.equal(tracked(flow).length, 1);
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('tracker-failed')).length, 2);
+  assert.equal(tracked(flow).length, 2);
   assert.deepEqual(opening(flow).map((b) => b.input.issues), [undefined, undefined]);
+  for (const pr of result.pullRequests) assert.match(pr.tracker, /you chose to go on without it/);
+});
+
+test('an unanswered tracker question stops only the tracker, and the result says so', async () => {
+  const flow = start({
+    fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
+    answer: (name) => (name.startsWith('tracker-failed') ? null : linear(name)),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  for (const pr of result.pullRequests) assert.match(pr.tracker, /no answer/);
+  assert.equal(tracked(flow).length, 2);
+  assert.deepEqual(opening(flow).map((b) => b.input.issues), [undefined, undefined]);
+  assert.match(flow.world.asked.find((q) => q.name.startsWith('handover-one')).title, /no answer/);
+});
+
+test('checks are waited for until they are listed for the last commit', async () => {
+  const flow = start({ unlisted: 3 });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['passing', 'passing']);
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-')).length, 3);
+});
+
+test('checks that never appear are named after ten minutes and are not called green', async () => {
+  const flow = start({ unlisted: 1000 });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['missing', 'missing']);
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-one-')).length, 10);
+  for (const q of flow.world.asked.filter((q) => /^(plan|handover)-/.test(q.name))) {
+    assert.match(q.title, /no check appeared/i);
+    assert.doesNotMatch(q.title, /checks are green/);
+  }
+  assert.equal(flow.seen.briefs.some((b) => /-checks-/.test(b.name)), false);
 });
 
 test('a tracker that reads back something else is asked about and can be tried again', async () => {
@@ -435,7 +490,7 @@ test('a tracker that reads back something else is asked about and can be tried a
   const asked = flow.world.asked.filter((q) => q.name.startsWith('tracker-failed'));
   assert.equal(asked.length, 1);
   assert.match(asked[0].title, /is different/);
-  assert.equal(tracked(flow).filter((b) => b.name.startsWith('track-create')).length, 2);
+  assert.equal(tracked(flow).filter((b) => b.name.startsWith('track-')).length, 5);
 });
 
 test('a pull request that stops is shown as stopped in the tracker', async () => {

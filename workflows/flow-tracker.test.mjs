@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, settingFile, trackerAsk, trackerFailed, typedSetting } from './outerkit-flow/tracker.ts';
+import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, settingFile, nameAsk, trackerAsk, trackerFailed } from './outerkit-flow/tracker.ts';
 
 const linear = { tracker: 'Linear', space: 'Team', container: 'Project' };
 
@@ -16,18 +16,13 @@ test('a tracker file that does not parse stops with its name', () => {
   }
 });
 
-test('the question offers none, Linear and another tool, the last two with typed names', () => {
-  const asked = trackerAsk('o/r', '');
-  assert.deepEqual(asked.choices.map((c) => [c.value, c.requireReason === true]), [['None', false], ['Linear', true], ['Another tool', true]]);
+test('the tool is chosen first and each name is typed on its own', () => {
+  const asked = trackerAsk('o/r');
+  assert.deepEqual(asked.choices.map((c) => [c.value, c.requireReason === true]), [['None', false], ['Linear', false], ['Another tool', false], ['Stop', false]]);
   assert.match(asked.title, /o\/r/);
-});
-
-test('the typed names make the setting, and anything else is asked again', () => {
-  assert.equal(typedSetting({ choice: 'None' }), null);
-  assert.deepEqual(typedSetting({ choice: 'Linear', reason: ' Team / Project ' }), linear);
-  assert.deepEqual(typedSetting({ choice: 'Another tool', reason: 'Jira / APP / Board' }), { tracker: 'Jira', space: 'APP', container: 'Board' });
-  for (const reason of ['Team', 'a / b / c', ' / b']) assert.equal(typedSetting({ choice: 'Linear', reason }), undefined, reason);
-  assert.equal(typedSetting({ choice: 'Another tool', reason: 'a / b' }), undefined);
+  const named = nameAsk('o/r', 'Which team?');
+  assert.deepEqual(named.choices.map((c) => [c.value, c.requireReason === true]), [['Type it', true], ['Stop', false]]);
+  assert.match(named.title, /o\/r: Which team\?/);
 });
 
 test('a failing tracker offers another try or to go on without it, never to stop', () => {
