@@ -8,7 +8,7 @@ export default {
     type: 'suggestion',
     docs: { description: 'Disallow an index file that re-exports, unless package.json names it as an entry' },
     messages: {
-      barrel: 'No barrel index files: import from the file that defines each name, or name this file as an entry in package.json.',
+      barrel: 'No barrel index files: import from the file that defines each name, or name this file as an entry in package.json. A route file holds a small component of its own that renders the page.',
     },
     schema: [],
   },

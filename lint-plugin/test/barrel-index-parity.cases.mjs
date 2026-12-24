@@ -44,7 +44,12 @@ export const agree = [
   pkg('a null target beside the entry', { exports: { './x': null, '.': './index.ts' } }, 'index.ts', false),
   pkg('a wildcard export', { exports: { './*': './src/*/index.ts' } }, 'src/button/index.ts', false),
   pkg('a wildcard export naming folders', { exports: { './*': './src/*' } }, 'src/button/index.ts', false),
-  pkg('a wildcard does not cross folders', { exports: { './*': './src/*/index.ts' } }, 'src/a/b/index.ts', true),
+  pkg('a wildcard crosses folders', { exports: { './*': './src/*/index.ts' } }, 'src/a/b/index.ts', false),
+  pkg('a repeated wildcard names the file', { exports: { './*': './src/*/*/index.ts' } }, 'src/a/a/index.ts', false),
+  pkg('a repeated wildcard may hold folders', { exports: { './*': './src/*/x/*/index.ts' } }, 'src/a/b/x/a/b/index.ts', false),
+  pkg('a repeated wildcard cannot stand for two texts', { exports: { './*': './src/*/*/index.ts' } }, 'src/a/b/index.ts', true),
+  pkg('a wildcard stands for at least one character', { exports: { './*': './*index.ts' } }, 'index.ts', true),
+  pkg('a wildcard entry is matched to its end', { exports: { './*': './src/*/card' } }, 'src/x/cards/index.ts', true),
   pkg('a wildcard with a dot in its path', { exports: { './*': './a.b/*/index.ts' } }, 'axb/c/index.ts', true),
   ...['dist', 'lib', 'build', 'out', 'esm', 'cjs'].map((folder) =>
     pkg(`${folder}/ maps to src/`, { main: `${folder}/index.js` }, 'src/index.ts', false),
@@ -59,6 +64,18 @@ export const agree = [
   pkg('a nested barrel in a package', { main: 'dist/index.js' }, 'src/card/index.ts', true),
   pkg('main in another module format', { main: './index.cjs' }, 'index.js', false),
   pkg('a wildcard ends where the entry ends', { exports: { './*': './src/*' } }, 'src/a/b/index.ts', true),
+  tree(
+    'a package folder whose name ends like a file',
+    { 'chart.js/package.json': json({ main: 'index.js' }), 'chart.js/index.ts': star },
+    { 'chart.js/index.ts': false },
+  ),
+  ...['pages', 'app'].map((folder) =>
+    tree(
+      `a route in ${folder}/ that only passes on a page`,
+      { [`${folder}/index.tsx`]: "export { default } from '../features/home';\n" },
+      { [`${folder}/index.tsx`]: true },
+    ),
+  ),
   pkg('no entry field', { name: 'p' }, 'index.ts', true),
   tree(
     'no package.json',
@@ -91,6 +108,17 @@ export const agree = [
 ]
 
 export const broken = [
+  ...[
+    ['null', 'null'],
+    ['a string', '"x"'],
+    ['a list', '[]'],
+    ['a number', '1'],
+  ].map(([name, text]) => ({
+    name: `a package.json that holds ${name}`,
+    files: { 'package.json': text, 'index.ts': star },
+    message: /package\.json does not hold an object/,
+    guard: name === 'null' ? /package\.json does not hold an object/ : null,
+  })),
   { name: 'an empty package.json', files: { 'package.json': '', 'index.ts': star }, message: /package\.json is not valid JSON/ },
   { name: 'a broken package.json', files: { 'package.json': '{', 'index.ts': star }, message: /package\.json is not valid JSON/ },
   { name: 'a package.json that is a folder', files: { 'package.json/a': '', 'index.ts': star }, message: /cannot read .*package\.json/ },
@@ -104,5 +132,9 @@ export const differ = [
   differs('a re-export after other code on its line', "const b = 1; export * from './a';\n", false, true, spacing),
   differs('a re-export with no spaces', "export*from'./a';\n", false, true, spacing),
   differs('a re-export under a string name', "export * as 'a b' from './a';\n", false, true, 'The guard reads only a word after "as".'),
+  differs('a re-export named $', "export * as $ from './a';\n", false, true, 'The guard reads only a word after "as".'),
+  differs('a re-export named with a non-ASCII letter', "export * as é from './a';\n", false, true, 'The guard reads only a word after "as".'),
+  differs('a re-export with a brace in a name', "export { '}' as a } from './a';\n", false, true, 'The guard ends the list at the first brace.'),
+  differs('a re-export after a regex holding /*', "const r = /\\/*/;\nexport * from './a';\n", false, true, 'The guard reads the regex as the start of a comment.'),
   differs('a re-export inside a template string', "export const sample = `\nexport * from './a';\n`;\n", true, false, textual),
 ]

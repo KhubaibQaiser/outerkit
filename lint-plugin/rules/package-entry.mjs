@@ -19,7 +19,8 @@ const entryMatches = (packageDir, entry, filename) => {
   const target = stripExtension(filename)
   const path = sourcePath(packageDir, entry)
   if (!path.includes('*')) return path === target || join(path, 'index') === target
-  const pattern = new RegExp(`^${path.split('*').map(escaped).join('[^/]+')}$`)
+  const [head, ...tails] = path.split('*').map(escaped)
+  const pattern = new RegExp(`^${head}(.+)${tails.join('\\1')}$`)
   return pattern.test(target) || pattern.test(join(target, '..'))
 }
 
@@ -50,7 +51,9 @@ export const isPackageEntry = (filename) => {
     const path = join(dir, 'package.json')
     const text = readIfPresent(path)
     if (text !== null) {
-      const { main, module, types, typings, browser, exports } = parse(text, path)
+      const manifest = parse(text, path)
+      if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error(`${path} does not hold an object`)
+      const { main, module, types, typings, browser, exports } = manifest
       return [main, module, types, typings, browser, exports].flatMap(strings).some((entry) => entryMatches(dir, entry, filename))
     }
     if (existsSync(join(dir, '.git')) || dirname(dir) === dir) return false

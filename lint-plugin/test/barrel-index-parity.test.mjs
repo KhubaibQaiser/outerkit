@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { Linter } from 'eslint'
 import tseslint from 'typescript-eslint'
-import { analyze } from '../../plugins/khubaib/skills/react-practices/scripts/react-practices.mjs'
+import { analyze, newViolations } from '../../plugins/khubaib/skills/react-practices/scripts/react-practices.mjs'
 import plugin from '../index.mjs'
 import { agree, broken, differ } from './barrel-index-parity.cases.mjs'
 
@@ -46,10 +48,11 @@ for (const { name, files, verdicts } of agree) {
   })
 }
 
-for (const { name, files, message } of broken) {
-  test(`guard and lint rule both fail on ${name}`, (t) => {
+for (const { name, files, message, guard: guardMessage = /package\.json is not valid JSON/ } of broken) {
+  test(`${guardMessage ? 'guard and lint rule both fail' : 'only the lint rule fails'} on ${name}`, (t) => {
     const root = repoWith(t, files)
-    assert.throws(() => guard(root, 'index.ts', files['index.ts']), /package\.json is not valid JSON/)
+    if (guardMessage) assert.throws(() => guard(root, 'index.ts', files['index.ts']), guardMessage)
+    else assert.equal(guard(root, 'index.ts', files['index.ts']), true)
     assert.throws(() => lint(root, 'index.ts', files['index.ts']), message)
   })
 }
@@ -62,6 +65,49 @@ for (const { name, code, why, ...expected } of differ) {
     assert.notEqual(verdict.guard, verdict.lint)
   })
 }
+
+test('only the lint rule fails on a package.json that is a link to itself', (t) => {
+  const root = repoWith(t, { 'index.ts': '' })
+  symlinkSync('package.json', join(root, 'package.json'))
+  const code = "export * from './x';\n"
+  assert.equal(guard(root, 'index.ts', code), true)
+  assert.throws(() => lint(root, 'index.ts', code), /cannot read .*package\.json .*ELOOP/)
+})
+
+test('a new re-export in an existing barrel passes the guard and fails the lint rule', (t) => {
+  const root = repoWith(t, {})
+  const before = "export * from './a';\n"
+  const after = `${before}export * from './b';\n`
+  const file = join(root, 'index.ts')
+  assert.deepEqual(newViolations(file, before, after, file).filter((violation) => violation.rule === 'barrel-index'), [])
+  assert.equal(lint(root, 'index.ts', after), true)
+})
+
+test('a file with no package.json and no git folder above it is judged, and the search ends', () => {
+  const script = `
+    import { Linter } from 'eslint'
+    import plugin from './index.mjs'
+    const config = { files: ['**/*.js'], plugins: { outerkit: plugin }, rules: { '${RULE}': 'error' } }
+    const found = new Linter({ cwd: '/' }).verify("export * from './x'", config, { filename: '/outerkit-none/index.js' })
+    process.stdout.write(String(found.length))
+  `
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    encoding: 'utf8',
+    timeout: 20000,
+  })
+  assert.equal(run.stdout, '1', run.stderr || String(run.error))
+})
+
+test('the file on disk is judged, not the name a processor gives a block', (t) => {
+  const root = repoWith(t, {})
+  const processor = { preprocess: (text) => [{ text, filename: '0.ts' }], postprocess: (messages) => messages.flat() }
+  const found = new Linter({ cwd: root }).verify("export * from './x';\n", [config, { files: ['**/*.ts'], processor }], {
+    filename: join(root, 'index.ts'),
+    filterCodeBlock: () => true,
+  })
+  assert.deepEqual(found.map((message) => message.ruleId), [RULE])
+})
 
 test('a change to package.json is seen by the next lint in the same process', (t) => {
   const root = repoWith(t, { 'package.json': '{}', 'index.ts': '' })
