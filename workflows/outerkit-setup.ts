@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Answer, BuilderResult, PrHandlerResult, Question, ReviewResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, checksLine, checksState, consentQuestion, cutShort, findingsText, otherVendors, receiverKey,
+  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, checksLine, checksState, consentQuestion, cutShort, findingsText, otherVendors, receiverKey, withoutConsent,
 } from './outerkit-flow/decide.ts'
 import type { Checks } from './outerkit-flow/decide.ts'
 import { commitFile, createBranch, headOf, pullRequestSeen, pushHead, threadWorktree, writeMarker } from './outerkit-flow/machine.ts'
@@ -106,7 +106,7 @@ workflow(
       if (yield* io('set-up', flag, () => isSetUp(root, defaultBranch))) throw new Stopped(`${start.name} is already set up: ${defaultBranch} holds .outerkit/.`)
       if (yield* io('ignored', flag, () => ignoresOuterkit(root))) throw new Stopped(`.gitignore covers .outerkit/, which has to be committed. Remove that line from .gitignore, then start again.`)
       const files: Files = yield* io('files', FILES, () => filesOn(root, defaultBranch))
-      const roles = readRoles(yield* io('roles', text, async () => readFileSync(new URL('./outerkit-flow/roles.json', import.meta.url), 'utf8')))
+      const configured = readRoles(yield* io('roles', text, async () => readFileSync(new URL('./outerkit-flow/roles.json', import.meta.url), 'utf8')))
       const work: string = yield* io('work', text, async () => `${today()}-setup-${slugOf(start.name.split('/')[1] as string)}`)
       const answers: Answer[] = []
       const common = () => ({ work, answers: [...answers] })
@@ -132,7 +132,7 @@ workflow(
       }
 
       let consented = false
-      const others = otherVendors(roles)
+      const others = otherVendors(configured)
       if (others.length > 0) {
         const consent = record({ yes: flag, to: list(text) })
         const entry = store.entry(`outerkit-flow/consent-to/${remote}`, consent)
@@ -144,6 +144,11 @@ workflow(
           yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set({ yes: consented, to })))
         } else consented = known.yes
       }
+      const allowed = consented ? { file: configured, missing: [] } : withoutConsent(configured)
+      if (allowed.missing.length > 0) {
+        throw new Stopped(`No consent for the code of ${remote} to go to another company, and roles.json has no role of Claude Code that could do the work of: ${allowed.missing.join(', ')}. Change roles.json.`)
+      }
+      const roles = allowed.file
       const reviewerRole = (writers: Level[]) => roles.roles[reviewPlan(roles, consented, writers).code.role] as Role
 
       let setting: Setting | null = null

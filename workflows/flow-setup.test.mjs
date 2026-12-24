@@ -186,7 +186,7 @@ function start(options = {}) {
   };
   const replies = { ...defaults, ...options.replies };
   world = {
-    claimed: new Set(), journal: new Map(), asked: [], store: new Map(), replay: false,
+    claimed: new Set(), journal: new Map(), asked: [], opened: [], store: new Map(), replay: false,
     checks: () => ({ state: 'open', checks: 'passing' }),
     agent: async (name, call) => {
       if (!call.thread) {
@@ -196,6 +196,7 @@ function start(options = {}) {
         git(at.root, 'worktree', 'add', '-q', '--detach', dir, call.workspace.baseRef);
         put(join(threads, `${id}.json`), JSON.stringify({ thread: { worktreePath: dir }, error: null }));
         threadInfo.set(id, dir);
+        world.opened.push(call.model.instanceId);
         return { outcome: 'done', value: { ready: true }, thread: { threadId: id } };
       }
       const input = JSON.parse(call.brief);
@@ -434,4 +435,23 @@ test('a new app on top of files of another language is asked for once more, with
   const goes = start({ files, answer: (name) => kind(name) ?? (name.startsWith('on-top') ? 'Add a new app' : undefined) });
   await goes.run();
   assert.equal(goes.ran().length, 1);
+});
+
+test('without consent no thread of setup runs at another company', async () => {
+  const path = join(copy, 'outerkit-flow/roles.json');
+  const real = readFileSync(path, 'utf8');
+  const file = JSON.parse(real);
+  file.roles.planner = { instance: 'cursor', model: 'm', vendor: 'openai', level: 'frontier' };
+  put(path, JSON.stringify(file));
+  try {
+    const refused = start();
+    await refused.run();
+    assert.deepEqual([...new Set(refused.world.opened)], ['claudeAgent']);
+    const agreed = start({ answer: (name) => (name.startsWith('consent-') ? 'Yes' : undefined) });
+    const result = await agreed.run();
+    assert.ok(agreed.world.opened.includes('cursor'));
+    assert.equal(result.crossReviewed, true);
+  } finally {
+    put(path, real);
+  }
 });
