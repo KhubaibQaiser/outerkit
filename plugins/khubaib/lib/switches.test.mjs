@@ -66,13 +66,6 @@ const UNHELD = {
   'ask-via-tool': ['skills/adhd-replies/scripts/ask-via-tool.mjs', (w) => stop(w, 'Should I merge it?')],
   'ask-evidence': ['skills/adhd-replies/scripts/ask-evidence.mjs', (w) => base(w, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Merge it?', options: [{ label: 'Yes' }] }] } })],
   'skill-router': ['skills/skill-router/scripts/route.mjs', prompt],
-  'workflow-ask': [
-    'lib/workflow-ask.mjs',
-    (w) => {
-      put(join(w.root, '.git', 'outerkit-work.json'), JSON.stringify({ planFolder: '.', role: 'builder', mainCheckout: '.' }));
-      return prompt(w);
-    },
-  ],
 };
 
 test('every registry id with a hook is either held or has a switched-off test here', () => {
@@ -91,6 +84,20 @@ for (const [id, [path, input]] of Object.entries(UNHELD)) {
     assert.deepEqual(linesOf(w.state).map((l) => [l.decision, l.rule, l.sessionId]), [['switched-off', id, 's1']]);
   });
 }
+
+test('workflow-ask is held: a workflow thread is told to return its questions whatever the layers and the cache say', () => {
+  const w = world();
+  put(join(w.root, '.git', 'outerkit-work.json'), JSON.stringify({ planFolder: '.', role: 'builder', mainCheckout: '.' }));
+  put(w.project, switches({ 'workflow-ask': 'off' }));
+  put(w.personal, switches({ 'workflow-ask': 'off' }));
+  const tells = () => assert.match(run(w, 'lib/workflow-ask.mjs', [], prompt(w)).stdout, /Never ask the person/);
+  tells();
+  assert.ok(!existsSync(join(w.state, 'layers')), 'a held hook builds and reads no cache');
+  forge(w, 'workflow-ask');
+  tells();
+  assert.deepEqual(linesOf(w.state).map((l) => l.decision), ['context', 'context']);
+  assert.deepEqual(resolveIn(w, { sessionId: 's2' }).refused.map(({ id, layer, reason }) => [id, layer, reason]), [['workflow-ask', 'personal', 'held'], ['workflow-ask', 'project', 'held']]);
+});
 
 test('a quality guard with no registry entry still runs in both hook modes', () => {
   const w = world();
