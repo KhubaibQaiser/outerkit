@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { versions } from './versions.mjs';
+import './test-temp.mjs';
 
 function fixture(t, content) {
   const root = mkdtempSync(join(tmpdir(), 'versions-'));

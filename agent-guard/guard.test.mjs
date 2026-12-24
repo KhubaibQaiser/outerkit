@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -329,6 +329,7 @@ test('run.sh gives the ON_GUARD_ERROR answer when no Node is found', (t) => {
   // run.sh also looks in these fixed places; skip where one exists outside the paths it searches.
   if (existsSync('/usr/bin/node') || existsSync('/bin/node')) return t.skip('a system Node exists');
   const dir = mkdtempSync(join(tmpdir(), 'agent-guard-'));
+  t.after(() => rmSync(dir, { recursive: true }));
   copyFileSync(guard, join(dir, 'guard.mjs'));
   const script = readFileSync(fileURLToPath(new URL('./run.sh', import.meta.url)), 'utf8');
   writeFileSync(
