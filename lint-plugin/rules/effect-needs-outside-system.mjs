@@ -49,11 +49,14 @@ export default {
 
     const isSetter = (identifier) => hookOf(definitionOf(identifier), 1) === 'useState' && !isReassigned(identifier)
 
+    const isFixedPrimitive = (node) => {
+      if (node?.type === 'UnaryExpression') return isFixedPrimitive(node.argument)
+      return node?.type === 'Literal' || (node?.type === 'TemplateLiteral' && node.expressions.length === 0)
+    }
+
     const isFixed = (node) => {
       if (!node) return false
-      if (node.type === 'Literal') return true
-      if (node.type === 'TemplateLiteral') return node.expressions.length === 0
-      if (node.type === 'UnaryExpression') return isFixed(node.argument)
+      if (isFixedPrimitive(node)) return true
       if (node.type === 'ArrayExpression') return node.elements.every(isFixed)
       if (node.type === 'ObjectExpression') return node.properties.every((property) => isFixed(property.value))
       return false
@@ -82,9 +85,9 @@ export default {
     }
 
     const isProps = (node) => {
-      if (node?.type !== 'Identifier' || node.name !== 'props' || isLocal(node) || isReassigned(node)) return false
+      if (node?.type !== 'Identifier' || node.name !== 'props' || isLocal(node)) return false
       const definition = definitionOf(node)
-      return definition?.type === 'Parameter' && definition.name.parent === definition.node
+      return definition?.type === 'Parameter' && definition.name.parent === definition.node && !isReassigned(node)
     }
 
     const isFromProps = (name, { id, init }) => id.type === 'ObjectPattern' && isProps(init) && bindsWholeOrProperty(name, id.parent)
@@ -96,7 +99,7 @@ export default {
       if (isReassigned(identifier)) return false
       if (definition.type === 'Parameter') return bindsWholeOrProperty(definition.name, definition.node)
       if (definition.type !== 'Variable') return false
-      if (definition.node.id === definition.name) return definition.parent.kind === 'const' && isFixed(definition.node.init)
+      if (definition.node.id === definition.name) return definition.parent.kind === 'const' && isFixedPrimitive(definition.node.init)
       return STATE_HOOKS.has(hookOf(definition, 0)) || isFromProps(definition.name, definition.node)
     }
 

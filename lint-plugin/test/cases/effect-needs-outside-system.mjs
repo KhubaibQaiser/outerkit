@@ -16,6 +16,13 @@ const fails = (params, body, outside) => ({ ...passes(params, body, outside), er
 const sets = (expression) => `useEffect(() => { setValue(${expression}) }, [a])`
 
 export const valid = [
+  passes('{ a }', 'useEffect(() => { setValue(props.a) }, [a])'),
+  passes('{ a }', 'const { b } = props\nuseEffect(() => { setValue(b) }, [b])'),
+  ...['REGISTRY', '{ ...REGISTRY }', 'Object.keys(REGISTRY)', 'JSON.stringify(REGISTRY)'].map((value) =>
+    passes('{ a }', sets(value), 'const REGISTRY = {}\nexport const register = (key, entry) => { REGISTRY[key] = entry }'),
+  ),
+  passes('{ a }', sets('[...QUEUE]'), 'const QUEUE = []\nexport const add = (entry) => QUEUE.push(entry)'),
+  passes('{ a }', sets('EMPTY_LIST'), 'const EMPTY_LIST = []'),
   passes('{ node }', sets('node.textContent')),
   passes('{ user }', sets('user.name')),
   passes('{ items, isDone }', sets('items.filter(isDone)')),
@@ -337,7 +344,7 @@ export const invalid = [
   bad('useEffect(function syncValue() { setValue(a) }, [a])', '', 'use-card.ts'),
   bad('const syncValue = () => { setValue(a) }\nuseEffect(syncValue, [a])', '', 'use-card.ts'),
   bad('useEffect(() => { setValue(a) }, [a])', '', 'use-card.test.ts'),
-  bad('useEffect(() => { setValue(EMPTY_LIST); setCount(LIMIT) }, [a])', 'const EMPTY_LIST = []\nconst LIMIT = -1'),
+  bad('useEffect(() => { setValue(LABEL); setCount(LIMIT) }, [a])', 'const LABEL = `none`\nconst LIMIT = -1'),
   bad('useEffect(() => { setValue(title(a)) }, [a])', 'const title = (name) => `${name}!`'),
   {
     filename: 'card.tsx',
