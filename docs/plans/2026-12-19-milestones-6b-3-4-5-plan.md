@@ -956,6 +956,7 @@ StageRecord = {
   work: "<yyyy-mm-dd>-<slug>",
   kind: "plan" | "chunk",
   chunk?: "NN-<slug>",
+  pr?: <pull request number>,   // chunk records only, and required there (O-S2-79)
   stage: "align" | "plan" | "tasks" | "build",
   approvals: [{ what: "alignment" | "plan" | "chunks" | "merge", answeredBy: string, at: string }],
   run: "<workflow run id>"

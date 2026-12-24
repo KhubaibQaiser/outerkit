@@ -14,7 +14,8 @@ It blocks a merge only when branch protection requires it (task 3.9).
 | `record-invalid` | a record is malformed, or is for another work, chunk, kind or stage |
 | `approval-not-from-app` | a record lists an approval that was not answered in the app |
 | `path-outside-stage` | a file is outside what the PR's stage may change |
-| `control-path-touched` | a file of the check itself is changed |
+| `control-path-touched` | a file of the check itself is changed: `gate/`, what it imports, and `.github/workflows/gate.yml` |
+| `chunk-not-open` | the base has no such chunk, the chunk is already done there, or its status cannot be read |
 | `mode-changed` | a work's `mode` file is changed outside its plan PR |
 
 The check exits 0 on a pass, 1 on a refusal and 2 when it could not do its job. 1 and 2 both fail
@@ -27,8 +28,10 @@ the check.
   added one.
 - A plan PR's record: `docs/plans/<work>/record.json` in the PR.
 - A chunk PR's record: the one PR comment whose first line is `<!-- outerkit-record -->`, followed by
-  the JSON. Only comments from the owner, members and collaborators count.
-- The plan record and the approved decision notes of a chunk PR: the base branch.
+  the JSON. A comment counts when GitHub marks its author as owner, member or collaborator and
+  GitHub's permission answer for that author is `write` or `admin`. The record names the PR's number
+  in `pr`.
+- The plan record, the approved decision notes and the chunk's status of a chunk PR: the base branch.
 - Which work and chunk a PR belongs to: the files it changes, and the record when the files name
   none. The branch name, title and description are not used.
 
@@ -39,6 +42,12 @@ The workflow then runs the check again, with no new commit (O-S2-71).
 
 A push while the check runs cancels that run and starts one for the new commit.
 
+## Finished chunks
+
+A chunk PR may set its own chunk to `done`. Once the base says `done`, in the chunk file or in the
+status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance
+(task 3.7).
+
 ## Allowances
 
 A PR made outside a workflow has no record. Allowances are task 3.7: until then such a PR fails.
@@ -46,8 +55,14 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
 ## What it does not cover
 
 - It cannot prove that an approval came from a person (O-approval-identity).
-- A record names a work and a chunk, not a commit. The check does not know whether commits were added
-  after the answer.
+- A record names a work, a chunk and a PR, not a commit. The check does not know whether commits were
+  added after the answer.
+- Editing or deleting the record comment starts no run, so the last result stays until the next one.
+- A re-run uses the event it was started with, so its base commit is the old one. When the plan record
+  reached the base after that event, the re-run refuses until the PR gets a new event.
+- A repository that uses a tracker writes no status in its chunk files, so its chunk PRs are refused.
+- A comment from someone with write access whom GitHub does not mark as owner, member or collaborator
+  is not counted.
 - Until branch protection requires it, a failing check does not stop a merge.
 - It checks which files change, not what the code in them does.
 - Acceptance checks are not re-run yet (task 3.5). Once they are, a PR can still change what they do
@@ -78,7 +93,7 @@ It needs:
 
 - the `pull_request_target` event, so that a PR cannot change the workflow that judges it (O-F3);
 - the outerkit workflow pinned to a full commit hash (O-3-8);
-- both read permissions above;
+- both read permissions above (GitHub also gives every workflow token read access to metadata);
 - branch protection that requires the check, with GitHub Actions as its source and the branch up to
   date. For a called workflow the check is named after both jobs, `gate / outerkit-gate` here;
 - github.com. GitHub Enterprise Server does not provide the values the workflow uses to fetch its own
@@ -86,4 +101,5 @@ It needs:
 
 ## Not yet tried live
 
-The workflow has not run on GitHub. These are task 3.4 step 3 and task 3.10.
+The workflow has not run on GitHub. That includes whether its token may list PR comments and ask for an
+author's permission with the two read permissions above. These are task 3.4 step 3 and task 3.10.

@@ -23,7 +23,7 @@ const whats = ['alignment', 'plan', 'chunks', 'merge']
 const approvals = (count) =>
   whats.slice(0, count).map((what, index) => ({ what, answeredBy: 'T3 Code Desktop', at: `2026-01-02T0${index}:00:00Z` }))
 const planRecord = JSON.stringify({ v: 1, work, kind: 'plan', stage: 'tasks', approvals: approvals(2), run: 'run-1' })
-const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', chunk, stage: 'build', approvals: approvals(4), run: 'run-1' })
+const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, stage: 'build', approvals: approvals(4), run: 'run-1' })
 const status = (state) => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${state} |\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 
@@ -83,15 +83,20 @@ function repos(base, change, { prepare } = {}) {
   return { origin, clone, head, base: inOrigin('rev-parse', 'main'), inOrigin }
 }
 
-const comment = (body, association = 'OWNER') => ({ body, author_association: association })
-const marked = (record, association) => comment(`${marker}\n${record}\n`, association)
+const comment = (body, association = 'OWNER', login = 'owner') => ({ body, author_association: association, user: { login } })
+const marked = (record, association, login) => comment(`${marker}\n${record}\n`, association, login)
+const granted = (permission) => () => ({ body: JSON.stringify({ permission, role_name: permission }) })
+const asksPermission = /^\/repos\/owner\/name\/collaborators\/([^/]+)\/permission$/u
 
-async function api(answer) {
+async function api(answer, permit) {
   const seen = []
   const server = createServer((request, response) => {
     seen.push({ url: request.url, authorization: request.headers.authorization })
-    const page = Number(new URL(request.url, 'http://x').searchParams.get('page'))
-    const { status: code = 200, body } = answer(page)
+    const { pathname, searchParams } = new URL(request.url, 'http://x')
+    const asked = asksPermission.exec(pathname)
+    const { status: code = 200, body } = asked
+      ? permit(decodeURIComponent(asked[1]))
+      : answer(Number(searchParams.get('page')))
     response.writeHead(code, { 'content-type': 'application/json' })
     response.end(body)
   })
@@ -101,8 +106,8 @@ async function api(answer) {
 
 const pages = (comments) => (page) => ({ body: JSON.stringify(comments.slice((page - 1) * 100, page * 100)) })
 
-async function build(repo, { comments = [], answer = pages(comments), event = {}, env = {} } = {}) {
-  const server = await api(answer)
+async function build(repo, { comments = [], answer = pages(comments), permit = granted('admin'), event = {}, env = {} } = {}) {
+  const server = await api(answer, permit)
   const scratch = tmp()
   const eventPath = join(scratch, 'event.json')
   const out = join(scratch, 'pr.json')
@@ -158,7 +163,7 @@ test('a plan PR takes its work from the files and its record from its own plan f
   assert.equal(result.status, 0, result.stdout)
   assert.deepEqual(result.input.pr, { number: 8, head: repo.head, work, chunk: null })
   assert.equal(result.input.record, planRecord)
-  assert.deepEqual(result.input.base, { record: null, notes: [] })
+  assert.deepEqual(result.input.base, { record: null, notes: [], chunk: null, status: null })
   assert.equal(result.input.allowance, null)
 })
 
@@ -194,6 +199,7 @@ test('only a marked comment from the owner, a member or a collaborator counts', 
     comment(chunkRecord),
     comment(`> ${marker}\n${chunkRecord}`),
     comment(`text\n${marker}\n${chunkRecord}`),
+    comment(`${marker} draft\n${chunkRecord}`),
   ]) {
     const { input } = await build(repo, { comments: [other] })
     assert.equal(input.record, null, other.body)
@@ -209,7 +215,10 @@ test('comments are read across pages, with the token', async () => {
   assert.equal(input.record.trim(), chunkRecord)
   assert.deepEqual(
     seen.map(({ url }) => url),
-    [1, 2].map((page) => `/repos/owner/name/issues/8/comments?per_page=100&page=${page}`),
+    [
+      ...[1, 2].map((page) => `/repos/owner/name/issues/8/comments?per_page=100&page=${page}`),
+      '/repos/owner/name/collaborators/owner/permission',
+    ],
   )
   assert.ok(seen.every(({ authorization }) => authorization === 'Bearer test-token'))
 })
@@ -433,4 +442,118 @@ test('approved decision notes come from the base only', async () => {
   )
   const { input } = await build(repo, { comments: [marked(chunkRecord)] })
   assert.deepEqual(input.base.notes, [approved])
+})
+
+test('a plan PR takes no record from a comment', async () => {
+  const { [`${folder}/record.json`]: _, ...change } = planChange
+  const result = await gateOn(repos(planBase, change), { comments: [marked(planRecord)] })
+  assert.deepEqual([result.input.pr.work, result.input.record], [work, null])
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /^no-record-no-allowance: /u)
+})
+
+test('a deleted file keeps the mode it had', async () => {
+  const repo = repos(buildBase, { ...buildChange, 'src/login.ts': null })
+  const result = await gateOn(repo, { comments: [marked(chunkRecord)] })
+  assert.equal(result.status, 0, result.stdout)
+  assert.deepEqual(entry(result.input, 'src/login.ts'), { path: 'src/login.ts', mode: '100644', base: 'old\n', head: null })
+})
+
+test('a file arrives whole, with its byte order mark and past a megabyte', async () => {
+  const contents = { 'bom.txt': '\ufefftext\n', 'big.txt': 'x\n'.repeat(1_000_000) }
+  const { input, stderr } = await build(repos(planBase, contents))
+  assert.ok(input, stderr)
+  for (const [path, content] of Object.entries(contents)) assert.ok(entry(input, path).head === content, path)
+})
+
+test('only a work folder and a chunk file name a work and a chunk', async () => {
+  for (const path of ['docs/plans/notes/x.md', `${folder}/tasks/README.md`, `${folder}/tasks/02-notes`]) {
+    const { input } = await build(repos(buildBase, { [path]: 'x\n' }), { comments: [marked(chunkRecord)] })
+    assert.deepEqual([input.pr.work, input.pr.chunk], [work, chunk], path)
+  }
+})
+
+test("among several works or chunks in the files, the record's is taken", async () => {
+  const change = {
+    'docs/plans/2026-01-01-earlier/plan.md': 'x\n',
+    [chunkFile]: chunkText('done'),
+    [`${folder}/tasks/02-other.md`]: 'x\n',
+  }
+  const record = JSON.stringify({ ...JSON.parse(chunkRecord), chunk: '02-other' })
+  const { input } = await build(repos(buildBase, change), { comments: [marked(record)] })
+  assert.deepEqual([input.pr.work, input.pr.chunk], [work, '02-other'])
+})
+
+test('a marked comment counts only when its author has write access', async () => {
+  const repo = repos(buildBase, buildChange)
+  for (const [permission, role, counts] of [
+    ['admin', 'admin', true],
+    ['write', 'write', true],
+    ['write', 'maintain', true],
+    ['read', 'triage', false],
+    ['read', 'read', false],
+    ['none', 'none', false],
+  ]) {
+    const permit = () => ({ body: JSON.stringify({ permission, role_name: role }) })
+    const result = await gateOn(repo, { comments: [marked(chunkRecord, 'MEMBER', 'sam')], permit })
+    assert.equal(result.input.record === null, !counts, role)
+    assert.equal(result.status, counts ? 0 : 1, role)
+  }
+})
+
+test('each author of a marked comment is asked about once, and no one else is', async () => {
+  const repo = repos(buildBase, buildChange)
+  const comments = [
+    comment('LGTM', 'MEMBER', 'talker'),
+    marked(chunkRecord, 'NONE', 'outsider'),
+    marked('{}', 'MEMBER', 'reader[bot]'),
+    marked('{}', 'MEMBER', 'reader[bot]'),
+    marked(chunkRecord, 'MEMBER', 'writer'),
+  ]
+  const permit = (login) => granted(login === 'writer' ? 'write' : 'read')()
+  const { input, seen } = await build(repo, { comments, permit })
+  assert.equal(input.record.trim(), chunkRecord)
+  assert.deepEqual(
+    seen.slice(1).map(({ url, authorization }) => [url, authorization]),
+    ['reader%5Bbot%5D', 'writer'].map((login) => [`/repos/owner/name/collaborators/${login}/permission`, 'Bearer test-token']),
+  )
+})
+
+test('a permission answer that fails or is odd is a fault, never a yes', async () => {
+  const repo = repos(buildBase, buildChange)
+  for (const [label, permit] of Object.entries({
+    'status 404': () => ({ status: 404, body: '{"message":"Not Found"}' }),
+    'status 403': () => ({ status: 403, body: '{"permission":"admin"}' }),
+    'status 500': () => ({ status: 500, body: '' }),
+    'cut off': () => ({ body: '{"permission":"adm' }),
+    empty: () => ({ body: '' }),
+    'no permission': () => ({ body: '{}' }),
+    'a role in place of a permission': granted('maintain'),
+    'not a text': () => ({ body: '{"permission":["admin"]}' }),
+    null: () => ({ body: 'null' }),
+  })) {
+    faulted(await build(repo, { comments: [marked(chunkRecord)], permit }), label)
+  }
+  for (const user of [null, {}, { login: '' }, { login: 7 }]) {
+    faulted(await build(repo, { comments: [{ ...marked(chunkRecord), user }] }), JSON.stringify(user))
+  }
+})
+
+test("a chunk's state is read from the base, never from the PR", async () => {
+  const other = `${folder}/tasks/03-social.md`
+  const unknown = JSON.stringify({ ...JSON.parse(chunkRecord), chunk: '03-social' })
+  const added = await gateOn(repos(buildBase, { [other]: chunkText('todo') }), { comments: [marked(unknown)] })
+  assert.deepEqual([added.input.base.chunk, added.status], [null, 1])
+  assert.match(added.stdout, /^chunk-not-open: /mu)
+
+  for (const finished of [{ [chunkFile]: chunkText('done') }, { [statusFile]: status('done') }]) {
+    const repo = repos({ ...buildBase, ...finished }, { 'src/login.ts': 'new\n', ...buildChange })
+    const result = await gateOn(repo, { comments: [marked(chunkRecord)] })
+    assert.equal(result.status, 1, result.stdout)
+    assert.match(result.stdout, /^chunk-not-open: /mu)
+  }
+
+  const open = await gateOn(repos(buildBase, buildChange), { comments: [marked(chunkRecord)] })
+  assert.deepEqual([open.input.base.chunk, open.input.base.status], [chunkText('building'), status('building')])
+  assert.equal(open.status, 0, open.stdout)
 })

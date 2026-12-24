@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { append } from '../plugins/khubaib/lib/log.mjs'
-import { checkPaths } from './paths.mjs'
+import { checkPaths, chunkStatus, rowStatus } from './paths.mjs'
 import { validateRecord } from './record.mjs'
 
 export const GATE_IMPORTS = [
@@ -9,6 +9,7 @@ export const GATE_IMPORTS = [
   'plugins/khubaib/lib/state.mjs',
 ]
 
+const gateWorkflow = '.github/workflows/gate.yml'
 const modeFile = /^docs\/plans\/([^/]+)\/mode$/iu
 const chunkName = /^\d{2}-[a-z0-9-]+$/u
 const commitId = /^[0-9a-f]{40}$/u
@@ -44,6 +45,7 @@ function recordFailures(text, planFolder, expected, label) {
   )
   if (record?.kind !== expected.kind) problems.push(`kind: must be ${expected.kind} for this PR`)
   if (expected.chunk && record?.chunk !== expected.chunk) problems.push(`chunk: must be ${expected.chunk} for this PR`)
+  if (expected.number && record?.pr !== expected.number) problems.push(`pr: must be ${expected.number} for this PR`)
   return problems.map((problem) =>
     failure(notFromApp.test(problem) ? 'approval-not-from-app' : 'record-invalid', `${label}: ${problem}`),
   )
@@ -51,7 +53,8 @@ function recordFailures(text, planFolder, expected, label) {
 
 function stageFailures(pr, record, base, planFolder) {
   const isChunk = pr.chunk !== null
-  const own = recordFailures(record, planFolder, { kind: isChunk ? 'chunk' : 'plan', chunk: pr.chunk }, 'record')
+  const expected = isChunk ? { kind: 'chunk', chunk: pr.chunk, number: pr.number } : { kind: 'plan' }
+  const own = recordFailures(record, planFolder, expected, 'record')
   if (isChunk) {
     if (base.record === null) return [...own, failure('record-invalid', 'base record: the base holds no plan record')]
     return [...own, ...recordFailures(base.record, planFolder, { kind: 'plan' }, 'base record')]
@@ -60,12 +63,19 @@ function stageFailures(pr, record, base, planFolder) {
   return [...own, failure('record-invalid', 'base record: this work already has a plan record on the base')]
 }
 
+function closedReason(chunk, { chunk: file, status }) {
+  if (file === null) return 'the plan on the base has no such chunk'
+  const states = [chunkStatus(file), status === null ? null : rowStatus(status, chunk)]
+  if (states.includes('done')) return 'it is already done on the base'
+  return states.includes(null) ? 'it has no readable status on the base' : null
+}
+
 function isControlPath(path) {
   const form = path.normalize('NFKC').toLowerCase()
   return (
     form === 'gate' ||
     form.startsWith('gate/') ||
-    GATE_IMPORTS.some((file) => file === form || file.startsWith(`${form}/`))
+    [...GATE_IMPORTS, gateWorkflow].some((file) => file === form || file.startsWith(`${form}/`))
   )
 }
 
@@ -89,6 +99,8 @@ export function checkPr({ pr, files, record, allowance, base }) {
       failures.push(failure('mode-changed', `${name}: only the plan PR of a work may add its mode file`))
     }
   }
+  const closed = pr.chunk === null ? null : closedReason(pr.chunk, base)
+  if (closed !== null) failures.push(failure('chunk-not-open', `${pr.chunk}: ${closed}`))
   if (pr.work === null) {
     if (record !== null) failures.push(failure('record-invalid', 'record: the PR belongs to no work'))
     return { ok: failures.length === 0, failures }
@@ -145,7 +157,12 @@ function assertInput(input) {
   )
   assertShape(
     input.base,
-    { record: isTextOrNull, notes: (value) => Array.isArray(value) && value.every(isText) },
+    {
+      record: isTextOrNull,
+      notes: (value) => Array.isArray(value) && value.every(isText),
+      chunk: isTextOrNull,
+      status: isTextOrNull,
+    },
     'base',
   )
   if (input.pr.chunk !== null && input.pr.work === null) throw new GateFault('pr.chunk needs pr.work')

@@ -194,6 +194,18 @@ function isOwnStatusRow(entry, chunk) {
   )
 }
 
+export function chunkStatus(text) {
+  const lines = text.split('\n').filter((line) => line.startsWith('Status:'))
+  return lines.length === 1 ? (statusLine.exec(lines[0])?.[1] ?? null) : null
+}
+
+export function rowStatus(text, chunk) {
+  const lines = text.split('\n')
+  if (!lines.some(isStatusHeader)) return null
+  const rows = lines.map(cells).filter((row) => row.length === 4 && row[0] === '' && row[1] === chunk && row[3] === '')
+  return rows.length === 1 && statuses.includes(rows[0][2]) ? rows[0][2] : null
+}
+
 function isOwnStatusLine(entry) {
   if (!isEdit(entry)) return false
   const base = entry.base.split('\n')

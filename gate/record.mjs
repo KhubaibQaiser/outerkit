@@ -4,6 +4,7 @@ import { allowedPaths } from './paths.mjs'
 const whats = ['alignment', 'plan', 'chunks', 'merge']
 const kinds = ['plan', 'chunk']
 const recordKeys = ['v', 'work', 'kind', 'stage', 'approvals', 'run']
+const chunkKeys = ['pr', 'chunk']
 const approvalKeys = ['what', 'answeredBy', 'at']
 const appAnswer = 'T3 Code Desktop'
 const chunkName = /^\d{2}-[a-z0-9-]+$/u
@@ -99,13 +100,19 @@ export function validateRecord(record, planFolder) {
     approvals: [Array.isArray, 'a list'],
     run: [(run) => matchesText(runId, run), 'a workflow run id of plain visible characters'],
   }
-  if (isChunk) rules.chunk = [(chunk) => matchesText(chunkName, chunk), 'a chunk name such as 01-login-form']
+  if (isChunk) {
+    rules.pr = [(pr) => Number.isSafeInteger(pr) && pr > 0, 'the number of the pull request']
+    rules.chunk = [(chunk) => matchesText(chunkName, chunk), 'a chunk name such as 01-login-form']
+  }
 
   let problems = [
-    ...keyProblems(record, isChunk ? [...recordKeys, 'chunk'] : recordKeys, isChunk ? [] : ['chunk'], ''),
+    ...keyProblems(record, isChunk ? [...recordKeys, ...chunkKeys] : recordKeys, isChunk ? [] : chunkKeys, ''),
     ...fieldProblems(record, rules, ''),
   ]
-  if (!isChunk && Object.hasOwn(record, 'chunk')) problems.push('chunk: only a chunk record holds one')
+  if (!isChunk) {
+    const held = chunkKeys.filter((key) => Object.hasOwn(record, key))
+    problems.push(...held.map((key) => `${key}: only a chunk record holds one`))
+  }
   if (Array.isArray(record.approvals)) {
     problems = problems.concat(approvalProblems(record.approvals, record.kind), neededProblems(record))
   }

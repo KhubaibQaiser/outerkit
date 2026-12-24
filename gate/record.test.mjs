@@ -24,7 +24,7 @@ const planRecord = (over = {}) => ({
   ...over,
 })
 const chunkRecord = (over = {}) =>
-  planRecord({ kind: 'chunk', chunk: '01-login-form', stage: 'build', approvals: approvals(4), ...over })
+  planRecord({ kind: 'chunk', pr: 8, chunk: '01-login-form', stage: 'build', approvals: approvals(4), ...over })
 const without = (record, key) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 
 const problemsOf = (record) => validateRecord(record, folder).problems
@@ -238,4 +238,10 @@ record.approvals = Array.from({ length: 200000 }, () => record.approvals[1])
 process.stdout.write(String(validateRecord(record, ${JSON.stringify(folder)}).ok))`
   const r = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8', timeout: 20000 })
   assert.deepEqual([r.error, r.stdout, r.stderr], [undefined, 'false', ''])
+})
+
+test('a chunk record names its pull request and a plan record names none', () => {
+  fails(without(chunkRecord(), 'pr'), 'pr')
+  for (const pr of [0, -1, 1.5, '8', null, 2 ** 60]) fails(chunkRecord({ pr }), 'pr')
+  fails(planRecord({ pr: 8 }), 'pr')
 })

@@ -8,6 +8,8 @@ const workOfPath = /^docs\/plans\/(?:status\/([^/]+)\.md$|([^/]+)\/)/u
 const rawChange = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) [AMDT]$/u
 const marker = '<!-- outerkit-record -->'
 const trusted = ['OWNER', 'MEMBER', 'COLLABORATOR']
+const permissions = ['admin', 'write', 'read', 'none']
+const writeAccess = ['admin', 'write']
 const noFile = '000000'
 const submodule = '160000'
 const pageSize = 100
@@ -115,8 +117,8 @@ function textsAt(commit, paths) {
   return ids.map((id) => texts.get(id))
 }
 
-function planRecordAt(commit, work) {
-  const found = listTree(commit, `docs/plans/${work}/record.json`).filter(({ type }) => type === 'blob')
+function textAt(commit, path) {
+  const found = listTree(commit, path).filter(({ type }) => type === 'blob')
   return textsAt(commit, found)[0] ?? null
 }
 
@@ -128,8 +130,8 @@ function notesAt(commit, work) {
   return textsAt(commit, notes)
 }
 
-async function commentPage(url, token) {
-  const response = await fetch(url, {
+async function apiJson(path, { GITHUB_API_URL: api, GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token }, what) {
+  const response = await fetch(`${api}/repos/${repository}/${path}`, {
     headers: {
       accept: 'application/vnd.github+json',
       authorization: `Bearer ${token}`,
@@ -137,29 +139,47 @@ async function commentPage(url, token) {
     },
     signal: AbortSignal.timeout(30000),
   })
-  if (!response.ok) throw new Fault(`GitHub answered ${response.status} for the comments`)
-  const page = await response.json()
-  if (!Array.isArray(page) || !page.every((comment) => typeof comment?.body === 'string')) {
-    throw new Fault('GitHub answered with something that is not a list of comments')
-  }
-  return page
+  if (!response.ok) throw new Fault(`GitHub answered ${response.status} for ${what}`)
+  return response.json()
 }
 
-async function markedRecord(number, { GITHUB_API_URL: api, GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token }) {
+async function commentPage(number, page, env) {
+  const comments = await apiJson(`issues/${number}/comments?per_page=${pageSize}&page=${page}`, env, 'the comments')
+  if (!Array.isArray(comments) || !comments.every((comment) => typeof comment?.body === 'string')) {
+    throw new Fault('GitHub answered with something that is not a list of comments')
+  }
+  return comments
+}
+
+async function markedComments(number, env) {
   const marked = []
   for (let page = 1; page <= pageLimit; page += 1) {
-    const url = `${api}/repos/${repository}/issues/${number}/comments?per_page=${pageSize}&page=${page}`
-    const comments = await commentPage(url, token)
-    for (const { body, author_association: author } of comments) {
+    const comments = await commentPage(number, page, env)
+    for (const { body, author_association: association, user } of comments) {
       const [first, ...rest] = body.split(/\r?\n/u)
-      if (first === marker && trusted.includes(author)) marked.push(rest.join('\n'))
+      if (first === marker && trusted.includes(association)) marked.push({ login: user?.login, record: rest.join('\n') })
     }
-    if (comments.length < pageSize) {
-      if (marked.length > 1) throw new Fault('more than one marked comment holds a record')
-      return marked[0] ?? null
-    }
+    if (comments.length < pageSize) return marked
   }
   throw new Fault('the pull request has too many comments to read')
+}
+
+async function canWrite(login, env) {
+  if (typeof login !== 'string' || login === '') throw new Fault('GitHub named no author for a marked comment')
+  const answer = await apiJson(`collaborators/${encodeURIComponent(login)}/permission`, env, "an author's permission")
+  if (!permissions.includes(answer?.permission)) throw new Fault('GitHub answered with no permission that can be read')
+  return writeAccess.includes(answer.permission)
+}
+
+async function markedRecord(number, env) {
+  const marked = await markedComments(number, env)
+  const writers = new Map()
+  for (const { login } of marked) {
+    if (!writers.has(login)) writers.set(login, await canWrite(login, env))
+  }
+  const records = marked.filter(({ login }) => writers.get(login))
+  if (records.length > 1) throw new Fault('more than one marked comment holds a record')
+  return records[0]?.record ?? null
 }
 
 function namedBy(record) {
@@ -187,7 +207,7 @@ function identify(files, comment, base) {
   const none = { work: null, chunk: null, record: null, planRecord: null }
   if (work === null) return none
 
-  const planRecord = planRecordAt(base, work)
+  const planRecord = textAt(base, `docs/plans/${work}/record.json`)
   if (planRecord === null) {
     const own = files.find(({ path }) => path === `docs/plans/${work}/record.json`)
     return { work, chunk: null, record: own?.head ?? null, planRecord }
@@ -206,13 +226,19 @@ async function buildInput(env) {
   const files = filesOf(changesBetween(mergeBase(base, head), head))
   const comment = await markedRecord(number, env)
   const { work, chunk, record, planRecord } = identify(files, comment, base)
+  const planText = (path) => (chunk === null ? null : textAt(base, path))
   return {
     complete: true,
     pr: { number, head, work, chunk },
     files,
     record,
     allowance: null,
-    base: { record: planRecord, notes: chunk === null ? [] : notesAt(base, work) },
+    base: {
+      record: planRecord,
+      notes: chunk === null ? [] : notesAt(base, work),
+      chunk: planText(`docs/plans/${work}/tasks/${chunk}.md`),
+      status: planText(`docs/plans/status/${work}.md`),
+    },
   }
 }
 
