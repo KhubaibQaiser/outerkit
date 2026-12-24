@@ -209,7 +209,7 @@ What such a folder can do:
 |---|---|---|
 | `guardrails.json` | switches off `summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-commit` | held rules stay on; a switched-off hook logs a line; rule 2 shows it |
 | `rules/`, `skills.json` | text that reaches every agent | the same reach a repository's `CLAUDE.md` has; rule 2 shows the count |
-| `tracker.json` | names the tracker space the tracker agent writes to, with the person's own login | none |
+| `tracker.json` | names the tracker space the tracker agent writes to, with the person's own login | rule 2 shows it |
 | `config.json` roles table | which models and vendors get the code | consent is asked per repository and names the vendors |
 | `outerkit.lock` | lists plugins and MCP servers with their source | rule 1: nothing is installed from it without a yes per item |
 
