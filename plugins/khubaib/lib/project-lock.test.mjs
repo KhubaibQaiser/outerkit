@@ -7,6 +7,7 @@ import { after, test } from 'node:test';
 
 import { LayerError } from './layers.mjs';
 import { lockMatchesInstalled, parseLock, writeLock } from './project-lock.mjs';
+import './test-temp.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'project-lock-'));
 after(() => rmSync(root, { recursive: true, force: true }));
