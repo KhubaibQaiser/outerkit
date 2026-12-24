@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
@@ -16,12 +17,12 @@ const built = chunks.map((each, index) => ({ ...each, summary: `SUMMARY-${index}
 const answers = [{ question: 'QUESTION-TEXT', answer: 'ANSWER-TEXT' }];
 const setting = { tracker: 'Linear', space: 'SPACE-NAME', container: 'PROJECT-NAME' };
 const inputs = {
-  alignBrief: { request: 'REQUEST-TEXT' },
+  alignBrief: { request: 'REQUEST-TEXT', app: true },
   designBrief: { alignmentText: 'ALIGNMENT-TEXT', mockupFolder: `${folder}/mockups` },
-  planBrief: { alignmentText: 'ALIGNMENT-TEXT' },
-  taskCreatorBrief: { planText: 'PLAN-TEXT', tracker: false },
+  planBrief: { alignmentText: 'ALIGNMENT-TEXT', app: true },
+  taskCreatorBrief: { planText: 'PLAN-TEXT', tracker: false, app: true },
   builderBrief: { ...chunk },
-  planReviewBrief: { alignmentText: 'ALIGNMENT-TEXT', planText: 'PLAN-TEXT' },
+  planReviewBrief: { alignmentText: 'ALIGNMENT-TEXT', planText: 'PLAN-TEXT', app: true },
   codeReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
   uiReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
   prHandlerBrief: { branch: 'work/export', title: 'Export the list', chunks: built },
@@ -618,4 +619,74 @@ test('the builder collects every open choice of its chunk before it returns', ()
 test('an API key is an environment variable the person sets', () => {
   has(make('planBrief'), 'name the environment variable', 'the person sets it and where', 'how the app behaves without it');
   has(make('builderBrief'), 'environment variable the plan names', 'never ask for its value', 'write no environment file');
+});
+
+test('with an app, every brief is word for word what it was before a project could start from nothing', () => {
+  const all = [...names.map((name) => make(name)), ready(), make('builderBrief', { findings: 'F', branch: 'work/export', mockup: 'a.html' }),
+    make('uiReviewBrief', { mockup: 'a.html' })];
+  assert.equal(createHash('sha256').update(all.join('\u0000')).digest('hex'), 'e44ee5baffc60be086916c4f55a6a24a3314bc0a9d4a8ee9bdf900a6321705f9');
+  for (const name of ['builderBrief', 'codeReviewBrief', 'uiReviewBrief']) assert.equal(make(name, { setup: false }), make(name), name);
+});
+
+const bare = (name) => make(name, { app: false });
+const setupOf = (name, extra = {}) => make(name, { setup: true, ...extra });
+
+test('whether there is an app is asked for, and the setup mark is true or false', () => {
+  for (const name of ['alignBrief', 'planBrief', 'taskCreatorBrief', 'planReviewBrief']) {
+    assert.throws(() => make(name, { app: undefined }), /app/, name);
+  }
+  for (const name of ['builderBrief', 'codeReviewBrief', 'uiReviewBrief']) assert.throws(() => make(name, { setup: 'yes' }), /setup/, name);
+});
+
+test('without an app, Align asks for the framework first', () => {
+  has(bare('alignBrief'), 'The repository has no app yet', 'framework, language, test tool and how the app runs', 'in the first round', 'pros and cons');
+});
+
+test('without an app, the plan has a Setup section the workflow can run', () => {
+  has(bare('planBrief'), 'The repository has no app yet', 'a section "Setup"', '```sh', 'one per line', 'in the order they run', 'the files they create',
+    'start, test and build', 'runs exactly that block', 'unattended', "official starter or a package install from its registry",
+    'returned as a question', 'stays out of the block until answered', 'Node version', 'Never `--force` or `--legacy-peer-deps`',
+    'first pull request is the setup one', 'all others depend on it', 'Apart from the setup pull request, plan no chunk that needs');
+});
+
+test('without an app, the setup pull request comes first and is marked', () => {
+  has(bare('taskCreatorBrief'), 'The first entry of `pullRequests` is the setup pull request', '`setup` true', '"Setup:"',
+    'Every other entry has `setup` false and depends on it', 'starts, tests and builds', 'Apart from the setup pull request, plan no chunk that needs');
+  has(section(bare('taskCreatorBrief'), 'Return'), '`setup`');
+});
+
+test('without an app, the plan reviewer checks the Setup section', () => {
+  has(bare('planReviewBrief'), 'a missing or incomplete "Setup" section', 'neither the official starter nor a package install from its registry',
+    'forces a conflict', 'a setup pull request that is not first', 'save the dependency and configuration files of the setup pull request');
+});
+
+test('the setup builder finishes what the approved commands left, and runs none itself', () => {
+  const text = setupOf('builderBrief');
+  has(text, 'This is the setup pull request', 'build no feature', 'run the approved commands', 'run no install or setup command',
+    'Commit what they created', 'the test script', "Replace the starter's demo page with a plain one", 'demo pictures', 'start the app', 'the test and build commands',
+    'dependency files and the lint and test configuration that "Setup" of plan.md names', 'Control files', 'Never use `--force` or `--legacy-peer-deps`',
+    'weaken no check or lint rule', 'a version satisfying both', 'Node version', 'superpowers:systematic-debugging', 'superpowers:verification-before-completion',
+    'The person takes every design and system design decision', 'The person merges on GitHub');
+  lacks(text, 'test-driven-development', 'install what the lock file lists', 'holds only a package');
+  has(setupOf('builderBrief', { findings: 'F', branch: 'work/setup' }), 'git push origin HEAD:work/setup', 'Never merge, approve or close');
+});
+
+test('the reviewers of the setup pull request report anything beyond setup and any weaker check', () => {
+  for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
+    const text = setupOf(name);
+    has(text, 'Anything beyond setting up the app is a finding', "a check or lint rule set weaker than the starter's own", 'demo page', 'is no decision',
+      'that "Setup" of plan.md names belong here');
+    lacks(text, "except what the person's install");
+  }
+  has(setupOf('codeReviewBrief'), 'a dependency no approved command of "Setup" brings');
+  lacks(setupOf('codeReviewBrief'), 'without an approved decision note');
+});
+
+test('the briefs for a new project stay short', () => {
+  const all = [bare('alignBrief'), bare('planBrief'), bare('taskCreatorBrief'), bare('planReviewBrief'), setupOf('builderBrief', { findings: 'F', branch: 'w' }),
+    setupOf('codeReviewBrief'), setupOf('uiReviewBrief', { mockup: 'a.html' })];
+  for (const text of all) {
+    const words = text.split('\n## Data\n')[0].split(/\s+/).length;
+    assert.ok(words < 1150, `${words} words: ${text.slice(0, 120)}`);
+  }
 });

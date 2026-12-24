@@ -4,13 +4,13 @@ export type Chunk = { name: string; text: string }
 export type BuiltChunk = Chunk & { summary: string; tests: readonly string[] }
 export type Decision = { question: string; options: readonly string[]; chosen: string }
 
-export type AlignInput = Common & { request: string }
+export type AlignInput = Common & { request: string; app: boolean }
 export type DesignInput = Common & { alignmentText: string; mockupFolder: string; remarks?: string }
-export type PlanInput = Common & { alignmentText: string; mockup?: string; findings?: string }
-export type TaskCreatorInput = Common & { planText: string; tracker: boolean }
-export type BuilderInput = Common & { chunk: string; chunkText: string; mockup?: string; findings?: string; branch?: string; defaultBranch: string }
-export type PlanReviewInput = Common & { alignmentText: string; planText: string; mockup?: string }
-export type CodeReviewInput = Common & { pr: string; chunks: readonly Chunk[]; defaultBranch: string }
+export type PlanInput = Common & { alignmentText: string; app: boolean; mockup?: string; findings?: string }
+export type TaskCreatorInput = Common & { planText: string; tracker: boolean; app: boolean }
+export type BuilderInput = Common & { chunk: string; chunkText: string; mockup?: string; findings?: string; branch?: string; defaultBranch: string; setup?: boolean }
+export type PlanReviewInput = Common & { alignmentText: string; planText: string; app: boolean; mockup?: string }
+export type CodeReviewInput = Common & { pr: string; chunks: readonly Chunk[]; defaultBranch: string; setup?: boolean }
 export type UiReviewInput = CodeReviewInput & { mockup?: string }
 export type PrHandlerInput = Common & { branch: string; decisions?: readonly Decision[] } & (
   | { title: string; chunks?: readonly BuiltChunk[]; issues?: readonly string[] }
@@ -36,7 +36,7 @@ export type PlanResult = Asks & { done: boolean; summary: string }
 export type TaskCreatorResult = Asks & {
   done: boolean
   summary: string
-  pullRequests: { slug: string; title: string; steps: string[][] }[]
+  pullRequests: { slug: string; title: string; steps: string[][]; setup?: boolean }[]
 }
 export type BuilderResult = Asks & { done: boolean; summary: string; tests: string[]; installs: string[] }
 export type ReviewResult = Asks & {
@@ -155,9 +155,12 @@ const closed = list([
 ])
 
 const closedRule = (lead: string) => `${lead}\n${closed.replace(/^/gmu, '  ')}`
-const unplannable = closedRule(
-  'Plan no chunk that needs a change to a path below; ask in `questions` instead. Adding or upgrading an approved package is not such a need: the person installs it.',
-)
+const noChunk = 'lan no chunk that needs a change to a path below; ask in `questions` instead. Adding or upgrading an approved package is not such a need: the person installs it.'
+const unplannable = (app: boolean) => closedRule(app ? `P${noChunk}` : `Apart from the setup pull request, p${noChunk}`)
+const bare = 'The repository has no app yet.'
+const unforced = '`--force` or `--legacy-peer-deps`'
+const isSetup = (value: unknown) => value !== undefined && yesNo(value, 'setup')
+const setupFiles = 'dependency files and the lint and test configuration that "Setup" of plan.md names'
 
 const owner = 'The person takes every design and system design decision: recommend, never decide.'
 const asking = 'A costly one is a question of its own, with pros and cons. The small ones of a round (units, which figures, order, limits, time zone, language, how something is added or removed) are one question without `decision`: `question` lists each with its proposed value, one per line; its only choice and `recommended` are "All fine as listed"; changes come as the typed answer.'
@@ -172,10 +175,12 @@ const commit = 'Commit on the current branch, by the repository\'s commit rules.
 const install = 'A new worktree may lack packages: install what the lock file lists, with the repository\'s command and a frozen lock file.'
 const person = 'The person merges on GitHub.'
 const written = ['`done`: true only when the file is written and committed.', '`summary`: what you wrote, in a few sentences.']
+const noLint = 'No lint disable of any kind.'
 const approved = (mockup: string | null) => (mockup === null ? [] : [`The approved mockup: ${mockup}. It shows what the person agreed to.`])
 
 export function alignBrief(input: AlignInput): string {
   const folder = folderOf(input.work)
+  const app = yesNo(input.app, 'app')
   return brief(input, {
     role: 'planner, in the Align stage',
     goal: `Interview the person until nothing open would change the result, and keep what is agreed in ${folder}/alignment.md. This is one round of that interview.`,
@@ -187,6 +192,7 @@ export function alignBrief(input: AlignInput): string {
       owner,
       areas('alignment.md'),
       asking,
+      ...(app ? [] : [`${bare} Its framework, language, test tool and how the app runs are the person's decisions: ask them in the first round, each with options, pros and cons.`]),
       'Order: product questions first, then system design, then screen design. Ask a system design decision now if it changes the result; otherwise list it in alignment.md under "Open for the plan".',
       facts('alignment.md'),
       record('alignment.md'),
@@ -241,6 +247,7 @@ export function designBrief(input: DesignInput): string {
 export function planBrief(input: PlanInput): string {
   const folder = folderOf(input.work)
   const mockup = optional(input.mockup, 'mockup', oneWord)
+  const app = yesNo(input.app, 'app')
   const data: Data[] = [[`${folder}/alignment.md`, need(input.alignmentText, 'alignmentText')]]
   if (input.findings) data.push(['Findings of the plan review', input.findings])
   return brief(input, {
@@ -265,7 +272,14 @@ export function planBrief(input: PlanInput): string {
       'Pull requests: how many and why, and what each delivers. What can be delivered on its own gets its own; parts that need each other share one, so none waits for another to be merged.',
       'For a new or upgraded dependency, research two or three options and their trade-offs.',
       `decisions/ holds package notes only. Once an answer names a package, write ${folder}/decisions/NN-<package>.md (NN from 01): plain Markdown with no code block, no HTML (no \`<\` before a word) and no angle-bracket link. After a blank line it ends with its only line that starts \`Chosen:\`, in the form \`Chosen: name@exact-version\`.`,
-      unplannable,
+      ...(app
+        ? []
+        : [
+            `${bare} Add a section "Setup" to plan.md: one \`\`\`sh block with the exact commands, one per line, in the order they run, then the files they create and the scripts that start, test and build the app. The workflow runs exactly that block, unattended, in the repository as it is. The first pull request is the setup one, and all others depend on it.`,
+            'Each command is the framework\'s official starter or a package install from its registry. Any other command, or one you are unsure of, is returned as a question and stays out of the block until answered.',
+            `Check in the registry that the versions work together and with the Node version the project uses, and name versions that satisfy all of them. Never ${unforced}.`,
+          ]),
+      unplannable(app),
       commit,
     ],
     returns: ['`done`: true only when plan.md is committed and no decision is open.', '`summary`: what you wrote, briefly.'],
@@ -276,6 +290,7 @@ export function planBrief(input: PlanInput): string {
 
 export function taskCreatorBrief(input: TaskCreatorInput): string {
   const folder = folderOf(input.work)
+  const app = yesNo(input.app, 'app')
   const status = yesNo(input.tracker, 'tracker')
     ? 'The repository uses a tracker: write no `Status:` line and no `issue:` line. The workflow adds the issue line.'
     : 'One line `Status: todo`.'
@@ -295,13 +310,17 @@ export function taskCreatorBrief(input: TaskCreatorInput): string {
       'When the plan leaves a design choice open that a chunk needs, return it as a question and `done` false.',
       asking,
       'Follow the "Pull requests" section of the plan. Each pull request lists its chunks in steps: chunks in one step are built at the same time and touch different files, a later step builds on the earlier ones. Every chunk is in exactly one place.',
-      unplannable,
+      ...(app
+        ? []
+        : [`${bare} The first entry of \`pullRequests\` is the setup pull request: \`setup\` true, a title starting "Setup:", one chunk, whose criteria are that the app starts, tests and builds. Every other entry has \`setup\` false and depends on it.`]),
+      unplannable(app),
       commit,
     ],
     returns: [
       '`done`: true only when every chunk file is written and committed.',
       '`summary`: the chunks and what depends on what.',
       '`pullRequests`: each with `slug` (lower case letters, digits, hyphens), `title` and `steps`, a list of lists of chunk names (file names without .md).',
+      ...(app ? [] : ['Each of `pullRequests` also has `setup`: true or false.']),
     ],
     stop: 'every requirement of the plan belongs to a chunk, every chunk to a pull request, and the files are committed.',
     data: [[`${folder}/plan.md`, need(input.planText, 'planText')]],
@@ -316,9 +335,12 @@ export function builderBrief(input: BuilderInput): string {
   const mockup = optional(input.mockup, 'mockup', oneWord)
   const data: Data[] = [[`${folder}/tasks/${chunk}.md`, need(input.chunkText, 'chunkText')]]
   if (input.findings) data.push(['What to fix', input.findings])
+  const setup = isSetup(input.setup)
   return brief(input, {
     role: 'builder',
-    goal: `Build the chunk "${chunk}" until each of its acceptance criteria is met.`,
+    goal: setup
+      ? `Finish the setup of the app, the chunk "${chunk}", until it starts, tests and builds.`
+      : `Build the chunk "${chunk}" until each of its acceptance criteria is met.`,
     inputs: [
       'The chunk, below.',
       `The plan, in your worktree: ${folder}/plan.md`,
@@ -327,22 +349,36 @@ export function builderBrief(input: BuilderInput): string {
       ...(input.findings ? ['What to fix, below: fix each point, or say in `summary` why it is wrong.'] : []),
     ],
     files: [
-      'Any file in your worktree that the chunk needs, but:',
+      `Any file in your worktree that the ${setup ? 'setup' : 'chunk'} needs, but:`,
       `Not ${folder}/, docs/plans/status/ or docs/plans/STATUS.md.`,
-      closedRule("Not these, except what the person's install of an approved package changed:"),
+      closedRule(setup ? `Not these, except the ${setupFiles}:` : "Not these, except what the person's install of an approved package changed:"),
     ],
     rules: [
-      'Use the skill `superpowers:test-driven-development`. Write the test first and see it fail before the code exists.',
+      ...(setup
+        ? [
+            'This is the setup pull request. Change only what setting up the app needs and build no feature.',
+            'The workflow has run the approved commands of "Setup" in your worktree already: run no install or setup command yourself. Commit what they created, and add what they leave out, such as the test script, and a first test if the test tool fails without one.',
+            'Replace the starter\'s demo page with a plain one that follows the rules of the project and of the commit guard, and remove demo pictures nothing uses.',
+            'Prove it: run the test and build commands, then start the app, see it answer and stop it.',
+            `Never use ${unforced}, and weaken no check or lint rule of the starter. When packages conflict, or need another version than an approved one, return \`done\` false and a question that names a version satisfying both, chosen by the Node version the project uses.`,
+          ]
+        : [
+            'Use the skill `superpowers:test-driven-development`. Write the test first and see it fail before the code exists.',
+          ]),
       'Use the skill `superpowers:systematic-debugging` when something fails.',
       'Use the skill `superpowers:verification-before-completion` before you report the chunk as done.',
       'No workaround (private or unstable API, hand-written library feature, cast or swallowed error): without a clean way, ask.',
-      'No lint disable of any kind.',
-      `${owner} One that turns up and that neither alignment.md, plan.md nor an answer below settles (a person would see it or could want it otherwise) comes back as a question: never decide it alone. Before you return, collect every open choice of the chunk and return them together, with no stop for each small one.`,
+      noLint,
+      `${owner} ${setup ? 'What the approved starter writes as it is, is no decision. ' : ''}One that turns up and that neither alignment.md, plan.md nor an answer below settles (a person would see it or could want it otherwise) comes back as a question: never decide it alone. Before you return, collect every open choice of the chunk and return them together, with no stop for each small one.`,
       asking,
       noKeys,
       'Read an API key from the environment variable the plan names; never ask for its value, and write no environment file.',
-      install,
-      `Add or upgrade no package yourself. \`installs\` holds only a package not yet installed at the chosen version, chosen by a \`Chosen: name@version\` line in ${folder}/decisions/: return it and stop. When it is already installed at that version, go on and commit what the install changed as they are, unedited. Without that line, ask with two or three options and their trade-offs.`,
+      ...(setup
+        ? []
+        : [
+            install,
+            `Add or upgrade no package yourself. \`installs\` holds only a package not yet installed at the chosen version, chosen by a \`Chosen: name@version\` line in ${folder}/decisions/: return it and stop. When it is already installed at that version, go on and commit what the install changed as they are, unedited. Without that line, ask with two or three options and their trade-offs.`,
+          ]),
       ...(input.findings
         ? [`For a merge conflict: fetch, merge origin/${main} (no rebase), keep the intent of both sides, run the full test suite. In status tables and chunk files take origin/${main}, but keep your branch's own rows and status lines.`]
         : []),
@@ -358,7 +394,7 @@ export function builderBrief(input: BuilderInput): string {
       '`done`: true only when every acceptance criterion is met, every `check:` command and the full test suite pass (the repository\'s own test command) and the work is committed.',
       '`summary`: what you built, and for each criterion that is not met, what you tried.',
       '`tests`: one string per command you ran: the command and its real result.',
-      '`installs`: each package the person must install, as `name@version`; an empty list if none.',
+      setup ? '`installs`: an empty list.' : '`installs`: each package the person must install, as `name@version`; an empty list if none.',
     ],
     stop: 'every acceptance criterion is met and verified, or you cannot meet one: then return `done` false. Do not report done on a failing test.',
     data,
@@ -379,14 +415,18 @@ const reviewRules = (counts: string) => [
 export function planReviewBrief(input: PlanReviewInput): string {
   const folder = folderOf(input.work)
   const mockup = optional(input.mockup, 'mockup', oneWord)
+  const app = yesNo(input.app, 'app')
+  const inSetup = app
+    ? ''
+    : 'a missing or incomplete "Setup" section, a command in it that is neither the official starter nor a package install from its registry or that forces a conflict, a setup pull request that is not first, '
   return brief(input, {
     role: 'reviewer of the plan',
     goal: 'Review the plan against what was agreed, before the person is asked to approve it.',
     inputs: ['The alignment note the person approved and the plan, below.', ...approved(mockup), `The decision notes: ${folder}/decisions/`, 'The code of the repository, to check what the plan says about it.'],
     files: noFiles,
     rules: [
-      ...reviewRules('a defect that would make the work come out wrong: something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, a decision in neither "Decisions" nor "Assumptions" nor in an answer below, an assumption that was the person\'s to decide, or work that needs one of the paths below.'),
-      closedRule('The paths no chunk may change:'),
+      ...reviewRules(`a defect that would make the work come out wrong: ${inSetup}something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, a decision in neither "Decisions" nor "Assumptions" nor in an answer below, an assumption that was the person\'s to decide, or work that needs one of the paths below.`),
+      closedRule(app ? 'The paths no chunk may change:' : 'The paths no chunk may change, save the dependency and configuration files of the setup pull request:'),
     ],
     returns: findingsReturn('the section of the plan'),
     stop: 'you have checked every point of the alignment note and every section of the plan.',
@@ -402,6 +442,7 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
   const chunks = some(input.chunks, 'chunks').map(
     (each): Data => [`${folder}/tasks/${need(each.name, 'chunks.name', chunkName)}.md`, need(each.text, 'chunks.text')],
   )
+  const setup = isSetup(input.setup)
   return brief(input, {
     role,
     goal,
@@ -418,7 +459,12 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       install,
       ...rules,
       'A design or system design decision in the diff that is in neither "Decisions" nor "Assumptions" of alignment.md or plan.md, nor in an answer below, is a finding; so is an assumption that was the person\'s to decide. Its example is the other choice they could have made.',
-      closedRule("A change to one of these paths is a finding, except what the person's install of an approved package changed:"),
+      ...(setup
+        ? ['This is the setup pull request. Anything beyond setting up the app is a finding, and so is a check or lint rule set weaker than the starter\'s own. Replacing its demo page with a plain one and removing unused demo pictures is setup, and what the approved starter writes as it is, is no decision.']
+        : []),
+      closedRule(setup
+        ? `The ${setupFiles} belong here; a change to any other of these paths is a finding:`
+        : "A change to one of these paths is a finding, except what the person's install of an approved package changed:"),
       `Do not comment on, approve or merge the pull request. ${person}`,
     ],
     returns: findingsReturn('file and line, or screen'),
@@ -429,7 +475,8 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
 
 export function codeReviewBrief(input: CodeReviewInput): string {
   return pullRequestReview(input, 'code reviewer', 'Find the defects in the pull request before the person is asked to merge it.', null,
-    reviewRules('a defect in the diff: an acceptance criterion not met, wrong behaviour, a security hole, lost data, a swallowed error, a workaround, a lint disable, a missing or empty test, or a new dependency without an approved decision note.'))
+    reviewRules('a defect in the diff: an acceptance criterion not met, wrong behaviour, a security hole, lost data, a swallowed error, a workaround, a lint disable, a missing or empty test, or ' +
+      (isSetup(input.setup) ? 'a dependency no approved command of "Setup" brings.' : 'a new dependency without an approved decision note.')))
 }
 
 export function uiReviewBrief(input: UiReviewInput): string {
