@@ -44,7 +44,7 @@ fresh() {
   export HOME="$T/home"
   mkdir -p "$HOME"
   REPO="$T/repo"
-  rsync -a --exclude .git "$SRC/" "$REPO/"
+  rsync -a --exclude .git --exclude node_modules "$SRC/" "$REPO/"
   # managed-install copies only committed files, so the copy is a repo with one commit.
   git -C "$REPO" -c init.defaultBranch=main init -q
   git -C "$REPO" add -A
