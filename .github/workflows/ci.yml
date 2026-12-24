@@ -41,6 +41,7 @@ jobs:
           set -euo pipefail
           git checkout-index --all --prefix="$RUNNER_TEMP/tracked/"
           cd "$RUNNER_TEMP/tracked"
+          printf 'token = "ghp_%s"\n' "$(openssl rand -hex 18)" > planted-test-file.txt
           "$RUNNER_TEMP/gitleaks" dir --redact --no-banner --verbose --ignore-gitleaks-allow .
   tracked-text:
     runs-on: ubuntu-latest
