@@ -514,6 +514,7 @@ interview ends.
 | O-S2-126 | GitHub repository settings and the safety guard (task 2.7, 2026-12-24) | "Yes, ask me first (Recommended)" | The guard asks him before an agent changes merge protection or visibility, deletes a repository, switches a workflow off, or merges past the checks. Reading stays free |
 | O-S2-127 | GitHub access for agents (KHU-173, 2026-12-24) | "Yes after sunday create a linear task for it" | Agents get a GitHub token of their own without the "Administration" permission. He creates and stores it. Work starts after 2026-12-27 |
 | O-S2-128 | The review line a project asks for in its PR text (task 2.5, 2026-12-24) | "Yes, same reviewer (Recommended)" | The workflow's independent reviewer also follows the project's own review instructions and writes the result line they ask for, from its own findings. The PR handler copies it unchanged, and the PR names who reviewed. No second review by the project's own reviewer agent. If the review did not finish, there is no line |
+| O-S2-129 | Code that changes after the review (task 2.5, 2026-12-24) | "Yes, review again (Recommended)" | When a failing check is fixed or he asks for a change after the review, the same independent reviewer checks the new code before the workflow asks him to merge. At most two rounds of fixes; what is still open is named in the question. A change to the PR text alone starts no review |
 
 ### The roles table (W3), as he corrected it
 
