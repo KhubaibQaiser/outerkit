@@ -464,6 +464,10 @@ interview ends.
 | O-S2-76 | When the commit lint check is switched on (task 6b.12, 2026-12-24) | "After task 6.5 (Recommended)" | `lint-commit-hook.mjs` is on `main` but not in `hooks.json`. Its wiring PR waits for task 6.5, so that a project can switch the check off |
 | O-S2-77 | Whether a project may switch the commit lint check off (task 6b.12, 2026-12-24) | "Yes, on by default (Recommended)" | The id `lint-commit` joins the guardrail registry and not the held list. The held quality guards stay as they are |
 | O-S2-78 | Partly staged files in the commit lint check (task 6b.12, 2026-12-24) | "Refuse and name the file (Recommended)" | A commit is refused when a file on disk differs from its staged text. The hook never changes files in the working folder |
+| O-S2-79 | Whether a chunk record names its pull request (tasks 3.2 and 3.4, 2026-12-24) | "Yes, name the PR (Recommended)" | A chunk record holds the field `pr`, and the check compares it. New commits in the same pull request stay fine (O-S2-74). A plan record has no such field: it is written before its pull request has a number |
+| O-S2-80 | Whether the check protects its own workflow file (task 3.4, 2026-12-24) | "Yes, protect it (Recommended)" | `.github/workflows/gate.yml` counts as part of the check, as `gate/` does |
+| O-S2-81 | Whose record comment counts (task 3.4, 2026-12-24) | "Yes, ask GitHub (Recommended)" | Only an author with write access to the repository. If the live test shows that the workflow's token may not ask, he decides again |
+| O-S2-82 | Chunks the plan does not have, and finished ones (task 3.4, 2026-12-24) | "Refuse both (Recommended)" | The check looks a chunk up in the plan on the base branch. A later fix to a finished chunk is a new chunk, or a pull request he allows by hand (task 3.7) |
 
 ### The roles table (W3), as he corrected it
 

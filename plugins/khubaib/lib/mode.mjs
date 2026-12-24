@@ -1,4 +1,7 @@
-import { fileURLToPath } from 'node:url';
+import { realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { HELD } from './held.mjs';
 import data from './modes.json' with { type: 'json' };
@@ -184,4 +187,68 @@ export function formatMode(state, source, now) {
   if (state.planFile) lines.push(`Plan file: ${state.planFile}`);
   lines.push(`Main session: ${ADVICE[mode]}`, 'Held in every mode:', ...HELD.map(({ text }) => `  - ${text}`));
   return lines.join('\n');
+}
+
+function planPath(given, cwd, home) {
+  if (/\s/.test(given)) throw new ModeError(`--plan-file takes a path with no spaces, got ${JSON.stringify(given)}`);
+  const path = resolve(cwd, given.startsWith('~/') ? join(home, given.slice(2)) : given);
+  let found;
+  try {
+    found = statSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    throw new ModeError(`--plan-file names no file: ${path} (${error.message})`, { cause: error });
+  }
+  if (!found?.isFile()) throw new ModeError(`--plan-file names no file: ${path}`);
+  return path;
+}
+
+function report(state, now) {
+  const [, ...table] = formatMode(state, 'this session', now).split('\n');
+  return [`${prBodyLine(state)} (this session)`, ...table].join('\n');
+}
+
+async function run(argv, { env, cwd, now, stdout }) {
+  const { getSession, lastForRepo, setSession } = await import('./mode-store.mjs');
+  const { checkSessionId, stateDir } = await import('./state.mjs');
+  const args = parseArgs(argv, now);
+  if (args.session === null) throw new ModeError('--session is needed');
+  try {
+    checkSessionId(args.session);
+  } catch (error) {
+    throw new ModeError(error.message, { cause: error });
+  }
+  const here = resolve(cwd, args.cwd ?? '.');
+  const print = (facts, lines) => stdout.write(`${args.json ? JSON.stringify(facts) : lines.join('\n')}\n`);
+  if (args.mode !== null) {
+    const state = { mode: args.mode, overrides: args.overrides, setAt: now.toISOString() };
+    if (args.deadlineEnd !== null) state.deadlineEnd = args.deadlineEnd;
+    if (args.planFile !== null) state.planFile = planPath(args.planFile, here, env.HOME ?? homedir());
+    setSession(stateDir(env), args.session, state, here, now);
+    print({ state }, [report(state, now)]);
+    return;
+  }
+  const dir = stateDir(env);
+  const { state, reason } = getSession(dir, args.session, now);
+  const last = lastForRepo(dir, here, now)?.mode;
+  const lines = [state === null ? 'Delivery mode: not set' : report(state, now)];
+  if (reason) lines.push(`The saved mode could not be used: ${reason}`);
+  if (last) lines.push(`Last used in this repo: ${last}`);
+  print({ state, reason, last }, lines);
+}
+
+export async function main(argv, io) {
+  try {
+    await run(argv, io);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof ModeError)) throw error;
+    io.stderr.write(`${error.message}\n`);
+    return 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main(process.argv.slice(2), { env: process.env, cwd: process.cwd(), now: new Date(), stdout: process.stdout, stderr: process.stderr }).then((code) => {
+    process.exitCode = code;
+  });
 }
