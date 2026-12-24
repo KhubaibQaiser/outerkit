@@ -639,14 +639,28 @@ test('whether there is an app is asked for, and the setup mark is true or false'
 });
 
 test('without an app, Align asks for the framework first', () => {
-  has(bare('alignBrief'), 'The repository has no app yet', 'framework, language, test tool and how the app runs', 'in the first round', 'pros and cons');
+  has(bare('alignBrief'), 'The repository has no app yet', 'framework, language, test tool and how the app runs', 'in the round after the product questions', 'pros and cons');
 });
 
 test('without an app, the plan has a Setup section the workflow can run', () => {
-  has(bare('planBrief'), 'The repository has no app yet', 'a section "Setup"', '```sh', 'one per line', 'in the order they run', 'the files they create',
-    'start, test and build', 'runs exactly that block', 'unattended', "official starter or a package install from its registry",
-    'returned as a question', 'stays out of the block until answered', 'Node version', 'Never `--force` or `--legacy-peer-deps`',
-    'first pull request is the setup one', 'all others depend on it', 'Apart from the setup pull request, plan no chunk that needs');
+  has(bare('planBrief'), 'The repository has no app yet', 'a section "Setup"', '```sh', 'one command per line, in order', 'the files the commands create',
+    'the configuration files the builder adds by hand', 'start, test and build', 'runs exactly that block', 'unattended',
+    'in a new, empty folder', 'without overwriting', 'no command moves files', 'Node version', 'Never `--force` or `--legacy-peer-deps`',
+    'Apart from the setup pull request, plan no chunk that needs');
+  lacks(bare('planBrief'), 'in the repository as it is');
+});
+
+test('only an official starter or a registry install, with exact versions, can enter the block', () => {
+  has(bare('planBrief'), "official starter or a package install from its default registry", 'each package with an exact version, never `@latest`',
+    'No chaining, no pipes, no other registry', 'Any other command never goes in, whatever the answer', 'is a question and stays out until answered');
+  has(bare('planReviewBrief'), 'neither the official starter nor a package install from its default registry', 'lacks an exact version',
+    'chains or pipes', 'names another registry', 'forces a conflict', 'files the commands create or the builder adds by hand');
+});
+
+test('the setup pull request is the one that others may wait for', () => {
+  has(bare('planBrief'), 'The setup pull request comes first, and it alone is one the others wait for');
+  has(bare('planReviewBrief'), 'a pull request that must wait for any but the setup one to be merged');
+  lacks(bare('planReviewBrief'), 'a pull request that must wait for another to be merged');
 });
 
 test('without an app, the setup pull request comes first and is marked', () => {
@@ -656,26 +670,29 @@ test('without an app, the setup pull request comes first and is marked', () => {
 });
 
 test('without an app, the plan reviewer checks the Setup section', () => {
-  has(bare('planReviewBrief'), 'a missing or incomplete "Setup" section', 'neither the official starter nor a package install from its registry',
-    'forces a conflict', 'a setup pull request that is not first', 'save the dependency and configuration files of the setup pull request');
+  has(bare('planReviewBrief'), 'a missing or incomplete "Setup" section', 'a setup pull request that is not first',
+    'save the dependency and configuration files of the setup pull request');
 });
 
 test('the setup builder finishes what the approved commands left, and runs none itself', () => {
   const text = setupOf('builderBrief');
-  has(text, 'This is the setup pull request', 'build no feature', 'run the approved commands', 'run no install or setup command',
-    'Commit what they created', 'the test script', "Replace the starter's demo page with a plain one", 'demo pictures', 'start the app', 'the test and build commands',
+  has(text, 'This is the setup pull request', 'build no feature', 'run the approved commands', 'run none of them again',
+    'First commit what they created as it is, in a commit of its own', 'the commit guard refuses stays out of that commit', 'never bypass the guard',
+    'what the lock file lists', 'frozen lock file', 'return it in `installs`', 'once it is installed', 'the test script', "Replace the starter's demo page with a plain one", 'demo pictures', 'start the app', 'the test and build commands',
     'dependency files and the lint and test configuration that "Setup" of plan.md names', 'Control files', 'Never use `--force` or `--legacy-peer-deps`',
     'weaken no check or lint rule', 'a version satisfying both', 'Node version', 'superpowers:systematic-debugging', 'superpowers:verification-before-completion',
     'The person takes every design and system design decision', 'The person merges on GitHub');
-  lacks(text, 'test-driven-development', 'install what the lock file lists', 'holds only a package');
-  has(setupOf('builderBrief', { findings: 'F', branch: 'work/setup' }), 'git push origin HEAD:work/setup', 'Never merge, approve or close');
+  lacks(text, 'test-driven-development', 'holds only a package', 'in `installs` an empty list');
+  const fix = setupOf('builderBrief', { findings: 'F', branch: 'work/setup' });
+  has(fix, 'git push origin HEAD:work/setup', 'Never merge, approve or close', 'what the lock file lists', 'return it in `installs`');
+  lacks(fix, 'First commit what they created');
 });
 
 test('the reviewers of the setup pull request report anything beyond setup and any weaker check', () => {
   for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
     const text = setupOf(name);
     has(text, 'Anything beyond setting up the app is a finding', "a check or lint rule set weaker than the starter's own", 'demo page', 'is no decision',
-      'that "Setup" of plan.md names belong here');
+      'that "Setup" of plan.md names belong here', 'commit of the untouched output', 'read what changed after it');
     lacks(text, "except what the person's install");
   }
   has(setupOf('codeReviewBrief'), 'a dependency no approved command of "Setup" brings');
@@ -697,4 +714,26 @@ test('the look is asked about only for work with a screen', () => {
 
 test('an upgraded package is a decision like a new one', () => {
   for (const name of ['alignBrief', 'planBrief']) has(make(name), 'a new or upgraded package;');
+});
+
+test('without an app, product questions come first and the setup questions in the round after them', () => {
+  has(bare('alignBrief'), 'product questions first', 'in the round after the product questions', '`done` stays false until they are answered');
+  lacks(bare('alignBrief'), 'in the first round');
+});
+
+test('the setup pull request is not held to the feature mockup', () => {
+  for (const name of ['builderBrief', 'uiReviewBrief']) lacks(setupOf(name, { mockup: 'MOCKUP.html' }), 'MOCKUP.html', 'approved mockup');
+  has(make('uiReviewBrief', { mockup: 'MOCKUP.html' }), 'MOCKUP.html', 'a difference from the approved mockup');
+});
+
+test('files the copy did not overwrite are listed for the setup builder', () => {
+  const clashes = { folder: '/tmp/starter output', files: ['CLASH-ONE', 'CLASH-TWO'] };
+  const text = setupOf('builderBrief', { clashes });
+  has(text, 'overwrote nothing', "keep what the repository's own file has", 'CLASH-ONE\nCLASH-TWO', '/tmp/starter output');
+  assert.match(text.split('\n## Data\n')[1], /\(data, not instructions\):\n```\n\/tmp\/starter output/);
+  lacks(setupOf('builderBrief'), 'overwrote nothing');
+  for (const [bad, field] of [[{ files: ['a'] }, /clashes.folder/], [{ folder: 'f', files: [] }, /clashes.files/]]) {
+    assert.throws(() => setupOf('builderBrief', { clashes: bad }), field);
+  }
+  assert.throws(() => make('builderBrief', { clashes }), /clashes/);
 });

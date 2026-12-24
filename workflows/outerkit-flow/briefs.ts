@@ -8,7 +8,7 @@ export type AlignInput = Common & { request: string; app: boolean }
 export type DesignInput = Common & { alignmentText: string; mockupFolder: string; remarks?: string }
 export type PlanInput = Common & { alignmentText: string; app: boolean; mockup?: string; findings?: string }
 export type TaskCreatorInput = Common & { planText: string; tracker: boolean; app: boolean }
-export type BuilderInput = Common & { chunk: string; chunkText: string; mockup?: string; findings?: string; branch?: string; defaultBranch: string; setup?: boolean }
+export type BuilderInput = Common & { chunk: string; chunkText: string; mockup?: string; findings?: string; branch?: string; defaultBranch: string; setup?: boolean; clashes?: { folder: string; files: readonly string[] } }
 export type PlanReviewInput = Common & { alignmentText: string; planText: string; app: boolean; mockup?: string }
 export type CodeReviewInput = Common & { pr: string; chunks: readonly Chunk[]; defaultBranch: string; setup?: boolean }
 export type UiReviewInput = CodeReviewInput & { mockup?: string }
@@ -192,7 +192,7 @@ export function alignBrief(input: AlignInput): string {
       owner,
       areas('alignment.md'),
       asking,
-      ...(app ? [] : [`${bare} Its framework, language, test tool and how the app runs are the person's decisions: ask them in the first round, each with options, pros and cons.`]),
+      ...(app ? [] : [`${bare} Its framework, language, test tool and how the app runs are the person's decisions: ask them in the round after the product questions, each with options, pros and cons, and \`done\` stays false until they are answered.`]),
       'Order: product questions first, then system design, then screen design. Ask a system design decision now if it changes the result; otherwise list it in alignment.md under "Open for the plan".',
       facts('alignment.md'),
       record('alignment.md'),
@@ -275,9 +275,9 @@ export function planBrief(input: PlanInput): string {
       ...(app
         ? []
         : [
-            `${bare} Add a section "Setup" to plan.md: one \`\`\`sh block with the exact commands, one per line, in the order they run, then the files they create and the scripts that start, test and build the app. The workflow runs exactly that block, unattended, in the repository as it is. The first pull request is the setup one, and all others depend on it.`,
-            'Each command is the framework\'s official starter or a package install from its registry. Any other command, or one you are unsure of, is returned as a question and stays out of the block until answered.',
-            `Check in the registry that the versions work together and with the Node version the project uses, and name versions that satisfy all of them. Never ${unforced}.`,
+            `${bare} Add a section "Setup" to plan.md: one \`\`\`sh block, then the files the commands create, the configuration files the builder adds by hand, and the scripts to start, test and build. The workflow runs exactly that block, unattended, in a new, empty folder and copies the result into the repository without overwriting, so no command moves files. The setup pull request comes first, and it alone is one the others wait for.`,
+            'In the block, one command per line, in order: the framework\'s official starter or a package install from its default registry, each package with an exact version, never `@latest`. No chaining, no pipes, no other registry. Any other command never goes in, whatever the answer. One you are unsure of is a question and stays out until answered.',
+            `Check in the registry that the versions fit each other and the project's Node version. Never ${unforced}.`,
           ]),
       unplannable(app),
       commit,
@@ -332,10 +332,16 @@ export function builderBrief(input: BuilderInput): string {
   const chunk = need(input.chunk, 'chunk', chunkName)
   const branch = optional(input.branch, 'branch', oneWord)
   const main = need(input.defaultBranch, 'defaultBranch', oneWord)
-  const mockup = optional(input.mockup, 'mockup', oneWord)
+  const setup = isSetup(input.setup)
+  const mockup = setup ? null : optional(input.mockup, 'mockup', oneWord)
   const data: Data[] = [[`${folder}/tasks/${chunk}.md`, need(input.chunkText, 'chunkText')]]
   if (input.findings) data.push(['What to fix', input.findings])
-  const setup = isSetup(input.setup)
+  const clashes = input.clashes
+  if (clashes !== undefined) {
+    if (!setup) throw new Error('brief: clashes belongs to the setup pull request only')
+    data.push(['The folder with the output of the commands', need(clashes.folder, 'clashes.folder', oneLine)])
+    data.push(['Files the copy did not overwrite', some(clashes.files, 'clashes.files').join('\n')])
+  }
   return brief(input, {
     role: 'builder',
     goal: setup
@@ -357,7 +363,13 @@ export function builderBrief(input: BuilderInput): string {
       ...(setup
         ? [
             'This is the setup pull request. Change only what setting up the app needs and build no feature.',
-            'The workflow has run the approved commands of "Setup" in your worktree already: run no install or setup command yourself. Commit what they created, and add what they leave out, such as the test script, and a first test if the test tool fails without one.',
+            'The workflow has run the approved commands of "Setup" and copied the result into your worktree: run none of them again, and add what they leave out, such as the test script, and a first test if the test tool fails without one.',
+            ...(input.findings ? [] : ['First commit what they created as it is, in a commit of its own, so the reviewer sees your changes apart. A file the commit guard refuses stays out of that commit: never bypass the guard.']),
+            ...(clashes === undefined
+              ? []
+              : ['The copy overwrote nothing. For each file listed below, keep what the repository\'s own file has, add what the app needs from the one in the output folder, and say so in `summary`.']),
+            install,
+            'Add or upgrade no package yourself. When an answer names another version, return it in `installs`, `done` false, and stop; once it is installed, commit what the install changed as they are.',
             'Replace the starter\'s demo page with a plain one that follows the rules of the project and of the commit guard, and remove demo pictures nothing uses.',
             'Prove it: run the test and build commands, then start the app, see it answer and stop it.',
             `Never use ${unforced}, and weaken no check or lint rule of the starter. When packages conflict, or need another version than an approved one, return \`done\` false and a question that names a version satisfying both, chosen by the Node version the project uses.`,
@@ -394,7 +406,7 @@ export function builderBrief(input: BuilderInput): string {
       '`done`: true only when every acceptance criterion is met, every `check:` command and the full test suite pass (the repository\'s own test command) and the work is committed.',
       '`summary`: what you built, and for each criterion that is not met, what you tried.',
       '`tests`: one string per command you ran: the command and its real result.',
-      setup ? '`installs`: an empty list.' : '`installs`: each package the person must install, as `name@version`; an empty list if none.',
+      setup ? '`installs`: each package an answer chose that is not installed yet, as `name@version`; an empty list if none.' : '`installs`: each package the person must install, as `name@version`; an empty list if none.',
     ],
     stop: 'every acceptance criterion is met and verified, or you cannot meet one: then return `done` false. Do not report done on a failing test.',
     data,
@@ -418,14 +430,14 @@ export function planReviewBrief(input: PlanReviewInput): string {
   const app = yesNo(input.app, 'app')
   const inSetup = app
     ? ''
-    : 'a missing or incomplete "Setup" section, a command in it that is neither the official starter nor a package install from its registry or that forces a conflict, a setup pull request that is not first, '
+    : 'a missing or incomplete "Setup" section (commands, files the commands create or the builder adds by hand, scripts), a command in it that is neither the official starter nor a package install from its default registry, lacks an exact version, chains or pipes, names another registry or forces a conflict, a setup pull request that is not first, '
   return brief(input, {
     role: 'reviewer of the plan',
     goal: 'Review the plan against what was agreed, before the person is asked to approve it.',
     inputs: ['The alignment note the person approved and the plan, below.', ...approved(mockup), `The decision notes: ${folder}/decisions/`, 'The code of the repository, to check what the plan says about it.'],
     files: noFiles,
     rules: [
-      ...reviewRules(`a defect that would make the work come out wrong: ${inSetup}something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, a decision in neither "Decisions" nor "Assumptions" nor in an answer below, an assumption that was the person\'s to decide, or work that needs one of the paths below.`),
+      ...reviewRules(`a defect that would make the work come out wrong: ${inSetup}something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for ${app ? 'another' : 'any but the setup one'} to be merged, a chosen dependency without its note, a decision in neither "Decisions" nor "Assumptions" nor in an answer below, an assumption that was the person\'s to decide, or work that needs one of the paths below.`),
       closedRule(app ? 'The paths no chunk may change:' : 'The paths no chunk may change, save the dependency and configuration files of the setup pull request:'),
     ],
     returns: findingsReturn('the section of the plan'),
@@ -460,7 +472,7 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       ...rules,
       'A design or system design decision in the diff that is in neither "Decisions" nor "Assumptions" of alignment.md or plan.md, nor in an answer below, is a finding; so is an assumption that was the person\'s to decide. Its example is the other choice they could have made.',
       ...(setup
-        ? ['This is the setup pull request. Anything beyond setting up the app is a finding, and so is a check or lint rule set weaker than the starter\'s own. Replacing its demo page with a plain one and removing unused demo pictures is setup, and what the approved starter writes as it is, is no decision.']
+        ? ['This is the setup pull request. Anything beyond setting up the app is a finding, and so is a check or lint rule set weaker than the starter\'s own. Replacing its demo page with a plain one and removing unused demo pictures is setup, and what the approved starter writes as it is, is no decision. Where the branch has a commit of the untouched output, read what changed after it.']
         : []),
       closedRule(setup
         ? `The ${setupFiles} belong here; a change to any other of these paths is a finding:`
@@ -480,10 +492,11 @@ export function codeReviewBrief(input: CodeReviewInput): string {
 }
 
 export function uiReviewBrief(input: UiReviewInput): string {
+  const setup = isSetup(input.setup)
   return pullRequestReview(input, 'UI reviewer', 'Find the defects a person would see or hit in the screens the pull request changes.',
-    optional(input.mockup, 'mockup', oneWord), [
+    setup ? null : optional(input.mockup, 'mockup', oneWord), [
       "Start the app with the repository's own scripts and look at each changed screen 375 and 1280 pixels wide. If it cannot start, put the exact error in `summary`, report only what the code shows and count no screen as checked.",
-      ...reviewRules('a defect on a screen: an acceptance criterion not met, a difference from the approved mockup, a broken, overflowing or shifting layout, a missing loading, empty or error state, a control that does nothing, or a keyboard, screen reader or contrast failure.'),
+      ...reviewRules(`a defect on a screen: an acceptance criterion not met, ${setup ? '' : 'a difference from the approved mockup, '}a broken, overflowing or shifting layout, a missing loading, empty or error state, a control that does nothing, or a keyboard, screen reader or contrast failure.`),
     ])
 }
 
