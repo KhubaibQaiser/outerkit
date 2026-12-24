@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { GUARDRAILS } from '../../plugins/khubaib/lib/guardrail-registry.mjs'
 import { resolveSwitches } from '../../plugins/khubaib/lib/layers.mjs'
@@ -27,8 +28,9 @@ const NEXT_ROOT_FILE = /^(src\/)?(middleware|proxy|instrumentation|instrumentati
 const SCREENS = new Set(['loading', 'error'])
 const CONTAINERS = new Set(['app', 'pages', 'src', 'features', 'components', 'form', 'hooks', 'lib', 'utils', 'types', 'constants'])
 const NO_INPUTS = new Set([18002, 18003])
-const NO_PATH = 'no free path follows from the rules, so choose one'
-const LEFT_OUT = 'reports that depend on this move are left out, run the check again after it'
+const ASSET = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|json|md|mdx|txt|mp3|mp4|webm|wasm|graphql|gql|html|ya?ml)$/i
+const MOCK_CALL = /^(mock|unmock|doMock|dontMock|requireActual|requireMock|importActual|importMock|setMock|createMockFromModule)$/
+const ENTRY_REASON = 'is a public or app entry'
 
 let ts
 
@@ -39,9 +41,18 @@ const stemOf = (path) => fileName(path).replace(CODE, '').replace(TEST_SUFFIX, '
 const groupOf = (path) => posix.join(folderOf(path), stemOf(path))
 const sameName = (a, b) => a.replaceAll('-', '').toLowerCase() === b.replaceAll('-', '').toLowerCase()
 const isTestName = (path) => TEST_SUFFIX.test(fileName(path).replace(CODE, ''))
+const memo = (compute) => {
+  const known = new Map()
+  return (key) => (known.has(key) ? known : known.set(key, compute(key))).get(key)
+}
 const ancestors = (folder) => (folder === '' ? [''] : [folder, ...ancestors(folderOf(folder))])
 const unique = (values) => [...new Set(values)]
-const styleStem = (path) => (STYLE.test(path) ? fileName(path).replace(STYLE, '') : null)
+const styleStem = (path) => (STYLE.test(path) ? fileName(path).replace(STYLE, '').replace(PLATFORM_SUFFIX, '') : null)
+const nameStem = (path) => {
+  if (CODE.test(path)) return stemOf(path)
+  if (path.endsWith('.snap')) return stemOf(path.slice(0, -'.snap'.length))
+  return styleStem(path) ?? /^(.+)\.d\.[cm]?ts$/.exec(fileName(path))?.[1] ?? null
+}
 const push = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value)
 
 const git = (cwd, args) => {
@@ -67,7 +78,7 @@ const layoutIsOn = (root) => {
 const parseSources = (root, paths) => {
   const options = { allowJs: true, noLib: true, noResolve: true, jsx: ts.JsxEmit.Preserve }
   const host = ts.createCompilerHost(options)
-  host.getSourceFile = (file, version) => ts.createSourceFile(file, readFileSync(file, 'utf8'), version)
+  host.getSourceFile = (file, version) => ts.createSourceFile(file, readFileSync(file, 'utf8'), version, true)
   const program = ts.createProgram(paths.map((path) => join(root, path)), options, host)
   const [broken] = program.getSyntacticDiagnostics()
   if (broken) {
@@ -90,6 +101,8 @@ const importOf = (node) => {
   if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) return [node.moduleReference.expression, 'static']
   if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) return [node.argument.literal, 'type']
   if (!ts.isCallExpression(node)) return []
+  const callee = node.expression
+  if (ts.isPropertyAccessExpression(callee) && ['jest', 'vi'].includes(callee.expression.getText()) && MOCK_CALL.test(callee.name.text)) return [node.arguments[0], 'mock']
   if (node.expression.kind === ts.SyntaxKind.ImportKeyword) return [node.arguments[0], 'lazy']
   if (ts.isIdentifier(node.expression) && node.expression.text === 'require') return [node.arguments[0], 'static']
   return []
@@ -102,11 +115,42 @@ const buildsRoutes = (source) =>
     return !!bindings && ts.isNamedImports(bindings) && bindings.elements.some((element) => ROUTE_API.test((element.propertyName ?? element.name).text))
   })
 
+const headOf = (node) => {
+  if (ts.isTemplateExpression(node)) return node.head.text
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) return ts.isStringLiteralLike(node.left) ? node.left.text : headOf(node.left)
+  return null
+}
+
+const hasDefaultExport = (source) =>
+  source.statements.some(
+    (node) =>
+      ts.isExportAssignment(node) ||
+      node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.DefaultKeyword) ||
+      (ts.isExportDeclaration(node) && !!node.exportClause && ts.isNamedExports(node.exportClause) && node.exportClause.elements.some(({ name }) => name.text === 'default')),
+  )
+
+const stringsIn = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : [])
+
+const literalsIn = (source, skip) => {
+  const found = []
+  const visit = (node) => {
+    if (skip.has(node)) return
+    if (ts.isStringLiteralLike(node)) {
+      const call = ts.isCallExpression(node.parent) ? node.parent.expression.getText() : ''
+      found.push(call === 'require.context' ? `${node.text}/*` : node.text)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
 const importsIn = (source) => {
   const found = []
   const visit = (node) => {
     const [specifier, kind] = importOf(node)
-    if (specifier && ts.isStringLiteralLike(specifier)) found.push({ specifier: specifier.text, kind })
+    if (specifier && ts.isStringLiteralLike(specifier)) found.push({ specifier: specifier.text, kind, node: specifier })
+    else if (specifier && headOf(specifier) !== null) found.push({ head: headOf(specifier), kind, node: specifier })
     ts.forEachChild(node, visit)
   }
   visit(source)
@@ -175,14 +219,15 @@ const packages = (root) => {
       const react = isReactRepo(join(root, folder))
       let deps = null
       if (existsSync(manifest)) {
-        const { dependencies, devDependencies, peerDependencies } = JSON.parse(readFileSync(manifest, 'utf8'))
-        deps = { ...dependencies, ...devDependencies, ...peerDependencies }
+        const { dependencies, devDependencies, peerDependencies, optionalDependencies } = JSON.parse(readFileSync(manifest, 'utf8'))
+        deps = { ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies }
       }
       cache.set(folder, { react, deps, isPackage: deps !== null })
     }
     return cache.get(folder)
   }
-  const folderFor = (path) => ancestors(folderOf(path)).find((folder) => at(folder).isPackage) ?? ''
+  const ownerOf = memo((folder) => ancestors(folder).find((candidate) => at(candidate).isPackage) ?? '')
+  const folderFor = (path) => ownerOf(folderOf(path))
   const hasNextConfig = (folder) => {
     if (!next.has(folder)) next.set(folder, ['js', 'mjs', 'cjs', 'ts'].some((ext) => existsSync(join(root, folder, `next.config.${ext}`))))
     return next.get(folder)
@@ -194,6 +239,7 @@ const packages = (root) => {
     isPackage: (folder) => at(folder).isPackage,
     isReact: (path) => ancestors(folderOf(path)).some((folder) => at(folder).react),
     depsFor: (path) => at(folderFor(path)).deps ?? {},
+    declares: (path, name) => ancestors(folderOf(path)).some((folder) => name in (at(folder).deps ?? {})),
   }
 }
 
@@ -251,51 +297,18 @@ const cyclesOf = (imports) => {
   return (group) => cycle.get(group) ?? group
 }
 
-const takenPaths = (all) => {
-  const files = new Set(all.map((file) => file.toLowerCase()))
-  const modules = new Set(all.filter((file) => CODE.test(file)).map((file) => groupOf(file).toLowerCase()))
-  return (target) => files.has(target.toLowerCase()) || (CODE.test(target) && !isTestName(target) && modules.has(groupOf(target).toLowerCase()))
+const takenPaths = (files) => {
+  const paths = new Set(files.map((file) => file.toLowerCase()))
+  const modules = new Map()
+  for (const file of files) if (CODE.test(file)) push(modules, groupOf(file).toLowerCase(), file)
+  return (target, sources) =>
+    paths.has(target.toLowerCase()) ||
+    (CODE.test(target) && !isTestName(target) && (modules.get(groupOf(target).toLowerCase()) ?? []).some((file) => !sources.has(file)))
 }
 
-const render = (findings, all) => {
-  const dependsOn = (start, goal, seen = new Set()) =>
-    (findings.get(start)?.on ?? []).some((group) => {
-      if (group === goal) return true
-      if (seen.has(group)) return false
-      seen.add(group)
-      return dependsOn(group, goal, seen)
-    })
-  const waits = (finding, key) => finding.on.filter((group) => findings.has(group) && (!dependsOn(group, key) || group < key))
-  const blocking = new Set()
-  const shown = []
-  for (const [key, finding] of findings) {
-    const first = waits(finding, key)
-    if (first.length === 0) shown.push([key, finding])
-    for (const group of first) blocking.add(group)
-  }
-  const taken = takenPaths(all)
-  const claims = new Map()
-  for (const [, { moves }] of shown) {
-    for (const [source, target] of moves) claims.set(target.toLowerCase(), (claims.get(target.toLowerCase()) ?? new Set()).add(source))
-  }
-  return shown
-    .map(([key, { path, rule, what, fix, moves }]) => {
-      const free = moves.every(([source, target]) => !taken(target) && claims.get(target.toLowerCase()).size === 1)
-      return `${path}: ${rule}: ${what}; ${free ? fix : NO_PATH}${blocking.has(key) ? `; ${LEFT_OUT}` : ''}`
-    })
-    .sort()
-}
-
-const check = async (root) => {
-  const all = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
-    .split('\0')
-    .filter((path) => path && lstatSync(join(root, path), { throwIfNoEntry: false }))
-  const pkg = { ...packages(root), root }
-  const code = all.filter((path) => CODE.test(path)).sort()
-  if (!code.some((path) => pkg.isReact(path))) return { findings: [], notes: [] }
-
+const load = async (root, all, pkg) => {
   ;({ default: ts } = await import('typescript'))
-  const layout = layoutIsOn(root)
+  const code = all.filter((path) => CODE.test(path)).sort()
   const sources = parseSources(root, code)
   const known = new Set(code)
   const route = routing(pkg)
@@ -303,32 +316,114 @@ const check = async (root) => {
   const isTest = (path) => isTestName(path) || TEST_FOLDER.test(path) || PACKAGE_TEST_FOLDER.test(pkg.localTo(path))
   const isTool = (path) => TOOL_FILE.test(path) || TOOL_FOLDER.test(pkg.localTo(path))
   const routers = new Set(code.filter((path) => buildsRoutes(sources.get(path))))
-  const isEntry = (path) => routers.has(path) || route(path).framework
 
-  const groups = Map.groupBy(code.filter((path) => !isTest(path) && !isTool(path)), groupOf)
-  const importers = new Map()
-  const imports = new Map()
-  const tested = new Map()
-  for (const path of code) {
-    if (isTool(path)) continue
-    for (const { specifier, kind } of importsIn(sources.get(path))) {
-      const found = target(specifier, path)
-      if (!found || !known.has(found) || isTest(found)) continue
-      if (isTest(path)) {
-        if (stemOf(found) === stemOf(path)) push(tested, path, found)
-        continue
-      }
-      const [from, to] = [groupOf(path), groupOf(found)]
-      if (from === to) continue
-      push(importers, to, { path, group: from, kind })
-      imports.set(from, (imports.get(from) ?? new Set()).add(to))
+  const workspaces = new Map()
+  for (const manifest of all.filter((path) => fileName(path) === 'package.json')) {
+    const { name } = JSON.parse(readFileSync(join(root, manifest), 'utf8'))
+    if (name) workspaces.set(name, folderOf(manifest))
+  }
+  const nameOf = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/')
+  const looksLocal = (specifier, file) => {
+    const bare = specifier.replace(/\?.*$/, '')
+    if (ASSET.test(bare) || isBuiltin(bare) || /^[a-z][a-z0-9+.-]*:/i.test(bare)) return false
+    if (bare.startsWith('.')) return !statSync(join(root, folderOf(file), bare), { throwIfNoEntry: false })?.isFile()
+    return workspaces.has(nameOf(bare)) || !pkg.declares(file, nameOf(bare))
+  }
+
+  const edges = []
+  const unresolved = new Map()
+  const exact = new Map()
+  const prefixes = []
+  const named = (path, where) => exact.has(path) || exact.set(path, where)
+  const mention = (value, bases, where) => {
+    for (const base of bases) {
+      const star = value.indexOf('*')
+      if (star === -1) named(posix.join(base, value), where)
+      else prefixes.push([posix.join(base, value.slice(0, star)), where, isTool(where)])
     }
   }
-  const cycleOf = cyclesOf(imports)
+  for (const path of code) {
+    const imported = importsIn(sources.get(path))
+    for (const { specifier, head, kind } of imported) {
+      if (head !== undefined) {
+        if (head.startsWith('.')) prefixes.push([posix.join(folderOf(path), head), path])
+        else if (!isTest(path) && !isTool(path) && looksLocal(head, path)) unresolved.set(pkg.folderFor(path), [head, path])
+        continue
+      }
+      const found = target(specifier, path)
+      if (found && known.has(found)) edges.push({ from: path, to: found, kind })
+      else if (!found && kind !== 'mock' && !isTest(path) && !isTool(path) && looksLocal(specifier, path)) {
+        unresolved.set(pkg.folderFor(path), [specifier, path])
+        if (workspaces.has(nameOf(specifier))) unresolved.set(workspaces.get(nameOf(specifier)), [specifier, path])
+      }
+    }
+    for (const value of literalsIn(sources.get(path), new Set(imported.map(({ node }) => node)))) {
+      if (value.startsWith('.')) mention(value, [folderOf(path), ...(isTool(path) ? [pkg.folderFor(path)] : [])], path)
+      else if (isTool(path) && value.includes('/')) mention(value, [pkg.folderFor(path)], path)
+    }
+  }
+  for (const path of all) {
+    const name = fileName(path)
+    if (name === 'package.json' || /^[tj]sconfig.*\.json$/.test(name)) {
+      const { config, error } = ts.readConfigFile(join(root, path), ts.sys.readFile)
+      if (error) throw new Error(`${path}: ${ts.flattenDiagnosticMessageText(error.messageText, ' ')}`)
+      for (const value of stringsIn(config).flatMap((text) => text.split(/\s+/))) if (!value.includes('*')) named(posix.join(folderOf(path), value), path)
+    } else if (path.endsWith('.html')) {
+      for (const [, value] of readFileSync(join(root, path), 'utf8').matchAll(/\b(?:src|href)=["']([^"']+)/g)) {
+        named(posix.join(value.startsWith('/') ? pkg.folderFor(path) : folderOf(path), value.replace(/^\/+/, '')), path)
+      }
+    }
+  }
+  const present = new Set(all)
+  for (const sheet of all.filter((path) => STYLE.test(path))) {
+    for (const [, imported, url] of readFileSync(join(root, sheet), 'utf8').matchAll(/(?:@import|@use|@forward)\s+["']([^"']+)["']|url\(\s*["']?([^"')]+)/g)) {
+      const value = (imported ?? url).replace(/[?#].*$/, '')
+      if (/^([a-z][a-z0-9+.-]*:|[/~#])/i.test(value)) continue
+      const base = posix.join(folderOf(sheet), value)
+      const partial = posix.join(folderOf(base), `_${fileName(base)}`)
+      const found = [base, partial].flatMap((path) => [path, `${path}.css`, `${path}.scss`, `${path}.sass`, `${path}.less`]).find((path) => present.has(path))
+      if (!found) continue
+      named(found, sheet)
+      named(sheet, sheet)
+    }
+  }
+  const unread = new Map()
+  for (const file of all.filter((path) => path.endsWith('.mdx'))) {
+    const text = readFileSync(join(root, file), 'utf8')
+    if (!/^import\s/m.test(text)) continue
+    if (pkg.isReact(file)) push(unread, pkg.folderFor(file), file)
+    for (const [, specifier] of text.matchAll(/^import\s(?:[^'"]*?from\s*)?['"]([^'"]+)['"]/gm)) {
+      const found = target(specifier, file)
+      if (found) named(found, file)
+    }
+  }
+  for (const file of all.filter((path) => /\.d\.[cm]?ts$/.test(path))) {
+    for (const { fileName: referenced } of ts.preProcessFile(readFileSync(join(root, file), 'utf8')).referencedFiles) {
+      named(posix.join(folderOf(file), referenced), file)
+    }
+  }
+  const crossed = new Map(edges.filter(({ from, to }) => pkg.folderFor(from) !== pkg.folderFor(to)).map(({ from, to }) => [to, from]))
+  const namedIn = (from, to) =>
+    exact.get(from) ?? exact.get(from.replace(CODE, '')) ?? prefixes.find(([prefix, , keeps]) => from.startsWith(prefix) && !(keeps && to.startsWith(prefix)))?.[1]
 
+  const isPublic = memo((path) => isPackageEntry(join(root, path)))
+  const holdsComponent = memo((path) => findMultipleComponents(sources.get(path).text).length > 0)
+
+  return { isPublic, holdsComponent, root, pkg, route, code, sources, edges, unresolved, unread, routers, crossed, namedIn, isTest, isTool }
+}
+
+const judgeAll = (facts, layout, now) => {
+  const { pkg, route, routers, isTest, isTool, unread, isPublic, holdsComponent } = facts
+  const files = [...now.values()]
+  const was = new Map([...now].map(([original, current]) => [current, original]))
+  const code = facts.code.map((path) => now.get(path)).sort()
+  const isRouter = (path) => routers.has(was.get(path))
+  const isEntry = (path) => isRouter(path) || route(path).framework
+
+  const groups = Map.groupBy(code.filter((path) => !isTest(path) && !isTool(path)), groupOf)
   const inFolder = new Map()
   const filesUnder = new Map()
-  for (const file of all) {
+  for (const file of files) {
     push(inFolder, folderOf(file), file)
     for (const folder of ancestors(folderOf(file))) filesUnder.set(folder, (filesUnder.get(folder) ?? 0) + 1)
   }
@@ -339,6 +434,28 @@ const check = async (root) => {
     if (sameName(fileName(group), fileName(folder))) mains.set(folder, group)
   }
   const unitChain = (folder) => ancestors(folder).filter((candidate) => mains.has(candidate))
+
+  const importers = new Map()
+  const folderUsers = new Map()
+  const imports = new Map()
+  const tested = new Map()
+  for (const edge of facts.edges) {
+    const path = now.get(edge.from)
+    const found = now.get(edge.to)
+    if (edge.kind === 'mock' || isTool(path) || isTest(found)) continue
+    if (isTest(path)) {
+      if (stemOf(found) === stemOf(path)) push(tested, path, found)
+      continue
+    }
+    const [from, to] = [groupOf(path), groupOf(found)]
+    if (from === to) continue
+    const user = { path, group: from, kind: edge.kind }
+    push(importers, to, user)
+    for (const folder of unitChain(folderOf(found))) if (!within(folder, path)) push(folderUsers, folder, user)
+    imports.set(from, (imports.get(from) ?? new Set()).add(to))
+  }
+  const cycleOf = cyclesOf(imports)
+
   const featureOf = (path) => /^(.*?features\/[^/]+)\//.exec(path)?.[1] ?? unitChain(folderOf(path)).at(-1) ?? groupOf(path)
   const kept = (folder) => folder.split('/').filter((part) => part && !CONTAINERS.has(part) && !/^[([_@]/.test(part))
   const keptOf = (path) => {
@@ -352,145 +469,306 @@ const check = async (root) => {
     return shared === -1 ? [] : own.slice(shared)
   }
 
-  const judge = (group, files, usedBy, readable) => {
-    const [path] = files
+  const unitOf = (group) => {
+    const folder = folderOf(group)
+    const isMain = mains.get(folder) === group
+    const beside = (inFolder.get(folder) ?? []).filter((file) => nameStem(file) === fileName(group))
+    const testsAnother = (file) => tested.has(file) && !tested.get(file).some((found) => groupOf(found) === group)
+    const companions = ['__tests__', '__mocks__', '__snapshots__']
+      .flatMap((name) => inFolder.get(posix.join(folder, name)) ?? [])
+      .filter((file) => nameStem(file) === fileName(group) && !testsAnother(file))
+    const members = isMain ? files.filter((file) => within(folder, file)) : [...beside, ...companions]
+    const isFolder = isMain || beside.length > 1
+    const movesInto = (dir) => members.map((file) => [file, posix.join(dir, file.slice(folder === '' ? 0 : folder.length + 1))])
+    return {
+      isMain,
+      folder: isMain ? folder : null,
+      beside,
+      isFolder,
+      makes: !isMain && isFolder ? fileName(group) : null,
+      under: (parent) => (isMain ? posix.join(parent, fileName(folder)) : isFolder ? posix.join(parent, fileName(group)) : parent),
+      movesInto,
+    }
+  }
+
+  const judge = (group, paths, direct) => {
+    const [path] = paths
     const folder = folderOf(group)
     const stem = fileName(group)
-    const name = fileName(path)
-    const isMain = mains.get(folder) === group
+    const unit = unitOf(group)
+    const { isMain } = unit
     const position = isMain ? folderOf(folder) : folder
     const enclosing = unitChain(position)[0]
     const base = pkg.folderFor(path)
     const { local, tree } = route(path)
     const hook = /^use(-|[A-Z])/.test(stem)
-    const component = !hook && files.some((file) => !/ts$/.test(file) && findMultipleComponents(sources.get(file).text).length > 0)
-    const own = isMain ? posix.join(fileName(folder), name) : name
-    const under = (home) =>
-      posix.join(home, layout && component ? 'components' : '', ...(isMain ? [] : beneath(path, home)), own)
-    const shared = posix.join(
-      base,
-      local.startsWith('src/') ? 'src' : '',
-      hook ? 'hooks' : component ? 'components' : 'lib',
-      ...(isMain ? keptOf(folder) : keptOf(path)),
-      own,
-    )
-    const report = (rule, what, fix, moves, on = []) => ({ key: group, path, rule, what, fix, moves: moves.map((to) => [path, to]), on })
-    const placed = (what, fix, to, on) => report('rule 7 (placed by use)', what, fix, [to], on)
-    const movesFor = (home) => unitChain(home).map((unit) => mains.get(unit))
+    const component = !hook && paths.some((file) => !/ts$/.test(file) && holdsComponent(was.get(file)))
+    const under = (home) => unit.under(posix.join(home, layout && component ? 'components' : '', ...(isMain ? [] : beneath(path, home))))
+    const shared = () =>
+      unit.under(
+        posix.join(base, local.startsWith('src/') ? 'src' : '', hook ? 'hooks' : component ? 'components' : 'lib', ...keptOf(isMain ? folder : path)),
+      )
+    const plan = (rule, what, moves, uses = [], makes = unit.makes) => ({ key: group, path, rule, what, moves, uses, makes, folder: unit.folder })
+    const placed = (what, dir, uses) => plan('rule 7 (placed by use)', what, unit.movesInto(dir), uses)
 
-    const others = usedBy.filter((user) => !isMain || !within(folder, user.path))
+    const others = direct.filter((user) => !isMain || !within(folder, user.path))
     const loaders = unique(others.filter(({ kind }) => kind === 'lazy').map((user) => user.path))
+    const named = (path) => was.get(path)
     if (loaders.length > 0) {
-      const direct = unique(others.filter(({ kind }) => kind === 'static').map((user) => user.path))
-      const second = direct.length > 0 ? `, and ${direct[0]} imports it directly` : loaders.length > 1 ? `, and so does ${loaders[1]}` : ''
+      const eager = unique(others.filter(({ kind }) => kind === 'static').map((user) => user.path))
+      const second = eager.length > 0 ? `, and ${named(eager[0])} imports it directly` : loaders.length > 1 ? `, and so does ${named(loaders[1])}` : ''
       if (second) {
-        return report('rule 9 (lazy code)', `${loaders[0]} loads it with import()${second}`, 'keep import() as its only importer, and move what others need into its own file', [])
+        return plan('rule 9 (lazy code)', `${named(loaders[0])} loads it with import()${second}; keep import() as its only importer, and move what others need into its own file`, [])
       }
     }
 
     const screens = (user) => SCREENS.has(stemOf(user.path)) && route(user.path).framework
-    const outside = others.filter((user) => cycleOf(user.group) !== cycleOf(group))
+    const outside = (isMain ? (folderUsers.get(folder) ?? []) : others).filter((user) => cycleOf(user.group) !== cycleOf(group))
     const users = outside.some((user) => !screens(user)) ? outside.filter((user) => !screens(user)) : outside
-    if (readable && users.length > 0) {
+    if (!unread.has(pkg.folderFor(path)) && users.length > 0) {
       const chains = users.map((user) => unitChain(folderOf(user.path)))
       const common = chains[0].find((candidate) => chains.every((chain) => chain.includes(candidate)))
       const owners = unique(users.map((user, index) => chains[index][0] ?? user.group))
+      const uses = users.map((user) => user.path)
       const mayStay = ONE_USER_ALLOWED.test(local)
       if (common !== undefined) {
-        if (!mayStay && enclosing !== common) {
-          return placed(`only ${common}/ imports it`, `move it to ${under(common)}`, under(common), movesFor(common))
-        }
+        const main = was.get(groups.get(mains.get(common))[0])
+        const owner = folderOf(main) === common ? `${common}/` : `the unit of ${main}`
+        if (!mayStay && enclosing !== common) return placed(`only ${owner} imports it`, under(common), uses)
         if (!mayStay && layout && component && position !== posix.join(common, 'components')) {
-          return report('folder-hierarchy (layout)', 'a subcomponent sits in components/', `move it to ${under(common)}`, [under(common)], movesFor(common))
+          return plan('folder-hierarchy (layout)', 'a subcomponent sits in components/', unit.movesInto(under(common)), uses)
         }
       } else if (owners.length === 1) {
         const [user] = users
         const userFolder = folderOf(user.group)
         if (isEntry(user.path)) {
-          if (tree && !within(userFolder, path)) {
-            return placed(`only ${user.path} imports it`, `move it to ${under(userFolder)}`, under(userFolder))
-          }
-        } else if (!mayStay && within(user.group, path)) {
-          const to = posix.join(user.group, fileName(user.path))
-          return {
-            key: user.group,
-            path: user.path,
-            rule: 'rule 4 (folder)',
-            what: `it uses files in ${user.group}/, so it belongs there`,
-            fix: `move it to ${to}`,
-            moves: [[user.path, to]],
-            on: [],
-          }
+          if (tree && !within(userFolder, path)) return placed(`only ${was.get(user.path)} imports it`, under(userFolder), uses)
         } else if (!mayStay) {
-          const to = under(user.group)
-          const beside = posix.join(user.group, fileName(user.path))
-          return {
-            ...placed(`only ${user.path} imports it`, `move it to ${to}, with ${fileName(user.path)} beside it`, to, [user.group]),
-            moves: [[path, to], [user.path, beside]],
+          const owner = unitOf(user.group)
+          if (within(user.group, path)) {
+            return {
+              key: user.group,
+              path: user.path,
+              rule: 'rule 4 (folder)',
+              what: `it uses files in ${user.group}/, so it belongs there`,
+              moves: owner.movesInto(user.group),
+              folder: owner.folder,
+              uses: [],
+              makes: fileName(user.group),
+            }
           }
+          const moves = [...unit.movesInto(under(user.group)), ...owner.movesInto(user.group)]
+          return plan('rule 7 (placed by use)', `only ${was.get(user.path)} imports it`, moves, uses, [fileName(user.group), unit.makes])
         }
       } else {
         const features = unique(users.filter((user) => !isEntry(user.path)).map((user) => featureOf(user.path)))
         const inHooks = /^(src\/)?hooks\//.test(local)
         const outsideRoute = tree && !users.every((user) => within(folder.replace(/(^|\/)components(\/.*)?$/, ''), user.path))
         const leaves = enclosing !== undefined || outsideRoute || (features.length > 1 && (hook ? !inHooks : /(^|\/)features\//.test(local)))
-        if (leaves && hook) return report('rule 5 (shared hook)', `${features.length} features use it`, `move it to ${shared}`, [shared])
-        if (leaves) return placed(`${owners.length} units import it`, `move it to the shared level, ${shared}`, shared)
+        if (leaves && hook) return plan('rule 5 (shared hook)', `${features.length} features use it`, unit.movesInto(shared()), uses)
+        if (leaves) return placed(`${owners.length} units import it`, shared(), uses)
       }
     }
 
-    const beside = (inFolder.get(folder) ?? []).filter((file) => (CODE.test(file) && stemOf(file) === stem) || styleStem(file) === stem)
-    if (!isMain && enclosing === undefined && beside.length > 1) {
-      return {
-        ...report('rule 4 (folder)', `this unit has ${beside.length} files`, `move them into ${group}/`, []),
-        moves: beside.map((file) => [file.match(CODE) ? file : path, posix.join(group, fileName(file))]),
-      }
+    if (!isMain && enclosing === undefined && unit.beside.length > 1) {
+      return plan('rule 4 (folder)', `this unit has ${unit.beside.length} files`, unit.movesInto(group), [], stem)
     }
     if (isMain && fileName(position) !== 'features' && filesUnder.get(folder) === 1) {
-      const to = posix.join(position, name)
-      return report('rule 4 (folder)', 'a unit of one file is not a folder', `move it to ${to}`, [to])
+      return { ...plan('rule 4 (folder)', 'a unit of one file is not a folder', [[path, posix.join(position, fileName(path))]], [], null), collapses: true }
     }
     return null
   }
 
-  const findings = new Map()
-  const unread = new Map()
-  for (const file of all.filter((path) => path.endsWith('.mdx') && pkg.isReact(path))) {
-    if (/^import\s/m.test(readFileSync(join(root, file), 'utf8'))) push(unread, pkg.folderFor(file), file)
-  }
-  for (const [group, files] of groups) {
-    const [path] = files
-    const { expoRoute, framework, local } = route(path)
-    const usedBy = importers.get(group) ?? []
-    if (!pkg.isReact(path) || isPackageEntry(join(root, path))) continue
-    if (usedBy.some((user) => pkg.folderFor(user.path) !== pkg.folderFor(path))) continue
-    if (expoRoute && usedBy.length > 0) {
-      const home = posix.join(pkg.folderFor(path), local.startsWith('src/') ? 'src' : '', 'components', fileName(path))
-      findings.set(group, { path, rule: 'rule 4 (routes)', what: 'only route files go under app/, and this one is imported', fix: `move it to ${home}`, moves: [[path, home]], on: [] })
+  const plans = new Map()
+  for (const [group, paths] of groups) {
+    const [path] = paths
+    const { expoRoute, local } = route(path)
+    const direct = importers.get(group) ?? []
+    if (!pkg.isReact(path) || paths.some(isPublic)) continue
+    if (direct.some((user) => pkg.folderFor(user.path) !== pkg.folderFor(path))) continue
+    if (expoRoute && direct.length > 0) {
+      const unit = unitOf(group)
+      const home = unit.under(posix.join(pkg.folderFor(path), local.startsWith('src/') ? 'src' : '', 'components'))
+      const what = 'only route files go under app/, and this one is imported'
+      plans.set(group, { path, rule: 'rule 4 (routes)', what, moves: unit.movesInto(home), uses: direct.map((user) => user.path), makes: unit.makes, folder: unit.folder, expo: true })
     }
-    if (framework || routers.has(path)) continue
-    const found = judge(group, files, usedBy, !unread.has(pkg.folderFor(path)))
-    if (found && (found.key === group || !findings.has(found.key))) findings.set(found.key, found)
+    if (paths.some(isEntry)) continue
+    const found = judge(group, paths, direct)
+    if (found && (found.key === group || !plans.has(found.key))) plans.set(found.key, found)
   }
   for (const [path, units] of tested) {
     if (!pkg.isReact(path) || PACKAGE_TEST_FOLDER.test(pkg.localTo(path))) continue
     if (/(^|\/)__mocks__\//.test(path) || units.some((unit) => folderOf(unit) === folderOf(path))) continue
-    const to = posix.join(folderOf(units[0]), fileName(path))
-    findings.set(path, { path, rule: 'rule 4 (folder)', what: 'a test or story stays next to its unit', fix: `move it to ${folderOf(units[0])}/`, moves: [[path, to]], on: [groupOf(units[0])] })
+    const moves = [[path, posix.join(folderOf(units[0]), fileName(path))]]
+    const snapshot = posix.join(folderOf(path), '__snapshots__', `${fileName(path)}.snap`)
+    if (was.has(snapshot)) moves.push([snapshot, posix.join(folderOf(units[0]), '__snapshots__', fileName(snapshot))])
+    plans.set(path, { path, rule: 'rule 4 (folder)', what: 'a test or story stays next to its unit', moves, uses: units, makes: null })
   }
-  const notes = [...unread].map(([folder, files]) => {
+  return { plans: [...plans.values()], was, files, isRouter }
+}
+
+const blocker = (facts, { was, files, isRouter }) => {
+  const { pkg, route, sources, crossed, namedIn, isPublic } = facts
+  const taken = takenPaths(files)
+  const pinned = (path, to, plan) => {
+    const original = was.get(path)
+    if (fileName(path) === 'package.json' || isPublic(original)) return `${original} ${ENTRY_REASON}`
+    if (CODE.test(path)) {
+      const { framework, expoRoute } = route(path)
+      const movableImport = plan.expo && expoRoute && !hasDefaultExport(sources.get(original)) && !/^(_layout|\+)/.test(fileName(path))
+      if (isRouter(path) || (framework && !movableImport)) return `${original} ${ENTRY_REASON}`
+    }
+    if (crossed.has(original)) return `${original} is imported from another package, by ${crossed.get(original)}`
+    const where = namedIn(original, to)
+    return where === undefined ? null : `${where} names ${original} by its path`
+  }
+  return (plan) => {
+    const sourcesMoved = new Set(plan.moves.map(([from]) => from))
+    plan.moves.sort(([one], [other]) => (one < other ? -1 : 1))
+    for (const [from, to] of plan.moves) {
+      const reason = pinned(from, to, plan)
+      if (reason) return { reason, fails: false }
+    }
+    const shared = [plan.makes].flat().find((name) => CONTAINERS.has(name))
+    if (shared) return { reason: `a folder named ${shared}/ holds shared files, not one unit`, fails: true }
+    for (const [from, to] of plan.moves) {
+      if (CODE.test(to) && route(to).framework) return { reason: `${to} would be a route or app entry`, fails: true }
+      if (taken(to, sourcesMoved)) return { reason: `${to} is already taken`, fails: true }
+      if (pkg.folderFor(to) !== pkg.folderFor(from)) return { reason: `${to} is in another package`, fails: true }
+    }
+    return null
+  }
+}
+
+const pass = (facts, layout, from, frozen = new Set()) => {
+  const { pkg, unresolved } = facts
+  const now = new Map(from)
+  const visited = new Map([...now].map(([original, current]) => [original, new Set([current])]))
+  const skipped = new Map()
+  const lazy = new Map()
+  const done = []
+  for (;;) {
+    const world = judgeAll(facts, layout, now)
+    const { was } = world
+    const reasonFor = blocker(facts, world)
+    const safe = []
+    for (const plan of world.plans) {
+      const original = was.get(plan.path)
+      if (plan.moves.length === 0) {
+        lazy.set(original, plan)
+        continue
+      }
+      plan.moves = plan.moves.filter(([from, to]) => from !== to)
+      if (plan.moves.length > 0 && !unresolved.has(pkg.folderFor(plan.path))) {
+        const still = plan.moves.find(([from]) => frozen.has(was.get(from)))
+        const blocked = still ? { reason: `the rules would move ${was.get(still[0])} back and forth`, fails: true } : reasonFor(plan)
+        if (blocked) skipped.set(original, { rule: plan.rule, ...blocked })
+        else if (plan.moves.some(([from, to]) => visited.get(was.get(from)).has(to))) {
+          return pass(facts, layout, from, new Set([...frozen, ...plan.moves.map(([source]) => was.get(source))]))
+        } else safe.push(plan)
+      }
+    }
+    safe.sort((a, b) => !!a.collapses - !!b.collapses || a.moves.length - b.moves.length || (a.path < b.path ? -1 : 1))
+    const claims = new Map()
+    for (const plan of safe) for (const [from, to] of plan.moves) claims.set(to.toLowerCase(), (claims.get(to.toLowerCase()) ?? new Set()).add(from))
+    const touched = new Set()
+    const landed = []
+    const accepted = []
+    for (const plan of safe) {
+      const clash = plan.moves.find(([, to]) => claims.get(to.toLowerCase()).size > 1)
+      if (clash) {
+        skipped.set(was.get(plan.path), { rule: plan.rule, reason: `two moves would take ${clash[1]}`, fails: true })
+        continue
+      }
+      const needs = [...plan.moves.map(([from]) => from), ...plan.uses]
+      const leavesBehind = !!plan.folder && landed.some((path) => within(plan.folder, path))
+      if (leavesBehind || needs.some((path) => touched.has(path))) continue
+      for (const [from, to] of plan.moves) {
+        touched.add(from)
+        landed.push(to)
+      }
+      accepted.push(plan)
+    }
+    if (accepted.length === 0) return { now, done, skipped, lazy }
+    for (const plan of accepted) {
+      const moves = plan.moves.map(([from, to]) => [was.get(from), to])
+      for (const [original, to] of moves) {
+        now.set(original, to)
+        visited.get(original).add(to)
+        skipped.delete(original)
+      }
+      done.push({ path: was.get(plan.path), rule: plan.rule, what: plan.what, files: moves.map(([original]) => original), uses: plan.uses.map((path) => was.get(path)) })
+    }
+  }
+}
+
+const planMoves = (facts, layout) => {
+  let result = pass(facts, layout, new Map(facts.all.map((path) => [path, path])))
+  const { lazy } = result
+  const done = [...result.done]
+  const seen = new Set()
+  while (result.done.length > 0) {
+    const tree = JSON.stringify([...result.now.values()])
+    if (seen.has(tree)) throw new Error('the placement rules do not settle on one layout for this repository')
+    seen.add(tree)
+    result = pass(facts, layout, result.now)
+    done.push(...result.done)
+  }
+  return { now: result.now, skipped: result.skipped, lazy, done }
+}
+
+const report = ({ now, done, skipped, lazy }, unresolved) => {
+  const parents = new Map()
+  const rootOf = (file) => {
+    const parent = parents.get(file) ?? file
+    if (parent === file) return file
+    const root = rootOf(parent)
+    parents.set(file, root)
+    return root
+  }
+  const moving = new Set(done.flatMap(({ files }) => files))
+  for (const { files, uses } of done) {
+    for (const file of [...files, ...uses.filter((use) => moving.has(use))]) {
+      if (rootOf(file) !== rootOf(files[0])) parents.set(rootOf(file), rootOf(files[0]))
+    }
+  }
+  const moves = [...Map.groupBy(done, ({ files }) => rootOf(files[0])).values()].map((steps) => {
+    const reasons = unique(steps.map(({ path, rule, what }) => `${path}: ${rule}: ${what}`))
+    const files = unique(steps.flatMap((step) => step.files)).sort()
+    return `${reasons.join('; also ')}; move ${files.map((file) => `${file} to ${now.get(file)}`).join(', ')}`
+  })
+  const rules = [...lazy].map(([path, { rule, what }]) => `${path}: ${rule}: ${what}`)
+  const findings = [...moves, ...rules].sort()
+  const unjudged = [...skipped].map(([path, { rule, reason }]) => `placement: not judged: ${path}: ${rule} applies, but ${reason}`)
+  const unresolvedLines = [...unresolved].map(
+    ([folder, [specifier, file]]) => `placement: not judged: ${folder || 'the repository root package'}: '${specifier}' in ${file} does not resolve`,
+  )
+  const failed = findings.length > 0 || unresolved.size > 0 || [...skipped.values()].some(({ fails }) => fails)
+  return { findings, unjudged: [...unresolvedLines, ...unjudged].sort(), failed }
+}
+
+const check = async (root) => {
+  const all = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
+    .split('\0')
+    .filter((path) => path && lstatSync(join(root, path), { throwIfNoEntry: false }))
+  const pkg = packages(root)
+  if (!all.some((path) => CODE.test(path) && pkg.isReact(path))) return { lines: [], failed: false }
+
+  const facts = { ...(await load(root, all, pkg)), all }
+  const { findings, unjudged, failed } = report(planMoves(facts, layoutIsOn(root)), facts.unresolved)
+  const notes = [...facts.unread].map(([folder, files]) => {
     const more = files.length > 1 ? ` and ${files.length - 1} more` : ''
     return `placement: note: ${files[0]}${more}: .mdx files are not read, so rules 5 and 7 and the components/ layout are not judged in ${folder || 'the repository root package'}`
   })
-  return { findings: render(findings, all), notes }
+  return { lines: [...findings, ...unjudged, ...notes], failed }
 }
 
 const main = async (args) => {
   if (args.length > 1) throw new Error('usage: placement.mjs [folder in the repository]')
   const top = git(resolve(args[0] ?? '.'), ['rev-parse', '--show-toplevel']).replace(/\n$/, '')
-  const { findings, notes } = await check(realpathSync(top))
-  for (const line of [...findings, ...notes]) process.stdout.write(`${line}\n`)
-  return findings.length > 0 ? 1 : 0
+  const { lines, failed } = await check(realpathSync(top))
+  for (const line of lines) process.stdout.write(`${line}\n`)
+  return failed ? 1 : 0
 }
 
 try {

@@ -71,7 +71,7 @@ test('rule 4: a unit with companion files is a folder', () =>
       'src/components/card.tsx': component('Card'),
       'src/components/card.test.tsx': use('Card', './card'),
     },
-    ['src/components/card.tsx: rule 4 (folder): this unit has 2 files; move them into src/components/card/'],
+    ['src/components/card.tsx: rule 4 (folder): this unit has 2 files; move src/components/card.test.tsx to src/components/card/card.test.tsx, src/components/card.tsx to src/components/card/card.tsx'],
   ))
 
 test('rule 4: platform files make one unit of several files', () =>
@@ -82,7 +82,7 @@ test('rule 4: platform files make one unit of several files', () =>
       'src/hooks/use-swap.web.ts': 'export const useSwap = () => 1\n',
       'src/hooks/use-swap.native.ts': 'export const useSwap = () => 2\n',
     },
-    ['src/hooks/use-swap.native.ts: rule 4 (folder): this unit has 2 files; move them into src/hooks/use-swap/'],
+    ['src/hooks/use-swap.native.ts: rule 4 (folder): this unit has 2 files; move src/hooks/use-swap.native.ts to src/hooks/use-swap/use-swap.native.ts, src/hooks/use-swap.web.ts to src/hooks/use-swap/use-swap.web.ts'],
   ))
 
 test('rule 4: a test stays next to its unit', () =>
@@ -93,13 +93,13 @@ test('rule 4: a test stays next to its unit', () =>
       'src/utils/sum.ts': 'export const sum = 1\n',
       'src/other/sum.test.ts': use('sum', '../utils/sum'),
     },
-    ['src/other/sum.test.ts: rule 4 (folder): a test or story stays next to its unit; move it to src/utils/'],
+    ['src/other/sum.test.ts: rule 4 (folder): a test or story stays next to its unit; also src/utils/sum.ts: rule 4 (folder): this unit has 2 files; move src/other/sum.test.ts to src/utils/sum/sum.test.ts, src/utils/sum.ts to src/utils/sum/sum.ts'],
   ))
 
 test('rule 4: a folder holding one file is that file', () =>
   findings(
     { 'src/main.tsx': app(use('Card', './components/card/card')), 'src/components/card/card.tsx': component('Card') },
-    ['src/components/card/card.tsx: rule 4 (folder): a unit of one file is not a folder; move it to src/components/card.tsx'],
+    ['src/components/card/card.tsx: rule 4 (folder): a unit of one file is not a folder; move src/components/card/card.tsx to src/components/card.tsx'],
   ))
 
 test('rule 7: a file one unit imports sits in that unit', () =>
@@ -110,7 +110,7 @@ test('rule 7: a file one unit imports sits in that unit', () =>
       'src/components/card/styles.css': '',
       'src/utils/format.ts': 'export const format = 1\n',
     },
-    ['src/utils/format.ts: rule 7 (placed by use): only src/components/card/ imports it; move it to src/components/card/format.ts'],
+    ['src/utils/format.ts: rule 7 (placed by use): only src/components/card/ imports it; move src/utils/format.ts to src/components/card/format.ts'],
   ))
 
 test('rule 7: a private file of a single-file unit makes that unit a folder', () =>
@@ -119,7 +119,7 @@ test('rule 7: a private file of a single-file unit makes that unit a folder', ()
       'src/components/card.tsx': component('Card', use('format', '../utils/format')),
       'src/utils/format.ts': 'export const format = 1\n',
     },
-    ['src/utils/format.ts: rule 7 (placed by use): only src/components/card.tsx imports it; move it to src/components/card/format.ts, with card.tsx beside it'],
+    ['src/utils/format.ts: rule 7 (placed by use): only src/components/card.tsx imports it; move src/components/card.tsx to src/components/card/card.tsx, src/utils/format.ts to src/components/card/format.ts'],
   ))
 
 test('rule 7: a file two units import is not inside one of them', () =>
@@ -130,7 +130,9 @@ test('rule 7: a file two units import is not inside one of them', () =>
       'src/components/card/card.tsx': component('Card', use('format', './format')),
       'src/components/card/format.ts': 'export const format = 1\n',
     },
-    ['src/components/card/format.ts: rule 7 (placed by use): 2 units import it; move it to the shared level, src/lib/card/format.ts'],
+    [
+      'src/components/card/format.ts: rule 7 (placed by use): 2 units import it; also src/components/card/card.tsx: rule 4 (folder): a unit of one file is not a folder; move src/components/card/card.tsx to src/components/card.tsx, src/components/card/format.ts to src/lib/card/format.ts',
+    ],
   ))
 
 test('rule 7: a file a deeper unit alone imports moves down to it', () =>
@@ -142,7 +144,7 @@ test('rule 7: a file a deeper unit alone imports moves down to it', () =>
       'src/card/components/row/row.css': '',
       'src/card/pad.ts': 'export const pad = 1\n',
     },
-    ['src/card/pad.ts: rule 7 (placed by use): only src/card/components/row/ imports it; move it to src/card/components/row/pad.ts'],
+    ['src/card/pad.ts: rule 7 (placed by use): only src/card/components/row/ imports it; move src/card/pad.ts to src/card/components/row/pad.ts'],
   ))
 
 test('rule 5: a hook two features use sits in the hooks folder', () =>
@@ -152,7 +154,7 @@ test('rule 5: a hook two features use sits in the hooks folder', () =>
       'src/features/a/use-user.ts': 'export const useUser = 1\n',
       'src/features/b/b.tsx': component('B', use('useUser', '../a/use-user')),
     },
-    ['src/features/a/use-user.ts: rule 5 (shared hook): 2 features use it; move it to src/hooks/a/use-user.ts'],
+    ['src/features/a/use-user.ts: rule 5 (shared hook): 2 features use it; move src/features/a/use-user.ts to src/hooks/a/use-user.ts'],
   ))
 
 test('rule 5: two units of one feature may share a hook inside it', () =>
@@ -202,7 +204,7 @@ const layout = {
   'src/card/card.tsx': component('Card', use('Badge', './badge')),
   'src/card/badge.tsx': component('Badge'),
 }
-const layoutFinding = ['src/card/badge.tsx: folder-hierarchy (layout): a subcomponent sits in components/; move it to src/card/components/badge.tsx']
+const layoutFinding = ['src/card/badge.tsx: folder-hierarchy (layout): a subcomponent sits in components/; move src/card/badge.tsx to src/card/components/badge.tsx']
 const switches = (state) => ({ '.outerkit/guardrails.json': JSON.stringify({ version: 1, switches: { 'folder-hierarchy': state } }) })
 
 test('folder-hierarchy is on by default', () => findings(layout, layoutFinding))
@@ -213,7 +215,7 @@ test('the layout check is skipped where the project switches it off, and the rul
   clean({ ...layout, ...switches('off') })
   findings(
     { ...switches('off'), 'src/a.tsx': component('A', use('x', './utils/x')), 'src/utils/x.ts': 'export const x = 1\n' },
-    ['src/utils/x.ts: rule 7 (placed by use): only src/a.tsx imports it; move it to src/a/x.ts, with a.tsx beside it'],
+    ['src/utils/x.ts: rule 7 (placed by use): only src/a.tsx imports it; move src/a.tsx to src/a/a.tsx, src/utils/x.ts to src/a/x.ts'],
   )
 })
 
@@ -228,7 +230,7 @@ test('a repository without React gets no output, whatever it holds', () => {
 test('a next.config file makes a React repository', () =>
   findings(
     { 'next.config.mjs': 'export default {}\n', 'a.ts': "import './utils/x'\n", 'utils/x.ts': 'export const x = 1\n' },
-    ['utils/x.ts: rule 7 (placed by use): only a.ts imports it; move it to a/x.ts, with a.ts beside it'],
+    ['utils/x.ts: rule 7 (placed by use): only a.ts imports it; move a.ts to a/a.ts, utils/x.ts to a/x.ts'],
     { deps: {} },
   ))
 
@@ -252,7 +254,7 @@ test('Next.js: what one route alone uses may not sit under another route', () =>
       'app/a/components/table.tsx': component('Table'),
       'app/b/page.tsx': component('Page', use('Table', '../a/components/table')),
     },
-    ['app/a/components/table.tsx: rule 7 (placed by use): only app/b/page.tsx imports it; move it to app/b/components/table.tsx'],
+    ['app/a/components/table.tsx: rule 7 (placed by use): only app/b/page.tsx imports it; move app/a/components/table.tsx to app/b/components/table.tsx'],
     { deps: { next: '16.0.0' } },
   ))
 
@@ -274,7 +276,7 @@ test('Expo Router: routes keep their names, and other code leaves app/', () =>
       'app/[id].tsx': component('Id', use('Row', './row')),
       'app/row.tsx': component('Row'),
     },
-    ['app/row.tsx: rule 4 (routes): only route files go under app/, and this one is imported; move it to components/row.tsx'],
+    ['app/row.tsx: rule 4 (routes): only route files go under app/, and this one is imported; move app/row.tsx to components/row.tsx'],
     { deps: { expo: '54.0.0', 'expo-router': '6.0.0', react: '19.0.0' } },
   ))
 
@@ -287,11 +289,11 @@ test('an import cycle ends, and neither side is told to move into the other', ()
 
 test('a member of a cycle is placed by the importers outside it', () =>
   findings({ 'src/x.tsx': component('X', "import './a'"), 'src/a.ts': "import './b'\n", 'src/b.ts': "import './a'\n" }, [
-    'src/a.ts: rule 7 (placed by use): only src/x.tsx imports it; move it to src/x/a.ts, with x.tsx beside it',
+    'src/a.ts: rule 7 (placed by use): only src/x.tsx imports it; also src/x.tsx: rule 7 (placed by use): only src/b.ts imports it; move src/a.ts to src/b/components/x/a.ts, src/b.ts to src/b/b.ts, src/x.tsx to src/b/components/x/x.tsx',
   ]))
 
 test('tsconfig paths are followed, through extends and references', () => {
-  const finding = ['src/utils/x.ts: rule 7 (placed by use): only src/a.tsx imports it; move it to src/a/x.ts, with a.tsx beside it']
+  const finding = ['src/utils/x.ts: rule 7 (placed by use): only src/a.tsx imports it; move src/a.tsx to src/a/a.tsx, src/utils/x.ts to src/a/x.ts']
   const files = { 'src/a.tsx': component('A', use('x', '@/utils/x')), 'src/utils/x.ts': 'export const x = 1\n' }
   findings({ ...files, 'tsconfig.json': '{ "extends": "./base.json" }', 'base.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }' }, finding)
   findings(
@@ -327,7 +329,7 @@ test('monorepo: a package is judged by itself, and what another package imports 
       'packages/api/c.ts': "import './utils/z'\n",
       'packages/api/utils/z.ts': 'export const z = 1\n',
     },
-    ['packages/ui/src/utils/y.ts: rule 7 (placed by use): only packages/ui/src/a.tsx imports it; move it to packages/ui/src/a/y.ts, with a.tsx beside it'],
+    ['packages/ui/src/utils/y.ts: rule 7 (placed by use): only packages/ui/src/a.tsx imports it; move packages/ui/src/a.tsx to packages/ui/src/a/a.tsx, packages/ui/src/utils/y.ts to packages/ui/src/a/y.ts'],
   ))
 
 test('a package entry and a config file are left where they are', () =>
@@ -360,9 +362,10 @@ test('a folder outside git, a missing folder and a second argument stop the run'
 })
 
 const x = 'export const x = 1\n'
+const moving = (moves) => `move ${Object.keys(moves).sort().map((from) => `${from} to ${moves[from]}`).join(', ')}`
 const only = (file, user, to, beside) =>
-  `${file}: rule 7 (placed by use): only ${user} imports it; move it to ${to}${beside ? `, with ${beside} beside it` : ''}`
-const noPath = 'no free path follows from the rules, so choose one'
+  `${file}: rule 7 (placed by use): only ${user} imports it; ${moving({ [file]: to, ...(beside && { [user]: `${user.replace(/\.[^.]+$/, '')}/${beside}` }) })}`
+const unjudged = (file, reason, rule = 'rule 7 (placed by use)') => `placement: not judged: ${file}: ${rule} applies, but ${reason}`
 
 test('a file in lib/, components/ui/ or components/form/ may have one user', () =>
   clean({
@@ -384,7 +387,7 @@ test('a file inside one feature that another feature uses is still reported', ()
       'src/features/a/x.ts': x,
       'src/features/b/b.tsx': component('B', use('x', '../a/x')),
     },
-    ['src/features/a/x.ts: rule 7 (placed by use): 2 units import it; move it to the shared level, src/lib/a/x.ts'],
+    ['src/features/a/x.ts: rule 7 (placed by use): 2 units import it; move src/features/a/x.ts to src/lib/a/x.ts'],
   ))
 
 test('tool files are neither judged nor counted as users', () =>
@@ -410,8 +413,7 @@ test('a destination keeps the folder, so files of one name do not meet', () =>
       'src/two/x.ts': x,
     },
     [
-      only('src/one/x.ts', 'src/a.tsx', 'src/a/one/x.ts', 'a.tsx'),
-      only('src/two/x.ts', 'src/a.tsx', 'src/a/two/x.ts', 'a.tsx'),
+      'src/one/x.ts: rule 7 (placed by use): only src/a.tsx imports it; also src/two/x.ts: rule 7 (placed by use): only the unit of src/a.tsx imports it; move src/a.tsx to src/a/a.tsx, src/one/x.ts to src/a/one/x.ts, src/two/x.ts to src/a/two/x.ts',
     ],
   ))
 
@@ -426,10 +428,7 @@ test('a path that exists is never named', () =>
       'src/third.tsx': component('T', use('x', './card/x')),
       'src/lib/card/x.ts': x,
     },
-    [
-      `src/card/x.ts: rule 7 (placed by use): 2 units import it; ${noPath}`,
-      `src/utils/x.ts: rule 7 (placed by use): only src/card/ imports it; ${noPath}`,
-    ],
+    [unjudged('src/card/x.ts', 'src/lib/card/x.ts is already taken'), unjudged('src/utils/x.ts', 'src/card/x.ts is already taken')],
   ))
 
 test('two findings that would name one path name none', () =>
@@ -439,10 +438,7 @@ test('two findings that would name one path name none', () =>
       'src/utils/a/x.ts': x,
       'src/c.tsx': component('C', "import './features/a/x'", "import './utils/a/x'"),
     },
-    [
-      `src/features/a/x.ts: rule 7 (placed by use): only src/c.tsx imports it; ${noPath}`,
-      `src/utils/a/x.ts: rule 7 (placed by use): only src/c.tsx imports it; ${noPath}`,
-    ],
+    [unjudged('src/features/a/x.ts', 'two moves would take src/c/a/x.ts'), unjudged('src/utils/a/x.ts', 'two moves would take src/c/a/x.ts')],
   ))
 
 test('a feature or a route named tests or test is code like any other', () => {
@@ -472,11 +468,17 @@ test("a test in a package's own test folder is left alone, and nothing there is 
       'test/helpers.ts': "import '../src/utils/y'\n",
       'src/__mocks__/z.ts': "import '../utils/z'\n",
     },
-    [only('src/utils/y.ts', 'src/a.tsx', 'src/a/y.ts', 'a.tsx'), only('src/utils/z.ts', 'src/a.tsx', 'src/a/z.ts', 'a.tsx')],
+    [
+      'src/utils/y.ts: rule 7 (placed by use): only src/a.tsx imports it; also src/utils/z.ts: rule 7 (placed by use): only the unit of src/a.tsx imports it; move src/a.tsx to src/a/a.tsx, src/utils/y.ts to src/a/y.ts, src/utils/z.ts to src/a/z.ts',
+    ],
   ))
 
+const routed = manifest(
+  Object.fromEntries(['react', 'react-router-dom', '@tanstack/react-router', 'wouter', 'react-router', '@react-navigation/stack', 'lucide-react'].map((name) => [name, '19.0.0'])),
+)
+
 test('a file that builds routes with a routing library is an entry file', () => {
-  const pages = { 'src/main.tsx': app(use('router', './routing/table')), 'src/pages/home.tsx': component('Home') }
+  const pages = { 'package.json': routed, 'src/main.tsx': app(use('router', './routing/table')), 'src/pages/home.tsx': component('Home') }
   for (const [pkg, api] of [['react-router-dom', 'createBrowserRouter'], ['@tanstack/react-router', 'createRootRoute'], ['wouter', 'Route'], ['react-router', 'useRoutes'], ['@react-navigation/stack', 'createStackNavigator']]) {
     clean({ ...pages, 'src/routing/table.tsx': `import { ${api} } from '${pkg}'\nimport { Home } from '../pages/home'\nexport const router = [${api}, Home]\n` })
   }
@@ -497,16 +499,16 @@ test('.mdx imports are not read, so placement by use is not judged and the repor
 
 test('a file is never told to move to where it is: its owner moves instead', () =>
   findings({ 'src/a.tsx': component('A', use('B', './a/components/b'), use('C', './a/components/c')), 'src/a/components/b.tsx': component('B'), 'src/a/components/c.tsx': component('C') }, [
-    'src/a.tsx: rule 4 (folder): it uses files in src/a/, so it belongs there; move it to src/a/a.tsx',
+    'src/a.tsx: rule 4 (folder): it uses files in src/a/, so it belongs there; move src/a.tsx to src/a/a.tsx',
   ]))
 
 test('a component with its own style file is a folder', () =>
   findings(
     { 'src/main.tsx': app(use('Card', './components/card')), 'src/components/card.tsx': component('Card', "import './card.module.css'"), 'src/components/card.module.css': '.a {}\n' },
-    ['src/components/card.tsx: rule 4 (folder): this unit has 2 files; move them into src/components/card/'],
+    ['src/components/card.tsx: rule 4 (folder): this unit has 2 files; move src/components/card.module.css to src/components/card/card.module.css, src/components/card.tsx to src/components/card/card.tsx'],
   ))
 
-test('a finding that depends on another move is left out, and the first says so', () =>
+test('a move that follows from another is part of the same line', () =>
   findings(
     {
       'src/x.tsx': component('X', "import './utils/a'"),
@@ -514,7 +516,9 @@ test('a finding that depends on another move is left out, and the first says so'
       'src/utils/b.ts': "import './c'\n",
       'src/utils/c.ts': x,
     },
-    [`${only('src/utils/a.ts', 'src/x.tsx', 'src/x/a.ts', 'x.tsx')}; reports that depend on this move are left out, run the check again after it`],
+    [
+      'src/utils/a.ts: rule 7 (placed by use): only src/x.tsx imports it; also src/utils/c.ts: rule 7 (placed by use): only src/utils/b.ts imports it; also src/utils/b.ts: rule 7 (placed by use): only the unit of src/x.tsx imports it; move src/utils/a.ts to src/x/a.ts, src/utils/b.ts to src/x/b/b.ts, src/utils/c.ts to src/x/b/c.ts, src/x.tsx to src/x/x.tsx',
+    ],
   ))
 
 test('a missing package stops the run', () => {
@@ -568,10 +572,11 @@ const fixtureReports = [
     { 'src/constants/routes.ts': 'src/components/site-header/routes.ts', 'src/components/site-header.tsx': 'src/components/site-header/site-header.tsx' },
   ],
   [
-    only('src/features/meals/delete-meal-dialog.tsx', 'src/features/meals/meal-detail.tsx', 'src/features/meals/meal-detail/components/delete-meal-dialog.tsx', 'meal-detail.tsx'),
+    'src/features/meals/delete-meal-dialog.tsx: rule 7 (placed by use): only src/features/meals/meal-detail.tsx imports it; also src/features/meals/query-keys.ts: rule 7 (placed by use): only the unit of src/features/meals/meal-detail.tsx imports it; move src/features/meals/delete-meal-dialog.tsx to src/features/meals/meal-detail/components/delete-meal-dialog.tsx, src/features/meals/meal-detail.tsx to src/features/meals/meal-detail/meal-detail.tsx, src/features/meals/query-keys.ts to src/features/meals/meal-detail/query-keys.ts',
     {
       'src/features/meals/delete-meal-dialog.tsx': 'src/features/meals/meal-detail/components/delete-meal-dialog.tsx',
       'src/features/meals/meal-detail.tsx': 'src/features/meals/meal-detail/meal-detail.tsx',
+      'src/features/meals/query-keys.ts': 'src/features/meals/meal-detail/query-keys.ts',
     },
   ],
   [
@@ -591,12 +596,8 @@ const fixtureReports = [
 test('an app of about 50 files gets exactly the reports its single-use files earn', () =>
   findings(fixtureApp, fixtureReports.map(([report]) => report)))
 
-test('following every report on that app, then the one that move uncovers, leaves nothing to report', () => {
-  const first = moved(fixtureApp, Object.assign({}, ...fixtureReports.map(([, moves]) => moves)))
-  const keys = 'src/features/meals/query-keys.ts'
-  const inside = 'src/features/meals/meal-detail/query-keys.ts'
-  findings(first, [only(keys, 'src/features/meals/meal-detail/', inside)])
-  clean(moved(first, { [keys]: inside }))
+test('following every report on that app leaves nothing to report', () => {
+  clean(moved(fixtureApp, Object.assign({}, ...fixtureReports.map(([, moves]) => moves))))
 })
 
 const next = { deps: { next: '16.0.0', react: '19.0.0' } }
@@ -606,13 +607,15 @@ const chart = { 'src/chart.tsx': component('Chart'), 'src/lazy.tsx': component('
 const also = (line) => `src/chart.tsx: rule 9 (lazy code): src/lazy.tsx loads it with import(), and ${line} imports it directly; keep import() as its only importer, and move what others need into its own file`
 
 test('declaration files, imports of test files and tool folders below the root do not change who uses a file', () => {
-  findings({ ...usingX, 'src/global.d.ts': "import './utils/x'\n", 'src/c.ts': "import './utils/x.test'\n", 'src/utils/x.test.ts': x }, [loneX])
+  findings({ ...usingX, 'src/global.d.ts': "import './utils/x'\n", 'src/c.ts': "import './utils/x.test'\n", 'src/utils/x.test.ts': x }, [
+    'src/utils/x.ts: rule 7 (placed by use): only src/a.tsx imports it; move src/a.tsx to src/a/a.tsx, src/utils/x.test.ts to src/a/x/x.test.ts, src/utils/x.ts to src/a/x/x.ts',
+  ])
   clean({ ...usingX, 'src/features/scripts/list.tsx': component('List', use('x', '../../utils/x')) })
 })
 
 test('a spec file stays next to its unit', () =>
   findings({ ...usingX, 'src/b.tsx': component('B', use('x', './utils/x')), 'src/other/x.spec.ts': "import '../utils/x'\n" }, [
-    'src/other/x.spec.ts: rule 4 (folder): a test or story stays next to its unit; move it to src/utils/',
+    'src/other/x.spec.ts: rule 4 (folder): a test or story stays next to its unit; also src/utils/x.ts: rule 4 (folder): this unit has 2 files; move src/other/x.spec.ts to src/utils/x/x.spec.ts, src/utils/x.ts to src/utils/x/x.ts',
   ]))
 
 test('an import that leads out of the repository files is not followed', () =>
@@ -646,10 +649,10 @@ test('a unit folder may be spelled in another case than its main file', () =>
 
 test('cycles of any length are left to the linter, and an import into a finished one still counts', () => {
   findings({ 'src/x.tsx': component('X', "import './utils/a'"), 'src/utils/a.ts': "import './b'\n", 'src/utils/b.ts': "import './c'\n", 'src/utils/c.ts': "import './a'\n" }, [
-    only('src/utils/a.ts', 'src/x.tsx', 'src/x/a.ts', 'x.tsx'),
+    'src/utils/a.ts: rule 7 (placed by use): only src/x.tsx imports it; also src/x.tsx: rule 7 (placed by use): only src/utils/c.ts imports it; move src/utils/a.ts to src/utils/c/components/x/a.ts, src/utils/c.ts to src/utils/c/c.ts, src/x.tsx to src/utils/c/components/x/x.tsx',
   ])
   findings({ 'src/r.tsx': component('R', "import './utils/p'", "import './utils/q'"), 'src/utils/p.ts': x, 'src/utils/q.ts': "import './p'\n" }, [
-    only('src/utils/q.ts', 'src/r.tsx', 'src/r/q.ts', 'r.tsx'),
+    'src/utils/q.ts: rule 7 (placed by use): only src/r.tsx imports it; also src/utils/p.ts: rule 7 (placed by use): only the unit of src/r.tsx imports it; move src/r.tsx to src/r/r.tsx, src/utils/p.ts to src/r/p.ts, src/utils/q.ts to src/r/q.ts',
   ])
 })
 
@@ -677,14 +680,14 @@ test('a destination has no components/ when the layout is off, and a unit folder
   findings({ ...switches('off'), ...row }, [only('src/row.tsx', 'src/a.tsx', 'src/a/row.tsx', 'a.tsx')])
   findings(
     { 'src/a.tsx': component('A', use('Row', './components/row/row')), 'src/components/row/row.tsx': component('Row'), 'src/components/row/row.css': '' },
-    [only('src/components/row/row.tsx', 'src/a.tsx', 'src/a/components/row/row.tsx', 'a.tsx')],
+    ['src/components/row/row.tsx: rule 7 (placed by use): only src/a.tsx imports it; move src/a.tsx to src/a/a.tsx, src/components/row/row.css to src/a/components/row/row.css, src/components/row/row.tsx to src/a/components/row/row.tsx'],
   )
 })
 
 test('a file under one route used by two other places moves to the shared level, and one used within its route stays', () => {
   findings(
     { 'app/a/components/table.tsx': component('Table'), 'app/b/page.tsx': component('P', use('Table', '../a/components/table')), 'app/c/page.tsx': component('P', use('Table', '../a/components/table')) },
-    ['app/a/components/table.tsx: rule 7 (placed by use): 2 units import it; move it to the shared level, components/table.tsx'],
+    ['app/a/components/table.tsx: rule 7 (placed by use): 2 units import it; move app/a/components/table.tsx to components/table.tsx'],
     next,
   )
   clean({ 'app/a/components/table.tsx': component('Table'), 'app/a/page.tsx': component('P', use('Table', './components/table')), 'app/a/layout.tsx': component('L', use('Table', './components/table')) }, next)
@@ -692,14 +695,14 @@ test('a file under one route used by two other places moves to the shared level,
 
 test('a shared destination follows what the file is: a hook, a component or neither', () => {
   const two = (from, name) => ({ 'src/features/b/one.tsx': component('One', use(name, from)), 'src/features/c/two.tsx': component('Two', use(name, from)) })
-  const shared = (path, to) => `${path}: rule 7 (placed by use): 2 units import it; move it to the shared level, ${to}`
+  const shared = (path, to) => `${path}: rule 7 (placed by use): 2 units import it; move ${path} to ${to}`
   findings({ 'src/features/a/use-toast.tsx': component('Toast'), ...two('../a/use-toast', 'Toast') }, [
-    'src/features/a/use-toast.tsx: rule 5 (shared hook): 2 features use it; move it to src/hooks/a/use-toast.tsx',
+    'src/features/a/use-toast.tsx: rule 5 (shared hook): 2 features use it; move src/features/a/use-toast.tsx to src/hooks/a/use-toast.tsx',
   ])
   findings({ 'src/features/a/schema.ts': 'export const Schema = (value) => value\n', ...two('../a/schema', 'Schema') }, [shared('src/features/a/schema.ts', 'src/lib/a/schema.ts')])
   findings({ 'src/features/a/row.tsx': component('Row'), ...two('../a/row', 'Row') }, [shared('src/features/a/row.tsx', 'src/components/a/row.tsx')])
   findings({ 'src/features/a/row/row.tsx': component('Row'), 'src/features/a/row/row.css': '', ...two('../a/row/row', 'Row') }, [
-    shared('src/features/a/row/row.tsx', 'src/components/a/row/row.tsx'),
+    'src/features/a/row/row.tsx: rule 7 (placed by use): 2 units import it; move src/features/a/row/row.css to src/components/a/row/row.css, src/features/a/row/row.tsx to src/components/a/row/row.tsx',
   ])
   findings({ 'src/features/a/[id]/schema.ts': x, ...two('../a/[id]/schema', 'x') }, [shared('src/features/a/[id]/schema.ts', 'src/lib/a/schema.ts')])
 })
@@ -734,13 +737,14 @@ test('a file only another package imports is left where it is', () =>
 test('Expo Router under src/ names a destination under src/', () =>
   findings(
     { 'src/app/index.tsx': component('I', use('Row', './row')), 'src/app/row.tsx': component('Row') },
-    ['src/app/row.tsx: rule 4 (routes): only route files go under app/, and this one is imported; move it to src/components/row.tsx'],
+    ['src/app/row.tsx: rule 4 (routes): only route files go under app/, and this one is imported; move src/app/row.tsx to src/components/row.tsx'],
     { deps: { 'expo-router': '6.0.0', react: '19.0.0' } },
   ))
 
 test('an entry or router file is not judged itself', () => {
   clean({ 'src/main.tsx': app(), 'src/main.test.tsx': use('App', './main') })
   clean({
+    'package.json': routed,
     'src/main.tsx': app(use('router', './table')),
     'src/table.tsx': "import { createBrowserRouter as make } from 'react-router-dom'\nexport const router = make([])\n",
     'src/table.test.tsx': use('router', './table'),
@@ -748,17 +752,18 @@ test('an entry or router file is not judged itself', () => {
 })
 
 test('a renamed router function counts, and the same names from elsewhere do not', () => {
-  const page = { 'src/main.tsx': app(use('router', './table')), 'src/home.tsx': component('Home') }
+  const page = { 'package.json': routed, 'src/main.tsx': app(use('router', './table')), 'src/home.tsx': component('Home'), 'src/router-kit.ts': 'export const createRouter = 1\n' }
   const table = (line) => ({ ...page, 'src/table.ts': `${line}\nimport { Home } from './home'\nexport const router = Home\n` })
   clean(table("import { createBrowserRouter as make } from 'react-router-dom'"))
-  for (const line of ["import { Route } from 'lucide-react'", "import { createRouter } from './router-kit'"]) {
-    findings(table(line), [only('src/home.tsx', 'src/table.ts', 'src/table/components/home.tsx', 'table.ts')])
-  }
+  findings(table("import { Route } from 'lucide-react'"), [only('src/home.tsx', 'src/table.ts', 'src/table/components/home.tsx', 'table.ts')])
+  findings(table("import { createRouter } from './router-kit'"), [
+    'src/home.tsx: rule 7 (placed by use): only src/table.ts imports it; also src/router-kit.ts: rule 7 (placed by use): only the unit of src/table.ts imports it; move src/home.tsx to src/table/components/home.tsx, src/router-kit.ts to src/table/router-kit.ts, src/table.ts to src/table/table.ts',
+  ])
 })
 
 test("an owner's own finding is not replaced by what its helpers say about it", () =>
   findings({ 'src/a.tsx': component('A', use('B', './a/components/b')), 'src/a.test.tsx': use('A', './a'), 'src/a/components/b.tsx': component('B') }, [
-    'src/a.tsx: rule 4 (folder): this unit has 2 files; move them into src/a/',
+    'src/a.tsx: rule 4 (folder): this unit has 2 files; move src/a.test.tsx to src/a/a.test.tsx, src/a.tsx to src/a/a.tsx',
   ]))
 
 test('a test in a package without React is not reported', () =>
@@ -811,22 +816,22 @@ test('a tracked file that was deleted is not looked for', () => {
 
 test('a destination that is taken in any spelling or extension is not named', () => {
   const card = { 'src/main.tsx': app(use('Card', './components/card')), 'src/components/card.tsx': component('Card'), 'src/components/card.css': '' }
-  const none = `src/components/card.tsx: rule 4 (folder): this unit has 2 files; ${noPath}`
-  findings({ ...card, 'src/components/card/CARD.css': '' }, [none])
-  findings({ ...usingX, 'src/a/x.tsx': x }, [`src/utils/x.ts: rule 7 (placed by use): only src/a.tsx imports it; ${noPath}`, 'src/a/x.tsx: rule 4 (folder): a unit of one file is not a folder; move it to src/x.tsx'].slice(0, 1))
+  findings({ ...card, 'src/components/card/CARD.css': '' }, [unjudged('src/components/card.tsx', 'src/components/card/card.css is already taken', 'rule 4 (folder)')])
+  findings({ ...usingX, 'src/a/x.tsx': x }, [unjudged('src/utils/x.ts', 'src/a/x.ts is already taken')])
 })
 
-const note = '; reports that depend on this move are left out, run the check again after it'
-
-test('a move that waits on a unit that moves is left out, for helpers, subcomponents and tests', () => {
+test('a unit that moves takes its helpers, subcomponents and tests along in one line', () => {
   const unit = { 'src/x.tsx': component('X', use('Card', './card/card')), 'src/card/card.css': '' }
-  const moves = `${only('src/card/card.tsx', 'src/x.tsx', 'src/x/components/card/card.tsx', 'x.tsx')}${note}`
-  findings({ ...unit, 'src/card/card.tsx': component('Card', use('y', '../utils/y')), 'src/utils/y.ts': x }, [moves])
-  findings({ ...unit, 'src/card/card.tsx': component('Card', use('Badge', './badge')), 'src/card/badge.tsx': component('Badge') }, [moves])
-  findings({ ...usingX, 'src/other/x.test.ts': "import '../utils/x'\n" }, [`${loneX}${note}`])
+  const moved = { 'src/card/card.css': 'src/x/components/card/card.css', 'src/card/card.tsx': 'src/x/components/card/card.tsx', 'src/x.tsx': 'src/x/x.tsx' }
+  findings({ ...unit, 'src/card/card.tsx': component('Card', use('y', '../utils/y')), 'src/utils/y.ts': x }, [
+    `src/utils/y.ts: rule 7 (placed by use): only src/card/ imports it; also src/card/card.tsx: rule 7 (placed by use): only src/x.tsx imports it; ${moving({ ...moved, 'src/utils/y.ts': 'src/x/components/card/y.ts' })}`,
+  ])
+  findings({ ...unit, 'src/card/card.tsx': component('Card', use('Badge', './badge')), 'src/card/badge.tsx': component('Badge') }, [
+    `src/card/badge.tsx: folder-hierarchy (layout): a subcomponent sits in components/; also src/card/card.tsx: rule 7 (placed by use): only src/x.tsx imports it; ${moving({ ...moved, 'src/card/badge.tsx': 'src/x/components/card/components/badge.tsx' })}`,
+  ])
 })
 
-test('two moves that wait on each other report one, and what waits on them ends', () =>
+test('files that only use each other end up in one unit', () =>
   findings(
     {
       'src/card/card.tsx': component('Card'),
@@ -834,13 +839,15 @@ test('two moves that wait on each other report one, and what waits on them ends'
       'src/h.ts': "import './card/card'\nimport './utils/k'\n",
       'src/utils/k.ts': x,
     },
-    [`${only('src/card/card.tsx', 'src/h.ts', 'src/h/components/card/card.tsx', 'h.ts')}${note}`],
+    [
+      'src/h.ts: rule 7 (placed by use): only src/card/ imports it; also src/utils/k.ts: rule 7 (placed by use): only src/card/ imports it; move src/h.ts to src/card/h.ts, src/utils/k.ts to src/card/k.ts',
+    ],
   ))
 
 test('a file under a route with a user inside the route and one outside moves to the shared level', () =>
   findings(
     { 'app/a/components/table.tsx': component('Table'), 'app/a/other/view.tsx': component('V', use('Table', '../components/table')), 'app/b/page.tsx': component('P', use('Table', '../a/components/table')) },
-    ['app/a/components/table.tsx: rule 7 (placed by use): 2 units import it; move it to the shared level, components/table.tsx'],
+    ['app/a/components/table.tsx: rule 7 (placed by use): 2 units import it; move app/a/components/table.tsx to components/table.tsx'],
     next,
   ))
 
@@ -853,3 +860,234 @@ test('a file named like its package folder is not the main file of a unit', () =
   findings({ 'package.json': '{}', 'packages/ui/package.json': manifest(), 'packages/ui/ui.ts': x, 'packages/ui/a.tsx': component('A', use('x', './ui')) }, [
     only('packages/ui/ui.ts', 'packages/ui/a.tsx', 'packages/ui/a/ui.ts', 'a.tsx'),
   ]))
+
+test('a test in __tests__ goes with the module it imports, not with a folder of the same name', () => {
+  const dir = {
+    'src/main.tsx': app(use('List', './list'), use('Row', './list/list')),
+    'src/list.ts': x,
+    'src/list/list.tsx': component('Row', use('y', './y')),
+    'src/list/y.ts': x,
+    'src/list/__tests__/list.test.ts': "import '../../list'\n",
+  }
+  const { stdout } = run(repo(dir))
+  assert.match(stdout, /src\/list\/__tests__\/list\.test\.ts to src\/list\.test\.ts$/m)
+})
+
+test('an import of a folder that holds no index does not resolve', () =>
+  findings({ 'src/utils/x.ts': x, 'src/a.ts': "import './utils/'\n" }, ["placement: not judged: the repository root package: './utils/' in src/a.ts does not resolve"]))
+
+test('a lazy-code line names files by where they are now', () => {
+  const { stdout } = run(
+    repo({
+      'src/a.tsx': component('A', use('P', './utils/panel')),
+      'src/utils/panel.tsx': component('P', "const load = () => import('./chart')", "const other = () => import('./b')"),
+      'src/utils/chart.tsx': component('Chart'),
+      'src/utils/b.tsx': component('B', use('Chart', './chart')),
+    }),
+  )
+  assert.match(stdout, /^src\/utils\/chart\.tsx: rule 9 \(lazy code\): src\/utils\/panel\.tsx loads it/m)
+})
+
+const movesOf = (files, options) => {
+  const { status, stdout, stderr } = run(repo(files, options))
+  assert.equal(stderr, '')
+  const lines = stdout.trimEnd().split('\n')
+  const pairs = lines.flatMap((line) => line.split('; move ')[1]?.split(', ') ?? []).map((pair) => pair.split(' to '))
+  return { status, lines, moves: Object.fromEntries(pairs) }
+}
+
+const held = (files, file, reason, options) => {
+  const { lines, moves } = movesOf(files, options)
+  assert.equal(moves[file], undefined, lines.join('\n'))
+  assert.ok(
+    lines.some((line) => line.startsWith('placement: not judged: ') && line.endsWith(reason)),
+    lines.join('\n'),
+  )
+}
+
+const lone = { 'src/a.tsx': component('A', use('x', './utils/x')), 'src/utils/x.ts': x }
+
+test('mocks and snapshots in their own folders move with their unit', () => {
+  const { moves } = movesOf({ ...lone, 'src/utils/__mocks__/x.ts': x, 'src/utils/__snapshots__/x.snap': '' })
+  assert.equal(moves['src/utils/__mocks__/x.ts'], 'src/a/__mocks__/x.ts')
+  assert.equal(moves['src/utils/__snapshots__/x.snap'], 'src/a/__snapshots__/x.snap')
+})
+
+test('a test of a module with the same name elsewhere does not move with this one', () => {
+  const { moves, lines } = movesOf({
+    ...lone,
+    'src/b.tsx': component('B', use('x', './lib/x')),
+    'src/lib/x.ts': x,
+    'src/lib/x.test.ts': '',
+    'src/utils/__tests__/x.test.ts': use('x', '../../lib/x'),
+  })
+  assert.equal(moves['src/utils/x.ts'] === undefined, false, lines.join('\n'))
+  assert.equal(moves['src/utils/__tests__/x.test.ts'], undefined, lines.join('\n'))
+})
+
+test('a unit folder that holds a package stays', () =>
+  held(
+    { 'src/a.tsx': component('A', use('Card', './ui-parts/card/card')), 'src/ui-parts/card/card.tsx': component('Card'), 'src/ui-parts/card/sample/package.json': '{}' },
+    'src/ui-parts/card/card.tsx',
+    'src/ui-parts/card/sample/package.json is a public or app entry',
+  ))
+
+test('a unit folder that holds a router or a route file stays', () => {
+  held(
+    {
+      'src/a.tsx': component('A', use('Card', './ui-parts/card/card')),
+      'src/ui-parts/card/card.tsx': component('Card'),
+      'src/ui-parts/card/table.tsx': component('Table', use('Route', 'react-router')),
+    },
+    'src/ui-parts/card/card.tsx',
+    'src/ui-parts/card/table.tsx is a public or app entry',
+    { deps: { react: '19.0.0', 'react-router': '7.0.0' } },
+  )
+  held(
+    {
+      'app/blog/blog.tsx': component('Blog'),
+      'app/blog/page.tsx': component('Page', use('Blog', './blog')),
+      'app/other/page.tsx': component('Page', use('Blog', '../blog/blog')),
+    },
+    'app/blog/blog.tsx',
+    'app/blog/page.tsx is a public or app entry',
+    { deps: { react: '19.0.0', next: '16.0.0' } },
+  )
+})
+
+test('Expo Router: an imported file with a default export or a layout name stays in app/', () => {
+  const deps = { react: '19.0.0', 'expo-router': '6.0.0' }
+  for (const [file, text] of [
+    ['app/helper.tsx', 'export default function Helper() {\n  return <div />\n}\n'],
+    ['app/_layout.tsx', component('Layout')],
+  ]) {
+    held({ 'src/a.tsx': component('A', `import '../${file.replace('.tsx', '')}'`), [file]: text }, file, `${file} is a public or app entry`, { deps })
+  }
+})
+
+test('a unit folder with a file another package imports stays', () =>
+  held(
+    {
+      'src/features/b/list.tsx': component('List', use('Card', '../a/card/card')),
+      'src/features/a/card/card.tsx': component('Card'),
+      'src/features/a/card/format.ts': x,
+      'packages/b/package.json': manifest(),
+      'packages/b/screen.ts': use('x', '../../src/features/a/card/format'),
+    },
+    'src/features/a/card/card.tsx',
+    'src/features/a/card/format.ts is imported from another package, by packages/b/screen.ts',
+  ))
+
+test('no unit folder takes the name of a folder of shared files', () =>
+  held({ 'src/a.ts': "import './utils/types'\n", 'src/utils/types.ts': x, 'src/utils/types.test.ts': '' }, 'src/utils/types.ts', 'a folder named types/ holds shared files, not one unit'))
+
+test('a unit keeps out of a folder of shared files when it has a user', () =>
+  held(
+    { 'src/a.ts': "import './utils/lib'\n", 'src/utils/lib.ts': x, 'src/utils/lib.test.ts': '' },
+    'src/utils/lib.ts',
+    'a folder named lib/ holds shared files, not one unit',
+  ))
+
+test('no move makes a route or an app entry', () =>
+  held(
+    { 'app/blog/page.tsx': component('Page', use('List', './list')), 'app/blog/list.tsx': component('List', use('Shell', '../../utils/layout')), 'utils/layout.tsx': component('Shell') },
+    'utils/layout.tsx',
+    'app/blog/list/components/layout.tsx would be a route or app entry',
+    { deps: { react: '19.0.0', next: '16.0.0' } },
+  ))
+
+test('no move crosses into another package', () =>
+  held({ ...lone, 'src/a/package.json': '{}' }, 'src/utils/x.ts', 'src/a/a.tsx is in another package'))
+
+test('a workspace import that does not resolve stops placement by use in both packages', () => {
+  const { lines, moves } = movesOf({
+    'packages/app/package.json': manifest({ react: '19.0.0', ui: '1.0.0' }),
+    'packages/app/main.ts': "import 'ui/nope'\n",
+    'packages/ui/package.json': JSON.stringify({ name: 'ui', dependencies: { react: '19.0.0' } }),
+    'packages/ui/src/a.tsx': component('A', use('x', './utils/x')),
+    'packages/ui/src/utils/x.ts': x,
+  })
+  assert.deepEqual(moves, {})
+  assert.deepEqual(lines, [
+    "placement: not judged: packages/app: 'ui/nope' in packages/app/main.ts does not resolve",
+    "placement: not judged: packages/ui: 'ui/nope' in packages/app/main.ts does not resolve",
+  ])
+})
+
+test('a computed import of an unknown alias does not resolve', () =>
+  findings({ 'src/a.ts': 'export const load = (n) => import(`~/screens/${n}`)\n' }, [
+    "placement: not judged: the repository root package: '~/screens/' in src/a.ts does not resolve",
+  ]))
+
+test('assets, built-ins, virtual modules, other file types and mocks need not resolve', () =>
+  clean({
+    'src/a.tsx': component('A', "import 'fs'", "import 'virtual:pwa'", "import './nope.svg'", "import './grammar.peg'", "vi.mock('./missing')"),
+    'src/grammar.peg': '',
+  }))
+
+test('a path a config, a manifest, a tool file or an HTML file holds keeps the file', () => {
+  for (const [where, text] of [
+    ['package.json', JSON.stringify({ dependencies: { react: '19.0.0' }, jest: { setupFiles: ['./src/utils/x.ts'] } })],
+    ['package.json', JSON.stringify({ dependencies: { react: '19.0.0' }, jest: { setupFiles: ['./src/utils/x'] } })],
+    ['vite.config.ts', "export default { entry: 'src/utils/x.ts' }\n"],
+    ['scripts/build.ts', "export const input = './src/utils/x'\n"],
+    ['index.html', '<script type="module" src="/src/utils/x.ts"></script>\n'],
+  ]) {
+    held({ ...lone, [where]: text }, 'src/utils/x.ts', `${where} names src/utils/x.ts by its path`)
+  }
+})
+
+test('a computed import keeps its folder even when the move stays inside it', () =>
+  held(
+    { 'src/main.ts': 'export const load = (n) => import(`./utils/${n}`)\n', 'src/utils/x.ts': x, 'src/utils/x.test.ts': '' },
+    'src/utils/x.ts',
+    'src/main.ts names src/utils/x.test.ts by its path',
+  ))
+
+test('a snapshot goes with the test that moves to its unit', () => {
+  const { moves } = movesOf({ ...lone, 'src/b.tsx': component('B', use('x', './utils/x')), 'src/other/x.test.ts': use('x', '../utils/x'), 'src/other/__snapshots__/x.test.ts.snap': '' })
+  assert.equal(moves['src/other/__snapshots__/x.test.ts.snap'], 'src/utils/x/__snapshots__/x.test.ts.snap')
+})
+
+test('a folder of one file keeps it when another file moves in beside it', () => {
+  const { moves, lines } = movesOf({
+    'src/features/a/list/list.tsx': component('List', use('Delta', '../../b/delta')),
+    'src/features/b/delta.tsx': component('Delta'),
+  })
+  assert.deepEqual(moves, { 'src/features/b/delta.tsx': 'src/features/a/list/components/b/delta.tsx' }, lines.join('\n'))
+  assert.equal(lines.length, 1)
+})
+
+test('a line that the planned moves settle is not left behind', () =>
+  findings(
+    {
+      'src/features/a/beta.ts': x,
+      'src/features/a/list/list.ts': "import '../beta'\n",
+      'src/features/a/list.tsx': component('List'),
+    },
+    ['src/features/a/beta.ts: rule 7 (placed by use): only src/features/a/list/ imports it; move src/features/a/beta.ts to src/features/a/list/beta.ts'],
+  ))
+
+test('a layout the rules would turn round in is left as it is, and the rest is still reported', () =>
+  findings(
+    {
+      'src/features/a/list.ts': "import '../../utils/alpha'\n",
+      'src/features/a/list/delta.tsx': component('Delta', "import '../../../utils/gamma'"),
+      'src/features/a/list/x.tsx': component('X', "import './alpha'"),
+      'src/features/a/list/alpha.tsx': component('Alpha', "import '../../../utils/gamma'"),
+      'src/features/a/list/alpha.test.tsx': '',
+      'src/utils/gamma.ts': "import '../components/delta'\n",
+      'src/utils/alpha.ts': "import '../features/a/list/delta'\n",
+      'src/components/delta.ts': "import '../features/a/list'\n",
+    },
+    [
+      'src/utils/gamma.ts: rule 7 (placed by use): only src/features/a/list/alpha.tsx imports it; move src/features/a/list/alpha.test.tsx to src/features/a/list/alpha/alpha.test.tsx, src/features/a/list/alpha.tsx to src/features/a/list/alpha/alpha.tsx, src/utils/gamma.ts to src/features/a/list/alpha/gamma.ts',
+    ],
+  ))
+
+test('a subcomponent in a folder under components/ is where it belongs', () =>
+  clean({
+    'src/main.tsx': app(use('List', './features/a/list/list')),
+    'src/features/a/list/list.tsx': component('List', use('Delta', './components/b/delta')),
+    'src/features/a/list/components/b/delta.tsx': component('Delta'),
+  }))

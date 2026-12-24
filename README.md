@@ -345,9 +345,23 @@ What it leaves out:
 - `.mdx` files are not read. Where one has an `import` line, the check prints a note and does not judge
   rules 5 and 7 or the `components/` layout in that package.
 
-It checks the whole repository that holds the folder you give it. It exits 0 with no findings, 1 with
-findings (one line each: the file, the rule and where the file should go) and 2 when it could not do
-the check, such as a file it cannot parse. To skip the `components/` layout check, put this in the
+It checks the whole repository that holds the folder you give it. Each finding is one line that ends in
+`move <file> to <path>, ...`: every file that moves, each with its full destination, so a unit moves
+whole. Apply all lines, then update the imports of the moved files. Moves that follow from another
+move are in the same run.
+
+It says `not judged`, and names no move, where a move is not safe:
+
+- the move would take a public or app entry, a file another package imports, or a file that a config,
+  manifest, HTML file, stylesheet, `/// <reference path>` in a `.d.ts`, `.mdx` import or path string names;
+- the destination is taken, two moves would take one path, or the rules would move a file back and
+  forth;
+- an import that looks local does not resolve (an alias only a bundler knows, or a missing file). Then
+  no file in that package is judged by who imports it, so install the dependencies first.
+
+It exits 0 with nothing to do (lines about entries, other packages and named files may still print), 1
+with findings, a taken destination or an import that does not resolve, and 2 when it could not do the
+check, such as a file it cannot parse. To skip the `components/` layout check, put this in the
 repository's `.outerkit/guardrails.json`:
 
 ```json
