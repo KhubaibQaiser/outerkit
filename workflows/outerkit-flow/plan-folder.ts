@@ -30,7 +30,7 @@ const statusLine = new RegExp(`^Status: (${STATUSES.join('|')})(\r?)$`, 'u')
 const builderLine = /^Builder: (builder|builderUp)$/u
 const issueLine = /^issue: (#?[A-Za-z0-9][A-Za-z0-9_-]*)$/u
 const criteriaHeading = '## Acceptance criteria'
-const listItem = /^(?:[-*+]|\d+\.)(?: +(.*))?$/u
+const listItem = /^(?:[-*+]|\d+\.)(?: (.*))?$/u
 const emptyItem = /^(\[[ xX]\])?\s*$/u
 const itemFields = ['title', 'parent', 'status', 'build', 'review', 'pr'] as const
 
@@ -62,13 +62,13 @@ function criteriaOf(lines: string[]): string[] {
   for (const line of end < 0 ? rest : rest.slice(0, end)) {
     const item = listItem.exec(line)
     if (item) {
-      const text = item[1] ?? ''
+      const text = (item[1] ?? '').trim()
       if (emptyItem.test(text)) throw new Error('has an empty criterion')
       items.push([text])
     } else if (items.length > 0 && /^(\s|$)/u.test(line)) {
       items[items.length - 1].push(line)
     } else if (line.trim() !== '') {
-      throw new Error(`has a line under "${criteriaHeading}" that is not part of a list item`)
+      throw new Error(`has a line under "${criteriaHeading}" that is not part of a list item; indent what belongs to an item, a "check:" line included`)
     }
   }
   if (items.length === 0) throw new Error('has no acceptance criteria')
@@ -175,6 +175,9 @@ function modelOf(roles: Roles, role: string): string {
   return model
 }
 
+const builderOf = (roles: Roles, builder: Builder) =>
+  builder === 'builderUp' && !Object.hasOwn(roles.roles, builder) ? 'builder' : builder
+
 export function trackerItems(chunks: Pick<Chunk, 'name' | 'title' | 'builder'>[], state: State, roles: Roles): Item[] {
   const { work, title, status } = state
   assertWork(work)
@@ -196,7 +199,7 @@ export function trackerItems(chunks: Pick<Chunk, 'name' | 'title' | 'builder'>[]
         title: chunk.title,
         parent,
         status: run.status,
-        build: modelOf(roles, chunk.builder),
+        build: modelOf(roles, builderOf(roles, chunk.builder)),
         review: modelOf(roles, run.reviewer),
         pr: run.pr,
       }
@@ -204,19 +207,27 @@ export function trackerItems(chunks: Pick<Chunk, 'name' | 'title' | 'builder'>[]
   ]
 }
 
+const clean = (value: unknown) => (typeof value === 'string' ? value.trim().replace(/ +/gu, ' ') : value)
+
+const comparable = (item: Item, field: (typeof itemFields)[number]) => {
+  const value = clean(item[field])
+  return field === 'status' && typeof value === 'string' ? value.toLowerCase() : value
+}
+
 export function trackerDiff(items: Item[], readBack: unknown) {
-  if (!Array.isArray(readBack) || !readBack.every((item) => typeof item?.id === 'string')) {
-    throw new Error('what was read back is not a list of items with an id')
-  }
-  const found = readBack as Item[]
+  if (!Array.isArray(readBack)) throw new Error('what was read back is not a list')
+  const found = (readBack as Item[])
+    .filter((item) => typeof item?.id === 'string')
+    .map((item) => ({ ...item, id: item.id.trim() }))
   const expected = items.flatMap((item) => {
     const matches = found.filter(({ id }) => id === item.id)
     if (matches.length === 0) return [{ id: item.id, problem: 'missing' }]
     if (matches.length > 1) return [{ id: item.id, problem: 'doubled' }]
-    const fields = itemFields.filter((field) => matches[0][field] !== item[field])
+    const fields = itemFields.filter((field) => comparable(matches[0], field) !== comparable(item, field))
     return fields.length > 0 ? [{ id: item.id, problem: 'different', fields }] : []
   })
   const known = new Set(items.map(({ id }) => id))
-  const unknown = [...new Set(found.map(({ id }) => id))].filter((id) => !known.has(id))
+  const work = items[0].id.slice(0, items[0].id.indexOf('/') + 1)
+  const unknown = [...new Set(found.map(({ id }) => id))].filter((id) => id.startsWith(work) && !known.has(id))
   return [...expected, ...unknown.map((id) => ({ id, problem: 'unknown' }))]
 }

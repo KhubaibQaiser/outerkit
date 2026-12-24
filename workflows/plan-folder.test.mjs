@@ -1,5 +1,8 @@
 import '../plugins/khubaib/lib/test-temp.mjs'
 import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -62,11 +65,48 @@ test('criteria are kept as written, with their indented lines, up to the next se
   ])
 })
 
+test('spaces after the list marker are not part of a criterion', () => {
+  assert.deepEqual(readOne(chunkText({ criteria: '-    It renders.\n' }))[0].criteria, ['It renders.'])
+})
+
 test('CRLF and a missing final newline read the same', () => {
   const plain = readOne(chunkText())
   assert.equal(plain?.[0].status, 'todo')
   assert.deepEqual(readOne(chunkText().replaceAll('\n', '\r\n')), plain)
   assert.deepEqual(readOne(chunkText().trimEnd()), plain)
+})
+
+test('the title is trimmed and starts the first line', () => {
+  assert.equal(readOne(chunkText({ title: '#    Login form  ' }))[0].title, 'Login form')
+  assert.throws(() => readOne(chunkText({ title: 'About # Login form' })), /title/u)
+})
+
+test('criteria end at a first level heading too', () => {
+  assert.deepEqual(readOne(chunkText({ criteria: '- One.\n\n# Appendix\n\n- Not one.\n' }))[0].criteria, ['One.'])
+})
+
+test('a check line that is not indented is refused with what to do', () => {
+  for (const criteria of ['- One.\ncheck: npm test\n', 'check: npm test\n- One.\n']) {
+    assert.throws(() => readOne(chunkText({ criteria })), /indent.*"check:"/u, criteria)
+  }
+})
+
+test('a long line of spaces is read at once', () => {
+  const started = performance.now()
+  assert.throws(() => readOne(chunkText({ criteria: `-${' '.repeat(60000)}\u2028\n` })), /01-login-form\.md: /u)
+  assert.ok(performance.now() - started < 2000)
+})
+
+test('chunks come in number order whatever order the folder lists them in', (t) => {
+  const folder = makeFolder({ '01-a.md': chunkText(), '02-b.md': chunkText() })
+  const list = fs.readdirSync
+  t.mock.method(fs, 'readdirSync', (path) => list(path).reverse())
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  assert.deepEqual(readChunks(folder).map(({ name }) => name), ['01-a', '02-b'])
 })
 
 test('a chunk without a title, or without acceptance criteria, is refused by name', () => {
@@ -210,6 +250,9 @@ test('setStatusRow refuses a missing or doubled row, an unknown status and a fil
   assert.throws(() => setStatusRow(text, '01-a', 'planned'), /unknown status/u)
   assert.throws(() => setStatusRow(text.replace('| Chunk | Status |\n', ''), '01-a', 'done'), /table/u)
   assert.throws(() => setStatusRow(text.replace('| 01-a | todo |', '| 01-a | later |'), '01-a', 'done'), /01-a/u)
+  for (const row of ['| 01-a | todo | extra |', '| 01-a | todo | extra', '| 01-a | todo | | extra |']) {
+    assert.throws(() => setStatusRow(text.replace('| 01-a | todo |', row), '01-a', 'done'), /row/u, row)
+  }
 })
 
 test('the mode file is JSON with a known mode', () => {
@@ -265,7 +308,15 @@ test('the tracker list is refused for a bad work name, status, chunk state or ro
     breakIt(changed)
     assert.throws(() => trackerItems(planned, changed, roles), Error, String(breakIt))
   }
-  assert.throws(() => trackerItems(planned, state(), { roles: { builder: { model: 'm' }, codeReviewer: { model: 'r' } } }), /builderUp/u)
+})
+
+test('a builderUp chunk runs at builder when the roles have no builderUp', () => {
+  const run = state()
+  run.chunks['02-b'].reviewer = 'codeReviewer'
+  const without = { roles: { builder: roles.roles.builder, codeReviewer: roles.roles.codeReviewer } }
+  assert.equal(trackerItems(planned, run, without)[2].build, 'model-b')
+  assert.throws(() => trackerItems(planned, run, { roles: { ...without.roles, builderUp: {} } }), /builderUp/u)
+  assert.throws(() => trackerItems(planned, run, { roles: { codeReviewer: roles.roles.codeReviewer } }), /builder/u)
 })
 
 test('trackerDiff is empty for a match, whatever the order or extra fields', () => {
@@ -287,8 +338,35 @@ test('trackerDiff reports a missing, a doubled, a changed and an unknown item', 
   }
 })
 
-test('trackerDiff refuses a read-back that is not a list of items', () => {
-  for (const readBack of [undefined, {}, [null], [{ title: 'x' }]]) {
+test('trackerDiff leaves out items of other works and items without a ref', () => {
+  const others = [{ ...items()[1], id: '2026-01-01-old/01' }, { id: `${work}-more/01` }, { title: 'x' }, { id: 7 }, { id: null }, null]
+  assert.deepEqual(trackerDiff(items(), [...items(), ...others]), [])
+})
+
+test('trackerDiff compares text without extra spaces, and the state without case', () => {
+  const loose = items().map((item) => ({
+    ...item,
+    id: ` ${item.id} `,
+    title: ` ${item.title} `,
+    status: item.status.toUpperCase(),
+    build: item.build && `${item.build}  `,
+  }))
+  assert.deepEqual(trackerDiff(items(), loose), [])
+  const spaced = items()
+  spaced[0].title = 'A  long   title'
+  const folded = items()
+  folded[0].title = 'A long title'
+  assert.deepEqual(trackerDiff(spaced, folded), [])
+  const [overview, first, second] = items()
+  for (const [field, value] of [['title', 'first'], ['title', 'Fi rst'], ['title', 'First\n'.repeat(2)], ['build', 'MODEL-B'], ['pr', ''], ['status', 'don e']]) {
+    assert.deepEqual(trackerDiff(items(), [overview, { ...first, [field]: value }, second]), [
+      { id: first.id, problem: 'different', fields: [field] },
+    ], `${field} ${value}`)
+  }
+})
+
+test('trackerDiff refuses a read-back that is not a list', () => {
+  for (const readBack of [undefined, {}, 'x']) {
     assert.throws(() => trackerDiff(items(), readBack), /read back/u, JSON.stringify(readBack))
   }
 })
@@ -334,4 +412,54 @@ test('the gate accepts a chunk record with a chunk name that was read', () => {
   const chunkProblems = (chunk) => validateRecord({ ...record, chunk }, planFolder).problems.filter((problem) => problem.startsWith('chunk:'))
   assert.deepEqual(chunkProblems(name), [])
   assert.notDeepEqual(chunkProblems(name.toUpperCase()), [])
+})
+
+function repository() {
+  const root = mkdtempSync(join(tmpdir(), 'repo-'))
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+  const tried = (...args) => spawnSync('git', ['-C', root, ...args], { env, encoding: 'utf8' })
+  const git = (...args) => {
+    const result = tried(...args)
+    assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stdout}${result.stderr}`)
+    return result.stdout
+  }
+  git('init', '--quiet', '--initial-branch=main')
+  git('config', 'user.name', 'test')
+  git('config', 'user.email', 'test@example.test')
+  return { root, git, tried }
+}
+
+test('three chunk branches merge one after the other when each writes its row again on main', () => {
+  const { root, git, tried } = repository()
+  const names = ['01-a', '02-b', '03-c']
+  const table = join(root, statusPath)
+  mkdirSync(join(root, 'docs/plans/status'), { recursive: true })
+  const commit = (message) => {
+    git('add', '.')
+    git('commit', '--quiet', '-m', message)
+  }
+  writeFileSync(table, newStatusFile(names.map((name) => ({ name }))))
+  commit('plan')
+  for (const name of names) {
+    git('switch', '--quiet', '-c', name, 'main')
+    writeFileSync(table, setStatusRow(readFileSync(table, 'utf8'), name, 'done'))
+    writeFileSync(join(root, name), name)
+    commit(name)
+    git('switch', '--quiet', 'main')
+  }
+  git('merge', '--quiet', '--no-ff', '-m', 'merge 01-a', '01-a')
+
+  assert.notEqual(tried('merge-tree', '--write-tree', 'main', '02-b').status, 0)
+
+  for (const name of names.slice(1)) {
+    git('switch', '--quiet', name)
+    tried('merge', '--no-ff', '--no-commit', 'main')
+    writeFileSync(table, setStatusRow(git('show', `main:${statusPath}`), name, 'done'))
+    git('add', statusPath)
+    assert.equal(git('diff', '--name-only', '--diff-filter=U'), '')
+    git('commit', '--quiet', '--no-edit')
+    git('switch', '--quiet', 'main')
+    git('merge', '--quiet', '--no-ff', '-m', `merge ${name}`, name)
+  }
+  assert.equal(readFileSync(table, 'utf8'), newStatusFile(names.map((name) => ({ name }))).replaceAll('todo', 'done'))
 })
