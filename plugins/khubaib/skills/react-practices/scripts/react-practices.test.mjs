@@ -962,3 +962,29 @@ test('story files: the hook on edit and the commit gate accept several component
   assert.equal(checkHookInput(writeCall(root, 'src/stories.tsx', TWO, null)).violations.length, 2);
   assert.match(gate(root, 'git add -A && git commit -m x').reason, /src\/stories\.tsx:1 one-component-per-file: A/);
 });
+
+test('React.memo and React.forwardRef declare components, as memo and forwardRef do', () => {
+  for (const declaration of [
+    'const B = React.memo(A);',
+    'export const B = React.memo(function B() { return null; });',
+    'const B = React.memo<Props>(A);',
+    'const B = React.forwardRef((p, ref) => null);',
+    'export const B = React.forwardRef<HTMLInputElement, Props>((p, ref) => null);',
+    'const B =\n  React.memo(A);',
+    'const B = React.memo(A) as typeof A;',
+    'const B: Card = React.memo(A);',
+  ]) {
+    assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A', 'B'], declaration);
+  }
+});
+
+test('other wrappers stay unrecognised, and the guard reads no name for react but React', () => {
+  for (const declaration of ['const B = observer(A);', 'const B = React.observer(A);', 'const B = mobx.memo(A);', 'const B = MyReact.memo(A);', 'const B = R.memo(A);']) {
+    assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A'], declaration);
+  }
+});
+
+test('a file whose only component is wrapped in React.memo keeps its logic hooks out', () => {
+  const text = 'export const Nav = React.memo(() => { useA(); useB(); useC(); return null; });\n';
+  assert.deepEqual(newViolations('nav.tsx', null, text).map((v) => v.name), ['useA', 'useB', 'useC']);
+});
