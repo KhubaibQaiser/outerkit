@@ -1901,6 +1901,9 @@ read from `modes.json` (task 5.1), so the table is data and the function has no 
 
 ## Task 5.4a: the Design stage (moved from stage 8)
 
+A first version ships in stage 2 (O-S2-100). This task adds the levels per mode and the mock checks, and uses
+`docs/plans/<work>/mockups/` instead of `.outerkit/design/` for mocks.
+
 Base: 5.4. He moved the Design stage forward to this milestone (O-5-2). **Hand-off to lane A**
 (overlap 2): the designer exception in `agent-guard/guard.mjs`.
 

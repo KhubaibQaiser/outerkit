@@ -28,7 +28,7 @@ changed unless he approved the change. No secrets, personal data or local paths 
 | # | Milestone | What he gets at the end | Depends on |
 |---|---|---|---|
 | 1 | Foundations | Nothing new to use; outerkit can now see and record what its hooks do, under T3 Code too | nothing |
-| 2 | First usable flow | He runs a real feature from idea to merged PRs through one T3 Code workflow, answering each approval question in the app | nothing |
+| 2 | First usable flow | He runs a real feature from idea to reviewed PRs through one T3 Code workflow, answering each question in the app, and merges them himself (O-S2-96) | nothing |
 | 3 | The gate | Nothing reaches `main` that skipped a step or lacks a stage record; required CI checks decide | 2, branch protection on (CI checks only) |
 | 4 | Grok Build guardrails | The same guardrails hold when an agent runs on Grok Build in T3 Code; where Grok cannot ask, a gate denies with the reason | 1 |
 | 5 | Modes and the roles table | He picks a mode per piece of work, sets which model does each role, and gets the Design stage with mocks | 2 |
@@ -133,7 +133,7 @@ in one file by hand.
       desktop notification arrives; a restart kills the running command and the run survives;
       T3 Code follows a link in its workflows folder (design, section on T3 Code workflows).
       Still to check: every open box under task 2.0 in the stage 1 and 2 plan.
-- [ ] One live run on a real piece of work he chooses, from Align to merged PRs, with every
+- [ ] One live run on a real piece of work he chooses, from Align to PRs he merges himself, with every
       approval question answered by him in the app. A dated note records each step, approval, PR,
       review and merge.
 - [ ] A merge happens only after his "merge" answer to that PR's question in the app, which the
