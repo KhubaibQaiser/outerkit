@@ -74,13 +74,7 @@ const parseSources = (root, paths) => {
     const line = broken.file.getLineAndCharacterOfPosition(broken.start).line + 1
     throw new Error(`${relative(root, broken.file.fileName)}:${line} cannot be parsed: ${ts.flattenDiagnosticMessageText(broken.messageText, ' ')}`)
   }
-  return new Map(
-    paths.map((path) => {
-      const source = program.getSourceFile(join(root, path))
-      if (!source) throw new Error(`${path} cannot be parsed: the parser does not take this file`)
-      return [path, source]
-    }),
-  )
+  return new Map(paths.map((path) => [path, program.getSourceFile(join(root, path))]))
 }
 
 const isTypeOnlyImport = ({ importClause }) => {
@@ -136,11 +130,6 @@ const resolver = (root) => {
   const prepared = new Map()
   const chosen = new Map()
   const bare = {}
-  const existing = new Map()
-  const host = {
-    ...ts.sys,
-    fileExists: (path) => existing.get(path) ?? existing.set(path, ts.sys.fileExists(path)).get(path),
-  }
   const parsedAt = (path) => {
     if (!configs.has(path)) {
       const parsed = parseConfig(path)
@@ -162,9 +151,7 @@ const resolver = (root) => {
   const prepare = (options) => {
     if (!prepared.has(options)) {
       const merged = {
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
         ...options,
-        allowJs: true,
         moduleSuffixes: [...(options.moduleSuffixes ?? ['']), '.web', '.native', '.ios', '.android'],
       }
       prepared.set(options, { merged, cache: ts.createModuleResolutionCache(root, (name) => name, merged) })
@@ -174,7 +161,7 @@ const resolver = (root) => {
   return (specifier, file) => {
     if (!chosen.has(file)) chosen.set(file, prepare(optionsFor(file)))
     const { merged, cache } = chosen.get(file)
-    const { resolvedModule } = ts.resolveModuleName(specifier, join(root, file), merged, host, cache)
+    const { resolvedModule } = ts.resolveModuleName(specifier, join(root, file), merged, ts.sys, cache)
     return resolvedModule && relative(root, resolvedModule.resolvedFileName).split(sep).join('/')
   }
 }
@@ -265,16 +252,9 @@ const cyclesOf = (imports) => {
 }
 
 const takenPaths = (all) => {
-  const files = new Set()
-  const modules = new Map()
-  for (const file of all) {
-    files.add(file.toLowerCase())
-    if (CODE.test(file)) push(modules, groupOf(file).toLowerCase(), file)
-  }
-  return (source, target) => {
-    if (files.has(target.toLowerCase())) return true
-    return CODE.test(target) && !isTestName(target) && (modules.get(groupOf(target).toLowerCase()) ?? []).some((file) => groupOf(file) !== groupOf(source))
-  }
+  const files = new Set(all.map((file) => file.toLowerCase()))
+  const modules = new Set(all.filter((file) => CODE.test(file)).map((file) => groupOf(file).toLowerCase()))
+  return (target) => files.has(target.toLowerCase()) || (CODE.test(target) && !isTestName(target) && modules.has(groupOf(target).toLowerCase()))
 }
 
 const render = (findings, all) => {
@@ -285,7 +265,7 @@ const render = (findings, all) => {
       seen.add(group)
       return dependsOn(group, goal, seen)
     })
-  const waits = (finding, key) => finding.on.filter((group) => group !== key && findings.has(group) && (!dependsOn(group, key) || group < key))
+  const waits = (finding, key) => finding.on.filter((group) => findings.has(group) && (!dependsOn(group, key) || group < key))
   const blocking = new Set()
   const shown = []
   for (const [key, finding] of findings) {
@@ -300,7 +280,7 @@ const render = (findings, all) => {
   }
   return shown
     .map(([key, { path, rule, what, fix, moves }]) => {
-      const free = moves.every(([source, target]) => !taken(source, target) && claims.get(target.toLowerCase()).size === 1)
+      const free = moves.every(([source, target]) => !taken(target) && claims.get(target.toLowerCase()).size === 1)
       return `${path}: ${rule}: ${what}; ${free ? fix : NO_PATH}${blocking.has(key) ? `; ${LEFT_OUT}` : ''}`
     })
     .sort()
@@ -333,7 +313,7 @@ const check = async (root) => {
     if (isTool(path)) continue
     for (const { specifier, kind } of importsIn(sources.get(path))) {
       const found = target(specifier, path)
-      if (!found || !known.has(found) || isTest(found) || isTool(found)) continue
+      if (!found || !known.has(found) || isTest(found)) continue
       if (isTest(path)) {
         if (stemOf(found) === stemOf(path)) push(tested, path, found)
         continue
@@ -355,7 +335,7 @@ const check = async (root) => {
   const mains = new Map()
   for (const group of groups.keys()) {
     const folder = folderOf(group)
-    if (folder === '' || CONTAINERS.has(fileName(folder)) || pkg.isPackage(folder)) continue
+    if (CONTAINERS.has(fileName(folder)) || pkg.isPackage(folder)) continue
     if (sameName(fileName(group), fileName(folder))) mains.set(folder, group)
   }
   const unitChain = (folder) => ancestors(folder).filter((candidate) => mains.has(candidate))
@@ -427,7 +407,7 @@ const check = async (root) => {
         const [user] = users
         const userFolder = folderOf(user.group)
         if (isEntry(user.path)) {
-          if (!mayStay && tree && within(tree, path) && !within(userFolder, path)) {
+          if (tree && !within(userFolder, path)) {
             return placed(`only ${user.path} imports it`, `move it to ${under(userFolder)}`, under(userFolder))
           }
         } else if (!mayStay && within(user.group, path)) {
@@ -452,7 +432,7 @@ const check = async (root) => {
       } else {
         const features = unique(users.filter((user) => !isEntry(user.path)).map((user) => featureOf(user.path)))
         const inHooks = /^(src\/)?hooks\//.test(local)
-        const outsideRoute = tree && within(tree, path) && !users.every((user) => within(folder.replace(/(^|\/)components(\/.*)?$/, ''), user.path))
+        const outsideRoute = tree && !users.every((user) => within(folder.replace(/(^|\/)components(\/.*)?$/, ''), user.path))
         const leaves = enclosing !== undefined || outsideRoute || (features.length > 1 && (hook ? !inHooks : /(^|\/)features\//.test(local)))
         if (leaves && hook) return report('rule 5 (shared hook)', `${features.length} features use it`, `move it to ${shared}`, [shared])
         if (leaves) return placed(`${owners.length} units import it`, `move it to the shared level, ${shared}`, shared)
@@ -494,7 +474,7 @@ const check = async (root) => {
   }
   for (const [path, units] of tested) {
     if (!pkg.isReact(path) || PACKAGE_TEST_FOLDER.test(pkg.localTo(path))) continue
-    if (units.some((unit) => folderOf(unit) === folderOf(path))) continue
+    if (/(^|\/)__mocks__\//.test(path) || units.some((unit) => folderOf(unit) === folderOf(path))) continue
     const to = posix.join(folderOf(units[0]), fileName(path))
     findings.set(path, { path, rule: 'rule 4 (folder)', what: 'a test or story stays next to its unit', fix: `move it to ${folderOf(units[0])}/`, moves: [[path, to]], on: [groupOf(units[0])] })
   }

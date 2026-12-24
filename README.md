@@ -335,7 +335,8 @@ What it leaves out:
 
 - Tool files (`*.config.*`, `*.setup.*`, dot folders such as `.storybook/`, and a package's `scripts/`)
   are neither judged nor counted as users.
-- Code in `__tests__/`, `__mocks__/`, or a package's own `test/`, `tests/` or `e2e/` folder is test code.
+- Code in `__tests__/`, `__mocks__/`, or a package's own `test/`, `tests/` or `e2e/` folder is test code. A
+  mock may stay in its `__mocks__/` folder.
 - A file in `lib/`, `components/ui/` or `components/form/` may have one user.
 - App entries are not judged, and what they import is not moved into them: framework route files;
   `main`, `index`, `App` or `app` at a package root or in `src/`; and any file that builds routes,
