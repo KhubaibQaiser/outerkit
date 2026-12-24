@@ -15,11 +15,9 @@ const SCRIPT = /\.([cm]?[jt]sx?|jsonc?|json5)$/i;
 const VUE = /\.vue$/i;
 const CONFIGURES = /^\s*(eslint|eslint-enable|eslint-env|globals?|exported)(\s|$)/;
 const HTML_DIRECTIVE = /^\s*eslint-(?:disable(?:-next-line|-line)?|enable)(?:\s|$)/;
-const HTML_COMMENT = /<!--([\s\S]*?)(?:-->|$)/g;
-const VUE_SCRIPT = /(<script\b[^>]*>)([\s\S]*?)<\/script>/gi;
+const VUE_PART = /<!--([\s\S]*?)(?:-->|$)|(<script\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)<\/script\s*>/gi;
 
 const squeeze = (text) => text.replace(/\s+/g, ' ').trim();
-const blank = (text) => text.replace(/[^\n]/g, ' ');
 
 function scriptComments(text, at = 0) {
   return scan(text).comments.map(([from, to]) => {
@@ -30,9 +28,9 @@ function scriptComments(text, at = 0) {
 }
 
 function vueComments(text) {
-  const scripts = [...text.matchAll(VUE_SCRIPT)].flatMap((m) => scriptComments(m[2], m.index + m[1].length));
-  const template = [...text.replace(VUE_SCRIPT, blank).matchAll(HTML_COMMENT)].map((m) => ({ index: m.index, raw: m[0], block: true, html: true, body: m[1] }));
-  return [...template, ...scripts];
+  return [...text.matchAll(VUE_PART)].flatMap(({ 0: raw, 1: body, 2: tag, 3: script, index }) =>
+    tag === undefined ? [{ index, raw, block: true, html: true, body }] : scriptComments(script, index + tag.length),
+  );
 }
 
 function commentsOf(text, path) {
@@ -48,7 +46,6 @@ function disables({ raw, block, html, body }) {
 export function analyze(text, path) {
   return commentsOf(text, path)
     .filter(disables)
-    .sort((a, b) => a.index - b.index)
     .map(({ index, raw, block, body }) => ({ rule: RULE, line: lineOf(text, index), detail: squeeze(raw).slice(0, 80), key: `${block}:${squeeze(body)}` }));
 }
 

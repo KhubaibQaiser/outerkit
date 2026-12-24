@@ -155,6 +155,24 @@ describe('HTML comments in a .vue file', () => {
     for (const comment of ['<!-- eslint-enable -->', '<!-- eslint-disable -->', '<!--eslint-disable-->', '<!-- eslint-disable-line -->', '<!-- eslint-disable-next-line\n  vue/x -->', '<!-- eslint-disable']) reasonOf(page(comment));
   });
 
+  it('reads comments and script blocks in the order of the file', () => {
+    reasonOf(write('<template>\n  <!-- the <script> tag -->\n  <!-- eslint-disable -->\n  <p />\n</template>\n<script>\nx();\n</script>\n', null, 'a.vue'));
+    allows(write('<template>\n  <!-- wrap it in <script> -->\n</template>\n<script>\nconst s = "<!-- eslint-disable -->";\n</script>\n', null, 'a.vue'));
+  });
+
+  it('reads a script block whose closing tag holds white space', () => {
+    reasonOf(write('<script>\n// eslint-disable-line\n</script >\n', null, 'a.vue'));
+    reasonOf(write('<script>\n// eslint-disable-line\n</script\n>\n', null, 'a.vue'));
+  });
+
+  it('reads a script block whose attribute value holds an angle bracket', () => {
+    for (const tag of ['<script setup generic="T extends Record<string, number>">', "<script data-note='a > b'>"]) {
+      reasonOf(write(`${tag}\n// eslint-disable-line\n</script>\n`, null, 'a.vue'));
+      allows(write(`${tag}\nconst s = '<!-- eslint-disable -->';\n</script>\n`, null, 'a.vue'));
+    }
+    allows(write('<script data-note="> // eslint-disable-line">\nx();\n</script>\n', null, 'a.vue'));
+  });
+
   it('are not read inside a vue script string', () => {
     allows(write("<script>\nconst s = '<!-- eslint-disable -->';\n</script>\n", null, 'a.vue'));
   });
@@ -182,6 +200,7 @@ describe('a changed disable comment', () => {
   it('passes when only its spacing changes', () => {
     allows(write('/* eslint-disable   no-a */\n', '/* eslint-disable no-a */\n'));
     allows(write('/* eslint-disable no-a*/\n', '/* eslint-disable no-a */\n'));
+    allows(write('  /*\n    eslint-disable\n    no-a\n  */\n', '/*\n  eslint-disable\n  no-a\n*/\n'));
   });
 });
 
