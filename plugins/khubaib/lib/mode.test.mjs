@@ -11,6 +11,7 @@ import {
   ADVICE, KNOBS, MODES, ModeError, PRESETS,
   checkState, checkTable, checkValue, formatMode, overridesText, parseArgs, parseDeadline, prBodyLine, resolveMode, timeLeft,
 } from './mode.mjs';
+import './test-temp.mjs';
 
 const NOW = new Date('2026-12-23T10:00:00.000Z');
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');

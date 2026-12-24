@@ -1,0 +1,35 @@
+{
+  "complete": true,
+  "pr": {
+    "number": 8,
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "work": "2026-01-02-demo",
+    "chunk": "01-login-form"
+  },
+  "files": [
+    {
+      "path": "src/login.ts",
+      "mode": "100644",
+      "base": "old\n",
+      "head": "new\n"
+    },
+    {
+      "path": "docs/plans/2026-01-02-demo/tasks/01-login-form.md",
+      "mode": "100644",
+      "base": "# Login form\n\nStatus: building\n",
+      "head": "# Login form\n\nStatus: done\n"
+    },
+    {
+      "path": "docs/plans/status/2026-01-02-demo.md",
+      "mode": "100644",
+      "base": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n",
+      "head": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | done |\n"
+    }
+  ],
+  "record": null,
+  "allowance": "{\"pr\":9,\"head\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"answeredBy\":\"T3 Code Desktop\"}",
+  "base": {
+    "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"plan\",\"stage\":\"tasks\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"}],\"run\":\"run-1\"}",
+    "notes": []
+  }
+}

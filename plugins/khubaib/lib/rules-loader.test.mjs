@@ -8,6 +8,7 @@ import { after, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { LayerError } from './layers.mjs';
 import { loadRules, MAX_RULE_BYTES, ruleKey } from './rules-loader.mjs';
+import './test-temp.mjs';
 
 const made = [];
 after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));

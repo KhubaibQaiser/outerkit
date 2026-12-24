@@ -7,6 +7,7 @@ import { test } from 'node:test';
 
 import { LayerError } from './layers.mjs';
 import { findProjectRoot, loadProjectLayer, projectDirs } from './project-layer.mjs';
+import './test-temp.mjs';
 
 const temp = (prefix = 'project layer ') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 const FILE = '.outerkit/guardrails.json';

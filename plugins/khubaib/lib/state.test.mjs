@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { checkSessionId, prune, readJson, repoKey, setAside, STATE_VERSION, StateError, stateDir, writeJsonAtomic } from './state.mjs';
+import './test-temp.mjs';
 
 const tmp = (prefix = 'state-') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 const MARKER = '.outerkit-state';
