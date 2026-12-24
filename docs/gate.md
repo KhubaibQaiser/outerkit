@@ -69,7 +69,7 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
 - Until branch protection requires it, a failing check does not stop a merge.
 - Branch protection picks a check by its name and source app, not by the workflow that made it. Each
   job takes its check name only for its own event, so that a skipped job does not report under a
-  required name; the names of skipped jobs are not yet tried live.
+  required name.
 - It checks which files change, not what the code in them does.
 - A PR can still change what the acceptance checks do, by editing the tests or the `package.json`
   scripts they run. The job runs the PR's code, so its result is only as good as that code.
@@ -163,7 +163,27 @@ It needs:
 - github.com. GitHub Enterprise Server does not provide the values the workflow uses to fetch its own
   code.
 
+## Tried live (2026-12-24)
+
+In private throwaway repositories, one holding the check's files and one calling this repository's
+workflow at a pinned commit:
+
+- A PR with no record failed, also after it edited the check and its workflow. A PR that edited the
+  caller's workflow failed too. The default branch's copy ran each time.
+- A plan PR with a valid record passed.
+- A chunk PR failed until its record comment was added and the same run was re-run, then passed with
+  no new commit. The comment started no run; a later commit did.
+- The two read permissions were enough to list the comments and ask for an author's permission.
+- The check was attached to the PR's head, named `outerkit-gate` directly and `gate / outerkit-gate`
+  when called.
+- With one required check name and GitHub Actions as its source, GitHub merged only when every run of
+  that name on the head had passed.
+
 ## Not yet tried live
 
-The workflow has not run on GitHub, neither job of it. That includes whether its token may list PR comments and ask for an
-author's permission with the two read permissions above. These are task 3.4 step 3 and task 3.10.
+The `outerkit-acceptance` job has not run on GitHub, and neither have the check names that now depend
+on the event, those of skipped jobs among them.
+
+A private repository calling another private repository's workflow. GitHub's docs say the called
+repository must allow access in its Actions settings. The caller's token cannot read a second private
+repository, so the step that fetches the check's code would be expected to fail.
