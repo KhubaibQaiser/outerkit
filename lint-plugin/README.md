@@ -15,3 +15,18 @@ node --test lint-plugin/test/*.test.mjs
 2. Add the rule to `rules` in `index.mjs`, with `meta.docs.description` and `meta.messages`.
 
 The tests fail for a rule that is missing any of these.
+
+## No lint disables
+
+Nobody may disable a lint rule. The shared config sets [`linterOptions.noInlineConfig`](https://eslint.org/docs/latest/use/configure/rules), so ESLint ignores every configuration comment and warns about it. Run lint with `--max-warnings 0`, so that the warning fails the run.
+
+The `lint-disable-hook.mjs` script of the plugin denies an agent's `Edit` or `Write` that adds such a comment, in JavaScript, TypeScript, JSON, `.vue` and `.md` files. It is not wired into `hooks.json` yet.
+
+Not covered:
+
+- A rule set to `off`, or `noInlineConfig` set to `false`, in the project's own config file.
+- A config file that `ignores` the folder.
+- A file written by a shell command, which the hook never sees.
+- A comment after a quote or a backtick that the hook's text scanner reads as the start of a string, for example an apostrophe in JSX text on the same line. ESLint still ignores the comment.
+
+Test the config with `node --test lint-config/test/*.test.mjs`, after `npm ci --prefix lint-plugin`.
