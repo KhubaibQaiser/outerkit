@@ -1016,6 +1016,8 @@ rules: no-record-no-allowance, path-outside-stage, record-invalid, approval-not-
 
 ## Task 3.4: the required CI check, with the gate's definition read from `main`
 
+Merged together with tasks 3.6 and 3.7, not before (O-S2-75).
+
 Base: 3.3. The lint step needs task 6b.11 merged (overlap 8); until then the step is left out.
 
 **Files:** create `.github/workflows/gate.yml`, `docs/gate.md`; modify `.github/workflows/ci.yml`
