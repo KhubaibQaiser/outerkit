@@ -200,6 +200,7 @@ const hookFiles = [
   "export { useEffect } from './fake'",
   'export default Math.max',
   'export const now = Date.now',
+  'export const useEffect = Date.now',
   "import { useState } from 'react'\nexport const [useMount, value] = [useState, store.useEffects]\nexport const { useState: useValue } = React",
 ]
 
@@ -214,6 +215,13 @@ test('what a hook file can still hand on', () => {
     "import { useEffect } from 'react'\nexport const hooks = { useEffect }",
     "import { useEffect } from 'react'\nexport default useEffect as typeof useEffect",
     "export * as R from 'react'",
+    `${imported}export const useMount = onServer ? useEffect : useLayoutEffect`,
+    `${imported}export const useMount = custom || useEffect`,
+    `${imported}export const useMount = React['useEffect']`,
+    `${imported}export const useMount = useEffect.bind(null)`,
+    `${imported}export const [useMount] = [useEffect]`,
+    `${imported}export function getEffect() { return useEffect }`,
+    `${imported}export let useMount\nuseMount = useEffect`,
   ]
   for (const code of missed) assert.deepEqual(reports(code, 'use-mount.ts'), [], code)
 })

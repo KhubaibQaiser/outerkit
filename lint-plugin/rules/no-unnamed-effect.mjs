@@ -5,6 +5,8 @@ const SKIPPED_FILE = /\.(test|spec|config)\.ts$/
 const EFFECTS = new Set(['useEffect', 'useLayoutEffect'])
 const TYPE_ONLY = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion'])
 
+const unwrap = (node) => (TYPE_ONLY.has(node.type) ? unwrap(node.expression) : node)
+
 export default {
   meta: {
     type: 'suggestion',
@@ -24,12 +26,14 @@ export default {
 
     const isFromReact = (definition) => definition.type === 'ImportBinding' && definition.parent.source?.value === 'react'
 
-    const isReact = (object) => {
+    const isReact = (wrapped) => {
+      const object = unwrap(wrapped)
       const definition = definitionOf(object)
       return definition ? isFromReact(definition) : object.name === 'React'
     }
 
-    const calledName = (callee) => {
+    const calledName = (wrapped) => {
+      const callee = unwrap(wrapped)
       if (callee.type === 'MemberExpression') {
         return !callee.computed && isReact(callee.object) ? callee.property.name : undefined
       }
@@ -41,7 +45,7 @@ export default {
 
     const isNamed = (node) => {
       if (!node) return false
-      if (TYPE_ONLY.has(node.type)) return isNamed(node.expression)
+      if (TYPE_ONLY.has(node.type)) return isNamed(unwrap(node))
       if (node.type === 'FunctionExpression') return Boolean(node.id)
       const definition = definitionOf(node)
       return Boolean(definition) && definition.type !== 'Parameter'
