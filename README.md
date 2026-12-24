@@ -328,13 +328,31 @@ through `cursor` reaches that service as well as the model's vendor.
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs
 ```
 
-CI runs them on Linux and macOS, plus shellcheck on Linux. To run the Linux job locally in Docker:
+CI runs them on Linux and macOS, plus shellcheck on Linux. CI also checks every
+tracked file:
+
+- Job `secrets` runs gitleaks over the tracked files: once as a folder, then each file's content on its
+  own, so that files the default configuration leaves out by name are read too. The configuration is
+  set by the scan script and is gitleaks' default rules. Not covered: files that gitleaks takes for
+  programs or documents from their first bytes, UTF-16 text, rules that need a file name in a file
+  left out by name, and the inside of a compressed file that is left out by name (for example under
+  `node_modules` or `vendor`). Other compressed files are opened.
+- Job `tracked-text` reports home folder paths (`Users` and `home` folders, Windows paths, and the
+  form with dashes for slashes) and email addresses. Not covered: a path written straight after other
+  letters (a command flag is covered), user names with spaces, addresses inside a URL or before
+  `:path`, binary files, and file names (only contents are checked). The service folders
+  `runner/work` and `node/app`, a `home` folder written after `~`, and a `<placeholder>` path to a
+  file this repository tracks in `home/`, are not reported.
+
+On a pull request the job summary shows the byte change of each edited skill description and baseline
+rules file. To check the secrets scan itself, set `GITLEAKS` to a gitleaks 8.30.1 program and run
+`node --test .github/scripts/scan-secrets.proof.mjs`. To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status

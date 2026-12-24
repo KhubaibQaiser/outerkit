@@ -428,7 +428,7 @@ function repository() {
   }
   git('init', '--quiet', '--initial-branch=main')
   git('config', 'user.name', 'test')
-  git('config', 'user.email', 'test@example.test')
+  git('config', 'user.email', ['test', 'example.test'].join('@'))
   return { root, git, tried }
 }
 

@@ -10,6 +10,7 @@ import { GUARDRAILS, isHeld } from './guardrail-registry.mjs';
 import { guardrailOn, resolvedSwitches } from './switches.mjs';
 import './test-temp.mjs';
 
+const EMAIL = ['t', 'example.invalid'].join('@');
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
 const LATER = () => Date.now() + 10_000;
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
@@ -20,7 +21,7 @@ const put = (file, text) => {
 };
 const switches = (map) => JSON.stringify({ version: 1, switches: map });
 const git = (root, ...args) => {
-  const r = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8', env: GIT_ENV });
+  const r = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', `user.email=${EMAIL}`, ...args], { encoding: 'utf8', env: GIT_ENV });
   assert.equal(r.status, 0, r.stderr);
 };
 

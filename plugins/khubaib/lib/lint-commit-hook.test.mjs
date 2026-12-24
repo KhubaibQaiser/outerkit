@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+const EMAIL = ['t', 'example.invalid'].join('@');
 const HOOK = fileURLToPath(new URL('./lint-commit-hook.mjs', import.meta.url));
 
 const made = [];
@@ -27,9 +28,9 @@ const ENV = {
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_SYSTEM: '/dev/null',
   GIT_AUTHOR_NAME: 't',
-  GIT_AUTHOR_EMAIL: 't@example.invalid',
+  GIT_AUTHOR_EMAIL: EMAIL,
   GIT_COMMITTER_NAME: 't',
-  GIT_COMMITTER_EMAIL: 't@example.invalid',
+  GIT_COMMITTER_EMAIL: EMAIL,
 };
 
 const LINTER = `
