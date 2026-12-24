@@ -517,7 +517,7 @@ test('Align and Plan name what counts as a decision, and do not ask what the pro
   for (const name of ['alignBrief', 'planBrief']) {
     has(make(name), 'a person would see or could want otherwise', 'costly or not', 'outside service or API', 'limits, cost, terms, keys', 'when it is down', 'browser or server',
       'shape of the API', 'stored, where and for how long', 'caching', 'errors, retries and time limits', 'sign-in and permissions',
-      'a new package', 'layout, navigation and interaction', 'already settle is not asked');
+      'a new or upgraded package', 'layout, navigation and interaction', 'already settle is not asked');
   }
 });
 
@@ -618,4 +618,12 @@ test('the builder collects every open choice of its chunk before it returns', ()
 test('an API key is an environment variable the person sets', () => {
   has(make('planBrief'), 'name the environment variable', 'the person sets it and where', 'how the app behaves without it');
   has(make('builderBrief'), 'environment variable the plan names', 'never ask for its value', 'write no environment file');
+});
+
+test('the look is asked about only for work with a screen', () => {
+  for (const name of ['alignBrief', 'planBrief']) has(make(name), 'For work with a screen and no look yet (no design documents or components)');
+});
+
+test('an upgraded package is a decision like a new one', () => {
+  for (const name of ['alignBrief', 'planBrief']) has(make(name), 'a new or upgraded package;');
 });
