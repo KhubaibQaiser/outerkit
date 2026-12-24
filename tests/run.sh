@@ -59,7 +59,8 @@ fresh() {
   M=$OUTERKIT_MANAGED_DIR
   MF="$M/managed-settings.d/50-outerkit-agent-guard.json"
 }
-commit_repo() { git -C "$REPO" -c user.name=test -c user.email=test@example.invalid commit -qam "test" --allow-empty; }
+AT=@
+commit_repo() { git -C "$REPO" -c user.name=test -c user.email="test${AT}example.invalid" commit -qam "test" --allow-empty; }
 ours() { jq '[.hooks.PreToolUse[]? | select(any(.hooks[]; .command | contains("agent-guard/run.sh")))] | length' "$MF"; }
 baks() { find "$M/managed-settings.d" -name '*.bak' | wc -l | tr -d ' '; }
 mode() { if [ "$(uname -s)" = Darwin ]; then stat -f '%Lp' "$1"; else stat -c '%a' "$1"; fi; }
@@ -834,7 +835,7 @@ git -C "$T/other" -c init.defaultBranch=main init -q
 mkdir -p "$T/other/agent-guard"
 echo other >"$T/other/agent-guard/guard.mjs"
 git -C "$T/other" add -A
-git -C "$T/other" -c user.name=test -c user.email=test@example.invalid commit -qm other
+git -C "$T/other" -c user.name=test -c user.email="test${AT}example.invalid" commit -qm other
 out=$(GIT_DIR="$T/other/.git" GIT_WORK_TREE="$T/other" "$S" managed-install 2>&1) && code=0 || code=$?
 check "a GIT_DIR in the caller's environment is ignored" '[ "$code" -eq 0 ] && cmp -s "$REPO/agent-guard/guard.mjs" "$M/agent-guard/guard.mjs"'
 

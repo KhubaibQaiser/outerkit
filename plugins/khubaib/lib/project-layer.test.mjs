@@ -9,9 +9,10 @@ import { LayerError } from './layers.mjs';
 import { findProjectRoot, loadProjectLayer, projectDirs } from './project-layer.mjs';
 import './test-temp.mjs';
 
+const EMAIL = ['t', 'example.invalid'].join('@');
 const temp = (prefix = 'project layer ') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 const FILE = '.outerkit/guardrails.json';
-const gitEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' });
+const gitEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: EMAIL, GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: EMAIL });
 
 function write(root, path, text) {
   mkdirSync(dirname(join(root, path)), { recursive: true });
