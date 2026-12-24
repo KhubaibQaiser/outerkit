@@ -1,7 +1,7 @@
 import '../../plugins/khubaib/lib/test-temp.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -545,7 +545,7 @@ test('a folder it cannot read stops the run', () => {
   }
 })
 
-test('6,000 files are checked within 10 seconds', () => {
+test('the work to check 6,000 files stays within its limit', () => {
   const files = { 'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } }, "include": ["src"] }' }
   const count = 6000
   for (let i = 0; i < count; i += 1) {
@@ -553,11 +553,15 @@ test('6,000 files are checked within 10 seconds', () => {
     files[`src/features/f${i % 40}/c${i}.tsx`] = component(`C${i}`, ...imports)
   }
   const dir = repo(files)
-  const start = Date.now()
-  const { status, stderr } = run(dir)
+  const counts = mkdtempSync(join(tmpdir(), 'placement-counts-'))
+  const { status, stderr } = spawnSync(process.execPath, [script, dir], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NODE_V8_COVERAGE: counts } })
   assert.equal(stderr, '')
   assert.equal(status, 1)
-  assert.ok(Date.now() - start < 10_000, `${Date.now() - start} ms`)
+  const { functions } = readdirSync(counts)
+    .flatMap((name) => JSON.parse(readFileSync(join(counts, name))).result)
+    .find(({ url }) => url.endsWith('/placement.mjs'))
+  const work = functions.flatMap(({ ranges }) => ranges).reduce((sum, { count }) => sum + count, 0)
+  assert.ok(work > 0 && work < 90_000_000, `${work} blocks run`)
 })
 
 const owner = 'src/features/profile/profile-form'
@@ -726,13 +730,17 @@ test('.mdx notes name the package, count the files, skip other packages and leav
 })
 
 test('a file only another package imports is left where it is', () =>
-  clean({
-    'package.json': '{}',
-    'packages/ui/package.json': manifest(),
-    'packages/ui/z.ts': x,
-    'packages/web/package.json': manifest(),
-    'packages/web/b.tsx': component('B', use('x', '../ui/z')),
-  }))
+  held(
+    {
+      'package.json': '{}',
+      'packages/ui/package.json': manifest(),
+      'packages/ui/z.ts': x,
+      'packages/web/package.json': manifest(),
+      'packages/web/b.tsx': component('B', use('x', '../ui/z')),
+    },
+    'packages/ui/z.ts',
+    'packages/ui/z.ts is imported from another package',
+  ))
 
 test('Expo Router under src/ names a destination under src/', () =>
   findings(
@@ -1091,3 +1099,73 @@ test('a subcomponent in a folder under components/ is where it belongs', () =>
     'src/features/a/list/list.tsx': component('List', use('Delta', './components/b/delta')),
     'src/features/a/list/components/b/delta.tsx': component('Delta'),
   }))
+
+const barrel = (...names) => names.map((name) => `export * from './${name}'\n`).join('')
+const viaBarrel = 'is reached only through a re-export file'
+
+test('what is reached only through a re-export file is not moved, nor is the re-export file', () => {
+  const flat = {
+    'src/main.tsx': app(use('Chip', './components')),
+    'src/components/index.ts': barrel('chip', 'tag'),
+    'src/components/chip.tsx': component('Chip'),
+    'src/components/tag.tsx': component('Tag'),
+  }
+  assert.deepEqual(movesOf(flat).moves, {})
+  held(flat, 'src/components/chip.tsx', `src/components/chip.tsx ${viaBarrel}`)
+  const shared = {
+    'src/features/a/list.tsx': component('List', use('Card', '../../components/card')),
+    'src/features/b/grid.tsx': component('Grid', use('Card', '../../components/card')),
+    'src/components/card/index.ts': barrel('card', 'title'),
+    'src/components/card/card.tsx': component('Card'),
+    'src/components/card/title.tsx': component('Title'),
+  }
+  assert.deepEqual(movesOf(shared).moves, {})
+  held(shared, 'src/components/card/index.ts', `src/components/card/index.ts ${viaBarrel}`)
+})
+
+test('a destination git ignores, or one that exists on disk, is not named', () => {
+  const files = { 'src/features/a/a.tsx': component('A', use('x', '../../utils/x')), 'src/utils/x.ts': x, 'src/features/b/b.tsx': component('B', use('x', '../../utils/x')), 'src/features/a/use-y.ts': x }
+  const shared = { 'src/features/a/list.tsx': component('List', use('x', './x')), 'src/features/b/grid.tsx': component('Grid', use('x', '../a/x')), 'src/features/a/x.ts': x }
+  held({ ...shared, '.gitignore': 'lib/\n' }, 'src/features/a/x.ts', 'src/lib/a/x.ts is ignored by git')
+  held({ ...shared, '.gitignore': '*.log\n', 'src/lib/a/x.ts/build.log': '' }, 'src/features/a/x.ts', 'src/lib/a/x.ts is already taken')
+  assert.equal(movesOf({ ...shared, '.gitignore': 'lib/\n' }).status, 1)
+})
+
+test('server-only and client-only need no package in a Next.js package', () => {
+  const files = { ...lone, 'src/b.ts': "import 'server-only'\nimport 'client-only'\n" }
+  assert.ok(movesOf(files, { deps: { react: '19.0.0', next: '16.0.0' } }).moves['src/utils/x.ts'])
+  assert.deepEqual(movesOf(files).moves, {})
+})
+
+test('a stylesheet or an image with its own name that only one unit uses moves with it', () => {
+  const { moves } = movesOf({
+    'src/a.tsx': component('A', use('Card', './ui-parts/card')),
+    'src/ui-parts/card.tsx': component('Card', "import './styles.module.css'", "import logo from './logo.svg?url'", "import './shared.css'"),
+    'src/ui-parts/styles.module.css': '',
+    'src/ui-parts/logo.svg': '',
+    'src/ui-parts/shared.css': '',
+    'src/b.tsx': component('B', "import './ui-parts/shared.css'"),
+  })
+  assert.equal(moves['src/ui-parts/styles.module.css'], 'src/a/components/ui-parts/styles.module.css')
+  assert.equal(moves['src/ui-parts/logo.svg'], 'src/a/components/ui-parts/logo.svg')
+  assert.equal(moves['src/ui-parts/shared.css'], undefined)
+})
+
+test('a group another package imports is named as not judged', () =>
+  held(
+    { 'src/utils/x.ts': x, 'packages/b/package.json': manifest(), 'packages/b/screen.ts': "import '../../src/utils/x'\n" },
+    'src/utils/x.ts',
+    'src/utils/x.ts is imported from another package',
+  ))
+
+test('only a string that starts with ./ or ../ is a pattern of paths', () => {
+  const { moves, lines } = movesOf({ ...lone, 'src/pattern.ts': "export const any = new RegExp('.*')\n" })
+  assert.ok(moves['src/utils/x.ts'], lines.join('\n'))
+})
+
+test('a path a test file reads keeps the file', () =>
+  held(
+    { ...lone, 'src/x.test.ts': "import { readFileSync } from 'node:fs'\nreadFileSync('src/utils/x.ts')\n" },
+    'src/utils/x.ts',
+    'src/x.test.ts names src/utils/x.ts by its path',
+  ))

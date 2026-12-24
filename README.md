@@ -354,7 +354,8 @@ It says `not judged`, and names no move, where a move is not safe:
 
 - the move would take a public or app entry, a file another package imports, or a file that a config,
   manifest, HTML file, stylesheet, `/// <reference path>` in a `.d.ts`, `.mdx` import or path string names;
-- the destination is taken, two moves would take one path, or the rules would move a file back and
+- the file is imported from another package, or is reached only through a re-export file;
+- the destination is taken or ignored by git, two moves would take one path, or the rules would move a file back and
   forth;
 - an import that looks local does not resolve (an alias only a bundler knows, or a missing file). Then
   no file in that package is judged by who imports it, so install the dependencies first.

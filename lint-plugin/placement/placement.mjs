@@ -29,6 +29,8 @@ const SCREENS = new Set(['loading', 'error'])
 const CONTAINERS = new Set(['app', 'pages', 'src', 'features', 'components', 'form', 'hooks', 'lib', 'utils', 'types', 'constants'])
 const NO_INPUTS = new Set([18002, 18003])
 const ASSET = /\.(css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|json|md|mdx|txt|mp3|mp4|webm|wasm|graphql|gql|html|ya?ml)$/i
+const PATH_PATTERN = /^\.\.?\//
+const NEXT_BUILTIN = /^(server|client)-only$/
 const MOCK_CALL = /^(mock|unmock|doMock|dontMock|requireActual|requireMock|importActual|importMock|setMock|createMockFromModule)$/
 const ENTRY_REASON = 'is a public or app entry'
 
@@ -120,6 +122,8 @@ const headOf = (node) => {
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) return ts.isStringLiteralLike(node.left) ? node.left.text : headOf(node.left)
   return null
 }
+
+const isBarrel = (path, source) => stemOf(path) === 'index' && source.statements.some((node) => ts.isExportDeclaration(node) && !!node.moduleSpecifier)
 
 const hasDefaultExport = (source) =>
   source.statements.some(
@@ -326,10 +330,13 @@ const load = async (root, all, pkg) => {
   const looksLocal = (specifier, file) => {
     const bare = specifier.replace(/\?.*$/, '')
     if (ASSET.test(bare) || isBuiltin(bare) || /^[a-z][a-z0-9+.-]*:/i.test(bare)) return false
+    if (NEXT_BUILTIN.test(bare) && pkg.depsFor(file).next) return false
     if (bare.startsWith('.')) return !statSync(join(root, folderOf(file), bare), { throwIfNoEntry: false })?.isFile()
     return workspaces.has(nameOf(bare)) || !pkg.declares(file, nameOf(bare))
   }
 
+  const present = new Set(all)
+  const assets = new Map()
   const edges = []
   const unresolved = new Map()
   const exact = new Map()
@@ -346,10 +353,13 @@ const load = async (root, all, pkg) => {
     const imported = importsIn(sources.get(path))
     for (const { specifier, head, kind } of imported) {
       if (head !== undefined) {
-        if (head.startsWith('.')) prefixes.push([posix.join(folderOf(path), head), path])
-        else if (!isTest(path) && !isTool(path) && looksLocal(head, path)) unresolved.set(pkg.folderFor(path), [head, path])
+        if (head.startsWith('.')) {
+          if (PATH_PATTERN.test(head)) prefixes.push([posix.join(folderOf(path), head), path])
+        } else if (!isTest(path) && !isTool(path) && looksLocal(head, path)) unresolved.set(pkg.folderFor(path), [head, path])
         continue
       }
+      const bare = specifier.replace(/\?.*$/, '')
+      if (bare.startsWith('.') && ASSET.test(bare) && present.has(posix.join(folderOf(path), bare))) push(assets, posix.join(folderOf(path), bare), path)
       const found = target(specifier, path)
       if (found && known.has(found)) edges.push({ from: path, to: found, kind })
       else if (!found && kind !== 'mock' && !isTest(path) && !isTool(path) && looksLocal(specifier, path)) {
@@ -358,8 +368,8 @@ const load = async (root, all, pkg) => {
       }
     }
     for (const value of literalsIn(sources.get(path), new Set(imported.map(({ node }) => node)))) {
-      if (value.startsWith('.')) mention(value, [folderOf(path), ...(isTool(path) ? [pkg.folderFor(path)] : [])], path)
-      else if (isTool(path) && value.includes('/')) mention(value, [pkg.folderFor(path)], path)
+      if (PATH_PATTERN.test(value)) mention(value, [folderOf(path), ...(isTool(path) ? [pkg.folderFor(path)] : [])], path)
+      else if ((isTool(path) || isTest(path)) && value.includes('/')) mention(value, [pkg.folderFor(path)], path)
     }
   }
   for (const path of all) {
@@ -374,7 +384,6 @@ const load = async (root, all, pkg) => {
       }
     }
   }
-  const present = new Set(all)
   for (const sheet of all.filter((path) => STYLE.test(path))) {
     for (const [, imported, url] of readFileSync(join(root, sheet), 'utf8').matchAll(/(?:@import|@use|@forward)\s+["']([^"']+)["']|url\(\s*["']?([^"')]+)/g)) {
       const value = (imported ?? url).replace(/[?#].*$/, '')
@@ -409,11 +418,11 @@ const load = async (root, all, pkg) => {
   const isPublic = memo((path) => isPackageEntry(join(root, path)))
   const holdsComponent = memo((path) => findMultipleComponents(sources.get(path).text).length > 0)
 
-  return { isPublic, holdsComponent, root, pkg, route, code, sources, edges, unresolved, unread, routers, crossed, namedIn, isTest, isTool }
+  return { assets, present, isPublic, holdsComponent, root, pkg, route, code, sources, edges, unresolved, unread, routers, crossed, namedIn, isTest, isTool }
 }
 
 const judgeAll = (facts, layout, now) => {
-  const { pkg, route, routers, isTest, isTool, unread, isPublic, holdsComponent } = facts
+  const { pkg, route, routers, isTest, isTool, unread, isPublic, holdsComponent, sources } = facts
   const files = [...now.values()]
   const was = new Map([...now].map(([original, current]) => [current, original]))
   const code = facts.code.map((path) => now.get(path)).sort()
@@ -456,6 +465,12 @@ const judgeAll = (facts, layout, now) => {
   }
   const cycleOf = cyclesOf(imports)
 
+  const owned = new Map()
+  for (const [asset, users] of facts.assets) {
+    const [group, ...more] = unique(users.map((user) => groupOf(now.get(user))))
+    if (more.length === 0 && within(folderOf(group), now.get(asset))) push(owned, group, now.get(asset))
+  }
+
   const featureOf = (path) => /^(.*?features\/[^/]+)\//.exec(path)?.[1] ?? unitChain(folderOf(path)).at(-1) ?? groupOf(path)
   const kept = (folder) => folder.split('/').filter((part) => part && !CONTAINERS.has(part) && !/^[([_@]/.test(part))
   const keptOf = (path) => {
@@ -477,7 +492,7 @@ const judgeAll = (facts, layout, now) => {
     const companions = ['__tests__', '__mocks__', '__snapshots__']
       .flatMap((name) => inFolder.get(posix.join(folder, name)) ?? [])
       .filter((file) => nameStem(file) === fileName(group) && !testsAnother(file))
-    const members = isMain ? files.filter((file) => within(folder, file)) : [...beside, ...companions]
+    const members = isMain ? files.filter((file) => within(folder, file)) : unique([...beside, ...companions, ...(owned.get(group) ?? [])])
     const isFolder = isMain || beside.length > 1
     const movesInto = (dir) => members.map((file) => [file, posix.join(dir, file.slice(folder === '' ? 0 : folder.length + 1))])
     return {
@@ -585,7 +600,11 @@ const judgeAll = (facts, layout, now) => {
     const { expoRoute, local } = route(path)
     const direct = importers.get(group) ?? []
     if (!pkg.isReact(path) || paths.some(isPublic)) continue
-    if (direct.some((user) => pkg.folderFor(user.path) !== pkg.folderFor(path))) continue
+    const barredBy = () => {
+      if (direct.some((user) => pkg.folderFor(user.path) !== pkg.folderFor(path))) return 'is imported from another package'
+      const barrels = (file) => isBarrel(file, sources.get(was.get(file)))
+      return paths.some(barrels) || (direct.length > 0 && direct.every((user) => barrels(user.path))) ? 'is reached only through a re-export file' : null
+    }
     if (expoRoute && direct.length > 0) {
       const unit = unitOf(group)
       const home = unit.under(posix.join(pkg.folderFor(path), local.startsWith('src/') ? 'src' : '', 'components'))
@@ -594,7 +613,9 @@ const judgeAll = (facts, layout, now) => {
     }
     if (paths.some(isEntry)) continue
     const found = judge(group, paths, direct)
-    if (found && (found.key === group || !plans.has(found.key))) plans.set(found.key, found)
+    const reason = found && barredBy()
+    if (reason) plans.set(group, { ...found, path, moves: [], barred: `${was.get(path)} ${reason}` })
+    else if (found && (found.key === group || !plans.has(found.key))) plans.set(found.key, found)
   }
   for (const [path, units] of tested) {
     if (!pkg.isReact(path) || PACKAGE_TEST_FOLDER.test(pkg.localTo(path))) continue
@@ -607,8 +628,21 @@ const judgeAll = (facts, layout, now) => {
   return { plans: [...plans.values()], was, files, isRouter }
 }
 
-const blocker = (facts, { was, files, isRouter }) => {
-  const { pkg, route, sources, crossed, namedIn, isPublic } = facts
+const ignoredBy = (root, paths) => {
+  if (paths.length === 0) return new Set()
+  const { status, stdout, stderr, error } = spawnSync('git', ['-C', root, 'check-ignore', '-z', '--stdin'], {
+    input: paths.join('\0'),
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+  })
+  if (error) throw new Error(`could not run git (${error.message})`, { cause: error })
+  if (status !== 0 && status !== 1) throw new Error(`git check-ignore failed in ${root}: ${stderr.trim()}`)
+  return new Set(stdout.split('\0'))
+}
+
+const blocker = (facts, { was, files, isRouter, plans }) => {
+  const { root, pkg, route, sources, crossed, namedIn, isPublic, present } = facts
+  const ignored = ignoredBy(root, unique(plans.flatMap((plan) => plan.moves.map(([, to]) => to))))
   const taken = takenPaths(files)
   const pinned = (path, to, plan) => {
     const original = was.get(path)
@@ -633,7 +667,8 @@ const blocker = (facts, { was, files, isRouter }) => {
     if (shared) return { reason: `a folder named ${shared}/ holds shared files, not one unit`, fails: true }
     for (const [from, to] of plan.moves) {
       if (CODE.test(to) && route(to).framework) return { reason: `${to} would be a route or app entry`, fails: true }
-      if (taken(to, sourcesMoved)) return { reason: `${to} is already taken`, fails: true }
+      if (ignored.has(to)) return { reason: `${to} is ignored by git`, fails: true }
+      if (taken(to, sourcesMoved) || (from !== to && !present.has(to) && existsSync(join(root, to)))) return { reason: `${to} is already taken`, fails: true }
       if (pkg.folderFor(to) !== pkg.folderFor(from)) return { reason: `${to} is in another package`, fails: true }
     }
     return null
@@ -654,6 +689,10 @@ const pass = (facts, layout, from, frozen = new Set()) => {
     const safe = []
     for (const plan of world.plans) {
       const original = was.get(plan.path)
+      if (plan.barred) {
+        skipped.set(original, { rule: plan.rule, reason: plan.barred, fails: false })
+        continue
+      }
       if (plan.moves.length === 0) {
         lazy.set(original, plan)
         continue
