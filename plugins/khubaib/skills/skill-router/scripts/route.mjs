@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
+import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
 import { INVENTORY, installedPlugins, loadInventory, skillDir } from './inventory.mjs';
 
 export const MAX_SKILLS = 5; // a prompt that matches many tags still gets a short note
@@ -76,22 +77,26 @@ function main() {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
     input = read(tool, readFileSync(0, 'utf8'));
     event = input.event;
-    const inv = loadInventory();
-    let plugins;
-    const lookUp = () => {
-      // Which plugins are enabled depends on the folder, so the session's folder is passed on.
-      const found = installedPlugins(process.env, Date.now(), typeof input.cwd === 'string' ? input.cwd : process.cwd()).plugins;
-      if (!found.khubaib) notice = 'skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.';
-      return found;
-    };
-    const isInstalled = (name) => skillDir(name, homedir(), (plugins ??= lookUp())) !== null;
-    const note = route(input, inv, isInstalled);
-    decision = note ? { kind: 'context', text: note, notice } : { kind: 'allow', notice };
+    if (guardrailOn('skill-router', input)) {
+      const inv = loadInventory();
+      let plugins;
+      const lookUp = () => {
+        // Which plugins are enabled depends on the folder, so the session's folder is passed on.
+        const found = installedPlugins(process.env, Date.now(), typeof input.cwd === 'string' ? input.cwd : process.cwd()).plugins;
+        if (!found.khubaib) notice = 'skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.';
+        return found;
+      };
+      const isInstalled = (name) => skillDir(name, homedir(), (plugins ??= lookUp())) !== null;
+      const note = route(input, inv, isInstalled);
+      decision = note ? { kind: 'context', text: note, notice } : { kind: 'allow', notice };
+    } else {
+      decision = switchedOff('skill-router');
+    }
   } catch (err) {
     // Exit 1 shows the error and lets the prompt or subagent go ahead. Exit 2 would block a prompt, so it is never used.
     decision = { kind: 'fault', how: 'warn', text: `skill-router hook failed: ${err.message}`, notice };
   }
-  const out = reply(tool, event, decision);
+  const out = reply(tool, event, answerFor(decision));
   record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event, decision, input });
   emit(out);
 }

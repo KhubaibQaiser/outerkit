@@ -328,8 +328,8 @@ test('a broken file in a farther layer does not stop a nearer one', () => {
 });
 
 test('switchedOff follows registry order, not file or layer order', () => {
-  const out = resolve({ personal: { 'workflow-ask': 'off' }, project: { 'skill-router': 'off', 'ask-evidence': 'off' } });
-  assert.deepEqual(out.switchedOff, [{ id: 'ask-evidence', layer: 'project' }, { id: 'skill-router', layer: 'project' }, { id: 'workflow-ask', layer: 'personal' }]);
+  const out = resolve({ personal: { 'summary-block': 'off' }, project: { 'skill-router': 'off', 'ask-evidence': 'off' } });
+  assert.deepEqual(out.switchedOff, [{ id: 'ask-evidence', layer: 'project' }, { id: 'summary-block', layer: 'personal' }, { id: 'skill-router', layer: 'project' }]);
 });
 
 test('skills carry always from alwaysIds, and a layer can still switch an always skill off', () => {
