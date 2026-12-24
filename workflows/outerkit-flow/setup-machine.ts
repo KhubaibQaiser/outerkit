@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { repository } from './machine.ts'
-import { commandProblem, pnpmPinned } from './setup-plan.ts'
+import { commandProblem, pnpmPinned, shownName } from './setup-plan.ts'
 import { TRACKER_FILE } from './tracker.ts'
 
 const exec = promisify(execFile)
@@ -20,6 +20,8 @@ async function run(command: string, args: string[]): Promise<string> {
 }
 
 const git = (dir: string, ...args: string[]) => run('git', ['-C', dir, ...args])
+
+const names = async (args: string[]) => (await exec('git', args, { maxBuffer: BUFFER })).stdout.split('\0').filter(Boolean)
 
 const succeeds = async (command: string, args: string[]) => {
   try {
@@ -70,7 +72,7 @@ export type Files = { root: string[]; workflows: string[]; packageFile: string |
 export async function filesOn(root: string, defaultBranch: string): Promise<Files> {
   await git(root, 'fetch', '-q', 'origin', defaultBranch)
   const ref = `origin/${defaultBranch}`
-  const listed = async (...args: string[]) => (await git(root, 'ls-tree', '--name-only', ...args)).split('\n').filter(Boolean)
+  const listed = (...args: string[]) => names(['-C', root, 'ls-tree', '-z', '--name-only', ...args])
   const top = await listed(ref)
   return {
     root: top,
@@ -129,14 +131,12 @@ async function copyInto(from: string, to: string, skipped: ReadonlySet<string>, 
   return copied
 }
 
-const listed = async (args: string[]) => (await run('git', args)).split('\n').filter(Boolean)
-
-const IGNORED = ['ls-files', '--others', '--ignored', '--exclude-standard']
+const IGNORED = ['ls-files', '-z', '--others', '--ignored', '--exclude-standard']
 
 async function ignoredByTheStarter(folder: string): Promise<Set<string>> {
   const bare = join(dirname(folder), 'ignore.git')
   await run('git', ['init', '-q', '--bare', bare])
-  return new Set(await listed(['-C', folder, `--git-dir=${bare}`, `--work-tree=${folder}`, ...IGNORED, '--directory']))
+  return new Set(await names(['-C', folder, `--git-dir=${bare}`, `--work-tree=${folder}`, ...IGNORED, '--directory']))
 }
 
 const PREFIX = 'outerkit-setup-'
@@ -203,8 +203,8 @@ export async function runApproved(commands: readonly string[], packageManager: s
       if (refused) return { ...nothing, refused }
       await git(tree, 'add', '-A')
       if (await git(tree, 'status', '--porcelain')) await git(tree, 'commit', '-q', '-m', FIRST_COMMIT)
-      const ignored = await listed(['-C', tree, ...IGNORED])
-      const files = (await git(tree, 'diff', '--name-only', '--no-renames', '-z', base, 'HEAD')).split('\0').filter(Boolean)
+      const ignored = await names(['-C', tree, ...IGNORED])
+      const files = await names(['-C', tree, 'diff', '-z', '--name-only', '--no-renames', base, 'HEAD'])
       kept = true
       return { ...nothing, head: await git(tree, 'rev-parse', 'HEAD'), files, clashes: clashes.sort(), left: [...left, ...ignored].sort() }
     })
@@ -287,9 +287,9 @@ export const commitsSince = async (worktree: string, start: string) => Number(aw
 
 export async function buildProblem(worktree: string, start: string, scripts: readonly string[], packageManager: string, pushed = start, leftOut: readonly string[] = []): Promise<string | null> {
   if ((await commitsSince(worktree, start)) === 0) return 'Nothing is committed.'
-  const touchedSince = async (from: string) => (await git(worktree, 'log', '--format=', '--name-only', '--no-renames', `${from}..HEAD`)).split('\n').filter(Boolean)
+  const touchedSince = (from: string) => names(['-C', worktree, 'log', '-z', '-m', '--format=', '--name-only', '--no-renames', `${from}..HEAD`])
   const back = (await touchedSince(pushed)).find((path) => leftOut.includes(path))
-  if (back) return `A commit holds ${back}, which the person left out of the setup. Take it out of every commit of yours, not only of the last one.`
+  if (back) return `A commit holds ${shownName(back)}, which the person left out of the setup. Take it out of every commit of yours, not only of the last one.`
   const touched = await touchedSince(start)
   const own = touched.find((path) => /^(\.github|\.outerkit)\//u.test(path))
   if (own) return `A commit changes ${own}. The workflow writes .github/ and .outerkit/: take that change out of your commits.`

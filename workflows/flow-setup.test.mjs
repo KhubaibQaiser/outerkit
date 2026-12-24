@@ -102,7 +102,7 @@ put(
     BRIEFS.map((kind) => `export const ${kind}Brief = (input: any) => (real.${kind}Brief(input), JSON.stringify({ kind: '${kind}', ...input }))\n`).join(''),
 );
 await import(pathToFileURL(join(copy, 'outerkit-setup.ts')).href);
-const { requireTop, runApproved } = await import(pathToFileURL(join(copy, 'outerkit-flow/setup-machine.ts')).href);
+const { buildProblem, requireTop, runApproved } = await import(pathToFileURL(join(copy, 'outerkit-flow/setup-machine.ts')).href);
 
 const bin = mkdtempSync(join(tmpdir(), 'setup-bin-'));
 const threads = join(bin, 'threads');
@@ -131,6 +131,12 @@ fs.writeFileSync('.gitignore', extra ? 'node_modules\\nlocal.settings\\n' : 'nod
 fs.mkdirSync('app');
 fs.writeFileSync('app/page.tsx', 'page\\n');
 for (const arg of process.argv) if (arg.startsWith('--mark=')) fs.writeFileSync(arg.slice(7), 'x\\n');
+if (process.argv.includes('--odd')) {
+  fs.writeFileSync(' lead.txt', 'x');
+  fs.writeFileSync('\\u00fc "q".txt', 'x');
+  fs.writeFileSync('\\u00fc.settings', 'x');
+  fs.appendFileSync('.gitignore', '\\u00fc.settings\\n');
+}
 if (process.argv[3].startsWith('create-turbo')) {
   for (const app of ['apps/web', 'apps/api']) {
     fs.mkdirSync(app + '/node_modules/y', { recursive: true });
@@ -770,7 +776,7 @@ test('the first commit is listed and stays local until it is answered', async ()
   await flow.run();
   assert.deepEqual(asked.choices.map((c) => c.value), ['Push', 'Leave some out', 'Stop']);
   assert.match(asked.title, /4 files/);
-  assert.match(asked.data.body, /- app\/: 1 file[\s\S]*At the root: \.gitignore, package-lock\.json, package\.json[\s\S]*app\/page\.tsx/);
+  assert.match(asked.data.body, /\napp\/: 1 file\n[\s\S]*At the root:\n\n```\n\.gitignore\npackage-lock\.json\npackage\.json\n```[\s\S]*app\/page\.tsx/);
 
   for (const reply of ['Stop', null]) {
     const stops = start({ answer: (name) => (name.startsWith('first-commit') ? reply : undefined) });
@@ -817,12 +823,67 @@ test('what is left out of the first commit is in no pushed commit, also not a la
   assert.match(prText(flow), /you left out[\s\S]*app\/page\.tsx/i);
 });
 
-test('leaving out every file is asked again', async () => {
-  const replies = [{ choice: 'Leave some out', reason: '.gitignore, app, package.json, package-lock.json' }, 'Stop'];
+test('package.json and the lock file cannot be left out, and the question says why', async () => {
+  const replies = [{ choice: 'Leave some out', reason: 'package.json' }, { choice: 'Leave some out', reason: 'app, package-lock.json' }, 'Push'];
   const flow = start({ answer: (name) => (name.startsWith('first-commit') ? replies.shift() : undefined) });
-  await assert.rejects(flow.run, (error) => error instanceof Stop);
-  assert.match(asks(flow, 'first-commit')[1].title, /leaves nothing/);
-  assert.equal(remoteSetup(flow), '');
+  await flow.run();
+  const [, first, second] = asks(flow, 'first-commit');
+  assert.match(first.title, /package\.json cannot be left out[\s\S]*could not finish/);
+  assert.match(second.title, /package-lock\.json cannot be left out/);
+  assert.match(second.title, /4 files/);
+  assert.ok(everPushed(flow).includes('app/page.tsx'), 'nothing of a refused answer is left out');
+});
+
+test('what is being left out is shown and can be taken back', async () => {
+  const replies = [
+    { choice: 'Leave some out', reason: 'app\n.gitignore' },
+    { choice: 'Take some back', reason: 'nope' },
+    { choice: 'Take some back', reason: 'app/' },
+    'Push',
+  ];
+  const flow = start({ answer: (name) => (name.startsWith('first-commit') ? replies.shift() : undefined) });
+  await flow.run();
+  const [first, left, unknown, back] = asks(flow, 'first-commit');
+  assert.ok(!first.choices.some((c) => c.value === 'Take some back'));
+  assert.match(left.data.body, /Being left out:\n\n```\napp\/page\.tsx\n\.gitignore\n```/);
+  assert.match(unknown.title, /nope/);
+  assert.match(back.data.body, /Being left out:\n\n```\n\.gitignore\n```/);
+  assert.match(back.title, /3 files/);
+  assert.ok(everPushed(flow).includes('app/page.tsx'));
+  assert.ok(!everPushed(flow).includes('.gitignore'));
+});
+
+test('names with a leading space, quotes or other letters are read as they are', async () => {
+  const at = repo({ 'README.md': 'mine\n' });
+  const owner = mkdtempSync(join(tmpdir(), 'setup-owner-odd-'));
+  const run = await runApproved(['npx --yes create-next-app@16.5.3 . --odd --yes'], 'npm', 'o/r', owner, at.root, git(at.root, 'rev-parse', 'origin/trunk'));
+  assert.ok(run.files.includes(' lead.txt') && run.files.includes('\u00fc "q".txt'), JSON.stringify(run.files));
+  assert.ok(!run.files.includes('\u00fc.settings'), 'what the starter ignores is not committed');
+  assert.ok(run.left.includes('\u00fc.settings'), JSON.stringify(run.left));
+  rmSync(dirname(run.folder), { recursive: true });
+});
+
+test('a left-out file is noticed under any name and through a merge', async () => {
+  const names = [' lead.txt', '\u00fc "q".txt', 'tab\there.txt', 'plain.txt'];
+  for (const name of names) {
+    for (const merged of [false, true]) {
+      const { root } = repo({ 'package.json': '{"scripts":{}}\n' });
+      const base = git(root, 'rev-parse', 'HEAD');
+      if (merged) {
+        git(root, 'checkout', '-qb', 'side');
+        put(join(root, 'other'), 'x\n');
+        git(root, 'add', '-A');
+        git(root, 'commit', '-qm', 'side');
+        git(root, 'checkout', '-q', 'trunk');
+        git(root, 'merge', '-q', '--no-ff', '--no-commit', 'side');
+      }
+      put(join(root, name), 'x\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-qm', 'back');
+      const wrong = await buildProblem(root, base, [], 'npm', base, [name]);
+      assert.match(String(wrong), /left out/, `${JSON.stringify(name)} merged=${merged}`);
+    }
+  }
 });
 
 test('a restart after any step with files left out asks and pushes the same', async () => {
@@ -859,7 +920,7 @@ test('a monorepo goes through with its apps, root scripts and no installed packa
   const files = branchFiles(flow);
   assert.ok(files.includes('apps/web/package.json') && files.includes('apps/api/package.json'));
   assert.ok(!files.some((file) => file.includes('node_modules')));
-  assert.match(asks(flow, 'first-commit')[0].data.body, /- apps\/: 2 files/);
+  assert.match(asks(flow, 'first-commit')[0].data.body, /\napps\/: 2 files\n/);
   assert.match(branchFile(flow, '.github/workflows/ci.yml'), /npm run build/);
 });
 

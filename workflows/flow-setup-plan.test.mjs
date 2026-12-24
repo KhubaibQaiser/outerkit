@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checksFile, commandProblem, firstCommitBody, namedFiles, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts';
+import { checksFile, commandProblem, firstCommitBody, namedFiles, planProblem, shownName, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts';
 
 const good = [
   'npx --yes create-next-app@16.5.3 . --ts --tailwind --app --use-npm --import-alias=@/* --disable-git --yes',
@@ -100,9 +100,9 @@ test('the scripts for the checks of an existing project come from its package fi
 const many = ['.gitignore', 'README.md', 'package.json', 'app/layout.tsx', 'app/page.tsx', 'public/a.svg', ...Array.from({ length: 900 }, (_, n) => `src/part/file-${n}.ts`)];
 
 test('the list of the first commit counts each folder, names the files of the root and holds every file', () => {
-  const body = firstCommitBody(many, ['secret.log']);
-  assert.match(body, /- app\/: 2 files\n- public\/: 1 file\n- src\/: 900 files/);
-  assert.match(body, /At the root: \.gitignore, README\.md, package\.json/);
+  const body = firstCommitBody(many, ['secret.log'], []);
+  assert.match(body, /\napp\/: 2 files\npublic\/: 1 file\nsrc\/: 900 files\n/);
+  assert.match(body, /At the root:\n\n```\n\.gitignore\nREADME\.md\npackage\.json\n```/);
   for (const file of many) assert.ok(body.split('\n').includes(file), file);
   assert.match(body, /secret\.log/);
 });
@@ -115,4 +115,29 @@ test('names of files and folders to leave out are matched whole, and the ones th
 
 test('the starter of a monorepo passes the command check', () => {
   assert.equal(commandProblem('npx --yes create-turbo@2.5.0 . --package-manager pnpm --skip-install', 'pnpm'), null);
+});
+
+const odd = ['a,b.txt', ' lead.txt', '__init__.py', 'two\nlines.txt', 'right\u202eleft.txt', 'x```y.md', 'ü "q"/f'];
+
+test('a name is taken as a whole line before the line is split at commas, also as the list shows it', () => {
+  assert.deepEqual(namedFiles(odd, 'a,b.txt'), { gone: ['a,b.txt'], unknown: [] });
+  assert.deepEqual(namedFiles(odd, ' lead.txt'), { gone: [' lead.txt'], unknown: [] });
+  assert.deepEqual(namedFiles(odd, '  __init__.py  '), { gone: ['__init__.py'], unknown: [] });
+  for (const name of [' lead.txt', 'two\nlines.txt', 'right\u202eleft.txt']) {
+    assert.deepEqual(namedFiles(odd, shownName(name)), { gone: [name], unknown: [] }, shownName(name));
+  }
+  assert.deepEqual(namedFiles(odd, `${shownName('ü "q"')}/`), { gone: ['ü "q"/f'], unknown: [] });
+});
+
+test('no name can change how the list reads', () => {
+  const body = firstCommitBody(odd, ['__init__.py'], ['two\nlines.txt']);
+  for (const hidden of ['two\nlines', '\u202e', '\n lead.txt']) assert.ok(!body.includes(hidden), JSON.stringify(hidden));
+  assert.equal(shownName('plain/name.ts'), 'plain/name.ts');
+  assert.equal(shownName('two\nlines.txt'), '"two\\nlines.txt"');
+  const block = /^(`{3,})\n[\s\S]*?\n\1$/gm;
+  const holding = body.match(block).filter((each) => each.includes('x```y.md'));
+  assert.ok(holding.length >= 2 && holding.every((each) => each.startsWith('````')), 'a fence is longer than any run of backticks inside it');
+  const outside = body.replace(block, '');
+  assert.doesNotMatch(outside, /__init__|lead|lines/);
+  assert.match(body, /Being left out:\n\n```\n"two\\nlines\.txt"\n```/);
 });

@@ -119,28 +119,57 @@ export function scriptsOf(packageFile: string | null, files: readonly string[]):
 
 const fileCount = (n: number) => `${n} file${n === 1 ? '' : 's'}`
 
-export function firstCommitBody(files: readonly string[], left: readonly string[]): string {
+const UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/gu
+const ODD = /[\p{C}\p{Zl}\p{Zp}"\\]|^\s|\s$/u
+
+export const shownName = (name: string) =>
+  ODD.test(name) ? JSON.stringify(name).replace(UNSEEN, (char) => `\\u{${(char.codePointAt(0) as number).toString(16)}}`) : name
+
+function fenced(lines: readonly string[]): string {
+  const longest = Math.max(2, ...(lines.join('\n').match(/`+/gu) ?? []).map((run) => run.length))
+  const fence = '`'.repeat(longest + 1)
+  return `${fence}\n${lines.join('\n')}\n${fence}`
+}
+
+const listed = (title: string, lines: readonly string[]) => (lines.length > 0 ? `${title}:\n\n${fenced(lines)}` : '')
+
+export function firstCommitBody(files: readonly string[], ignored: readonly string[], leftOut: readonly string[]): string {
   const folders = new Map<string, number>()
   for (const file of files) {
     if (file.includes('/')) folders.set(file.split('/')[0] as string, (folders.get(file.split('/')[0] as string) ?? 0) + 1)
   }
   return [
-    [...folders].sort().map(([folder, n]) => `- ${folder}/: ${fileCount(n)}`).join('\n'),
-    `At the root: ${files.filter((file) => !file.includes('/')).join(', ') || 'no file'}`,
-    left.length > 0 ? `Not in the commit already, because git ignores them or the workflow writes them itself: ${left.join(', ')}` : '',
-    `Every file:\n\n\`\`\`\n${files.join('\n')}\n\`\`\``,
+    listed('Being left out', leftOut.map(shownName)),
+    listed('Files in each folder', [...folders].sort().map(([folder, n]) => `${shownName(folder)}/: ${fileCount(n)}`)),
+    listed('At the root', files.filter((file) => !file.includes('/')).map(shownName)),
+    listed('Not in the commit already, because git ignores them or the workflow writes them itself', ignored.map(shownName)),
+    listed('Every file', files.map(shownName)),
   ].filter(Boolean).join('\n\n')
 }
 
 export function namedFiles(files: readonly string[], typed: string): { gone: string[]; unknown: string[] } {
-  const names = typed.split(/[\n,]/u).map((name) => name.trim()).filter(Boolean)
+  const named = (name: string) => {
+    const plain = name.replace(/^\.\//u, '').replace(/\/+$/u, '')
+    return files.filter((file) => {
+      const parts = file.split('/')
+      return parts.some((_, at) => {
+        const head = parts.slice(0, at + 1).join('/')
+        return head === plain || shownName(head) === plain
+      })
+    })
+  }
   const gone = new Set<string>()
   const unknown: string[] = []
-  for (const name of names) {
-    const plain = name.replace(/^\.\//u, '').replace(/\/+$/u, '')
-    const found = files.filter((file) => file === plain || file.startsWith(`${plain}/`))
-    if (found.length === 0) unknown.push(name)
-    for (const file of found) gone.add(file)
+  for (const line of typed.split('\n')) {
+    let whole = named(line)
+    if (whole.length === 0) whole = named(line.trim())
+    for (const file of whole) gone.add(file)
+    if (whole.length > 0) continue
+    for (const name of line.split(',').map((part) => part.trim()).filter(Boolean)) {
+      const found = named(name)
+      if (found.length === 0) unknown.push(name)
+      for (const file of found) gone.add(file)
+    }
   }
   return { gone: [...gone], unknown }
 }

@@ -19,7 +19,7 @@ import {
   CHECKS_PATH, buildProblem, checksThatRan, commitApproved, filesOn, freeBranch, ignoresOuterkit, linkProblem, openSetupPullRequest, pnpmVersion, publishers, pushCommit, removePrepared, runApproved, startCheck, tipOf, tracked,
 } from './outerkit-flow/setup-machine.ts'
 import type { Files, Prepared, Start } from './outerkit-flow/setup-machine.ts'
-import { MANAGERS, checksFile, firstCommitBody, namedFiles, packagesOf, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
+import { MANAGERS, checksFile, firstCommitBody, namedFiles, packagesOf, planProblem, projectFiles, scriptsOf, shownName } from './outerkit-flow/setup-plan.ts'
 import { isSetUp } from './outerkit-flow/setup-state.ts'
 import { LINEAR, NONE, TRACKER_FILE, nameAsk, settingFile, trackerAsk } from './outerkit-flow/tracker.ts'
 import type { Setting } from './outerkit-flow/tracker.ts'
@@ -35,6 +35,8 @@ const NEW = 'New project'
 const EXISTING = 'Existing project'
 const PUSH = 'Push'
 const LEAVE = 'Leave some out'
+const TAKE_BACK = 'Take some back'
+const INSTALLED_FROM = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml)$/u
 const ADD = 'Add the checks file'
 const WITHOUT_CHECKS = 'Go on without checks'
 const NOT_NEW = /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/u
@@ -243,27 +245,30 @@ workflow(
       let leftOut: string[] = []
 
       function* reviewFirstCommit(run: Prepared): Generator<unknown, void, any> {
-        let files = run.files
         let problem = ''
         leftOut = []
-        while (files.length > 0) {
+        while (run.files.length > 0) {
+          const files = run.files.filter((file) => !leftOut.includes(file))
+          const named = 'Name files or folders, one per line or separated by commas'
           const reply = yield* put('first-commit', {
             title: `${start.name}: push these ${files.length} files to GitHub? Nothing is pushed yet.${problem}`,
-            body: firstCommitBody(files, run.left),
+            body: firstCommitBody(files, run.left, leftOut),
             choices: [
               { value: PUSH },
-              { value: LEAVE, description: 'Name files or folders, one per line or separated by commas', requireReason: true },
+              { value: LEAVE, description: named, requireReason: true },
+              ...(leftOut.length > 0 ? [{ value: TAKE_BACK, description: named, requireReason: true }] : []),
               stopChoice,
             ],
           })
           if (reply.choice === PUSH) return
-          const { gone, unknown } = namedFiles(files, reply.reason ?? '')
-          if (unknown.length > 0) problem = ` These names match no file: ${unknown.join(', ')}.`
-          else if (gone.length === files.length) problem = ' That leaves nothing to push: name fewer, or stop.'
+          const back = reply.choice === TAKE_BACK
+          const { gone, unknown } = namedFiles(back ? leftOut : files, reply.reason ?? '')
+          const needed = back ? [] : gone.filter((file) => INSTALLED_FROM.test(file))
+          if (unknown.length > 0) problem = ` These names match no file: ${unknown.map(shownName).join(', ')}.`
+          else if (needed.length > 0) problem = ` ${needed.map(shownName).join(', ')} cannot be left out: the checks install from package.json and the lock file, so the setup could not finish.`
           else {
             problem = ''
-            leftOut.push(...gone)
-            files = files.filter((file) => !gone.includes(file))
+            leftOut = back ? leftOut.filter((file) => !gone.includes(file)) : [...leftOut, ...gone]
           }
         }
       }
@@ -342,9 +347,9 @@ workflow(
           const commit: string = yield* io('commit-approved', text, () => commitApproved(root, run.folder, from, run.head, leftOut, packageManager))
           yield* io('push-first', text, () => pushCommit(root, commit, branch))
           prepared = { ...run, head: commit }
-          if (run.clashes.length > 0) notes.push(`The repository's own files stay, so the commands' versions of these are not in the setup: ${run.clashes.join(', ')}.`)
-          if (run.left.length > 0) notes.push(`Left out of the first commit: ${run.left.join(', ')}.`)
-          if (leftOut.length > 0) notes.push(`You left out of the first commit: ${leftOut.join(', ')}.`)
+          if (run.clashes.length > 0) notes.push(`The repository's own files stay, so the commands' versions of these are not in the setup: ${run.clashes.map(shownName).join(', ')}.`)
+          if (run.left.length > 0) notes.push(`Left out of the first commit: ${run.left.map(shownName).join(', ')}.`)
+          if (leftOut.length > 0) notes.push(`You left out of the first commit: ${leftOut.map(shownName).join(', ')}.`)
           break
         }
       } else if (files.workflows.length > 0) {
@@ -401,7 +406,7 @@ workflow(
             defaultBranch,
             findings,
             packageManager: approved.packageManager,
-            leftOut,
+            leftOut: leftOut.map(shownName),
             ...(prepared && prepared.clashes.length > 0 ? { clashes: { folder: prepared.folder, files: prepared.clashes } } : {}),
           })
           const value = (yield* turn(builder, brief, RETURNS.build, TIMEOUT.build, true)) as BuilderResult | null
