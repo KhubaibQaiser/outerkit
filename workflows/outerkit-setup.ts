@@ -8,7 +8,7 @@ import type { Checks } from './outerkit-flow/decide.ts'
 import { commitFile, createBranch, headOf, pullRequestSeen, pushHead, threadWorktree, writeMarker } from './outerkit-flow/machine.ts'
 import type { Seen } from './outerkit-flow/machine.ts'
 import { namer, planFolder, slugOf, today } from './outerkit-flow/names.ts'
-import { APPROVE, CHANGE, STOP, approval, askOf, incomplete, retryAsk, stopChoice } from './outerkit-flow/questions.ts'
+import { CHANGE, STOP, approval, askOf, incomplete, retryAsk, stopChoice } from './outerkit-flow/questions.ts'
 import type { Ask } from './outerkit-flow/questions.ts'
 import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
@@ -19,7 +19,7 @@ import {
   CHECKS_PATH, buildProblem, commitsSince, fileInWorktree, filesOn, freeBranch, ignoresOuterkit, openSetupPullRequest, removePrepared, runApproved, startCheck,
 } from './outerkit-flow/setup-machine.ts'
 import type { Files, Prepared, Start } from './outerkit-flow/setup-machine.ts'
-import { checksFile, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
+import { MANAGERS, checksFile, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
 import { isSetUp } from './outerkit-flow/setup-state.ts'
 import { LINEAR, NONE, TRACKER_FILE, nameAsk, settingFile, trackerAsk } from './outerkit-flow/tracker.ts'
 import type { Setting } from './outerkit-flow/tracker.ts'
@@ -124,6 +124,12 @@ workflow(
       const creating = kind === NEW
       const holds = files.root.filter((file) => NOT_NEW.test(file))
       if (creating && holds.length > 0) throw new Stopped(`This repository is not new: it holds ${holds.join(', ')}. Nothing was run. Start again and choose "${EXISTING}".`)
+      if (creating && found.length > 0) {
+        yield* put('on-top', {
+          title: `${start.name} holds files of a project already: ${found.join(', ')}. Add a new app on top of them?`,
+          choices: [{ value: 'Add a new app' }, stopChoice],
+        })
+      }
 
       let consented = false
       const others = otherVendors(roles)
@@ -207,6 +213,15 @@ workflow(
             answers.push(...(yield* settle('planner', plan.questions)))
             continue
           }
+          const manager = plan.packageManager
+          if (manager && !(MANAGERS as readonly string[]).includes(manager)) {
+            yield* put('not-covered', {
+              title: `Setup covers ${MANAGERS.join(' and ')} only, for its commands and its checks file, and not ${manager}.`,
+              choices: [{ value: `Choose ${MANAGERS.join(' or ')}` }, stopChoice],
+            })
+            findings = `Setup covers ${MANAGERS.join(' or ')} only, not ${manager}. Ask the person which of the two, and give the commands for it.`
+            continue
+          }
           const problem = plan.done ? planProblem(plan) : `it is not done: ${plan.summary}`
           if (problem) {
             findings = `The commands were refused. ${problem}`
@@ -230,7 +245,6 @@ workflow(
             findings = `The person wants this changed: ${reply.reason ?? ''}`
             continue
           }
-          if (reply.choice !== APPROVE) throw new Stopped('the commands are not approved')
           approved = { packageManager, commands, scripts }
           checks = file
           break
@@ -239,8 +253,13 @@ workflow(
         notes.push(`The checks that are there stay as they are: ${files.workflows.join(', ')}.`)
       } else {
         const own = scriptsOf(files.packageFile, files.root)
-        if ('why' in own) notes.push(`No checks file is added: ${own.why}.`)
-        else {
+        if ('why' in own) {
+          yield* put('no-checks', {
+            title: `${start.name}: no checks file can be added, because ${own.why}. Nothing would check the pull requests of this setup.`,
+            choices: [{ value: WITHOUT_CHECKS }, stopChoice],
+          })
+          notes.push(`No checks file is added: ${own.why}.`)
+        } else {
           const file = checksFile({ packageManager: own.packageManager, scripts: own.scripts, defaultBranch })
           const body = [
             own.missing.length > 0 ? `package.json has no script ${own.missing.join(', ')}, so the checks leave that out.` : '',

@@ -27,7 +27,7 @@ export function setupPlanBrief(input: SetupPlanInput): string {
     files: noFiles,
     rules: [
       owner,
-      'The framework, language, test tool and how the app runs, and the package manager (npm or pnpm), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. `done` stays false until each is answered. When you do not know what the app is for, ask that first.',
+      'The framework, language, test tool and how the app runs, and the package manager (npm or pnpm), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. Say in the `why` of the package manager question that setup covers npm and pnpm only. `done` stays false until each is answered. When you do not know what the app is for, ask that first.',
       asking,
       'At most 4 questions a round, building on the answers so far.',
       facts('your summary'),

@@ -399,3 +399,39 @@ test('a replay repeats nothing', async () => {
   assert.deepEqual(await flow.run(), first);
   assert.deepEqual([flow.ran().length, flow.seen.length, git(flow.at.origin, 'for-each-ref')], before);
 });
+
+test('another package manager is named as not covered before anything is approved', async () => {
+  const flow = start({
+    replies: { setupPlan: (input) => (input.findings ? planned : { ...planned, packageManager: 'yarn', commands: ['npx --yes create-next-app@16.5.3 . --use-yarn --yes'] }) },
+  });
+  await flow.run();
+  const names = flow.world.asked.map((q) => q.name.replace(/-\d+$/, ''));
+  assert.ok(names.indexOf('not-covered') >= 0 && names.indexOf('not-covered') < names.indexOf('approve'), names.join());
+  assert.match(flow.world.asked.find((q) => q.name.startsWith('not-covered')).title, /yarn[\s\S]*npm and pnpm|npm and pnpm[\s\S]*yarn/);
+  assert.match(flow.seen.filter((s) => s.input.kind === 'setupPlan').at(-1).input.findings, /npm or pnpm/);
+
+  const stops = start({ replies: { setupPlan: () => ({ ...planned, packageManager: 'bun' }) }, answer: (name) => (name.startsWith('not-covered') ? 'Stop' : undefined) });
+  await stopped(stops, /stop/);
+});
+
+test('an existing project the checks file does not cover says so before the setup goes on', async () => {
+  const files = { 'package.json': '{"scripts":{"test":"x"}}\n', 'yarn.lock': 'x\n' };
+  const stops = start({ files, answer: (name) => (name.startsWith('no-checks') ? 'Stop' : undefined) });
+  await stopped(stops, /stop/);
+  assert.match(stops.world.asked.find((q) => q.name.startsWith('no-checks')).title, /lock file of npm or pnpm/);
+  const goes = start({ files });
+  await goes.run();
+  assert.deepEqual(branchFiles(goes), ['.outerkit/tracker.json', 'package.json', 'yarn.lock']);
+});
+
+test('a new app on top of files of another language is asked for once more, with their names', async () => {
+  const files = { 'go.mod': 'module x\n', 'pyproject.toml': '[project]\n' };
+  const kind = (name) => (name.startsWith('kind-') ? 'New project' : undefined);
+  const stops = start({ files, answer: (name) => kind(name) ?? (name.startsWith('on-top') ? 'Stop' : undefined) });
+  await stopped(stops, /stop/);
+  assert.match(stops.world.asked.find((q) => q.name.startsWith('on-top')).title, /go\.mod, pyproject\.toml/);
+  assert.equal(stops.world.asked.length, 2);
+  const goes = start({ files, answer: (name) => kind(name) ?? (name.startsWith('on-top') ? 'Add a new app' : undefined) });
+  await goes.run();
+  assert.equal(goes.ran().length, 1);
+});

@@ -23,3 +23,13 @@ test('nothing in the workflow merges, approves or closes a pull request', () => 
     for (const call of calls) assert.doesNotMatch(source, call, `${file.pathname}: ${call}`);
   }
 });
+
+test('the only other calls of the GitHub command read', () => {
+  const allowed = calls[3];
+  for (const read of ["run('gh', ['pr', 'view', url])", "run('gh', ['pr', 'list'])", "run('gh', ['repo', 'view', name])", "succeeds('gh', ['auth', 'status'])"]) {
+    assert.doesNotMatch(read, allowed, read);
+  }
+  for (const [area, verb] of [['repo', 'edit'], ['repo', 'delete'], ['pr', 'merge'], ['pr', 'close'], ['pr', 'review'], ['pr', 'create'], ['auth', 'token'], ['auth', 'refresh'], ['api', 'graphql'], ['secret', 'set']]) {
+    assert.match(`run('gh', ['${area}', '${verb}'])`, allowed, `${area} ${verb}`);
+  }
+});
