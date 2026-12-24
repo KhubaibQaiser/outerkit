@@ -474,6 +474,8 @@ interview ends.
 | O-S2-86 | Whether tasks 2.2, 2.3 and 2.4 wait for task 2.0 (2026-12-24) | "Yes, start all three (Recommended)" | They start at once, one PR and one test file per task. A result of task 2.0 that changes one is worked in afterwards. Tasks 2.1 and 2.5 still wait |
 | O-S2-87 | What is built first (2026-12-24) | "Yes, Sunday goal first (Recommended)" | The goal for 2026-12-27 is a real feature run from idea to merged PRs in T3 Code. Open PRs are finished. Until then these pause: tasks 6.8 to 6.13, 6b.10, 6b.13 to 6b.16, the third part of 6b.8, and milestones 4, 7, 8 and 9 |
 | O-S2-88 | PRs that only record his answers (2026-12-24) | "Yes, merge those (Recommended)" | A PR that changes only `docs/` and only records rulings he gave merges without asking, once GitHub's tests pass. A new decision, an ADR, a guard or a workflow file still goes to him. This narrows the "always ask" part of O-S2-16 |
+| O-S2-89 | The commit lint check in a project whose `lint` script always lints everything (2026-12-24) | "Yes, keep it on (Recommended)" | It stays on, so an old error in another file blocks an agent's commit until it is fixed or the project switches `lint-commit` off |
+| O-S2-90 | A shared file that only one place uses, in the placement script (task 6b.9, 2026-12-24) | "Yes, let them stay (Recommended)" | Files in `components/ui/`, `components/form/` and `lib/` are not reported for having one user. A file inside one feature that another uses still is. PR 135 also adds this to rule 7 of `react-practices` |
 
 ### The roles table (W3), as he corrected it
 
