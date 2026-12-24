@@ -331,6 +331,19 @@ npm ci --prefix "$OUTERKIT/lint-plugin"
 node "$OUTERKIT/lint-plugin/placement/placement.mjs" .
 ```
 
+What it leaves out:
+
+- Tool files (`*.config.*`, `*.setup.*`, dot folders such as `.storybook/`, and a package's `scripts/`)
+  are neither judged nor counted as users.
+- Code in `__tests__/`, `__mocks__/`, or a package's own `test/`, `tests/` or `e2e/` folder is test code.
+- A file in `lib/`, `components/ui/` or `components/form/` may have one user.
+- App entries are not judged, and what they import is not moved into them: framework route files;
+  `main`, `index`, `App` or `app` at a package root or in `src/`; and any file that builds routes,
+  meaning it imports `Route`, `useRoutes` or a `create…Router`, `create…Route` or `create…Navigator`
+  function from a package with `router`, `navigation` or `wouter` in its name.
+- `.mdx` files are not read. Where one has an `import` line, the check prints a note and does not judge
+  rules 5 and 7 or the `components/` layout in that package.
+
 It checks the whole repository that holds the folder you give it. It exits 0 with no findings, 1 with
 findings (one line each: the file, the rule and where the file should go) and 2 when it could not do
 the check, such as a file it cannot parse. To skip the `components/` layout check, put this in the
