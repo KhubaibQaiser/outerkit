@@ -638,7 +638,7 @@ workflow(
             const worktree: string = ref.worktree
             start = yield* io(`start-${job.base}`, text, () => headOf(worktree))
           }
-          const brief = builderBrief({ ...common([...answers, ...own]), chunk: job.chunk.name, chunkText: job.chunk.text, mockup, findings: job.findings, branch: job.target })
+          const brief = builderBrief({ ...common([...answers, ...own]), defaultBranch: repo.defaultBranch, chunk: job.chunk.name, chunkText: job.chunk.text, mockup, findings: job.findings, branch: job.target })
           const result = yield* turn(ref, brief, RETURNS.build, TIMEOUT.build, { counted: true, pooled: true })
           ref = result.ref
           const value = result.value as BuilderResult | null
@@ -749,12 +749,12 @@ workflow(
             const { chosen, inside } = reviewsFor([...levels])
             const code = yield* review(
               `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
-              (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), pr: url, chunks: chunksForReview }),
+              (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview }),
             )
             const screen = ui
               ? yield* review(
                   `ui-${pr.slug}`, roleOf(chosen.ui), roleOf(inside.ui), branch, [...vendors],
-                  (own) => uiReviewBrief({ ...common([...answers, ...heard.answers, ...own]), pr: url, chunks: chunksForReview, mockup }),
+                  (own) => uiReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, mockup }),
                 )
               : null
             openFindings = [...code.findings, ...(screen?.findings ?? [])]
