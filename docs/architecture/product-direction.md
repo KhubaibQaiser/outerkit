@@ -513,6 +513,7 @@ interview ends.
 | O-S2-125 | The flow as a whole (2026-12-24) | "Yes, agreed as written (Recommended)" | `project-setup-flow.md` is agreed, with three points he did not answer one by one: "set up" means `.outerkit/` is on the default branch; the tracker question moves from the feature run into setup; and the design's D9 choice |
 | O-S2-126 | GitHub repository settings and the safety guard (task 2.7, 2026-12-24) | "Yes, ask me first (Recommended)" | The guard asks him before an agent changes merge protection or visibility, deletes a repository, switches a workflow off, or merges past the checks. Reading stays free |
 | O-S2-127 | GitHub access for agents (KHU-173, 2026-12-24) | "Yes after sunday create a linear task for it" | Agents get a GitHub token of their own without the "Administration" permission. He creates and stores it. Work starts after 2026-12-27 |
+| O-S2-128 | The review line a project asks for in its PR text (task 2.5, 2026-12-24) | "Yes, same reviewer (Recommended)" | The workflow's independent reviewer also follows the project's own review instructions and writes the result line they ask for, from its own findings. The PR handler copies it unchanged, and the PR names who reviewed. No second review by the project's own reviewer agent. If the review did not finish, there is no line |
 
 ### The roles table (W3), as he corrected it
 
