@@ -12,10 +12,14 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer
 const bytes = (text) => Buffer.byteLength(text);
 
 function description(text, file) {
-  const lines = (/^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? '').split('\n');
+  const unix = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const front = /^---[ \t]*\n([\s\S]*?)\n---/.exec(unix);
+  if (!front) throw new Error(`${file}: no front matter to read the description from`);
+  const lines = front[1].split('\n');
   const at = lines.findIndex((line) => line.startsWith('description:'));
   if (at === -1) return '';
-  if (/^\s/.test(lines[at + 1] ?? '')) throw new Error(`${file}: the description must be on one line to be counted`);
+  const next = lines.slice(at + 1).find((line) => line.trim() !== '');
+  if (/^\s/.test(next ?? '')) throw new Error(`${file}: the description must be on one line to be counted`);
   return lines[at];
 }
 

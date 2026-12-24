@@ -67,3 +67,50 @@ test('a folder that is not a repository fails', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /not a git repository/);
 });
+
+const dashed = (...parts) => ['', ...parts].join('-');
+const windowsPath = (...parts) => parts.join('\\');
+
+test('home paths are flagged after a command flag, in any letter case on Windows, for any alphabet and with dashes', () => {
+  const planted = [
+    `cc -I${home('Users', 'someone')}`,
+    `docker run -v${home('home', 'someone')}:/w`,
+    windowsPath('c:', 'users', 'someone'),
+    ['C:', 'Users', 'someone'].join('/'),
+    home('Users', '\u00dcnal'),
+    home('home', '\u00e9lodie'),
+    `projects/${dashed('Users', 'someone', 'work')}`,
+    `projects/${dashed('home', 'someone', 'work')}`,
+    `see ${dashed('Users', 'someone', 'work')}`,
+    ['', 'home', 'runner', 'other'].join('/'),
+    home('home', 'runner-two'),
+  ];
+  for (const text of planted) {
+    const r = scan({ 'a.md': `${text}\n` });
+    assert.equal(r.status, 1, text);
+    assert.match(r.stderr, /^a\.md:1: home folder path$/m);
+  }
+});
+
+test('ordinary text that only looks like a path or an address passes', () => {
+  const ordinary = [
+    'git clone git@github.com:org/repo.git',
+    'git remote add origin ssh://git@github.com/org/repo.git',
+    'curl https://user:pass@host.example.com/x',
+    'src/assets/icon@2x.png logo@3x.webp mark@1.5x.png',
+    `cd ${['', 'home', 'runner', 'work', 'repo'].join('/')}`,
+    `cd ${['', 'Users', 'runner', 'work', 'repo'].join('/')}`,
+    'src/components/Users/table.tsx and docs/home/index.md',
+    'class="go-home-button" style="--home-bg: red" data-x="my-Users-list"',
+  ];
+  const r = scan({ 'a.md': `${ordinary.join('\n')}\n` });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('an address is still flagged before a full stop, after a colon and with letters of any alphabet', () => {
+  for (const text of [`mail ${address('some.one', 'example.org')}.`, `to:${address('some.one', 'mail.example.org')}: hi`, address('\u00e9lodie', 'example.org')]) {
+    const r = scan({ 'a.md': `${text}\n` });
+    assert.equal(r.status, 1, text);
+    assert.match(r.stderr, /^a\.md:1: email address$/m);
+  }
+});

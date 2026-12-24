@@ -2,9 +2,24 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
+const NAME = /[\p{L}\p{N}._-]+/u.source;
+const PATH_START = /(?:(?<![\p{L}\p{N}_.*)}\]-]|\$\w+")|(?<=(?<![\p{L}\p{N}-])-[A-Za-z]))/u.source;
+const CI_WORKSPACE = /(?!runner\/work(?![\p{L}\p{N}_-]))/u.source;
+const HOME_PATHS = [
+  `${PATH_START}/(?:Users|home)/${CI_WORKSPACE}${NAME}`,
+  String.raw`(?<![\p{L}\p{N}])[A-Za-z]:[\\/]+[Uu][Ss][Ee][Rr][Ss][\\/]+${NAME}`,
+  String.raw`(?<=^|[\s"'${'`'}(=])-Users-[\p{L}\p{N}]`,
+  String.raw`(?<=[\\/])-(?:Users|home)-[\p{L}\p{N}]`,
+];
+const EMAIL = [
+  /(?<![\p{L}\p{N}._%+-])(?<!:\/\/(?:[^\s/@]*:)?)/u.source,
+  /[\p{L}\p{N}._%+-]+@(?!\d+(?:\.\d+)?x\.)/u.source,
+  /[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/u.source,
+  /(?![A-Za-z0-9-]|\.[A-Za-z0-9]|:[\w~./])/u.source,
+].join('');
 const RULES = [
-  ['home folder path', /(?<![\w.*)}\]-]|\$\w+")\/(?:Users|home)\/[\w.-]+|[A-Za-z]:\\+Users\\+[\w.-]+/],
-  ['email address', /[\w.%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/],
+  ['home folder path', new RegExp(HOME_PATHS.join('|'), 'u')],
+  ['email address', new RegExp(EMAIL, 'u')],
 ];
 
 const root = process.argv[2] ?? '.';

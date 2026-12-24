@@ -81,3 +81,27 @@ test('an unknown base fails', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no-such-ref/);
 });
+
+const BOM = String.fromCharCode(0xfeff);
+const windows = (text) => text.replaceAll('\n', '\r\n');
+
+test('a changed description is reported in a file with Windows line ends or a byte order mark', () => {
+  for (const shape of [windows, (text) => `${BOM}${text}`, (text) => `${BOM}${windows(text)}`]) {
+    const r = report({ [SKILL]: shape(skill('description: ab')) }, { [SKILL]: shape(skill('description: abcd')) });
+    assert.match(r.summary, /\| 15 \| 17 \| \+2 \|/, r.stderr);
+  }
+});
+
+test('a description that continues after a blank line fails instead of being counted short', () => {
+  for (const shape of [(text) => text, windows]) {
+    const r = report({ 'a.md': 'a' }, { [SKILL]: shape(skill('description: >\n\n  long text')) });
+    assert.notEqual(r.status, 0, r.summary);
+    assert.match(r.stderr, /one line/);
+  }
+});
+
+test('a skill file with no front matter fails instead of counting nothing', () => {
+  const r = report({ 'a.md': 'a' }, { [SKILL]: 'description: ab\n' });
+  assert.notEqual(r.status, 0, r.summary);
+  assert.match(r.stderr, /front matter/);
+});

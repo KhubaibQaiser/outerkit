@@ -331,10 +331,21 @@ through `cursor` reaches that service as well as the model's vendor.
 bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs
 ```
 
-CI runs them on Linux and macOS, plus shellcheck on Linux. It also scans
-the tracked files for secrets with gitleaks (job `secrets`) and for home folder paths and email
-addresses (job `tracked-text`), and on a pull request writes the byte change of each edited skill
-description and baseline rules file into the job summary. To run the Linux job locally in Docker:
+CI runs them on Linux and macOS, plus shellcheck on Linux. CI also checks every
+tracked file:
+
+- Job `secrets` runs gitleaks over the tracked files: once as a folder, then each file's content on its
+  own, so that files the default configuration leaves out by name are read too. The configuration is
+  set by the scan script and is gitleaks' default rules. Compressed files are opened. Not covered:
+  binary documents and programs, and rules that need a file name in a file left out by name.
+- Job `tracked-text` reports home folder paths (`Users` and `home` folders, Windows paths, and the
+  form with dashes for slashes) and email addresses. Not covered: a path written straight after other
+  letters (a command flag is covered), user names with spaces, addresses inside a URL or before
+  `:path`, and binary files. The CI workspace `runner/work` is not a personal folder.
+
+On a pull request the job summary shows the byte change of each edited skill description and baseline
+rules file. To check the secrets scan itself, set `GITLEAKS` to a gitleaks 8.30.1 program and run
+`node --test .github/scripts/scan-secrets.proof.mjs`. To run the Linux job locally in Docker:
 
 ```bash
 docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
