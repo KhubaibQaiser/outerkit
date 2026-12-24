@@ -73,7 +73,7 @@ export function resultText(input: { summary: string; open: Findings; checks: Che
     input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
     input.checks === 'failing' ? 'The checks still fail.' : '',
     input.crossReviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
-  ].filter(Boolean).join('\n\n')
+  ].filter(Boolean).join('\n\n') || 'The review found nothing to report.'
 }
 
 export function section(markdown: string, heading: string): string {

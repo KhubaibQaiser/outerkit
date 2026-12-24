@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
@@ -104,6 +104,19 @@ export async function readIn(worktree: string, path: string): Promise<string> {
   const [root, file] = await Promise.all([realpath(worktree), realpath(join(worktree, path))])
   if (!file.startsWith(`${root}${sep}`)) throw new Error(`${path} is outside the worktree`)
   return readFile(file, 'utf8')
+}
+
+export async function readDefault(root: string, defaultBranch: string, path: string): Promise<string | null> {
+  await git(root, 'fetch', 'origin', defaultBranch)
+  if (!(await git(root, 'ls-tree', `origin/${defaultBranch}`, path))) return null
+  return git(root, 'show', `origin/${defaultBranch}:${path}`)
+}
+
+export async function commitFile(worktree: string, path: string, content: string, message: string): Promise<void> {
+  await mkdir(dirname(join(worktree, path)), { recursive: true })
+  await writeFile(join(worktree, path), content)
+  await git(worktree, 'add', '--', path)
+  if (await git(worktree, 'status', '--porcelain', '--', path)) await git(worktree, 'commit', '-m', message, '--', path)
 }
 
 export async function openPages(worktree: string, pages: readonly string[]): Promise<void> {

@@ -97,11 +97,16 @@ globalThis.T3 = {
   pullRequests: { wait: (name) => claim(name, async () => some(world.checks(name))) },
 };
 
-const BRIEFS = ['align', 'design', 'plan', 'taskCreator', 'builder', 'planReview', 'codeReview', 'uiReview', 'prHandler'];
+const BRIEFS = ['align', 'design', 'plan', 'taskCreator', 'builder', 'planReview', 'codeReview', 'uiReview', 'prHandler', 'tracker'];
 const copy = mkdtempSync(join(tmpdir(), 'flow-code-'));
 cpSync(new URL('./outerkit-flow', import.meta.url), join(copy, 'outerkit-flow'), { recursive: true });
 cpSync(new URL('./outerkit-flow.ts', import.meta.url), join(copy, 'outerkit-flow.ts'));
-put(join(copy, 'outerkit-flow/briefs.ts'), BRIEFS.map((kind) => `export const ${kind}Brief = (input: object) => JSON.stringify({ kind: '${kind}', ...input })\n`).join(''));
+cpSync(new URL('./outerkit-flow/briefs.ts', import.meta.url), join(copy, 'outerkit-flow/briefs-real.ts'));
+put(
+  join(copy, 'outerkit-flow/briefs.ts'),
+  "import * as real from './briefs-real.ts'\n" +
+    BRIEFS.map((kind) => `export const ${kind}Brief = (input: any) => (real.${kind}Brief(input), JSON.stringify({ kind: '${kind}', ...input }))\n`).join(''),
+);
 await import(pathToFileURL(join(copy, 'outerkit-flow.ts')).href);
 
 const bin = mkdtempSync(join(tmpdir(), 'flow-bin-'));
@@ -189,6 +194,7 @@ function start(script = {}) {
     planReview: () => ({ findings: [], summary: 'plan fine', questions: [] }),
     codeReview: () => ({ findings: [], summary: 'code fine', questions: [] }),
     uiReview: () => ({ findings: [], summary: 'screens fine', questions: [] }),
+    tracker: (input) => ({ items: input.items.map((item) => ({ ...item, key: `KEY-${item.id.split('/')[1]}` })), cannot: [], questions: [] }),
     prHandler: (input) => ({ done: true, url: `https://github.com/o/r/pull/${input.branch.replace(/\W/g, '')}`, summary: 's', questions: [] }),
     ...script.replies,
   };
@@ -216,7 +222,7 @@ function start(script = {}) {
       if (scripted !== undefined) return scripted;
       if (name.startsWith('plan-')) {
         git(at.root, 'fetch', '-q', 'origin');
-        const branch = git(at.root, 'branch', '-r', '--list', 'origin/work/*').trim();
+        const branch = git(at.root, 'branch', '-r', '--no-merged', 'trunk', '--list', 'origin/work/*').trim();
         git(at.root, 'merge', '-q', '--no-ff', '--no-edit', branch);
         git(at.root, 'push', '-q', 'origin', 'trunk');
         return 'I merged it, start building';
@@ -246,13 +252,13 @@ test('one request ends in the plan pull request and then each pull request, none
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
   assert.equal(git(flow.at.origin, 'log', '--format=%s', `${trunkBefore}..trunk`).includes('01-a'), false);
   const asked = flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')).sort();
-  assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner']);
+  assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner', 'tracker-choice']);
   assert.deepEqual([...flow.world.pools], ['outerkit-builders 3']);
   assert.match(readFileSync(join(bin, 'opened'), 'utf8'), /mockups\/tabs\.html/);
   assert.match(flow.world.asked.find((q) => q.name.startsWith('plan-')).title, /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);
   const builders = flow.seen.briefs.filter((b) => b.input.kind === 'builder');
   assert.equal(builders.length, 3);
-  assert.equal(builders[0].input.mockup.endsWith('mockups/tabs.html: two tabs'), true);
+  assert.equal(builders[0].input.mockup.endsWith('mockups/tabs.html'), true);
   for (const title of ['interview', 'design', 'plan', 'building']) assert.ok(flow.world.titles.some((t) => t.includes(title)), title);
 });
 
@@ -363,4 +369,90 @@ test('every worktree is marked with the role of its thread and the plan folder',
     assert.ok(existsSync(marker), dir);
     assert.match(JSON.parse(readFileSync(marker, 'utf8')).planFolder, /^docs\/plans\/[0-9]{4}-/);
   }
+});
+
+const linear = (name) => (name.startsWith('tracker-choice') ? { choice: 'Linear', reason: 'Team / Project' } : undefined);
+const tracked = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'tracker');
+const opening = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.chunks);
+const stateOf = (brief) => brief.input.items.slice(1).map((item) => `${item.id.split('/')[1]} ${item.status}`).join(', ');
+
+test('with a tracker the items are made after the plan is merged, follow the stages and close by their keys', async () => {
+  let beforeMerge;
+  let flow;
+  flow = start({ answer: (name) => (name.startsWith('plan-') ? void (beforeMerge = tracked(flow).length) : linear(name)) });
+  await flow.run();
+  assert.equal(beforeMerge, 0);
+  assert.deepEqual(JSON.parse(onOrigin(flow.at, 'trunk', '.outerkit/tracker.json')), { tracker: 'Linear', space: 'Team', container: 'Project' });
+  const seen = tracked(flow).map(stateOf);
+  assert.equal(seen[0], '01 todo, 02 todo, 03 todo');
+  assert.deepEqual(seen.slice(1).sort(), ['01 building, 02 building', '01 in review, 02 in review', '03 building', '03 in review']);
+  assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
+});
+
+test('a repository that recorded its tracker and its consent is not asked again', async () => {
+  const flow = start({ answer: linear });
+  await flow.run();
+  flow.world.claimed = new Set();
+  flow.world.journal = new Map();
+  flow.world.asked = [];
+  await flow.run();
+  assert.equal(flow.world.asked.some((q) => /^(tracker-choice|consent)/.test(q.name)), false);
+});
+
+test('a tracker file that does not parse stops the run and names it', async () => {
+  const flow = start();
+  put(join(flow.at.root, '.outerkit/tracker.json'), '{');
+  git(flow.at.root, 'add', '-A');
+  git(flow.at.root, 'commit', '-qm', 'broken');
+  git(flow.at.root, 'push', '-q', 'origin', 'trunk');
+  await assert.rejects(flow.run(), /tracker\.json/);
+});
+
+test('a tracker that cannot be reached is asked about and building goes on without it', async () => {
+  const flow = start({
+    fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
+    answer: (name) => (name.startsWith('tracker-failed') ? 'Go on without the tracker' : linear(name)),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('tracker-failed')).length, 1);
+  assert.equal(tracked(flow).length, 1);
+  assert.deepEqual(opening(flow).map((b) => b.input.issues), [undefined, undefined]);
+});
+
+test('a tracker that reads back something else is asked about and can be tried again', async () => {
+  let calls = 0;
+  const flow = start({
+    answer: linear,
+    replies: {
+      tracker: (input) => {
+        calls++;
+        return { items: input.items.map((item) => ({ ...item, title: calls === 1 ? 'other' : item.title, key: `KEY-${item.id.split('/')[1]}` })), cannot: [], questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  const asked = flow.world.asked.filter((q) => q.name.startsWith('tracker-failed'));
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].title, /is different/);
+  assert.equal(tracked(flow).filter((b) => b.name.startsWith('track-create')).length, 2);
+});
+
+test('a pull request that stops is shown as stopped in the tracker', async () => {
+  const flow = start({
+    fails: (name) => (name.startsWith('build-two') ? "the agent's turn was stopped: it was not done after 2 hours" : null),
+    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : linear(name)),
+  });
+  await flow.run();
+  assert.ok(tracked(flow).some((b) => stateOf(b) === '03 stopped'));
+});
+
+test('a chunk built at another vendor is not counted as cross reviewed by that vendor', async () => {
+  let cut = 0;
+  const flow = start({
+    fails: (name) => (name.startsWith('build-two') && ++cut === 1 ? "the agent's turn was cut short: failed" : null),
+    answer: (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.crossReviewed), [true, false]);
 });

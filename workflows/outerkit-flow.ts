@@ -1,30 +1,33 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  alignBrief, builderBrief, codeReviewBrief, designBrief, planBrief, planReviewBrief, prHandlerBrief, taskCreatorBrief, uiReviewBrief,
+  alignBrief, builderBrief, codeReviewBrief, designBrief, planBrief, planReviewBrief, prHandlerBrief, taskCreatorBrief, trackerBrief, uiReviewBrief,
 } from './outerkit-flow/briefs.ts'
-import type { Answer, BuilderResult, Question, ReviewResult } from './outerkit-flow/briefs.ts'
+import type { Answer, BuilderResult, Question, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
   MAX_ROUNDS, afterReview, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import {
-  createBranch, handOver, headOf, holds, mergeChunks, openPages, planMerged, pushHead, readIn, repository, syncWorktree, takenSlugs, threadError, threadWorktree, writeMarker,
+  commitFile, createBranch, handOver, headOf, holds, mergeChunks, openPages, planMerged, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
+  threadWorktree, writeMarker,
 } from './outerkit-flow/machine.ts'
 import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
-import { readChunks } from './outerkit-flow/plan-folder.ts'
+import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
 import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, askOf, handover, mockupAsk, planMergeAsk, retryAsk } from './outerkit-flow/questions.ts'
 import type { Ask } from './outerkit-flow/questions.ts'
 import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
+import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, settingFile, trackerAsk, trackerFailed, typedSetting } from './outerkit-flow/tracker.ts'
+import type { Setting } from './outerkit-flow/tracker.ts'
 
 const { workflow, step, agent, ask, within, title, stop, sleep, store, pullRequests } = T3
 
 const POOL = 'outerkit-builders'
 const ASK_TIMEOUT = '7 days'
-const TIMEOUT = { open: '10 minutes', plan: '1 hour', design: '2 hours', build: '2 hours', review: '1 hour', handler: '30 minutes', checks: '1 hour' }
+const TIMEOUT = { open: '10 minutes', plan: '1 hour', design: '2 hours', build: '2 hours', review: '1 hour', handler: '30 minutes', tracker: '20 minutes', checks: '1 hour' }
 const OPEN_BRIEF = 'This turn only opens the worktree of an outerkit step. Read nothing, change nothing and return `ready` true.'
 const CHECKS_FAIL = (url: string) => `The checks of the pull request fail. Read them with \`gh pr checks ${url}\` and their logs, and fix the cause.`
 
@@ -49,15 +52,34 @@ const RETURNS = {
   build: record({ ...done, tests: list(text), installs: list(text) }),
   review: record({ findings: list(record({ where: text, problem: text, example: text, fix: text })), summary: text, questions }),
   handler: record({ ...done, url: text }),
+  tracker: record({
+    items: list(record({
+      id: text,
+      title: text,
+      parent: Schema.NullOr(text),
+      status: Schema.Literals(['todo', 'building', 'in review', 'done', 'stopped']),
+      build: Schema.NullOr(text),
+      review: Schema.NullOr(text),
+      pr: Schema.NullOr(text),
+      key: text,
+    })),
+    cannot: list(text),
+    questions,
+  }),
 }
 
 type Level = 'builder' | 'builderUp'
-type Chunk = { name: string; text: string; builder: Level }
+type Chunk = { name: string; title: string; text: string; builder: Level }
 type Ref = { base: string; kind: string; role: Role; thread: { threadId: string }; worktree: string; branch: string }
 type Built = { name: string; text: string; summary: string; tests: string[] }
+type Work = { sha: string; summary: string; tests: string[]; level: Level; vendor: string }
+type Status = 'todo' | 'building' | 'in review' | 'stopped'
+type Tracking = { off: boolean }
 type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean }
 
 class Stopped extends Error {}
+
+const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
 workflow(
   'outerkit-flow',
@@ -88,7 +110,8 @@ workflow(
       return answers
     }
 
-    const short = input.request.length > 60 ? `${input.request.slice(0, 60)}…` : input.request
+    const request = oneLine(input.request)
+    const short = request.length > 60 ? `${request.slice(0, 60)}…` : request
 
     function* flow() {
       yield* title(`${short}: starting`)
@@ -110,8 +133,7 @@ workflow(
           yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set(consented)))
         } else consented = known
       }
-      const reviews = reviewPlan(roles, consented)
-      const sameVendor = reviewPlan(roles, false)
+      const reviewsFor = (writers: Level[]) => ({ chosen: reviewPlan(roles, consented, writers), inside: reviewPlan(roles, false, writers) })
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
       function* trouble(base: string, role: Role, reason: string, threadId: string | null) {
@@ -130,7 +152,7 @@ workflow(
         return providers[labels.indexOf(reply.choice)] ?? null
       }
 
-      function* open(base: string, kind: string, role: Role, from: string, branch = from): Generator<unknown, Ref, any> {
+      function* open(base: string, kind: string, role: Role, from: string, branch = from, again?: (reason: string) => Generator<unknown, boolean, any>): Generator<unknown, Ref | null, any> {
         const opened = yield* agent.try(name(`open-${base}`), {
           project: repo.root,
           model: { instanceId: role.instance, model: role.model },
@@ -141,12 +163,17 @@ workflow(
           timeout: TIMEOUT.open,
         })
         if (opened.outcome !== 'done') {
+          if (again) return (yield* again(opened.reason)) ? yield* open(base, kind, role, from, branch, again) : null
           const other = yield* trouble(base, role, opened.reason, opened.thread?.threadId ?? null)
           return yield* open(base, kind, other ?? role, from, branch)
         }
         const worktree: string = yield* io(`worktree-${base}`, text, () => threadWorktree(opened.thread.threadId))
         yield* io(`marker-${base}`, Schema.Void, () => writeMarker(worktree, { planFolder: folder, role: kind, checkout: repo.root }))
         return { base, kind, role, thread: opened.thread, worktree, branch }
+      }
+
+      function* openSure(base: string, kind: string, role: Role, from: string, branch = from): Generator<unknown, Ref, any> {
+        return (yield* open(base, kind, role, from, branch)) as Ref
       }
 
       function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
@@ -158,23 +185,23 @@ workflow(
         if (!other) return yield* turn(ref, brief, returns, timeout, options)
         const handed = handoverBranch(ref.branch, Number(name(`handed-${ref.base}`).split('-').at(-1)))
         yield* io(`hand-${ref.base}`, text, async () => (await handOver(ref.worktree, handed), handed))
-        const next = yield* open(ref.base, ref.kind, other, handed, ref.branch)
+        const next = yield* openSure(ref.base, ref.kind, other, handed, ref.branch)
         return yield* turn(next, brief, returns, timeout, options)
       }
 
-      function* review(base: string, role: Role, fallback: Role, from: string, author: string, brief: (answers: Answer[]) => string) {
+      function* review(base: string, role: Role, fallback: Role, from: string, authors: string[], brief: (answers: Answer[]) => string) {
         const answers: Answer[] = []
         let reviewer = role
         for (;;) {
-          const ref = yield* open(base, 'codeReviewer', reviewer, from)
+          const ref = yield* openSure(base, 'codeReviewer', reviewer, from)
           const result = yield* turn(ref, brief(answers), RETURNS.review, TIMEOUT.review, { counted: true })
           const value = result.value as ReviewResult | null
           if (!value) {
-            if (reviewer.vendor !== author) reviewer = fallback
+            if (!authors.includes(reviewer.vendor) && reviewer !== fallback) reviewer = fallback
             else yield* put(`failed-${base}`, retryAsk(`${work}, ${base}: the reviewer did not finish`))
             continue
           }
-          if (value.questions.length === 0) return { ...value, crossReviewed: result.ref.role.vendor !== author }
+          if (value.questions.length === 0) return { ...value, crossReviewed: !authors.includes(result.ref.role.vendor) }
           answers.push(...(yield* settle(base, value.questions)))
         }
       }
@@ -223,7 +250,20 @@ workflow(
       }
 
       yield* title(`${short}: interview`)
-      let planner = yield* open('planner', 'planner', roles.roles.planner, repo.defaultBranch, planBranch)
+      let planner = yield* openSure('planner', 'planner', roles.roles.planner, repo.defaultBranch, planBranch)
+      let setting: Setting | null | undefined
+      const saved: string | null = yield* io('tracker-read', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
+      if (saved !== null) setting = readSetting(saved)
+      else {
+        let note = ''
+        while (setting === undefined) {
+          setting = typedSetting(yield* put('tracker-choice', trackerAsk(repo.remote, note)))
+          note = ' The names were not understood: type them with " / " between them.'
+        }
+        const content = settingFile(setting)
+        const worktree = planner.worktree
+        yield* io('tracker-save', Schema.Void, () => commitFile(worktree, TRACKER_FILE, content, 'Record the tracker of this repository'))
+      }
       let alignment = ''
       let ui = false
       for (;;) {
@@ -245,7 +285,7 @@ workflow(
       let mockup: string | undefined
       if (ui) {
         yield* title(`${short}: design`)
-        let designer = yield* open('designer', 'designer', roles.roles.designer, planBranch)
+        let designer = yield* openSure('designer', 'designer', roles.roles.designer, planBranch)
         let remarks: string | undefined
         for (;;) {
           const designed = yield* planTurn(
@@ -257,8 +297,8 @@ workflow(
             answers.push(...(yield* settle('designer', value.questions)))
             continue
           }
-          if (!value.done || value.mockups.length === 0) {
-            yield* put('failed-designer', retryAsk(`${work}: the designer made no mockup`))
+          if (!value.done || value.mockups.length === 0 || value.mockups.some((m: { page: string }) => /\s/u.test(m.page))) {
+            yield* put('failed-designer', retryAsk(`${work}: the designer made no mockup, or a page path holds a space`))
             continue
           }
           const mockups = value.mockups.map((m: { name: string; idea: string; page: string; screenshots: string[] }) => ({
@@ -277,7 +317,7 @@ workflow(
             continue
           }
           const chosen = asked.pick(reply.choice)
-          mockup = `${chosen.page}: ${chosen.idea}`
+          mockup = chosen.page
           break
         }
       }
@@ -299,7 +339,7 @@ workflow(
           planner = planned.ref
           planText = yield* read(planner, `${folder}/plan.md`)
           const reviewed = yield* review(
-            'plan-reviewer', roleOf(reviews.plan), roleOf(sameVendor.plan), planBranch, roles.roles.planner.vendor,
+            'plan-reviewer', roleOf(reviewsFor(['builder']).chosen.plan), roleOf(reviewsFor(['builder']).inside.plan), planBranch, [roles.roles.planner.vendor],
             (own) => planReviewBrief({ ...common([...answers, ...own]), alignmentText: alignment, planText, mockup }),
           )
           planOpen = reviewed.findings
@@ -309,7 +349,7 @@ workflow(
           findings = findingsText(planOpen)
         }
 
-        taskCreator ??= yield* open('task-creator', 'taskCreator', roles.roles.taskCreator, planBranch)
+        taskCreator ??= yield* openSure('task-creator', 'taskCreator', roles.roles.taskCreator, planBranch)
         const refused: Answer[] = []
         for (;;) {
           const tasked = yield* agreed<{ done: boolean; summary: string; questions: Question[]; pullRequests: Grouping[] }>(
@@ -319,12 +359,12 @@ workflow(
           const worktree = tasked.ref.worktree
           const found: { chunks: Chunk[]; problem: string | null } = yield* io(
             'chunks',
-            record({ chunks: list(record({ name: text, text, builder: Schema.Literals(['builder', 'builderUp']) })), problem: Schema.NullOr(text) }),
+            record({ chunks: list(record({ name: text, title: text, text, builder: Schema.Literals(['builder', 'builderUp']) })), problem: Schema.NullOr(text) }),
             async () => {
               try {
                 const all = readChunks(join(worktree, folder))
                 return {
-                  chunks: await Promise.all(all.map(async ({ name, builder }) => ({ name, builder, text: await readIn(worktree, `${folder}/tasks/${name}.md`) }))),
+                  chunks: await Promise.all(all.map(async ({ name, title, builder }) => ({ name, title, builder, text: await readIn(worktree, `${folder}/tasks/${name}.md`) }))),
                   problem: null,
                 }
               } catch (error) {
@@ -342,7 +382,7 @@ workflow(
           if (refused.length > MAX_ROUNDS) yield* put('failed-tasks', retryAsk(`${work}: the chunk files are still refused: ${problem}`))
         }
 
-        handler ??= yield* open('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
+        handler ??= yield* openSure('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
         yield* io('sync-plan-pr', Schema.Void, () => syncWorktree((handler as Ref).worktree, planBranch))
         const opened = yield* handlerTurn(handler, prHandlerBrief({ ...common(), branch: planBranch, title: `Plan: ${short}` }))
         handler = opened.ref
@@ -374,10 +414,82 @@ workflow(
         findings = `The person wants this changed: ${reply.reason ?? ''}`
       }
 
-      yield* title(`${short}: building ${grouping.length} pull request(s)`)
       const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
+      const trackedBy = setting as Setting | null
+      let tracker: Ref | null = null
 
-      function* builderWork(job: { base: string; from: string; chunk: Chunk; findings?: string; target?: string }) {
+      function* goOn(label: string, problem: string) {
+        const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)
+        const answer = yield* ask(name(`tracker-failed-${label}`), { title: asked.title, choices: asked.choices, timeout: ASK_TIMEOUT })
+        return !Option.isNone(answer) && answer.value.choice !== WITHOUT
+      }
+
+      function* track(tracked: Tracking, label: string, names: string[], status: Status, url: string | null): Generator<unknown, Record<string, string>, any> {
+        if (!trackedBy || !tracker || tracked.off) return {}
+        const states = Object.fromEntries(
+          names.map((chunk) => {
+            const level: Level = roles.roles.builderUp ? chunkOf(chunk).builder : 'builder'
+            return [chunk, { status, pr: url, reviewer: reviewsFor([level]).chosen.code.role }]
+          }),
+        )
+        const items = trackerItems(names.map(chunkOf), { work, title: short, status: 'building', chunks: states }, roles)
+        const thread = tracker.thread
+        for (;;) {
+          const result = yield* within(
+            `outerkit-tracker-${work}`,
+            { limit: 1 },
+            agent.try(name(`track-${label}`), { thread, brief: trackerBrief({ ...common(), setting: trackedBy, items }), returns: RETURNS.tracker, timeout: TIMEOUT.tracker }),
+          )
+          let problem: string
+          if (result.outcome !== 'done') problem = result.reason
+          else {
+            const value = result.value as TrackerResult
+            const read = value.items.filter(({ id }) => items.some((item) => item.id === id))
+            const keys = keysOf(work, names, read)
+            const wrong = [
+              ...value.cannot,
+              ...value.questions.map(({ question }) => question),
+              ...trackerDiff(items, read).map((difference) => `${difference.id} is ${difference.problem}`),
+              ...(issuesOf(keys, names) ? [] : ['a chunk has no usable key']),
+            ]
+            if (wrong.length === 0) return keys
+            problem = wrong.join('; ')
+          }
+          if (!(yield* goOn(label, problem))) {
+            tracked.off = true
+            return {}
+          }
+        }
+      }
+
+      const tracking: Tracking = { off: false }
+      if (trackedBy) {
+        tracker = yield* open('tracker', 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason) => goOn('open', reason))
+      }
+      const keys = yield* track(tracking, 'create', chunks.map((c) => c.name), 'todo', null)
+
+      function* beside<T>(update: () => Generator<unknown, unknown, any>, main: () => Generator<unknown, T, any>): Generator<unknown, T, any> {
+        const [, ended]: [unknown, { value: T } | { stopped: string }] = yield* Effect.all(
+          [
+            Effect.gen(update),
+            Effect.gen(function* () {
+              try {
+                return { value: yield* main() }
+              } catch (error) {
+                if (!(error instanceof Stopped)) throw error
+                return { stopped: error.message }
+              }
+            }),
+          ],
+          { concurrency: 'unbounded' },
+        )
+        if ('stopped' in ended) throw new Stopped(ended.stopped)
+        return ended.value
+      }
+
+      yield* title(`${short}: building ${grouping.length} pull request(s)`)
+
+      function* builderWork(job: { base: string; from: string; chunk: Chunk; findings?: string; target?: string }): Generator<unknown, Work, any> {
         const own: Answer[] = []
         let history: Attempt[] = []
         let ref: Ref | null = null
@@ -391,7 +503,7 @@ workflow(
             continue
           }
           if (!ref || level !== next) {
-            ref = yield* open(job.base, 'builder', roles.roles[next] as Role, job.from, job.target ?? job.from)
+            ref = yield* openSure(job.base, 'builder', roles.roles[next] as Role, job.from, job.target ?? job.from)
             level = next
             const worktree: string = ref.worktree
             start = yield* io(`start-${job.base}`, text, () => headOf(worktree))
@@ -416,56 +528,71 @@ workflow(
           if (value?.done) {
             const worktree: string = ref.worktree
             const head: string = yield* io(`head-${job.base}`, text, () => headOf(worktree))
-            if (job.target || head !== start) return { sha: head, summary: value.summary, tests: value.tests }
+            if (job.target || head !== start) return { sha: head, summary: value.summary || 'No summary was given.', tests: value.tests, level: level as Level, vendor: ref.role.vendor }
           }
           history.push({ outcome: 'failed' })
         }
       }
 
-      function* buildPr(pr: Grouping, report: Report) {
+      function* buildPr(pr: Grouping, report: Report, tracked: Tracking) {
         const branch = prBranch(work, pr.slug)
-        yield* io(`branch-${pr.slug}`, text, () => createBranch(repo.root, branch, repo.defaultBranch))
+        const heading = oneLine(pr.title)
         const built: Built[] = []
+        const levels = new Set<Level>()
+        const vendors = new Set<string>()
         const names = pr.steps.flat()
-        const together: Chunk = { name: names[0] as string, builder: chunkOf(names[0] as string).builder, text: names.map((n) => chunkOf(n).text).join('\n\n') }
-        const fix = (label: string, what: string) => builderWork({ base: `fix-${pr.slug}-${label}`, from: branch, target: branch, chunk: together, findings: what })
+        const together: Chunk = { ...chunkOf(names[0] as string), text: names.map((n) => chunkOf(n).text).join('\n\n') }
 
-        for (const chunksOfStep of pr.steps) {
-          const results: ({ name: string; sha: string; summary: string; tests: string[] } | { stopped: string })[] = yield* Effect.all(
-            chunksOfStep.map((chunkName) =>
-              Effect.gen(function* () {
-                try {
-                  return { name: chunkName, ...(yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName) })) }
-                } catch (error) {
-                  if (!(error instanceof Stopped)) throw error
-                  return { stopped: `${chunkName}: ${error.message}` }
-                }
-              }),
-            ),
-            { concurrency: 'unbounded' },
-          )
-          const commits: { chunk: string; sha: string }[] = []
-          for (const result of results) {
-            if ('stopped' in result) throw new Stopped(result.stopped)
-            commits.push({ chunk: result.name, sha: result.sha })
-            built.push({ name: result.name, text: chunkOf(result.name).text, summary: result.summary, tests: result.tests })
-          }
-          const merged: { conflicts: { chunk: string; sha: string }[] } = yield* io(
-            `merge-${pr.slug}`, record({ conflicts: list(record({ chunk: text, sha: text })) }), () => mergeChunks(repo.root, branch, commits),
-          )
-          for (const conflict of merged.conflicts) {
-            for (;;) {
-              yield* fix('conflict', `Merge commit ${conflict.sha} (the chunk ${conflict.chunk}) into your branch and solve the conflicts, keeping the intent of both sides.`)
-              const held: boolean = yield* io(`held-${pr.slug}`, flag, () => holds(repo.root, branch, conflict.sha))
-              if (held) break
-              yield* put(`failed-conflict-${pr.slug}`, retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`))
+        function* fix(label: string, what: string) {
+          const fixed = yield* builderWork({ base: `fix-${pr.slug}-${label}`, from: branch, target: branch, chunk: together, findings: what })
+          levels.add(fixed.level)
+          vendors.add(fixed.vendor)
+        }
+
+        function* buildSteps() {
+          yield* io(`branch-${pr.slug}`, text, () => createBranch(repo.root, branch, repo.defaultBranch))
+          for (const chunksOfStep of pr.steps) {
+            const results: ((Work & { name: string }) | { stopped: string })[] = yield* Effect.all(
+              chunksOfStep.map((chunkName) =>
+                Effect.gen(function* () {
+                  try {
+                    return { name: chunkName, ...(yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName) })) }
+                  } catch (error) {
+                    if (!(error instanceof Stopped)) throw error
+                    return { stopped: `${chunkName}: ${error.message}` }
+                  }
+                }),
+              ),
+              { concurrency: 'unbounded' },
+            )
+            const commits: { chunk: string; sha: string }[] = []
+            for (const result of results) {
+              if ('stopped' in result) throw new Stopped(result.stopped)
+              commits.push({ chunk: result.name, sha: result.sha })
+              levels.add(result.level)
+              vendors.add(result.vendor)
+              built.push({ name: result.name, text: chunkOf(result.name).text, summary: result.summary, tests: result.tests })
+            }
+            const merged: { conflicts: { chunk: string; sha: string }[] } = yield* io(
+              `merge-${pr.slug}`, record({ conflicts: list(record({ chunk: text, sha: text })) }), () => mergeChunks(repo.root, branch, commits),
+            )
+            for (const conflict of merged.conflicts) {
+              for (;;) {
+                yield* fix('conflict', `Merge commit ${conflict.sha} (the chunk ${conflict.chunk}) into your branch and solve the conflicts, keeping the intent of both sides.`)
+                const held: boolean = yield* io(`held-${pr.slug}`, flag, () => holds(repo.root, branch, conflict.sha))
+                if (held) break
+                yield* put(`failed-conflict-${pr.slug}`, retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`))
+              }
             }
           }
         }
 
+        yield* beside(() => track(tracked, `${pr.slug}-building`, names, 'building', null), buildSteps)
+
         const chunksForReview = built.map(({ name, text }) => ({ name, text }))
-        let prRef = yield* open(`pr-${pr.slug}`, 'prHandler', roles.roles.prHandler, branch)
-        const opened = yield* handlerTurn(prRef, prHandlerBrief({ ...common(), branch, title: pr.title, chunks: built }))
+        const issues = tracked.off ? undefined : issuesOf(keys, built.map((chunk) => chunk.name))
+        let prRef = yield* openSure(`pr-${pr.slug}`, 'prHandler', roles.roles.prHandler, branch)
+        const opened = yield* handlerTurn(prRef, prHandlerBrief({ ...common(), branch, title: heading, chunks: built, ...(issues ? { issues } : {}) }))
         prRef = opened.ref
         const url = opened.url
         report.url = url
@@ -473,22 +600,25 @@ workflow(
         let openFindings: ReviewResult['findings'] = []
         let summary = ''
         let crossReviewed = false
-        for (let fixes = 0; ; fixes++) {
-          const code = yield* review(
-            `code-${pr.slug}`, roleOf(reviews.code), roleOf(sameVendor.code), branch, roles.roles.builder.vendor,
-            (own) => codeReviewBrief({ ...common([...answers, ...own]), pr: url, chunks: chunksForReview }),
-          )
-          const screen = ui
-            ? yield* review(
-                `ui-${pr.slug}`, roleOf(reviews.ui), roleOf(sameVendor.ui), branch, roles.roles.builder.vendor,
-                (own) => uiReviewBrief({ ...common([...answers, ...own]), pr: url, chunks: chunksForReview, mockup }),
-              )
-            : null
-          openFindings = [...code.findings, ...(screen?.findings ?? [])]
-          summary = [code.summary, screen?.summary].filter(Boolean).join('\n')
-          crossReviewed = code.crossReviewed && (screen?.crossReviewed ?? true)
-          if (afterReview(fixes, openFindings.length) !== 'fix') break
-          yield* fix('review', findingsText(openFindings))
+        function* reviewRounds() {
+          for (let fixes = 0; ; fixes++) {
+            const { chosen, inside } = reviewsFor([...levels])
+            const code = yield* review(
+              `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
+              (own) => codeReviewBrief({ ...common([...answers, ...own]), pr: url, chunks: chunksForReview }),
+            )
+            const screen = ui
+              ? yield* review(
+                  `ui-${pr.slug}`, roleOf(chosen.ui), roleOf(inside.ui), branch, [...vendors],
+                  (own) => uiReviewBrief({ ...common([...answers, ...own]), pr: url, chunks: chunksForReview, mockup }),
+                )
+              : null
+            openFindings = [...code.findings, ...(screen?.findings ?? [])]
+            summary = [code.summary, screen?.summary].filter(Boolean).join('\n')
+            crossReviewed = code.crossReviewed && (screen?.crossReviewed ?? true)
+            if (afterReview(fixes, openFindings.length) !== 'fix') break
+            yield* fix('review', findingsText(openFindings))
+          }
         }
 
         function* writeResult(checks: Checks) {
@@ -504,9 +634,15 @@ workflow(
           }
         }
 
-        yield* writeResult('passing')
-        let checks = yield* greenChecks()
-        if (checks === 'failing') yield* writeResult(checks)
+        function* reviewAndCheck() {
+          yield* reviewRounds()
+          yield* writeResult('passing')
+          const checks = yield* greenChecks()
+          if (checks === 'failing') yield* writeResult(checks)
+          return checks
+        }
+
+        let checks: Checks = yield* beside(() => track(tracked, `${pr.slug}-review`, names, 'in review', url), reviewAndCheck)
         Object.assign(report, { checks, openFindings: openFindings.length, crossReviewed })
 
         while (checks !== 'closed') {
@@ -515,7 +651,7 @@ workflow(
             openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
             crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
           ].join(', ')
-          const reply = yield* put(`handover-${pr.slug}`, handover(`"${pr.title}": ${state}`), [{ label: pr.title, url }])
+          const reply = yield* put(`handover-${pr.slug}`, handover(`"${heading}": ${state}`), [{ label: heading, url }])
           if (reply.choice === TAKE_OVER) break
           yield* fix('change', `The person wants this changed: ${reply.reason ?? ''}`)
           checks = yield* greenChecks()
@@ -529,11 +665,13 @@ workflow(
         grouping.map((pr) =>
           Effect.gen(function* () {
             const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false }
+            const tracked: Tracking = { ...tracking }
             try {
-              yield* buildPr(pr, report)
+              yield* buildPr(pr, report, tracked)
             } catch (error) {
               if (!(error instanceof Stopped)) throw error
               report.state = `stopped: ${error.message}`
+              yield* track(tracked, `${pr.slug}-stopped`, pr.steps.flat(), 'stopped', report.url)
             }
             return report
           }),

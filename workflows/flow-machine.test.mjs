@@ -154,3 +154,22 @@ test('a thread is asked for its worktree and its last error', async () => {
   await assert.rejects(m.threadWorktree('abc'), /no worktree/);
   assert.match(await m.threadError('abc'), /no error/);
 });
+
+test('a file of the default branch is read, or nothing when it is not there', async () => {
+  const { root, worktree } = repo();
+  assert.equal(await m.readDefault(root, 'trunk', '.outerkit/tracker.json'), null);
+  const dir = worktree('a');
+  commit(dir, '.outerkit/tracker.json', '{}\n');
+  await m.pushHead(dir, 'trunk');
+  assert.equal(await m.readDefault(root, 'trunk', '.outerkit/tracker.json'), '{}');
+});
+
+test('a file is written and committed once', async () => {
+  const { worktree } = repo();
+  const dir = worktree('a');
+  await m.commitFile(dir, '.outerkit/tracker.json', '{}\n', 'Record the tracker');
+  const head = git(dir, 'rev-parse', 'HEAD');
+  assert.equal(git(dir, 'show', 'HEAD:.outerkit/tracker.json'), '{}');
+  await m.commitFile(dir, '.outerkit/tracker.json', '{}\n', 'Record the tracker');
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+});

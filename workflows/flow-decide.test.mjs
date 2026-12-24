@@ -95,3 +95,7 @@ test('a link to a file on GitHub is built from the address of the remote', () =>
   assert.equal(githubBlob('https://github.com/o/r', 'abc', 'docs/a b.png'), url);
   assert.equal(githubBlob('/tmp/bare.git', 'abc', 'a.png'), null);
 });
+
+test('a clean result still says something', () => {
+  assert.notEqual(resultText({ summary: '', open: [], checks: 'passing', crossReviewed: true }), '');
+});
