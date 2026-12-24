@@ -33,6 +33,14 @@ globalThis.Effect = {
   gen: (generator) => effect(() => drive(generator())),
   tryPromise: ({ try: work, catch: wrap }) => effect(() => work().catch((error) => { throw new Error(wrap(error)); })),
   map: (e, f) => effect(async () => f(await e.run())),
+  tapError: (e, f) => effect(async () => {
+    try {
+      return await e.run();
+    } catch (error) {
+      if (!(error instanceof Restart)) await f(error).run();
+      throw error;
+    }
+  }),
   asVoid: (e) => effect(async () => { await e.run(); }),
 };
 
@@ -94,6 +102,7 @@ put(
     BRIEFS.map((kind) => `export const ${kind}Brief = (input: any) => (real.${kind}Brief(input), JSON.stringify({ kind: '${kind}', ...input }))\n`).join(''),
 );
 await import(pathToFileURL(join(copy, 'outerkit-setup.ts')).href);
+const { requireTop, runApproved } = await import(pathToFileURL(join(copy, 'outerkit-flow/setup-machine.ts')).href);
 
 const bin = mkdtempSync(join(tmpdir(), 'setup-bin-'));
 const threads = join(bin, 'threads');
@@ -121,6 +130,14 @@ fs.writeFileSync('README.md', 'from the starter\\n');
 fs.writeFileSync('.gitignore', extra ? 'node_modules\\nlocal.settings\\n' : 'node_modules\\n');
 fs.mkdirSync('app');
 fs.writeFileSync('app/page.tsx', 'page\\n');
+for (const arg of process.argv) if (arg.startsWith('--mark=')) fs.writeFileSync(arg.slice(7), 'x\\n');
+if (process.argv[3].startsWith('create-turbo')) {
+  for (const app of ['apps/web', 'apps/api']) {
+    fs.mkdirSync(app + '/node_modules/y', { recursive: true });
+    fs.writeFileSync(app + '/node_modules/y/index.js', 'y\\n');
+    fs.writeFileSync(app + '/package.json', '{"scripts":{"start":"true"}}\\n');
+  }
+}
 fs.mkdirSync('node_modules/x', { recursive: true });
 fs.writeFileSync('node_modules/x/index.js', 'x\\n');
 fs.mkdirSync('.git');
@@ -147,6 +164,7 @@ if (area === 'auth') process.exit(gh.signedIn ? 0 : 1);
 else if (area === 'repo') console.log(JSON.stringify({ viewerPermission: gh.permission }));
 else if (verb === 'list') console.log(JSON.stringify(gh.open));
 else if (verb === 'checks') console.log(JSON.stringify([{ name: 'checks', workflow: 'ci', event: 'pull_request', state: 'SUCCESS', bucket: 'pass', startedAt: '2026-01-01T00:00:00Z', link: 'https://github.com/o/r/actions/runs/1/job/1' }]));
+else if (gh.runs === 'error') { console.error('gh is down'); process.exit(1); }
 else {
   const heads = execFileSync('git', ['-C', gh.origin, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads/setup'], { encoding: 'utf8' }).trim().split(' ');
   const own = execFileSync('git', ['-C', gh.origin, 'ls-tree', heads[1], '.github/workflows/ci.yml'], { encoding: 'utf8' }) !== '';
@@ -273,7 +291,7 @@ test('a new project ends in one setup pull request with the app, the checks and 
   const approval = flow.world.asked.find((q) => q.name.startsWith('approve-'));
   assert.ok(approval.data.body.includes(COMMAND));
   assert.ok(approval.data.body.includes(branchFile(flow, '.github/workflows/ci.yml')));
-  assert.deepEqual(flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')), ['kind', 'consent', 'tracker-choice', 'question-planner', 'approve']);
+  assert.deepEqual(flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')), ['kind', 'consent', 'tracker-choice', 'question-planner', 'approve', 'first-commit']);
 });
 
 test('without a yes nothing runs', async () => {
@@ -404,6 +422,7 @@ test('the builder that takes over finds the files of the commands', async () => 
   await flow.run();
   assert.equal(new Set(dirs).size, 2);
   assert.equal(flow.ran().length, 1, 'the commands run once per approval');
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('first-commit')).length, 1);
   assert.ok(branchFiles(flow).includes('app/page.tsx'));
 });
 
@@ -648,61 +667,199 @@ test('the approval names who publishes each starter and package on npm, with the
   assert.ok(!unknown.world.asked.some((q) => q.name.startsWith('approve-')));
 });
 
-test('the folder of the commands stays for every turn of the builder and is removed with the run', async () => {
+test('the folder of the commands stays through the fixes of red checks and is removed on every way out', async () => {
   const folders = [];
-  const flow = start({
-    replies: {
-      setupBuilder: (input, dir) => {
-        assert.ok(existsSync(join(input.clashes.folder, 'README.md')), 'the folder named in the brief exists');
-        folders.push(input.clashes.folder);
-        builds(dir, folders.length);
-        return built('s');
-      },
-      setupReview: oneFinding(),
-    },
-  });
+  let looks = 0;
+  const seesFolder = (input, dir) => {
+    assert.ok(existsSync(join(input.clashes.folder, 'README.md')), 'the folder named in the brief exists');
+    folders.push(input.clashes.folder);
+    builds(dir, folders.length);
+    return built('s');
+  };
+  const flow = start({ replies: { setupBuilder: seesFolder }, checks: () => ({ state: 'open', checks: ++looks === 1 ? 'failing' : 'passing' }) });
   await flow.run();
   assert.equal(folders.length, 2);
-  assert.ok(!existsSync(folders[0]));
+  assert.ok(!existsSync(dirname(folders.at(-1))));
 
   const given = start({
     replies: { setupBuilder: (input) => (folders.push(input.clashes.folder), { done: false, summary: 'no', tests: [], installs: [], questions: [] }) },
-    answer: (name) => (name.startsWith('question-stuck') || name.startsWith('stuck-') ? 'Stop' : undefined),
+    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : undefined),
   });
   await assert.rejects(given.run, (error) => error instanceof Stop);
-  assert.ok(!existsSync(folders.at(-1)), 'a stopped run leaves no folder');
+  assert.ok(!existsSync(dirname(folders.at(-1))), 'a stopped run leaves no folder');
+
+  const fails = start({ replies: { setupBuilder: seesFolder }, gh: { runs: 'error' } });
+  await assert.rejects(fails.run, (error) => !(error instanceof Stop) && /gh is down/.test(error.message));
+  assert.ok(!existsSync(dirname(folders.at(-1))), 'a failed run leaves no folder');
+});
+
+test('two runs on one checkout keep their commands apart', async () => {
+  const at = repo({ 'README.md': 'mine\n' });
+  const base = git(at.root, 'rev-parse', 'origin/trunk');
+  const owners = ['a', 'b'].map((name) => mkdtempSync(join(tmpdir(), `setup-owner-${name}-`)));
+  const mark = (name) => [`npx --yes create-next-app@16.5.3 . --mark=from-${name} --yes`];
+  const [a, b] = await Promise.all(['a', 'b'].map((name, n) => runApproved(mark(name), 'npm', 'o/r', owners[n], at.root, base)));
+  assert.notEqual(dirname(a.folder), dirname(b.folder));
+  for (const [run, own, other] of [[a, 'from-a', 'from-b'], [b, 'from-b', 'from-a']]) {
+    assert.ok(run.files.includes(own) && !run.files.includes(other), run.files.join());
+    assert.ok(git(at.root, 'ls-tree', '--name-only', run.head).split('\n').includes(own));
+    assert.ok(existsSync(join(run.folder, own)));
+  }
+  assert.equal(git(at.root, 'worktree', 'list').split('\n').length, 1, 'the worktree of the commit is removed');
+  assert.equal(git(at.root, 'status', '--porcelain'), '');
+
+  rmSync(owners[0], { recursive: true });
+  const unmarked = mkdtempSync(join(tmpdir(), 'outerkit-setup-unmarked-'));
+  const c = await runApproved(mark('c'), 'npm', 'o/r', mkdtempSync(join(tmpdir(), 'setup-owner-c-')), at.root, base);
+  assert.ok(!existsSync(dirname(a.folder)), 'the folder of a run whose worktree is gone is removed');
+  assert.ok(existsSync(b.folder), 'the folder of a run that is still going stays');
+  assert.ok(existsSync(unmarked), 'a folder that names no worktree stays');
+  for (const folder of [dirname(b.folder), dirname(c.folder), unmarked]) rmSync(folder, { recursive: true });
+});
+
+test('only the top folder of a worktree counts as the worktree', async () => {
+  const at = repo({ 'app/a': 'x\n' });
+  await requireTop(at.root);
+  await assert.rejects(requireTop(join(at.root, 'app')), /not the top folder/);
 });
 
 test('a restart in the middle of the commands and the copy starts both again from nothing', async () => {
-  const halves = [
-    (worktree) => put(join(worktree, 'app/half'), 'x\n'),
-    (worktree) => (put(join(worktree, 'cache/.gitignore'), '*\n'), put(join(worktree, 'cache/half'), 'x\n')),
-  ];
-  for (const half of halves) {
-    const flow = start();
-    let worktree = '';
-    let scratch = '';
-    flow.world.lose = (name) => {
-      if (!name.startsWith('run-commands')) return false;
-      flow.world.lose = null;
-      scratch = flow.ran()[0].cwd;
-      worktree = [...flow.threadDirs.values()].at(-1);
-      put(join(scratch, 'left'), 'x\n');
-      half(worktree);
-      return true;
-    };
-    await assert.rejects(flow.run, (error) => error instanceof Restart);
-    flow.world.resume = true;
-    flow.world.claimed = new Set();
-    await flow.run();
-    assert.equal(flow.ran().length, 2);
-    assert.equal(flow.ran()[1].cwd, scratch, 'the same folder, emptied');
-    assert.deepEqual(flow.ran()[1].found, []);
-    assert.ok(!branchFiles(flow).some((file) => file.endsWith('half')));
-    assert.ok(!existsSync(join(worktree, 'cache/half')) && !existsSync(join(worktree, 'app/half')));
-    assert.ok(!existsSync(scratch));
-    assert.equal(onBranch(flow).length, 4);
+  const flow = start();
+  let scratch = '';
+  let tree = '';
+  flow.world.lose = (name) => {
+    if (!name.startsWith('run-commands')) return false;
+    flow.world.lose = null;
+    scratch = flow.ran()[0].cwd;
+    tree = join(dirname(scratch), '.tree');
+    git(flow.at.root, 'worktree', 'add', '-q', '--detach', tree, 'origin/trunk');
+    put(join(tree, 'cache/.gitignore'), '*\n');
+    put(join(tree, 'cache/half'), 'x\n');
+    put(join(tree, 'app/half'), 'x\n');
+    put(join(scratch, 'left'), 'x\n');
+    return true;
+  };
+  await assert.rejects(flow.run, (error) => error instanceof Restart);
+  flow.world.resume = true;
+  flow.world.claimed = new Set();
+  await flow.run();
+  assert.equal(flow.ran().length, 2);
+  assert.equal(flow.ran()[1].cwd, scratch, 'the same folder, emptied');
+  assert.deepEqual(flow.ran()[1].found, []);
+  assert.ok(!branchFiles(flow).some((file) => file.endsWith('half')));
+  assert.ok(!existsSync(tree) && !existsSync(scratch));
+  assert.equal(onBranch(flow).length, 4);
+});
+
+const remoteSetup = (flow) => git(flow.at.origin, 'for-each-ref', 'refs/heads/setup');
+const everPushed = (flow) => git(flow.at.origin, 'log', '--all', '--format=', '--name-only').split('\n').filter(Boolean);
+
+test('the first commit is listed and stays local until it is answered', async () => {
+  let asked = null;
+  const flow = start({
+    answer: (name, call) => {
+      if (!name.startsWith('first-commit')) return undefined;
+      assert.equal(remoteSetup(flow), '', 'nothing is pushed yet');
+      assert.ok(!flow.seen.some((s) => s.input.kind === 'setupBuilder'), 'the builder has not started');
+      assert.equal(flow.world.opened.length, 1, 'only the planner has a thread');
+      asked = call;
+      return 'Push';
+    },
+  });
+  await flow.run();
+  assert.deepEqual(asked.choices.map((c) => c.value), ['Push', 'Leave some out', 'Stop']);
+  assert.match(asked.title, /4 files/);
+  assert.match(asked.data.body, /- app\/: 1 file[\s\S]*At the root: \.gitignore, package-lock\.json, package\.json[\s\S]*app\/page\.tsx/);
+
+  for (const reply of ['Stop', null]) {
+    const stops = start({ answer: (name) => (name.startsWith('first-commit') ? reply : undefined) });
+    await assert.rejects(stops.run, (error) => error instanceof Stop);
+    assert.equal(remoteSetup(stops), '');
+    assert.ok(!existsSync(dirname(stops.ran()[0].cwd)));
+    assert.equal(git(stops.at.root, 'status', '--porcelain'), '');
   }
+});
+
+test('what is left out of the first commit is in no pushed commit, also not a later one', async () => {
+  const replies = [{ choice: 'Leave some out', reason: 'app, nothing-here' }, { choice: 'Leave some out', reason: 'app/' }, 'Push'];
+  let turn = 0;
+  const flow = start({
+    answer: (name) => (name.startsWith('first-commit') ? replies.shift() : undefined),
+    replies: {
+      setupBuilder: (input, dir) => {
+        assert.deepEqual(input.leftOut, ['app/page.tsx']);
+        put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
+        if (++turn === 1) {
+          assert.ok(!existsSync(join(dir, 'app/page.tsx')), 'the builder starts without the file');
+          put(join(dir, 'app/page.tsx'), 'again\n');
+        } else {
+          assert.match(input.findings, /app\/page\.tsx/);
+          git(dir, 'reset', '-q', '--hard', 'HEAD~1');
+          put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
+        }
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', `turn ${turn}`);
+        return { done: true, summary: 's', tests: [], installs: [], questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(turn, 2);
+  const [first, unknown, last, ...more] = asks(flow, 'first-commit');
+  assert.deepEqual(more, []);
+  assert.match(unknown.title, /nothing-here/);
+  assert.match(unknown.data.body, /app\/page\.tsx/);
+  assert.match(first.title, /4 files/);
+  assert.match(last.title, /3 files/);
+  assert.doesNotMatch(last.data.body.split('Every file:')[1], /app\/page/);
+  assert.ok(!everPushed(flow).includes('app/page.tsx'));
+  assert.match(prText(flow), /you left out[\s\S]*app\/page\.tsx/i);
+});
+
+test('leaving out every file is asked again', async () => {
+  const replies = [{ choice: 'Leave some out', reason: '.gitignore, app, package.json, package-lock.json' }, 'Stop'];
+  const flow = start({ answer: (name) => (name.startsWith('first-commit') ? replies.shift() : undefined) });
+  await assert.rejects(flow.run, (error) => error instanceof Stop);
+  assert.match(asks(flow, 'first-commit')[1].title, /leaves nothing/);
+  assert.equal(remoteSetup(flow), '');
+});
+
+test('a restart after any step with files left out asks and pushes the same', async () => {
+  const { asked, files } = await same(() => {
+    const replies = [{ choice: 'Leave some out', reason: 'app/page.tsx' }, 'Push'];
+    const answered = new Map();
+    return { answer: (name) => (name.startsWith('first-commit') ? (answered.has(name) || answered.set(name, replies.shift()), answered.get(name)) : undefined) };
+  });
+  assert.equal(asked.filter((name) => name.startsWith('first-commit')).length, 2);
+  assert.ok(!files.includes('app/page.tsx'));
+});
+
+test('a new project says that setup creates JavaScript and TypeScript only, and another language ends the run cleanly', async () => {
+  const flow = start({ replies: { setupPlan: () => ({ ...planned, done: false, commands: [], otherLanguage: 'PHP with Laravel' }) } });
+  const result = await flow.run();
+  assert.match(asks(flow, 'kind')[0].choices.find((c) => c.value === 'New project').description, /JavaScript or TypeScript/);
+  for (const part of [/PHP with Laravel/, /create the project yourself/i, /commit/, /"Existing project"/]) assert.match(result.next, part);
+  assert.equal(result.pullRequest, '');
+  assert.deepEqual(flow.ran(), []);
+  assert.equal(remoteSetup(flow), '');
+  assert.deepEqual(asks(flow, 'approve'), []);
+});
+
+test('an existing project without package.json gets no checks file and is told so', async () => {
+  const flow = start({ files: { 'composer.json': '{}\n' }, answer: (name) => (name.startsWith('kind-') ? 'Existing project' : undefined) });
+  await flow.run();
+  assert.match(asks(flow, 'no-checks')[0].title, /no package\.json/);
+  assert.deepEqual(branchFiles(flow), ['.outerkit/tracker.json', 'composer.json']);
+});
+
+test('a monorepo goes through with its apps, root scripts and no installed packages', async () => {
+  const flow = start({ replies: { setupPlan: () => ({ ...planned, commands: ['npx --yes create-turbo@2.5.0 . --yes'] }) } });
+  await flow.run();
+  const files = branchFiles(flow);
+  assert.ok(files.includes('apps/web/package.json') && files.includes('apps/api/package.json'));
+  assert.ok(!files.some((file) => file.includes('node_modules')));
+  assert.match(asks(flow, 'first-commit')[0].data.body, /- apps\/: 2 files/);
+  assert.match(branchFile(flow, '.github/workflows/ci.yml'), /npm run build/);
 });
 
 test('a restart after any step of an existing project changes nothing', async () => {

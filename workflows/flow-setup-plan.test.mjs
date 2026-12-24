@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checksFile, commandProblem, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts';
+import { checksFile, commandProblem, firstCommitBody, namedFiles, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts';
 
 const good = [
   'npx --yes create-next-app@16.5.3 . --ts --tailwind --app --use-npm --import-alias=@/* --disable-git --yes',
@@ -95,4 +95,24 @@ test('the scripts for the checks of an existing project come from its package fi
   assert.match(scriptsOf(null, ['go.mod']).why, /package\.json/);
   assert.match(scriptsOf('{"scripts":{"test":"x"}}', ['package.json']).why, /lock file/);
   assert.match(scriptsOf('{}', ['package.json', 'package-lock.json']).why, /script/);
+});
+
+const many = ['.gitignore', 'README.md', 'package.json', 'app/layout.tsx', 'app/page.tsx', 'public/a.svg', ...Array.from({ length: 900 }, (_, n) => `src/part/file-${n}.ts`)];
+
+test('the list of the first commit counts each folder, names the files of the root and holds every file', () => {
+  const body = firstCommitBody(many, ['secret.log']);
+  assert.match(body, /- app\/: 2 files\n- public\/: 1 file\n- src\/: 900 files/);
+  assert.match(body, /At the root: \.gitignore, README\.md, package\.json/);
+  for (const file of many) assert.ok(body.split('\n').includes(file), file);
+  assert.match(body, /secret\.log/);
+});
+
+test('names of files and folders to leave out are matched whole, and the ones that match nothing are named', () => {
+  assert.deepEqual(namedFiles(many.slice(0, 6), 'app/, ./README.md\npublic'), { gone: ['app/layout.tsx', 'app/page.tsx', 'README.md', 'public/a.svg'], unknown: [] });
+  assert.deepEqual(namedFiles(many.slice(0, 6), 'ap, page.tsx, app/*'), { gone: [], unknown: ['ap', 'page.tsx', 'app/*'] });
+  assert.deepEqual(namedFiles(many.slice(0, 6), ' , '), { gone: [], unknown: [] });
+});
+
+test('the starter of a monorepo passes the command check', () => {
+  assert.equal(commandProblem('npx --yes create-turbo@2.5.0 . --package-manager pnpm --skip-install', 'pnpm'), null);
 });

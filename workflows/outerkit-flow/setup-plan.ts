@@ -116,3 +116,31 @@ export function scriptsOf(packageFile: string | null, files: readonly string[]):
   if (scripts.length === 0) return { why: `package.json has no script called ${CHECKED.join(', ')}` }
   return { packageManager, scripts, missing: CHECKED.filter((name) => !(name in declared)), unpinned: packageManager === 'pnpm' && !pnpmPinned(packageFile) }
 }
+
+const fileCount = (n: number) => `${n} file${n === 1 ? '' : 's'}`
+
+export function firstCommitBody(files: readonly string[], left: readonly string[]): string {
+  const folders = new Map<string, number>()
+  for (const file of files) {
+    if (file.includes('/')) folders.set(file.split('/')[0] as string, (folders.get(file.split('/')[0] as string) ?? 0) + 1)
+  }
+  return [
+    [...folders].sort().map(([folder, n]) => `- ${folder}/: ${fileCount(n)}`).join('\n'),
+    `At the root: ${files.filter((file) => !file.includes('/')).join(', ') || 'no file'}`,
+    left.length > 0 ? `Not in the commit already, because git ignores them or the workflow writes them itself: ${left.join(', ')}` : '',
+    `Every file:\n\n\`\`\`\n${files.join('\n')}\n\`\`\``,
+  ].filter(Boolean).join('\n\n')
+}
+
+export function namedFiles(files: readonly string[], typed: string): { gone: string[]; unknown: string[] } {
+  const names = typed.split(/[\n,]/u).map((name) => name.trim()).filter(Boolean)
+  const gone = new Set<string>()
+  const unknown: string[] = []
+  for (const name of names) {
+    const plain = name.replace(/^\.\//u, '').replace(/\/+$/u, '')
+    const found = files.filter((file) => file === plain || file.startsWith(`${plain}/`))
+    if (found.length === 0) unknown.push(name)
+    for (const file of found) gone.add(file)
+  }
+  return { gone: [...gone], unknown }
+}

@@ -10,6 +10,7 @@ export type SetupBuilderInput = Setup & {
   packageManager: string
   findings?: string
   clashes?: { folder: string; files: readonly string[] }
+  leftOut?: readonly string[]
 }
 export type SetupReviewInput = Setup & { commands: readonly string[]; scripts: readonly string[]; defaultBranch: string; branch: string }
 export type SetupPrInput = Setup & { branch: string; title: string; commands: readonly string[]; result: string; crossReviewed: boolean }
@@ -28,7 +29,10 @@ export function setupPlanBrief(input: SetupPlanInput): string {
     files: noFiles,
     rules: [
       owner,
-      'The framework, language, test tool and how the app runs, and the package manager (npm or pnpm), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. Say in the `why` of the package manager question that setup covers npm and pnpm only. `done` stays false until each is answered. When you do not know what the app is for, ask that first.',
+      'First the shape of the project, as choices of the person: one app or a monorepo, which parts it has (web, API, mobile) and how the code is organised. Offer only what makes sense for what the app is for, so when you do not know that, ask what the app is for before anything else.',
+      'Setup creates JavaScript and TypeScript projects only. When the person wants another language, name it in `otherLanguage` and return `done` false with no command and no question.',
+      'For a monorepo, use an official starter that creates one and is a command as described below. When none fits, say so and ask what to do instead: never put a monorepo together by hand. The package scripts the checks run are those of the root `package.json`, so name scripts that run every app from there.',
+      'Then the framework, language, test tool and how the app runs, and the package manager (npm or pnpm), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. Say in the `why` of the package manager question that setup covers npm and pnpm only. `done` stays false until each is answered.',
       asking,
       'At most 4 questions a round, building on the answers so far.',
       facts('your summary'),
@@ -41,6 +45,7 @@ export function setupPlanBrief(input: SetupPlanInput): string {
       '`done`: true only when every choice is answered and the commands are complete.',
       '`summary`: what gets set up, in a few sentences.',
       '`packageManager`: `npm` or `pnpm`.',
+      '`otherLanguage`: the language the person wants when it is neither JavaScript nor TypeScript; else an empty string.',
       '`commands`: the command lines, in order.',
       '`scripts`: the names of the package scripts the checks on GitHub run, for example lint, test, build; the builder adds the ones the starter leaves out.',
     ],
@@ -60,7 +65,7 @@ export function setupBuilderBrief(input: SetupBuilderInput): string {
     goal: 'Finish the setup of the app until it starts, tests and builds.',
     inputs: [
       'The commands the person approved, below. The workflow ran them, copied the result into your worktree and committed it, as the first commit of the branch.',
-      `The checks on GitHub will run these package scripts, so each must exist and pass: ${input.scripts.join(', ')}.`,
+      `The checks on GitHub will run these package scripts of the root \`package.json\`, so each must exist there and pass: ${input.scripts.join(', ')}.`,
       ...(input.findings ? ['What to fix, below: fix each point, or say in `summary` why it is wrong.'] : []),
     ],
     files: [
@@ -83,7 +88,8 @@ export function setupBuilderBrief(input: SetupBuilderInput): string {
       ...(input.packageManager === 'pnpm' ? ['`package.json` names the pnpm version in `packageManager`, which the checks on GitHub read: keep that field.'] : []),
       'Add or upgrade no package yourself. When an answer names another package or version, return it in `installs`, `done` false, and stop; once it is installed, commit what the install changed as they are.',
       'Replace the starter\'s demo page with a plain one that follows the rules of the project and of the commit guard, and remove demo pictures nothing uses.',
-      'Prove it: run each of the scripts above, then start the app, see it answer and stop it.',
+      'Prove it: run each of the scripts above, then start each app that runs on its own, see it answer and stop it.',
+      ...(input.leftOut?.length ? ['The person left these out of the commit, listed below. Never commit them again, under any name. When the app cannot work without one, say so in a question.'] : []),
       `Never use ${unforced}, and weaken no check or lint rule of the starter. When packages conflict, return \`done\` false and a question that names a version satisfying both.`,
       noLint,
       `${owner} What the approved starter writes as it is, is no decision. Any other open choice comes back as a question: never decide it alone.`,
@@ -101,6 +107,7 @@ export function setupBuilderBrief(input: SetupBuilderInput): string {
     stop: 'the app starts and each script passes, or you cannot get there: then return `done` false.',
     data: [
       ['The approved commands', block(input.commands)],
+      ...(input.leftOut?.length ? [['Files the person left out', block(input.leftOut)] as [string, string]] : []),
       ...(input.findings ? [['What to fix', input.findings] as [string, string]] : []),
       ...(clashes
         ? ([

@@ -16,10 +16,10 @@ import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
 import { setupBuilderBrief, setupPlanBrief, setupPrBrief, setupReviewBrief } from './outerkit-flow/setup-briefs.ts'
 import {
-  CHECKS_PATH, buildProblem, checksThatRan, filesOn, freeBranch, ignoresOuterkit, linkProblem, openSetupPullRequest, pnpmVersion, publishers, removePrepared, runApproved, startCheck, tracked,
+  CHECKS_PATH, buildProblem, checksThatRan, commitApproved, filesOn, freeBranch, ignoresOuterkit, linkProblem, openSetupPullRequest, pnpmVersion, publishers, pushCommit, removePrepared, runApproved, startCheck, tipOf, tracked,
 } from './outerkit-flow/setup-machine.ts'
 import type { Files, Prepared, Start } from './outerkit-flow/setup-machine.ts'
-import { MANAGERS, checksFile, packagesOf, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
+import { MANAGERS, checksFile, firstCommitBody, namedFiles, packagesOf, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
 import { isSetUp } from './outerkit-flow/setup-state.ts'
 import { LINEAR, NONE, TRACKER_FILE, nameAsk, settingFile, trackerAsk } from './outerkit-flow/tracker.ts'
 import type { Setting } from './outerkit-flow/tracker.ts'
@@ -33,6 +33,8 @@ const COMPLETE_BRIEF =
 const OPEN_BRIEF = 'This turn only opens the worktree of an outerkit step. Read nothing, change nothing and return `ready` true.'
 const NEW = 'New project'
 const EXISTING = 'Existing project'
+const PUSH = 'Push'
+const LEAVE = 'Leave some out'
 const ADD = 'Add the checks file'
 const WITHOUT_CHECKS = 'Go on without checks'
 const NOT_NEW = /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/u
@@ -47,7 +49,7 @@ const questions = list(record({ question: text, why: text, decision: Schema.opti
 const done = { done: flag, summary: text, questions }
 const RETURNS = {
   ready: record({ ready: flag }),
-  plan: record({ ...done, packageManager: text, commands: list(text), scripts: list(text) }),
+  plan: record({ ...done, otherLanguage: text, packageManager: text, commands: list(text), scripts: list(text) }),
   build: record({ ...done, tests: list(text), installs: list(text) }),
   review: record({ findings: list(record({ where: text, problem: text, example: text, fix: text })), summary: text, questions }),
   handler: record({ ...done, url: text, number: Schema.Number, head: text }),
@@ -55,13 +57,13 @@ const RETURNS = {
 
 const START = record({ problem: text, root: text, remote: text, name: text, defaultBranch: text })
 const FILES = record({ root: list(text), workflows: list(text), packageFile: Schema.NullOr(text) })
-const PREPARED = record({ folder: text, head: text, clashes: list(text), left: list(text), failed: text, refused: text })
+const PREPARED = record({ folder: text, head: text, files: list(text), clashes: list(text), left: list(text), failed: text, refused: text })
 const PUBLISHED = record({ lines: list(text), problem: text })
 const SEEN = record({ open: flag, number: Schema.Number, conflicting: flag, head: text, base: text, commit: text, pushed: text, checks: Schema.Number, failing: list(text) })
 
 type Level = 'builder' | 'builderUp'
 type Ref = { base: string; thread: { threadId: string }; worktree: string }
-type Plan = { done: boolean; summary: string; questions: Question[]; packageManager: string; commands: string[]; scripts: string[] }
+type Plan = { done: boolean; summary: string; questions: Question[]; otherLanguage?: string; packageManager: string; commands: string[]; scripts: string[] }
 type Approved = { packageManager: string; commands: string[]; scripts: string[] }
 
 class Stopped extends Error {}
@@ -117,7 +119,7 @@ workflow(
 
       const found = projectFiles(files.root)
       const kinds = [
-        { value: NEW, description: 'Setup creates the app with commands you approve' },
+        { value: NEW, description: 'Setup creates a JavaScript or TypeScript app with commands you approve. For another language, create the project yourself and choose the other answer.' },
         { value: EXISTING, description: 'No app is created' },
       ]
       const { choice: kind } = yield* put('kind', {
@@ -238,6 +240,34 @@ workflow(
         if (!base) base = yield* io('create-branch', text, () => createBranch(root, branch, defaultBranch))
       }
 
+      let leftOut: string[] = []
+
+      function* reviewFirstCommit(run: Prepared): Generator<unknown, void, any> {
+        let files = run.files
+        let problem = ''
+        leftOut = []
+        while (files.length > 0) {
+          const reply = yield* put('first-commit', {
+            title: `${start.name}: push these ${files.length} files to GitHub? Nothing is pushed yet.${problem}`,
+            body: firstCommitBody(files, run.left),
+            choices: [
+              { value: PUSH },
+              { value: LEAVE, description: 'Name files or folders, one per line or separated by commas', requireReason: true },
+              stopChoice,
+            ],
+          })
+          if (reply.choice === PUSH) return
+          const { gone, unknown } = namedFiles(files, reply.reason ?? '')
+          if (unknown.length > 0) problem = ` These names match no file: ${unknown.join(', ')}.`
+          else if (gone.length === files.length) problem = ' That leaves nothing to push: name fewer, or stop.'
+          else {
+            problem = ''
+            leftOut.push(...gone)
+            files = files.filter((file) => !gone.includes(file))
+          }
+        }
+      }
+
       if (creating) {
         yield* title('Setup: choosing')
         const planner = yield* openThread('planner', 'planner', roles.roles.planner, defaultBranch)
@@ -245,6 +275,16 @@ workflow(
         let refused = 0
         for (;;) {
           const plan: Plan = yield* turn(planner, setupPlanBrief({ ...common(), request: input.request, files: files.root, findings }), RETURNS.plan, TIMEOUT.plan)
+          if (plan.otherLanguage) {
+            return {
+              pullRequest: '',
+              checks: '',
+              openFindings: '',
+              crossReviewed: false,
+              notes: [],
+              next: `Setup creates JavaScript and TypeScript projects only, not ${plan.otherLanguage}. Create the project yourself, commit it and push it, then start setup again and choose "${EXISTING}". Nothing was run or pushed.`,
+            }
+          }
           if (plan.questions.length > 0) {
             answers.push(...(yield* settle('planner', plan.questions)))
             continue
@@ -290,23 +330,21 @@ workflow(
           }
           approved = { packageManager, commands, scripts }
           checks = file
-          yield* branchOnce()
-          if (!builder) {
-            builder = yield* openThread('builder', 'builder', roles.roles.builder as Role, branch)
-            level = 'builder'
-          }
-          const worktree: string = builder.worktree
-          const run: Prepared = yield* step(name('run-commands'), { returns: PREPARED }, attempt(() => runApproved(commands, packageManager, start.name, worktree, root, base)))
+          const from: string = yield* io('base', text, () => tipOf(root, defaultBranch))
+          const run: Prepared = yield* step(name('run-commands'), { returns: PREPARED }, attempt(() => runApproved(commands, packageManager, start.name, planner.worktree, root, from)))
           if (run.refused) throw new Stopped(run.refused)
           if (run.failed) {
             findings = `The approved commands failed, and nothing of them was kept. Correct them.\n${run.failed}`
             continue
           }
-          yield* io('push-first', text, () => pushHead(worktree, branch))
-          prepared = run
           scratch = run.folder
+          yield* reviewFirstCommit(run)
+          const commit: string = yield* io('commit-approved', text, () => commitApproved(root, run.folder, from, run.head, leftOut, packageManager))
+          yield* io('push-first', text, () => pushCommit(root, commit, branch))
+          prepared = { ...run, head: commit }
           if (run.clashes.length > 0) notes.push(`The repository's own files stay, so the commands' versions of these are not in the setup: ${run.clashes.join(', ')}.`)
           if (run.left.length > 0) notes.push(`Left out of the first commit: ${run.left.join(', ')}.`)
+          if (leftOut.length > 0) notes.push(`You left out of the first commit: ${leftOut.join(', ')}.`)
           break
         }
       } else if (files.workflows.length > 0) {
@@ -363,6 +401,7 @@ workflow(
             defaultBranch,
             findings,
             packageManager: approved.packageManager,
+            leftOut,
             ...(prepared && prepared.clashes.length > 0 ? { clashes: { folder: prepared.folder, files: prepared.clashes } } : {}),
           })
           const value = (yield* turn(builder, brief, RETURNS.build, TIMEOUT.build, true)) as BuilderResult | null
@@ -377,7 +416,7 @@ workflow(
           }
           if (value) last = value.summary || last
           if (value?.done) {
-            const wrong: string | null = yield* io('built', Schema.NullOr(text), () => buildProblem(worktree, since, approved.scripts, approved.packageManager))
+            const wrong: string | null = yield* io('built', Schema.NullOr(text), () => buildProblem(worktree, since, approved.scripts, approved.packageManager, prepared?.head, leftOut))
             if (!wrong) {
               said.push(value.summary)
               return builder
@@ -389,7 +428,7 @@ workflow(
         }
       }
 
-      yield* branchOnce()
+      if (!creating) yield* branchOnce()
       let writer: Ref
       if (creating) {
         yield* title('Setup: building')
@@ -463,8 +502,6 @@ workflow(
         }
       }
       const url = yield* publish()
-
-      if (scratch) yield* io('remove-folder', Schema.Void, () => removePrepared(scratch))
 
       function* waitChecks(): Generator<unknown, { state: Checks; failing: string[] }, any> {
         const look = () => io('listed', SEEN, () => pullRequestSeen(root, url, branch))
@@ -542,12 +579,25 @@ workflow(
     }
 
     if (!isAbsolute(input.project)) return yield* stop('`project` takes the folder of the repository, as a full path. A T3 Code project id is not accepted.')
-    try {
-      return yield* flow()
-    } catch (error) {
-      if (!(error instanceof Stopped)) throw error
-      if (scratch) yield* io('remove-folder', Schema.Void, () => removePrepared(scratch))
-      return yield* stop(error.message)
+    function* removeFolder() {
+      if (!scratch) return
+      const folder = scratch
+      scratch = ''
+      yield* io('remove-folder', Schema.Void, () => removePrepared(folder))
     }
+    return yield* Effect.tapError(
+      Effect.gen(function* () {
+        try {
+          const result = yield* flow()
+          yield* removeFolder()
+          return result
+        } catch (error) {
+          if (!(error instanceof Stopped)) throw error
+          yield* removeFolder()
+          return yield* stop(error.message)
+        }
+      }),
+      () => Effect.gen(removeFolder),
+    )
   }),
 )

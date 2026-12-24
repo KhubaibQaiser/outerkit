@@ -79,7 +79,7 @@ export async function filesOn(root: string, defaultBranch: string): Promise<File
   }
 }
 
-export type Prepared = { folder: string; head: string; clashes: string[]; left: string[]; failed: string; refused: string }
+export type Prepared = { folder: string; head: string; files: string[]; clashes: string[]; left: string[]; failed: string; refused: string }
 
 const entryAt = async (path: string) => {
   try {
@@ -139,41 +139,101 @@ async function ignoredByTheStarter(folder: string): Promise<Set<string>> {
   return new Set(await listed(['-C', folder, `--git-dir=${bare}`, `--work-tree=${folder}`, ...IGNORED, '--directory']))
 }
 
-export async function runApproved(commands: readonly string[], packageManager: string, name: string, worktree: string, root: string, base: string): Promise<Prepared> {
-  if ((await realpath(worktree)) === (await realpath(root))) throw new Error('the commands are never copied into your own checkout')
+const PREFIX = 'outerkit-setup-'
+const OWNER = '.owner'
+const FIRST_COMMIT = 'Add the app as the approved commands wrote it'
+
+export const tipOf = (root: string, branch: string) => git(root, 'rev-parse', `origin/${branch}`)
+
+export const pushCommit = (root: string, commit: string, branch: string) => git(root, 'push', 'origin', `${commit}:refs/heads/${branch}`)
+
+export async function requireTop(dir: string): Promise<void> {
+  const top = await git(dir, 'rev-parse', '--show-toplevel')
+  if ((await realpath(top)) !== (await realpath(dir))) throw new Error(`${dir} is not the top folder of its worktree, so nothing is changed there`)
+}
+
+async function inOwnTree<T>(root: string, parent: string, at: string, work: (tree: string) => Promise<T>): Promise<T> {
+  const tree = join(parent, '.tree')
+  await rm(tree, { recursive: true, force: true })
+  await git(root, 'worktree', 'add', '-q', '--force', '--detach', tree, at)
+  try {
+    await requireTop(tree)
+    return await work(tree)
+  } finally {
+    await git(root, 'worktree', 'remove', '--force', tree)
+  }
+}
+
+async function ownerOf(folder: string): Promise<string> {
+  try {
+    return await readFile(join(folder, OWNER), 'utf8')
+  } catch (error) {
+    // a folder without this note, or of another user, is not ours to remove
+    if (['ENOENT', 'ENOTDIR', 'EACCES'].includes((error as { code?: string }).code ?? '')) return ''
+    throw error
+  }
+}
+
+async function removeLeftFolders(): Promise<void> {
+  for (const name of await readdir(tmpdir())) {
+    if (!name.startsWith(PREFIX)) continue
+    const folder = join(tmpdir(), name)
+    const owner = await ownerOf(folder)
+    if (owner && !(await entryAt(owner))) await rm(folder, { recursive: true, force: true })
+  }
+}
+
+export async function runApproved(commands: readonly string[], packageManager: string, name: string, owner: string, root: string, base: string): Promise<Prepared> {
   const app = basename(name).toLowerCase().replace(/[^a-z0-9._-]/gu, '-').replace(/^[._]+/u, '') || 'app'
-  const parent = join(tmpdir(), `outerkit-setup-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`)
+  const parent = join(tmpdir(), `${PREFIX}${createHash('sha256').update(`${root}\0${owner}`).digest('hex').slice(0, 24)}`)
   const folder = join(parent, app)
+  await removeLeftFolders()
   await removePrepared(folder)
   await mkdir(parent, { mode: 0o700 })
+  await writeFile(join(parent, OWNER), owner)
   await mkdir(folder)
-  const nothing: Prepared = { folder, head: base, clashes: [], left: [], failed: '', refused: '' }
+  const nothing: Prepared = { folder, head: base, files: [], clashes: [], left: [], failed: '', refused: '' }
   let kept = false
   try {
     const failed = await runIn(folder, commands, packageManager)
     if (failed) return { ...nothing, failed }
-    await git(worktree, 'reset', '-q', '--hard', base)
-    await git(worktree, 'clean', '-qfdx')
-    const { clashes, left, refused } = await copyInto(folder, worktree, await ignoredByTheStarter(folder), { clashes: [], left: [], refused: '' })
-    if (refused) return { ...nothing, refused }
-    await git(worktree, 'add', '-A')
-    if (await git(worktree, 'status', '--porcelain')) await git(worktree, 'commit', '-q', '-m', 'Add the app as the approved commands wrote it')
-    const ignored = await listed(['-C', worktree, ...IGNORED])
-    if (packageManager === 'pnpm') await pinPnpm(folder, worktree)
-    kept = true
-    return { ...nothing, head: await git(worktree, 'rev-parse', 'HEAD'), clashes: clashes.sort(), left: [...left, ...ignored].sort() }
+    const skipped = await ignoredByTheStarter(folder)
+    return await inOwnTree(root, parent, base, async (tree) => {
+      const { clashes, left, refused } = await copyInto(folder, tree, skipped, { clashes: [], left: [], refused: '' })
+      if (refused) return { ...nothing, refused }
+      await git(tree, 'add', '-A')
+      if (await git(tree, 'status', '--porcelain')) await git(tree, 'commit', '-q', '-m', FIRST_COMMIT)
+      const ignored = await listed(['-C', tree, ...IGNORED])
+      const files = (await git(tree, 'diff', '--name-only', '--no-renames', '-z', base, 'HEAD')).split('\0').filter(Boolean)
+      kept = true
+      return { ...nothing, head: await git(tree, 'rev-parse', 'HEAD'), files, clashes: clashes.sort(), left: [...left, ...ignored].sort() }
+    })
   } finally {
     if (!kept) await removePrepared(folder)
   }
 }
 
+export async function commitApproved(root: string, folder: string, base: string, head: string, leftOut: readonly string[], packageManager: string): Promise<string> {
+  if (leftOut.length === 0 && packageManager !== 'pnpm') return head
+  await mkdir(dirname(folder), { recursive: true })
+  return inOwnTree(root, dirname(folder), head, async (tree) => {
+    if (leftOut.length > 0) {
+      await git(tree, 'reset', '-q', '--soft', base)
+      await run('git', ['--literal-pathspecs', '-C', tree, 'rm', '-q', '-f', '--', ...leftOut])
+      await git(tree, 'commit', '-q', '-m', FIRST_COMMIT)
+    }
+    if (packageManager === 'pnpm') await pinPnpm(tree)
+    return git(tree, 'rev-parse', 'HEAD')
+  })
+}
+
 export const pnpmVersion = () => run('pnpm', ['--version'])
 
-async function pinPnpm(folder: string, worktree: string): Promise<void> {
+async function pinPnpm(worktree: string): Promise<void> {
   if (!(await entryAt(join(worktree, 'package.json')))) return
   const packageFile = await readFile(join(worktree, 'package.json'), 'utf8')
   if (pnpmPinned(packageFile)) return
-  const { stdout } = await exec('pnpm', ['--version'], { cwd: folder })
+  const { stdout } = await exec('pnpm', ['--version'], { cwd: worktree })
   const manifest = { ...(JSON.parse(packageFile) as object), packageManager: `pnpm@${stdout.trim()}` }
   await writeFile(join(worktree, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   await git(worktree, 'commit', '-q', '-m', 'Pin the pnpm version that ran the commands', '--', 'package.json')
@@ -225,9 +285,12 @@ export async function publishers(specs: readonly string[]): Promise<{ lines: str
 
 export const commitsSince = async (worktree: string, start: string) => Number(await git(worktree, 'rev-list', '--count', `${start}..HEAD`))
 
-export async function buildProblem(worktree: string, start: string, scripts: readonly string[], packageManager: string): Promise<string | null> {
+export async function buildProblem(worktree: string, start: string, scripts: readonly string[], packageManager: string, pushed = start, leftOut: readonly string[] = []): Promise<string | null> {
   if ((await commitsSince(worktree, start)) === 0) return 'Nothing is committed.'
-  const touched = (await git(worktree, 'log', '--format=', '--name-only', `${start}..HEAD`)).split('\n').filter(Boolean)
+  const touchedSince = async (from: string) => (await git(worktree, 'log', '--format=', '--name-only', '--no-renames', `${from}..HEAD`)).split('\n').filter(Boolean)
+  const back = (await touchedSince(pushed)).find((path) => leftOut.includes(path))
+  if (back) return `A commit holds ${back}, which the person left out of the setup. Take it out of every commit of yours, not only of the last one.`
+  const touched = await touchedSince(start)
   const own = touched.find((path) => /^(\.github|\.outerkit)\//u.test(path))
   if (own) return `A commit changes ${own}. The workflow writes .github/ and .outerkit/: take that change out of your commits.`
   const packages = touched.find((path) => /(^|\/)node_modules\//u.test(path))

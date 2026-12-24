@@ -46,3 +46,25 @@ test('the setup pull request text holds the commands, the result and the mark, a
   const text = setupPrBrief({ work, branch: 'setup/outerkit', title: 'Set up outerkit', commands, result: 'all fine', crossReviewed: false, answers: [] });
   for (const part of [/gh pr create --head setup\/outerkit/, /create-next-app@16\.5\.3/, /all fine/, /not cross-reviewed/, /Never merge, approve or close/]) assert.match(text, part);
 });
+
+test('the setup planner asks the purpose, then the shape of the project, before the framework', () => {
+  const text = setupPlanBrief({ work, files: [], answers: [] });
+  const at = (pattern) => { const found = text.search(pattern); assert.ok(found >= 0, String(pattern)); return found; };
+  assert.ok(at(/what the app is for/i) < at(/one app or a monorepo/));
+  assert.ok(at(/one app or a monorepo/) < at(/framework, language/));
+  assert.match(text, /web, API, mobile/);
+  assert.match(text, /how the code is organised/);
+  assert.match(text, /say so[^.]*never[^.]*by hand/);
+  assert.match(text, /`otherLanguage`/);
+  assert.match(text, /root `package\.json`/);
+});
+
+test('the setup builder proves each app and never commits what the person left out', () => {
+  const base = { work, commands, scripts: ['build'], defaultBranch: 'main', packageManager: 'npm', answers: [] };
+  const text = setupBuilderBrief({ ...base, leftOut: ['apps/web/key.json'] });
+  assert.match(text, /root `package\.json`/);
+  assert.match(text, /each app/);
+  assert.match(text, /left these out[\s\S]*never commit/i);
+  assert.match(text, /apps\/web\/key\.json/);
+  assert.doesNotMatch(setupBuilderBrief(base), /left these out/i);
+});
