@@ -145,6 +145,7 @@ const gh = JSON.parse(readFileSync(${JSON.stringify(join(bin, 'gh.json'))}, 'utf
 if (area === 'auth') process.exit(gh.signedIn ? 0 : 1);
 else if (area === 'repo') console.log(JSON.stringify({ viewerPermission: gh.permission }));
 else if (verb === 'list') console.log(JSON.stringify(gh.open));
+else if (verb === 'checks') console.log(JSON.stringify([{ name: 'checks', workflow: 'ci', event: 'pull_request', state: 'SUCCESS', bucket: 'pass', startedAt: '2026-01-01T00:00:00Z', link: 'https://github.com/o/r/actions/runs/1/job/1' }]));
 else {
   const heads = execFileSync('git', ['-C', gh.origin, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads/setup'], { encoding: 'utf8' }).trim().split(' ');
   console.log(JSON.stringify({ state: 'OPEN', number: 1, mergeable: 'MERGEABLE', headRefName: heads[1], baseRefName: 'trunk', headRefOid: heads[0], statusCheckRollup: [{ name: 'checks', conclusion: 'SUCCESS' }] }));

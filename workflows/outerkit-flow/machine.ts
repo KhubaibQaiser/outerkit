@@ -58,6 +58,10 @@ export async function syncWorktree(worktree: string, branch: string): Promise<vo
   await git(worktree, 'merge', '--ff-only', await fetched(worktree, branch))
 }
 
+export async function checkoutLatest(worktree: string, branch: string): Promise<void> {
+  await git(worktree, 'checkout', '--detach', await fetched(worktree, branch))
+}
+
 export async function holds(root: string, branch: string, sha: string): Promise<boolean> {
   const head = await fetched(root, branch)
   return Number(await git(root, 'rev-list', '--count', `${head}..${sha}`)) === 0
@@ -118,7 +122,20 @@ export type Seen = {
   pushed: string
   checks: number
   failing: string[]
+  latest: { name: string; run: string; running: boolean; failed: boolean }[]
 }
+
+async function latestRuns(url: string) {
+  const checks = JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,workflow,event,state,bucket,startedAt,link'])) as { name: string; state: string; bucket: string; startedAt: string; link: string }[]
+  return checks.map((each) => ({
+    name: each.name,
+    run: `${each.startedAt} ${each.link}`,
+    running: each.bucket === 'pending' && !FAILED.includes(each.state),
+    failed: FAILED.includes(each.state),
+  }))
+}
+
+export const pullRequestText = (url: string) => run('gh', ['pr', 'view', url, '--json', 'title,body,labels'])
 
 export async function pullRequestSeen(root: string, url: string, branch: string): Promise<Seen> {
   const pushed = (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
@@ -129,8 +146,9 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     headRefName: string
     baseRefName: string
     headRefOid: string
-    statusCheckRollup: { name?: string; context?: string; conclusion?: string; state?: string }[]
+    statusCheckRollup: object[]
   }
+  const latest = seen.statusCheckRollup.length > 0 ? await latestRuns(url) : []
   return {
     open: seen.state === 'OPEN',
     number: seen.number,
@@ -140,7 +158,8 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     commit: seen.headRefOid,
     pushed,
     checks: seen.statusCheckRollup.length,
-    failing: seen.statusCheckRollup.filter((each) => FAILED.includes(each.conclusion || each.state || '')).map((each) => each.name ?? each.context ?? 'a check without a name'),
+    failing: [...new Set(latest.filter((each) => each.failed).map((each) => each.name))],
+    latest,
   }
 }
 

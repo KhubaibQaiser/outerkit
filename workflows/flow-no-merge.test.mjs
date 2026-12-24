@@ -11,7 +11,7 @@ const calls = [
   /pullRequests\s*\.\s*(act|comment)\b/,
   /pullRequests\s*\[/,
   /\bact\s*\}\s*=\s*pullRequests/,
-  /['"`]gh['"`](?!, \['(pr', 'view|pr', 'list|repo', 'view|auth', 'status)')/,
+  /['"`]gh['"`](?!, \['(pr', '(?:view|checks|list)'|repo', 'view'|auth', 'status'))/,
   /['"`\s]gh['"`,\s]+(pr|api)['"`,\s]+(merge|close|review|-X|graphql)/,
   /['"`]push['"`][^\n]*(--force|-f\b|\+HEAD)/,
   /['"`]push['"`][^\n]*(defaultBranch|\bmain\b)/,
@@ -26,7 +26,7 @@ test('nothing in the workflow merges, approves or closes a pull request', () => 
 
 test('the only other calls of the GitHub command read', () => {
   const allowed = calls[3];
-  for (const read of ["run('gh', ['pr', 'view', url])", "run('gh', ['pr', 'list'])", "run('gh', ['repo', 'view', name])", "succeeds('gh', ['auth', 'status'])"]) {
+  for (const read of ["run('gh', ['pr', 'view', url])", "run('gh', ['pr', 'checks', url])", "run('gh', ['pr', 'list'])", "run('gh', ['repo', 'view', name])", "succeeds('gh', ['auth', 'status'])"]) {
     assert.doesNotMatch(read, allowed, read);
   }
   for (const [area, verb] of [['repo', 'edit'], ['repo', 'delete'], ['pr', 'merge'], ['pr', 'close'], ['pr', 'review'], ['pr', 'create'], ['auth', 'token'], ['auth', 'refresh'], ['api', 'graphql'], ['secret', 'set']]) {
