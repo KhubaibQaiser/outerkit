@@ -38,8 +38,10 @@ test('a chunk marked builderUp gets two tries there, then ask', () => {
   assert.equal(next([failed, failed], twoLevels, 'builderUp'), 'ask');
 });
 
-test('a chunk marked builderUp without a builderUp role throws', () => {
-  assert.throws(() => next([], oneLevel, 'builderUp'), /no builderUp role/);
+test('a chunk marked builderUp without a builderUp role runs at builder: two tries, then ask', () => {
+  assert.equal(next([], oneLevel, 'builderUp'), 'builder');
+  assert.equal(next([failed], oneLevel, 'builderUp'), 'builder');
+  assert.equal(next([failed, failed], oneLevel, 'builderUp'), 'ask');
 });
 
 test('a limit as the latest entry gives limit', () => {
