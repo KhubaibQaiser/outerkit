@@ -11,7 +11,7 @@ export type TaskCreatorInput = Common & { planText: string; tracker: boolean }
 export type BuilderInput = Common & { chunk: string; chunkText: string; mockup?: string; findings?: string; branch?: string; defaultBranch: string }
 export type PlanReviewInput = Common & { alignmentText: string; planText: string; mockup?: string }
 export type ReviewLine = { text: string; by: string; followed: readonly string[] }
-export type CodeReviewInput = Common & { pr: string; chunks: readonly Chunk[]; defaultBranch: string; screenFindings?: string }
+export type CodeReviewInput = Common & { pr: string; chunks: readonly Chunk[]; defaultBranch: string; screenFindings?: string; reviewedBefore?: string }
 export type UiReviewInput = CodeReviewInput & { mockup?: string }
 export type PrHandlerInput = Common & { branch: string; decisions?: readonly Decision[] } & (
   | { title: string; chunks?: readonly BuiltChunk[]; issues?: readonly string[] }
@@ -422,6 +422,9 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
     files: [...noFiles, 'Notes and screenshots outside the repository are fine.'],
     rules: [
       `Your worktree is on the pull request's branch. Run \`git fetch origin\` and read \`git diff origin/${need(input.defaultBranch, 'defaultBranch', oneWord)}...HEAD\`. You may run the tests and the app.`,
+      ...(input.reviewedBefore
+        ? [`The pull request was reviewed at commit ${need(input.reviewedBefore, 'reviewedBefore', oneWord)} and its code changed since. Look hard at \`git diff ${input.reviewedBefore}...HEAD\`, in the context of the whole pull request. Your result replaces the earlier one, so it is about the whole pull request as it is now.`]
+        : []),
       install,
       ...rules,
       'A design or system design decision in the diff that is in neither "Decisions" nor "Assumptions" of alignment.md or plan.md, nor in an answer below, is a finding; so is an assumption that was the person\'s to decide. Its example is the other choice they could have made.',
@@ -489,6 +492,7 @@ export function prHandlerBrief(input: PrHandlerInput): string {
       files: noFiles,
       rules: [
         "Add the result in the form the repository's pull request template or rules ask for, and keep the rest of the text: its `Fixes` lines stay at the end.",
+        'The result of an earlier review in the text, its findings and whether it was cross-reviewed, is replaced by this one: none of it stays.',
         line ? copied(line) : 'Write no line that a reviewer is meant to end with.',
         ...(input.review.pullRequests ? ['The pull requests that follow from this plan are listed below. Where the text names them or their number, it says these.'] : []),
         ...(earlier ? [`An earlier text of the pull request may hold this line of the reviewer, which is no longer true: take it out. The line: ${JSON.stringify(earlier)}`] : []),

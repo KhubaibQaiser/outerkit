@@ -122,12 +122,14 @@ export function providerChoices(file: Roles, current: Role, consented: boolean):
 export const findingsText = (findings: Findings) =>
   findings.map(({ where, problem, example, fix }) => `- ${where}: ${problem}\n  Example: ${example}\n  Fix: ${fix}`).join('\n')
 
-export function resultText(input: { summary: string; open: Findings; checks: Checks; failing?: readonly string[]; crossReviewed: boolean }): string {
+export function resultText(input: { summary: string; open: Findings; checks: Checks; failing?: readonly string[]; crossReviewed: boolean; commit?: string; unreviewed?: boolean }): string {
   return [
+    input.unreviewed ? 'The last change of the code is not reviewed.' : '',
+    input.commit ? `Reviewed commit: ${input.commit.slice(0, 12)}.` : '',
     input.summary,
     input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
     input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks, input.failing)}.`,
-    input.crossReviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
+    input.crossReviewed || input.unreviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
   ].filter(Boolean).join('\n\n') || 'The review found nothing to report.'
 }
 

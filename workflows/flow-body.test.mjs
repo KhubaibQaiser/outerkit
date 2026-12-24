@@ -162,7 +162,7 @@ const views = () => {
 const read = (file, none) => (existsSync(dir + file) ? readFileSync(dir + file, 'utf8') : none);
 const body = read('/body-' + key, 'opened');
 if (process.argv.includes('state,baseRefName,headRefOid,isDraft,labels')) {
-  console.log(JSON.stringify({ state: existsSync(dir + '/closed-' + key) || existsSync(dir + '/shut-' + key) ? 'MERGED' : 'OPEN', baseRefName: read('/base-' + key, 'trunk'), headRefOid: head[0], isDraft: !existsSync(dir + '/ready-' + key), labels: JSON.parse(read('/labels-' + key, '[]')) }));
+  console.log(JSON.stringify({ state: existsSync(dir + '/closed-' + key) || existsSync(dir + '/shut-' + key) ? 'MERGED' : 'OPEN', baseRefName: read('/base-' + key, 'trunk'), headRefOid: head[0], isDraft: existsSync(dir + '/drafted-' + key) || !existsSync(dir + '/ready-' + key), labels: JSON.parse(read('/labels-' + key, '[]')) }));
   process.exit(0);
 }
 if (process.argv.includes('title,body,labels')) {
@@ -893,7 +893,13 @@ test('a chunk that starts after the answer and is cut short is asked about again
 });
 
 test('a chunk that was running when the answer came is not asked about again', async () => {
-  const flow = limitRun({ held: (name) => name.startsWith('build-one-02'), fails: cutOnce(['01', '02']) });
+  const started = gate();
+  const running = (name) => {
+    if (!name.startsWith('build-one-02')) return false;
+    started.open();
+    return true;
+  };
+  const flow = limitRun({ held: running, before: started.passed, fails: cutOnce(['01', '02']) });
   await flow.run();
   assert.equal(limitsAsked(flow).length, 1);
 });
@@ -1545,7 +1551,7 @@ const lineRun = async (replies = {}, { files = {}, handlerForgets = false, ...sc
     if (handlerForgets) flow.use({ prHandler: forgets(flow.replies) });
     return { flow, result: await flow.run() };
   } finally {
-    for (const file of readdirSync(bin).filter((name) => /^(line|noready|late|slow|body-|ready-|twice|pushed|labels-|base-|closed-|shut-)/.test(name))) rmSync(join(bin, file));
+    for (const file of readdirSync(bin).filter((name) => /^(line|noready|late|slow|body-|ready-|twice|pushed|labels-|base-|closed-|shut-|drafted-)/.test(name))) rmSync(join(bin, file));
   }
 };
 const readied = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.review);
@@ -1678,7 +1684,7 @@ test('a label, a base branch or a draft state the PR handler changed is told to 
 test('a pull request that is left a draft is told to you', async () => {
   const { flow } = await lineRun({}, {
     fails: (name, input) => {
-      if (input.kind === 'prHandler' && input.review && !ofPlan(input)) setImmediate(() => rmSync(join(bin, `ready-${input.pr.split('/').pop()}`), { force: true }));
+      if (input.kind === 'prHandler' && input.review && !ofPlan(input)) writeFileSync(join(bin, `drafted-${input.pr.split('/').pop()}`), 'yes');
       return null;
     },
   });
@@ -1787,4 +1793,139 @@ test('a pull request closed before the repair of its text is not handed to the P
     },
   });
   assert.equal(codeRepairs(flow).length, 0);
+});
+
+const reviewsOfOne = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'codeReview' && b.input.pr.endsWith('one'));
+const fixesOfOne = (flow) => builderFixes(flow).filter((b) => b.name.startsWith('fix-one-'));
+const findsAt = (...rounds) => {
+  let round = 0;
+  return (input) => ({ findings: input.pr.endsWith('one') && rounds.includes(++round) ? [finding] : [], summary: 's', questions: [] });
+};
+const redOnce = (times = 1) => {
+  let looked = 0;
+  return { red: 'one', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') && ++looked <= times ? 'failing' : 'passing' }) };
+};
+const handoverOfOne = (flow) => shown(asks(flow, 'handover-one').at(-1));
+const textOfOne = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.review && b.input.pr.endsWith('one')).at(-1).input.review.result;
+const oneOf = (result) => result.pullRequests.find((pr) => pr.slug === 'one');
+const changesOnce = () => {
+  let asked = false;
+  return (name) => {
+    if (!name.startsWith('handover-one') || asked) return undefined;
+    asked = true;
+    return { choice: 'Change something', reason: 'add a button' };
+  };
+};
+const pushByHand = (root) => {
+  git(root, 'fetch', '-q', 'origin');
+  const [, ref] = git(root, 'ls-remote', '--heads', 'origin', 'refs/heads/feature/*one').split('\t');
+  const tip = git(root, 'rev-parse', ref.replace('refs/heads/', 'origin/'));
+  const commit = git(root, 'commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'by hand');
+  git(root, 'push', '-q', 'origin', `${commit}:${ref}`);
+};
+
+test('a fix of a failing check is reviewed again, and what that finds is fixed and reviewed once more', async () => {
+  const flow = start({ ...redOnce(), replies: { codeReview: findsAt(2) } });
+  const result = await flow.run();
+  const [first, second, third] = reviewsOfOne(flow).map((b) => b.input.reviewedBefore);
+  assert.equal(reviewsOfOne(flow).length, 3);
+  assert.equal(first, undefined);
+  assert.match(second, /^[0-9a-f]{40}$/);
+  assert.notEqual(third, second);
+  assert.equal(fixesOfOne(flow).length, 2);
+  assert.match(handoverOfOne(flow), /no open finding, cross-reviewed/);
+  assert.doesNotMatch(textOfOne(flow), /not reviewed/);
+  assert.equal(oneOf(result).reviewed, true);
+  assert.equal(oneOf(result).openFindings, 0);
+});
+
+test('fixes of checks and of late findings share two rounds, and what is left is reviewed and named', async () => {
+  const flow = start({ ...redOnce(), replies: { codeReview: findsAt(2, 3) } });
+  const result = await flow.run();
+  assert.equal(reviewsOfOne(flow).length, 3);
+  assert.equal(fixesOfOne(flow).length, 2);
+  assert.match(handoverOfOne(flow), /1 finding\(s\) open/);
+  assert.match(textOfOne(flow), /a\.txt:1: wrong/);
+  assert.equal(oneOf(result).openFindings, 1);
+  assert.equal(oneOf(result).reviewed, true);
+});
+
+test('a change you ask for is reviewed, with two fresh rounds for what it brings', async () => {
+  const flow = start({ ...redOnce(), answer: changesOnce(), replies: { codeReview: findsAt(2, 3, 4) } });
+  const result = await flow.run();
+  assert.equal(reviewsOfOne(flow).length, 5);
+  assert.equal(fixesOfOne(flow).length, 4);
+  assert.match(handoverOfOne(flow), /no open finding/);
+  assert.equal(oneOf(result).openFindings, 0);
+});
+
+test('a text repair alone starts no second review', async () => {
+  const { flow } = await contractRun({ replies: rewrites('TRACK') });
+  assert.equal(reviewsOfOne(flow).length, 1);
+});
+
+test('a text repair after a fix of the code is told that the code is not reviewed yet', async () => {
+  const flow = start(redOnce(2));
+  await flow.run();
+  const [first, second] = textRepairs(flow).map((b) => b.input.known);
+  assert.doesNotMatch(first, /not reviewed/);
+  assert.match(second, /The last change of the code is not reviewed/);
+});
+
+test('a commit pushed while you were not asked yet is reviewed before the question', async () => {
+  let pushed = false;
+  const flow = start({
+    fails: (name, input) => {
+      if (!pushed && input.kind === 'prHandler' && input.review && input.pr.endsWith('one')) {
+        pushed = true;
+        pushByHand(flow.at.root);
+      }
+      return null;
+    },
+  });
+  const result = await flow.run();
+  assert.equal(reviewsOfOne(flow).length, 2);
+  assert.equal(oneOf(result).reviewed, true);
+});
+
+test('a commit pushed while the question waited leaves the result saying it is not reviewed', async () => {
+  const flow = start({
+    answer: (name) => {
+      if (name.startsWith('handover-one')) pushByHand(flow.at.root);
+      return undefined;
+    },
+  });
+  const result = await flow.run();
+  assert.equal(oneOf(result).reviewed, false);
+  assert.equal(oneOf(result).crossReviewed, false);
+});
+
+for (const [slow, other] of [['one', 'two'], ['two', 'one']]) {
+  test(`a replay of late reviews in another order asks and reads nothing new, ${slow} late first`, async () => {
+    let delayed = slow;
+    let looked = 0;
+    const flow = start({
+      red: 'o',
+      checks: (name) => ({ state: 'open', checks: /^checks-(one|two)/.test(name) && ++looked <= 2 ? 'failing' : 'passing' }),
+      hold: (name) => (name.includes(delayed) ? later(100) : undefined),
+    });
+    const first = await flow.run();
+    const asked = flow.world.asked.length;
+    delayed = other;
+    Object.assign(flow.world, { claimed: new Set(), replay: true });
+    const again = await flow.run();
+    assert.equal(flow.world.asked.length, asked);
+    assert.deepEqual(again.pullRequests, first.pullRequests);
+    assert.equal(flow.world.claimed.size, flow.world.journal.size);
+  });
+}
+
+test('a check fixed after the pull request was marked ready is reviewed before the text and the question', async () => {
+  const { flow, result } = await lineRun(
+    { prRepair: (input) => (ofPlan(input) ? cannot(input) : { done: false, rest: input.failing, stuck: [], summary: 's', questions: [] }) },
+    { handlerForgets: true },
+  );
+  assert.equal(reviewsOfOne(flow).length, 2);
+  assert.match(reviewsOfOne(flow)[1].input.reviewedBefore, /^[0-9a-f]{40}$/);
+  assert.equal(oneOf(result).reviewed, true);
 });

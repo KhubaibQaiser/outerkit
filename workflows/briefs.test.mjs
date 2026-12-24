@@ -668,3 +668,11 @@ test('the PR handler copies the line of the reviewer, names who reviewed, and wr
   has(repair(null), 'Change no label', '`stuck`');
   has(handler({ pullRequests: ['FIRST-PR'] }), 'FIRST-PR', 'number');
 });
+
+test('a second review is told which commit was reviewed before, and its result replaces the earlier one', () => {
+  for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
+    has(make(name, { reviewedBefore: 'abc123' }), 'reviewed at commit abc123', 'git diff abc123...HEAD', 'whole pull request');
+    assert.doesNotMatch(make(name), /reviewed at commit/);
+  }
+  has(ready(), 'replaced by this one');
+});

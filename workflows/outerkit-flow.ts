@@ -93,7 +93,7 @@ type Kept = { count: number; other: Role | null }
 const KEPT = record({ count: Schema.Number, other: Schema.NullOr(record({ instance: text, model: text, vendor: text, level: text })) })
 type Result = { checks: Checks; failing: string[]; latest?: Seen['latest']; note?: string }
 type Mockup = { name: string; idea: string; page: string; screenshots: string[]; pros: string[]; cons: string[] }
-type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; tracker: string | null }
+type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; reviewed: boolean; tracker: string | null }
 
 class Stopped extends Error {}
 
@@ -461,7 +461,7 @@ workflow(
         }
       }
 
-      function* repairChecks(at: { base: string; url: string; branch: string; watch: Watch; known: string; heard: Heard; handler: () => Ref; moved: (ref: Ref) => void; code: (rest: string[]) => Generator<unknown, boolean, any>; line?: () => Generator<unknown, ReviewLine | null, any>; from?: Result }): Generator<unknown, Result, any> {
+      function* repairChecks(at: { base: string; url: string; branch: string; watch: Watch; known: () => Generator<unknown, string, any>; heard: Heard; handler: () => Ref; moved: (ref: Ref) => void; code: (rest: string[]) => Generator<unknown, boolean, any>; line?: () => Generator<unknown, ReviewLine | null, any>; from?: Result }): Generator<unknown, Result, any> {
         const { base, url, branch, watch } = at
         let state = at.from ?? (yield* waitChecks(base, url, branch))
         while (state.checks === 'failing' && watch.left > 0) {
@@ -477,9 +477,10 @@ workflow(
           const textOf = () => io(`text-${base}`, text, () => pullRequestText(url))
           const written = yield* textOf()
           const line = at.line ? yield* at.line() : null
+          const known: string = yield* at.known()
           let reply: PrRepairResult
           for (;;) {
-            const result = yield* turn(at.handler(), prRepairBrief({ ...common([...answers, ...at.heard.answers]), branch, pr: url, failing, known: at.known, line }), RETURNS.repair, TIMEOUT.handler)
+            const result = yield* turn(at.handler(), prRepairBrief({ ...common([...answers, ...at.heard.answers]), branch, pr: url, failing, known, line }), RETURNS.repair, TIMEOUT.handler)
             at.moved(result.ref)
             reply = result.value as PrRepairResult
             if (reply.questions.length === 0) break
@@ -735,7 +736,9 @@ workflow(
             base: 'plan',
             url: planUrl as string,
             branch: planBranch,
-            known: resultText({ summary: planReview, open: planOpen, checks: 'passing', failing: [], crossReviewed: planCrossReviewed }),
+            known: function* () {
+              return resultText({ summary: planReview, open: planOpen, checks: 'passing', failing: [], crossReviewed: planCrossReviewed })
+            },
             heard,
             handler: () => handler as Ref,
             moved: (ref) => (handler = ref),
@@ -1064,6 +1067,12 @@ workflow(
         let lineNote = ''
         let written = ''
         const head = (label: string) => io(`${label}-${pr.slug}`, text, () => remoteHead(repo.root, branch))
+        let reviewed = ''
+
+        function* moved(): Generator<unknown, boolean, any> {
+          const now: string = yield* head('moved')
+          return now !== '' && now !== reviewed
+        }
 
         function* currentLine(): Generator<unknown, ReviewLine | null, any> {
           lineNote = unfollowed ? 'the review line is not written: the reviewer followed no instructions of the repository' : ''
@@ -1076,19 +1085,19 @@ workflow(
           return given.line
         }
 
-        function* reviewRounds() {
-          for (let fixes = 0; ; fixes++) {
+        function* reviewOnce() {
+            const since = reviewed ? { reviewedBefore: reviewed } : {}
             const { chosen, inside } = reviewsFor([...levels])
             const commit: string = yield* head('reviewed')
             const screen = ui
               ? yield* review(
                   `ui-${pr.slug}`, roleOf(chosen.ui), roleOf(inside.ui), branch, [...vendors],
-                  (own) => uiReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, mockup }),
+                  (own) => uiReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, mockup, ...since }),
                 )
               : null
             const code = yield* review(
               `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
-              (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, ...(screen?.findings.length ? { screenFindings: findingsText(screen.findings) } : {}) }),
+              (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, ...(screen?.findings.length ? { screenFindings: findingsText(screen.findings) } : {}), ...since }),
               RETURNS.codeReview,
             )
             const asked = code.resultLine?.trim()
@@ -1097,6 +1106,12 @@ workflow(
             openFindings = [...code.findings, ...(screen?.findings ?? [])]
             summary = [code.summary, screen?.summary].filter(Boolean).join('\n')
             crossReviewed = code.crossReviewed && (screen?.crossReviewed ?? true)
+            reviewed = commit
+        }
+
+        function* reviewRounds() {
+          for (let fixes = 0; ; fixes++) {
+            yield* reviewOnce()
             if (afterReview(fixes, openFindings.length) !== 'fix') break
             if (!(yield* fix('review', findingsText(openFindings)))) break
           }
@@ -1107,7 +1122,7 @@ workflow(
         function* writeResult({ checks, failing, note }: Result) {
           const line = yield* currentLine()
           const earlierLine = !line && written ? written : undefined
-          const result = [resultText({ summary, open: openFindings, checks, failing, crossReviewed }), note, unfixed].filter(Boolean).join('\n\n')
+          const result = [resultText({ summary, open: openFindings, checks, failing, crossReviewed, commit: reviewed, unreviewed: yield* moved() }), note, unfixed].filter(Boolean).join('\n\n')
           prRef = (
             yield* handlerTurn(prRef, (shared, decisions) => prHandlerBrief({ ...shared, decisions, branch, pr: url, review: { result, crossReviewed, line, earlierLine } }), heard, branch)
           ).ref
@@ -1121,7 +1136,9 @@ workflow(
             base: pr.slug,
             url,
             branch,
-            known: resultText({ summary, open: openFindings, checks: 'passing', failing: [], crossReviewed }),
+            known: function* () {
+              return resultText({ summary, open: openFindings, checks: 'passing', failing: [], crossReviewed, commit: reviewed, unreviewed: yield* moved() })
+            },
             heard,
             handler: () => prRef as Ref,
             moved: (ref) => (prRef = ref),
@@ -1129,23 +1146,45 @@ workflow(
           })
         }
 
+        function* checked(from?: Result): Generator<unknown, Result, any> {
+          let state: Result = yield* greenChecks(from)
+          while (state.checks !== 'closed' && (yield* moved())) {
+            yield* reviewOnce()
+            if (openFindings.length === 0 || watch.left === 0 || !(yield* factsOf(pr.slug, url)).open) break
+            watch.left--
+            if (yield* fix('review', findingsText(openFindings))) state = yield* greenChecks()
+          }
+          return state
+        }
+
         function* reviewAndCheck() {
           yield* reviewRounds()
-          return yield* published(yield* greenChecks())
+          return yield* published(yield* checked())
         }
 
         function* published(seen: Result): Generator<unknown, Result, any> {
           if (seen.checks === 'closed') return seen
-          return yield* publish({ base: pr.slug, url, branch, watch, write: writeResult, repair: greenChecks }, seen)
+          return yield* publish({ base: pr.slug, url, branch, watch, write: writeResult, repair: checked }, seen)
         }
 
         let [, { checks, failing, note }] = yield* beside(() => track(tracked, pr.slug, 'review', names, 'in review', url), reviewAndCheck)
-        Object.assign(report, { checks, openFindings: openFindings.length, crossReviewed })
+        function* judged() {
+          const stale: boolean = yield* moved()
+          Object.assign(report, { checks, openFindings: openFindings.length, crossReviewed: crossReviewed && !stale, reviewed: !stale })
+        }
+
+        yield* judged()
 
         while (checks !== 'closed') {
           ;({ checks, failing, note } = yield* standing(pr.slug, url, branch, { checks, failing, note }))
           Object.assign(report, { checks })
           if (checks === 'closed') break
+          if (yield* moved()) {
+            ;({ checks, failing, note } = yield* published(yield* checked()))
+            yield* judged()
+            if (checks === 'closed') break
+          }
+          const stale: boolean = yield* moved()
           const left: string[] = yield* step(name(`untracked-${pr.slug}`), { returns: list(text) }, Effect.gen(function* () {
             return [...untracked].sort()
           }))
@@ -1154,18 +1193,21 @@ workflow(
             note,
             unfixed,
             lineNote,
-            openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
+            stale ? 'the last change of the code is not reviewed' : openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
             left.length > 0 ? `not committed, still in their worktrees: ${left.join(' ')}` : '',
-            crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
+            stale ? '' : crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
             tracked.note,
           ].filter(Boolean).join(', ')
           const answer = yield* shown(`handover-${pr.slug}`, handover(`"${heading}": ${state}`), [{ label: heading, url }])
-          if (Option.isNone(answer) || answer.value.choice === TAKE_OVER) break
+          if (Option.isNone(answer) || answer.value.choice === TAKE_OVER) {
+            yield* judged()
+            break
+          }
           const reply = answer.value as { reason?: string }
           yield* fix('change', `The person wants this changed: ${reply.reason ?? ''}`)
           watch = { left: MAX_ROUNDS, altered: watch.altered }
-          ;({ checks, failing, note } = yield* published(yield* greenChecks()))
-          report.checks = checks
+          ;({ checks, failing, note } = yield* published(yield* checked()))
+          yield* judged()
         }
         report.state = checks === 'closed' ? 'merged or closed by you' : 'yours to merge'
       }
@@ -1173,7 +1215,7 @@ workflow(
       const reports: Report[] = yield* Effect.all(
         grouping.map((pr) =>
           Effect.gen(function* () {
-            const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false, tracker: null }
+            const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false, reviewed: false, tracker: null }
             const tracked: Tracking = { off: false, note: null, ref: null }
             try {
               yield* buildPr(pr, report, tracked)
