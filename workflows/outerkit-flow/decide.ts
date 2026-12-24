@@ -1,0 +1,97 @@
+import { posix } from 'node:path'
+import type { Role, Roles } from './roles.ts'
+import type { ReviewResult } from './briefs.ts'
+
+export const MAX_ROUNDS = 2
+const SERVICES: Record<string, string> = { claudeAgent: 'Claude Code', cursor: 'Grok Build' }
+
+export type Grouping = { slug: string; title: string; steps: string[][] }
+export type Findings = ReviewResult['findings']
+export type Checks = 'passing' | 'failing' | 'closed'
+
+export function groupingProblem(pullRequests: readonly Grouping[], chunks: readonly string[]): string | null {
+  if (pullRequests.length === 0) return 'there is no pull request'
+  const slugs = new Set<string>()
+  const placed: string[] = []
+  for (const { slug, steps } of pullRequests) {
+    if (!/^[a-z0-9-]+$/u.test(slug) || slugs.has(slug)) return `each pull request needs its own slug of a-z, 0-9 and -: slug ${slug}`
+    slugs.add(slug)
+    if (steps.length === 0 || steps.some((step) => step.length === 0)) return `pull request ${slug} has an empty step`
+    placed.push(...steps.flat())
+  }
+  const unknown = placed.find((name) => !chunks.includes(name))
+  if (unknown) return `${unknown} is not a chunk`
+  const doubled = placed.find((name, at) => placed.indexOf(name) !== at)
+  if (doubled) return `${doubled} is placed more than once`
+  const left = chunks.find((name) => !placed.includes(name))
+  return left ? `${left} is in no pull request` : null
+}
+
+export function afterReview(fixes: number, findings: number): 'clean' | 'fix' | 'open' {
+  if (findings === 0) return 'clean'
+  return fixes < MAX_ROUNDS ? 'fix' : 'open'
+}
+
+export const cutShort = (reason: string) => reason.startsWith("the agent's turn was cut short")
+
+export function checksState(standing: { state: string; checks: string } | null): Checks {
+  if (standing === null) return 'failing'
+  if (standing.state !== 'open') return 'closed'
+  return standing.checks === 'passing' || standing.checks === 'none' ? 'passing' : 'failing'
+}
+
+export function otherVendors({ roles }: Roles): { instance: string; vendor: string }[] {
+  const found = new Map<string, { instance: string; vendor: string }>()
+  for (const { instance, vendor } of [roles.codeReviewer, roles.uiReviewer]) {
+    if (vendor !== roles.builder.vendor) found.set(`${instance} ${vendor}`, { instance, vendor })
+  }
+  return [...found.values()]
+}
+
+const serviceOf = (instance: string) => `${SERVICES[instance] ?? instance} (provider "${instance}")`
+
+export function consentQuestion(others: readonly { instance: string; vendor: string }[], repository: string): string {
+  const to = others.map(({ instance, vendor }) => `${vendor} through ${serviceOf(instance)}`).join(' and ')
+  return `May the code of ${repository} go to another vendor for review: ${to}? Asked once per repository.`
+}
+
+export function providerChoices({ roles }: Roles, current: Role, authorVendor: string, consented: boolean): Role[] {
+  const found = new Map<string, Role>()
+  for (const role of Object.values(roles)) {
+    if (role.instance === current.instance || found.has(role.instance)) continue
+    if (role.vendor === authorVendor || consented) found.set(role.instance, role)
+  }
+  return [...found.values()]
+}
+
+export const findingsText = (findings: Findings) =>
+  findings.map(({ where, problem, example, fix }) => `- ${where}: ${problem}\n  Example: ${example}\n  Fix: ${fix}`).join('\n')
+
+export function resultText(input: { summary: string; open: Findings; checks: Checks; crossReviewed: boolean }): string {
+  return [
+    input.summary,
+    input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
+    input.checks === 'failing' ? 'The checks still fail.' : '',
+    input.crossReviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
+  ].filter(Boolean).join('\n\n')
+}
+
+export function section(markdown: string, heading: string): string {
+  const lines = markdown.split('\n')
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`)
+  if (start < 0) return ''
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex((line) => /^##? /u.test(line))
+  return rest.slice(0, end < 0 ? rest.length : end).join('\n').trim()
+}
+
+export function insideFolder(path: string, folder: string): string {
+  const full = posix.normalize(path === folder || path.startsWith(`${folder}/`) ? path : posix.join(folder, path))
+  if (!path || posix.isAbsolute(path) || !full.startsWith(`${folder}/`)) throw new Error(`${JSON.stringify(path)} is outside ${folder}`)
+  return full
+}
+
+export function githubBlob(remote: string, sha: string, path: string): string | null {
+  const repository = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/u.exec(remote)?.[1]
+  return repository ? `https://github.com/${repository}/blob/${sha}/${path.split('/').map(encodeURIComponent).join('/')}?raw=true` : null
+}

@@ -1,0 +1,150 @@
+import '../plugins/khubaib/lib/test-temp.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import * as m from './outerkit-flow/machine.ts';
+
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+const put = (dir, file, text) => {
+  mkdirSync(join(dir, file, '..'), { recursive: true });
+  writeFileSync(join(dir, file), text);
+};
+const commit = (dir, file, text) => {
+  put(dir, file, text);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', file);
+  return git(dir, 'rev-parse', 'HEAD');
+};
+function repo() {
+  const base = mkdtempSync(join(tmpdir(), 'flow-'));
+  const origin = join(base, 'origin.git');
+  const root = join(base, 'root');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'trunk', origin]);
+  execFileSync('git', ['clone', '-q', origin, root], { stdio: 'ignore' });
+  git(root, 'config', 'user.name', 't');
+  git(root, 'config', 'user.email', 't@example.invalid');
+  git(root, 'checkout', '-qb', 'trunk');
+  commit(root, 'a.txt', 'one\n');
+  git(root, 'push', '-q', 'origin', 'trunk');
+  const worktree = (name, from = 'origin/trunk') => {
+    const dir = join(base, name);
+    git(root, 'worktree', 'add', '-q', '--detach', dir, from);
+    return dir;
+  };
+  return { base, origin, root, worktree };
+}
+
+test('the repository is read for its root, its default branch and the works it holds', async () => {
+  const { root, origin } = repo();
+  const read = await m.repository(root);
+  assert.equal(read.defaultBranch, 'trunk');
+  assert.equal(read.remote, origin);
+  assert.match(read.root, /\/root$/);
+  assert.deepEqual(await m.takenSlugs(root), []);
+  git(root, 'push', '-q', 'origin', 'trunk:refs/heads/work/export');
+  assert.deepEqual(await m.takenSlugs(root), ['export']);
+});
+
+test('a branch is created from another and pushed to without force', async () => {
+  const { root, worktree } = repo();
+  const sha = await m.createBranch(root, 'feature/x', 'trunk');
+  assert.equal(git(root, 'rev-parse', 'origin/feature/x'), sha);
+  const first = worktree('first');
+  const second = worktree('second');
+  commit(first, 'b.txt', 'b');
+  await m.pushHead(first, 'feature/x');
+  commit(second, 'c.txt', 'c');
+  await assert.rejects(m.pushHead(second, 'feature/x'), /rejected|non-fast-forward/);
+});
+
+test('a worktree is brought up to the branch, or left alone when the branch is not there', async () => {
+  const { worktree } = repo();
+  const first = worktree('first');
+  const second = worktree('second');
+  await m.syncWorktree(second, 'work/x');
+  const sha = commit(first, 'b.txt', 'b');
+  await m.pushHead(first, 'work/x');
+  await m.syncWorktree(second, 'work/x');
+  assert.equal(await m.headOf(second), sha);
+});
+
+test('chunk commits are merged into the branch, and a conflicting one is left out and named', async () => {
+  const { root, worktree } = repo();
+  await m.createBranch(root, 'feature/x', 'trunk');
+  const a = commit(worktree('a'), 'a.txt', 'from a\n');
+  const b = commit(worktree('b'), 'a.txt', 'from b\n');
+  const c = commit(worktree('c'), 'c.txt', 'c\n');
+  const merged = await m.mergeChunks(root, 'feature/x', [{ chunk: '01', sha: a }, { chunk: '02', sha: b }, { chunk: '03', sha: c }]);
+  assert.deepEqual(merged.conflicts, [{ chunk: '02', sha: b }]);
+  git(root, 'fetch', '-q');
+  assert.equal(git(root, 'show', 'origin/feature/x:a.txt'), 'from a');
+  assert.equal(git(root, 'show', 'origin/feature/x:c.txt'), 'c');
+  assert.equal(git(root, 'worktree', 'list').split('\n').length, 4);
+  assert.equal(await m.holds(root, 'feature/x', a), true);
+  assert.equal(await m.holds(root, 'feature/x', b), false);
+});
+
+test('a merge that fails for another reason than a conflict is an error', async () => {
+  const { root } = repo();
+  await m.createBranch(root, 'feature/x', 'trunk');
+  await assert.rejects(m.mergeChunks(root, 'feature/x', [{ chunk: '01', sha: 'f'.repeat(40) }]), /merge/);
+});
+
+test('unfinished work is committed and pushed for the next agent', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('a');
+  put(dir, 'half.txt', 'half');
+  await m.handOver(dir, 'feature/x--handover-1');
+  git(root, 'fetch', '-q');
+  assert.equal(git(root, 'show', 'origin/feature/x--handover-1:half.txt'), 'half');
+  await m.handOver(dir, 'feature/x--handover-1');
+});
+
+test('the plan counts as merged only when the default branch holds the same folder', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('plan');
+  const sha = commit(dir, 'docs/plans/w/plan.md', 'plan\n');
+  await m.pushHead(dir, 'work/w');
+  assert.equal(await m.planMerged(root, 'trunk', sha, 'docs/plans/w'), false);
+  git(root, 'merge', '-q', '--squash', sha);
+  git(root, 'commit', '-qm', 'squashed');
+  git(root, 'push', '-q', 'origin', 'trunk');
+  assert.equal(await m.planMerged(root, 'trunk', sha, 'docs/plans/w'), true);
+  const newer = commit(dir, 'docs/plans/w/plan.md', 'changed\n');
+  assert.equal(await m.planMerged(root, 'trunk', newer, 'docs/plans/w'), false);
+});
+
+test('the marker is written in the git folder of the worktree', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('a');
+  await m.writeMarker(dir, { planFolder: 'docs/plans/w', role: 'builder', checkout: root });
+  const path = join(git(dir, 'rev-parse', '--absolute-git-dir'), 'outerkit-work.json');
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { planFolder: 'docs/plans/w', role: 'builder', checkout: root });
+  assert.equal(git(dir, 'status', '--porcelain'), '');
+});
+
+test('a file of a worktree is read, and a link out of it is refused', async () => {
+  const { worktree, base } = repo();
+  const dir = worktree('a');
+  put(dir, 'docs/x.md', 'x');
+  assert.equal(await m.readIn(dir, 'docs/x.md'), 'x');
+  put(base, 'secret', 's');
+  symlinkSync(join(base, 'secret'), join(dir, 'docs/link.md'));
+  await assert.rejects(m.readIn(dir, 'docs/link.md'), /outside/);
+  await assert.rejects(m.readIn(dir, 'docs/none.md'), /ENOENT/);
+});
+
+test('a thread is asked for its worktree and its last error', async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'bin-'));
+  put(bin, 't3', `#!/bin/sh\necho '{"thread":{"worktreePath":"/w/'"$3"'"},"error":"limit reached"}'\n`);
+  chmodSync(join(bin, 't3'), 0o755);
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  assert.equal(await m.threadWorktree('abc'), '/w/abc');
+  assert.equal(await m.threadError('abc'), 'limit reached');
+  put(bin, 't3', `#!/bin/sh\necho '{"thread":{"worktreePath":null},"error":null}'\n`);
+  await assert.rejects(m.threadWorktree('abc'), /no worktree/);
+  assert.match(await m.threadError('abc'), /no error/);
+});

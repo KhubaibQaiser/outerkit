@@ -1,0 +1,118 @@
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+
+async function run(command: string, args: string[]): Promise<string> {
+  const { stdout } = await exec(command, args, { maxBuffer: 16 * 1024 * 1024 })
+  return stdout.trim()
+}
+
+const git = (dir: string, ...args: string[]) => run('git', ['-C', dir, ...args])
+
+export type Repository = { root: string; remote: string; defaultBranch: string }
+export type Commit = { chunk: string; sha: string }
+
+export async function repository(project: string): Promise<Repository> {
+  const root = await git(project, 'rev-parse', '--show-toplevel')
+  const remote = await git(root, 'remote', 'get-url', 'origin')
+  const head = await git(root, 'ls-remote', '--symref', 'origin', 'HEAD')
+  const defaultBranch = /^ref: refs\/heads\/(\S+)\s+HEAD$/mu.exec(head)?.[1]
+  if (!defaultBranch) throw new Error(`${remote}: origin names no default branch`)
+  return { root, remote, defaultBranch }
+}
+
+const remoteHeads = async (dir: string, pattern: string) =>
+  (await git(dir, 'ls-remote', '--heads', 'origin', pattern)).split('\n').filter(Boolean).map((line) => line.split('refs/heads/')[1])
+
+export const takenSlugs = async (root: string) => (await remoteHeads(root, 'refs/heads/work/*')).map((branch) => branch.slice('work/'.length))
+
+export const headOf = (dir: string) => git(dir, 'rev-parse', 'HEAD')
+
+export async function pushHead(worktree: string, branch: string): Promise<string> {
+  await git(worktree, 'push', 'origin', `HEAD:refs/heads/${branch}`)
+  return headOf(worktree)
+}
+
+export async function createBranch(root: string, branch: string, from: string): Promise<string> {
+  await git(root, 'fetch', 'origin', from)
+  const sha = await git(root, 'rev-parse', 'FETCH_HEAD')
+  await git(root, 'push', 'origin', `${sha}:refs/heads/${branch}`)
+  return sha
+}
+
+export async function syncWorktree(worktree: string, branch: string): Promise<void> {
+  if (!(await remoteHeads(worktree, `refs/heads/${branch}`)).includes(branch)) return
+  await git(worktree, 'fetch', 'origin', branch)
+  await git(worktree, 'merge', '--ff-only', 'FETCH_HEAD')
+}
+
+export async function holds(root: string, branch: string, sha: string): Promise<boolean> {
+  await git(root, 'fetch', 'origin', branch)
+  return Number(await git(root, 'rev-list', '--count', `origin/${branch}..${sha}`)) === 0
+}
+
+export async function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {
+  const parent = await mkdtemp(join(tmpdir(), 'outerkit-merge-'))
+  const worktree = join(parent, 'tree')
+  try {
+    await git(root, 'fetch', 'origin', branch)
+    await git(root, 'worktree', 'add', '--detach', worktree, `origin/${branch}`)
+    const conflicts: Commit[] = []
+    for (const commit of commits) {
+      try {
+        await git(worktree, 'merge', '--no-ff', '--no-edit', commit.sha)
+      } catch (error) {
+        if (!(await git(worktree, 'diff', '--name-only', '--diff-filter=U'))) throw error
+        await git(worktree, 'merge', '--abort')
+        conflicts.push(commit)
+      }
+    }
+    await pushHead(worktree, branch)
+    return { conflicts }
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+    await git(root, 'worktree', 'prune')
+  }
+}
+
+export async function handOver(worktree: string, branch: string): Promise<void> {
+  await git(worktree, 'add', '-A')
+  if (await git(worktree, 'status', '--porcelain')) await git(worktree, 'commit', '-m', 'Unfinished work, handed to another agent')
+  await pushHead(worktree, branch)
+}
+
+export async function planMerged(root: string, defaultBranch: string, sha: string, folder: string): Promise<boolean> {
+  await git(root, 'fetch', 'origin', defaultBranch)
+  const merged = await git(root, 'ls-tree', `origin/${defaultBranch}`, folder)
+  return merged === (await git(root, 'ls-tree', sha, folder))
+}
+
+export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {
+  const path = await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json')
+  await writeFile(resolve(worktree, path), `${JSON.stringify(marker, null, 2)}\n`)
+}
+
+export async function readIn(worktree: string, path: string): Promise<string> {
+  const [root, file] = await Promise.all([realpath(worktree), realpath(join(worktree, path))])
+  if (!file.startsWith(`${root}${sep}`)) throw new Error(`${path} is outside the worktree`)
+  return readFile(file, 'utf8')
+}
+
+export async function openPages(worktree: string, pages: readonly string[]): Promise<void> {
+  for (const page of pages) await run('open', [join(worktree, page)])
+}
+
+const thread = async (id: string) =>
+  JSON.parse(await run('t3', ['thread', 'show', id, '--json'])) as { thread: { worktreePath: string | null }; error: string | null }
+
+export async function threadWorktree(id: string): Promise<string> {
+  const path = (await thread(id)).thread.worktreePath
+  if (!path) throw new Error(`thread ${id} has no worktree`)
+  return path
+}
+
+export const threadError = async (id: string) => (await thread(id)).error ?? 'T3 Code shows no error text for this turn'

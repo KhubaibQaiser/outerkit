@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import {
+  MAX_ROUNDS, afterReview, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
+} from './outerkit-flow/decide.ts';
+import { readRoles } from './outerkit-flow/roles.ts';
+
+const roles = () => readRoles(readFileSync(new URL('./outerkit-flow/roles.json', import.meta.url), 'utf8'));
+const pr = (slug, ...steps) => ({ slug, title: slug, steps });
+
+test('a grouping holds every chunk in exactly one place', () => {
+  const names = ['01-a', '02-b', '03-c'];
+  assert.equal(groupingProblem([pr('x', ['01-a', '02-b'], ['03-c'])], names), null);
+  assert.match(groupingProblem([pr('x', ['01-a', '02-b'])], names), /03-c.*no pull request/);
+  assert.match(groupingProblem([pr('x', ['01-a'], ['01-a', '02-b', '03-c'])], names), /01-a.*more than once/);
+  assert.match(groupingProblem([pr('x', ['01-a', '02-b', '03-c', '09-z'])], names), /09-z.*not a chunk/);
+});
+
+test('a grouping needs pull requests with their own slug and no empty step', () => {
+  assert.match(groupingProblem([], ['01-a']), /no pull request/);
+  assert.match(groupingProblem([pr('x', ['01-a']), pr('x', ['02-b'])], ['01-a', '02-b']), /slug x/);
+  assert.match(groupingProblem([pr('A b', ['01-a'])], ['01-a']), /slug/);
+  assert.match(groupingProblem([pr('x', [], ['01-a'])], ['01-a']), /empty/);
+  assert.match(groupingProblem([pr('x')], ['01-a']), /empty/);
+});
+
+test('findings are fixed for at most two rounds and then stay open', () => {
+  assert.equal(MAX_ROUNDS, 2);
+  assert.equal(afterReview(0, 0), 'clean');
+  assert.equal(afterReview(0, 3), 'fix');
+  assert.equal(afterReview(1, 1), 'fix');
+  assert.equal(afterReview(2, 1), 'open');
+  assert.equal(afterReview(2, 0), 'clean');
+});
+
+test('only a turn that was cut short is a cut short turn', () => {
+  assert.equal(cutShort("the agent's turn was cut short: failed"), true);
+  assert.equal(cutShort("the agent's turn was stopped: it was not done after 3m"), false);
+  assert.equal(cutShort('the agent did not return a result: its turn ended with none accepted'), false);
+});
+
+test('checks that never settle are failing and a repository without checks passes', () => {
+  assert.equal(checksState({ state: 'open', checks: 'passing' }), 'passing');
+  assert.equal(checksState({ state: 'open', checks: 'none' }), 'passing');
+  assert.equal(checksState({ state: 'open', checks: 'failing' }), 'failing');
+  assert.equal(checksState({ state: 'open', checks: 'pending' }), 'failing');
+  assert.equal(checksState(null), 'failing');
+  assert.equal(checksState({ state: 'merged', checks: 'passing' }), 'closed');
+  assert.equal(checksState({ state: 'closed', checks: 'failing' }), 'closed');
+});
+
+test('consent is asked about each other vendor and names the service', () => {
+  assert.deepEqual(otherVendors(roles()), [{ instance: 'cursor', vendor: 'openai' }]);
+  const title = consentQuestion(otherVendors(roles()), 'o/r');
+  for (const part of [/o\/r/, /openai/, /cursor/]) assert.match(title, part);
+  const same = roles();
+  for (const role of Object.values(same.roles)) role.vendor = 'anthropic';
+  assert.deepEqual(otherVendors(same), []);
+});
+
+test('another provider is one the code may go to, never the one that stopped', () => {
+  const shipped = roles();
+  assert.deepEqual(providerChoices(shipped, shipped.roles.builder, 'anthropic', true).map((p) => p.instance), ['cursor']);
+  assert.deepEqual(providerChoices(shipped, shipped.roles.builder, 'anthropic', false), []);
+  assert.deepEqual(providerChoices(shipped, shipped.roles.codeReviewer, 'anthropic', false).map((p) => p.instance), ['claudeAgent']);
+});
+
+test('the result of a pull request states what is still open and whether it was cross reviewed', () => {
+  const open = [{ where: 'a.ts:1', problem: 'P', example: 'E', fix: 'F' }];
+  const text = resultText({ summary: 'S', open, checks: 'failing', crossReviewed: false });
+  for (const part of [/S/, /a\.ts:1: P/, /E/, /checks still fail/i, /not cross-reviewed/i]) assert.match(text, part);
+  const clean = resultText({ summary: 'S', open: [], checks: 'passing', crossReviewed: true });
+  assert.doesNotMatch(clean, /open finding|still fail|not cross-reviewed/i);
+});
+
+test('a section of a markdown file is read by its heading', () => {
+  const text = '# Plan\n\n## Scope\nA\n\n## Pull requests\nTwo, because.\n- one\n\n## Next\nB';
+  assert.equal(section(text, 'Pull requests'), 'Two, because.\n- one');
+  assert.equal(section(text, 'Missing'), '');
+});
+
+test('a path an agent returned stays inside the folder', () => {
+  const folder = 'docs/plans/w/mockups';
+  assert.equal(insideFolder('a.html', folder), `${folder}/a.html`);
+  assert.equal(insideFolder(`${folder}/a.html`, folder), `${folder}/a.html`);
+  for (const bad of ['../x.html', '/etc/passwd', `${folder}/../../x`, '', folder]) {
+    assert.throws(() => insideFolder(bad, folder), /outside/);
+  }
+});
+
+test('a link to a file on GitHub is built from the address of the remote', () => {
+  const url = 'https://github.com/o/r/blob/abc/docs/a%20b.png?raw=true';
+  assert.equal(githubBlob('git@github.com:o/r.git', 'abc', 'docs/a b.png'), url);
+  assert.equal(githubBlob('https://github.com/o/r', 'abc', 'docs/a b.png'), url);
+  assert.equal(githubBlob('/tmp/bare.git', 'abc', 'a.png'), null);
+});
