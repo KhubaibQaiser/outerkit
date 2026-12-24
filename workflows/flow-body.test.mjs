@@ -190,6 +190,14 @@ function repo() {
 const CHUNKS = ['01-a', '02-b', '03-c'];
 const chunkFile = (name) => `# ${name}\n\nStatus: todo\nBuilder: builder\n\n## Acceptance criteria\n- ${name} exists.\n`;
 const finding = { where: 'a.txt:1', problem: 'wrong', example: 'x', fix: 'y' };
+const firstFinding = () => {
+  let found = false;
+  return () => {
+    const findings = found ? [] : [finding];
+    found = true;
+    return { findings, summary: 's', questions: [] };
+  };
+};
 
 function start(script = {}) {
   const at = repo();
@@ -286,7 +294,7 @@ function start(script = {}) {
       if (scripted !== undefined) return scripted;
       if (name.startsWith('plan-')) {
         git(at.root, 'fetch', '-q', 'origin');
-        const branch = git(at.root, 'branch', '-r', '--no-merged', 'trunk', '--list', 'origin/work/*').trim();
+        const branch = git(at.root, 'branch', '-r', '--no-merged', 'trunk', '--list', 'origin/work/*').split('\n').map((line) => line.trim()).find((line) => !line.includes('--'));
         git(at.root, 'merge', '-q', '--no-ff', '--no-edit', branch);
         git(at.root, 'push', '-q', 'origin', 'trunk');
         return 'I merged it, start building';
@@ -981,4 +989,124 @@ test('no answer at the handover leaves a finished pull request yours to merge an
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
   assert.equal(tracked(flow).map(stateOf).some((state) => state.includes('stopped')), false);
+});
+
+const planRed = (times) => {
+  let looked = 0;
+  return { red: 'work', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-plan') && ++looked <= times ? 'failing' : 'passing' }) };
+};
+const repairs = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'plan' && b.input.findings?.includes('checks of the pull request fail'));
+const asks = (flow, prefix) => flow.world.asked.filter((q) => q.name.startsWith(prefix));
+
+test('the planner repairs red checks on the plan pull request and the change goes to you before the plan', async () => {
+  const flow = start(planRed(1));
+  await flow.run();
+  assert.equal(repairs(flow).length, 1);
+  assert.match(repairs(flow)[0].input.findings, /gate/);
+  assert.match(titled(flow, 'repair-'), /plan\.md/);
+  const names = flow.world.asked.map((q) => q.name.replace(/-\d+$/, ''));
+  assert.ok(names.indexOf('repair') < names.indexOf('plan'));
+  assert.equal(asks(flow, 'plan-').length, 1);
+  assert.doesNotMatch(titled(flow, 'plan-'), /checks still fail/);
+});
+
+test('red checks on the plan pull request get two repairs and the rest is reported', async () => {
+  const flow = start(planRed(1000));
+  await flow.run();
+  assert.equal(repairs(flow).length, 2);
+  assert.match(titled(flow, 'plan-'), /checks still fail: gate/);
+});
+
+test('a repair you do not approve goes back to the planner with what you typed', async () => {
+  let times = 0;
+  const flow = start({ ...planRed(1), answer: (name) => (name.startsWith('repair-') && ++times === 1 ? { choice: 'Change something', reason: 'keep the scope' } : undefined) });
+  await flow.run();
+  assert.ok(flow.seen.briefs.some((b) => b.input.kind === 'plan' && b.input.findings?.includes('keep the scope')));
+});
+
+test('a repair that changes nothing of the plan asks nothing more', async () => {
+  let calls = 0;
+  const flow = start({ ...planRed(1), replies: { plan: (input, dir) => (++calls === 1 ? flow.replies.plan(input, dir) : { done: true, summary: 'nothing to change', questions: [] }) } });
+  await flow.run();
+  assert.equal(repairs(flow).length, 1);
+  assert.equal(asks(flow, 'repair-').length, 0);
+});
+
+test('the builders get the chunks as the repair left them', async () => {
+  let calls = 0;
+  const flow = start({
+    ...planRed(1),
+    replies: {
+      plan: (input, dir) => {
+        if (++calls > 1) put(join(dir, `docs/plans/${input.work}/tasks/01-a.md`), chunkFile('01-a').replace('exists', 'is repaired'));
+        if (calls > 1) git(dir, 'commit', '-qam', 'repair');
+        return calls > 1 ? { done: true, summary: 's', questions: [] } : flow.replies.plan(input, dir);
+      },
+    },
+  });
+  await flow.run();
+  assert.match(flow.seen.briefs.find((b) => b.name.startsWith('build-one-01')).input.chunkText, /is repaired/);
+});
+
+const rolesFile = () => join(copy, 'outerkit-flow/roles.json');
+async function withRoles(change, run) {
+  const shipped = readFileSync(rolesFile(), 'utf8');
+  const file = JSON.parse(shipped);
+  change(file.roles);
+  writeFileSync(rolesFile(), JSON.stringify(file));
+  try {
+    return await run();
+  } finally {
+    writeFileSync(rolesFile(), shipped);
+  }
+}
+const away = (...names) => (roles) => names.forEach((name) => Object.assign(roles[name], { instance: 'cursor', model: 'gpt-6.3-astra', vendor: 'openai' }));
+const answering = (word) => ({ answer: (name) => (name.startsWith('consent') ? word : undefined) });
+
+test('consent is asked for every role that sends the code to another company, and yes lets it work there', async () => {
+  await withRoles(away('planner', 'designer'), async () => {
+    const flow = start(answering('Yes'));
+    await flow.run();
+    assert.match(titled(flow, 'consent'), /planner[\s\S]*designer|designer[\s\S]*planner/);
+    assert.equal(flow.seen.briefs.find((b) => b.name.startsWith('planner')).model.instanceId, 'cursor');
+  });
+});
+
+test('without consent no role sends the code to another company', async () => {
+  await withRoles(away('planner', 'designer', 'prHandler'), async () => {
+    const flow = start(answering('No'));
+    await flow.run();
+    assert.equal(flow.seen.briefs.some((b) => b.model.instanceId !== 'claudeAgent'), false);
+  });
+});
+
+test('without consent and with no role to fall back on the run stops and says why, before any agent', async () => {
+  await withRoles((roles) => away(...Object.keys(roles))(roles), async () => {
+    const flow = start(answering('No'));
+    await assert.rejects(flow.run(), /No consent[\s\S]*roles\.json/);
+    assert.equal(flow.seen.briefs.length, 0);
+    assert.equal(git(flow.at.root, 'worktree', 'list').split('\n').length, 1);
+  });
+});
+
+test('a provider you continue on keeps that role to the end, and another role is asked for itself', async () => {
+  const cut = new Set();
+  const flow = start({
+    fails: (name) => {
+      const which = /^(planner|build-one-01)/.exec(name)?.[1];
+      if (!which || cut.has(which)) return null;
+      cut.add(which);
+      return "the agent's turn was cut short: failed";
+    },
+    answer: (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined),
+    replies: { codeReview: firstFinding() },
+  });
+  await flow.run();
+  const limits = asks(flow, 'limit-');
+  assert.equal(limits.length, 2);
+  assert.match(shown(limits[0]), /planner[\s\S]*until the run ends/);
+  assert.match(shown(limits[1]), /builder[\s\S]*until the run ends/);
+  const fixes = flow.seen.briefs.filter((b) => b.name.startsWith('fix-'));
+  assert.ok(fixes.length > 0);
+  assert.equal(fixes.every((b) => b.model.instanceId === 'cursor'), true);
 });

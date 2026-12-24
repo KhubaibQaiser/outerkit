@@ -32,6 +32,9 @@ export const takenSlugs = async (root: string) => (await remoteHeads(root, 'refs
 
 export const headOf = (dir: string) => git(dir, 'rev-parse', 'HEAD')
 
+export const changedFiles = async (dir: string, from: string, to: string, folder: string) =>
+  (await git(dir, 'diff', '--name-only', from, to, '--', folder)).split('\n').filter(Boolean)
+
 export async function pushHead(worktree: string, branch: string): Promise<string> {
   await git(worktree, 'push', 'origin', `HEAD:refs/heads/${branch}`)
   return headOf(worktree)

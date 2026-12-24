@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section,
+  MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section, withoutConsent,
 } from './outerkit-flow/decide.ts';
 import { readRoles } from './outerkit-flow/roles.ts';
 
@@ -51,7 +51,7 @@ test('checks that never settle are failing and a repository without checks passe
 });
 
 test('consent is asked about each other vendor and names every company that gets the code', () => {
-  assert.deepEqual(otherVendors(roles()), [{ instance: 'cursor', vendor: 'openai' }]);
+  assert.deepEqual(otherVendors(roles()), [{ instance: 'cursor', vendor: 'openai', roles: ['codeReviewer', 'uiReviewer'] }]);
   const title = consentQuestion(otherVendors(roles()), 'o/r');
   for (const part of [/o\/r/, /Anysphere/, /Grok Build, formerly Cursor/, /OpenAI/, /"cursor"/]) assert.match(title, part);
   assert.doesNotMatch(title, /SpaceX/);
@@ -128,13 +128,33 @@ test('the same vendor at another company needs consent too', () => {
   const moved = roles();
   Object.assign(moved.roles.codeReviewer, { vendor: 'anthropic' });
   Object.assign(moved.roles.uiReviewer, { vendor: 'anthropic' });
-  assert.deepEqual(otherVendors(moved), [{ instance: 'cursor', vendor: 'anthropic' }]);
+  assert.deepEqual(otherVendors(moved), [{ instance: 'cursor', vendor: 'anthropic', roles: ['codeReviewer', 'uiReviewer'] }]);
   assert.deepEqual(providerChoices(moved, moved.roles.builder, false), []);
   assert.deepEqual(providerChoices(moved, moved.roles.builder, true).map((p) => p.instance), ['cursor']);
 });
 
-test('consent never covers an instance the question did not name', () => {
+test('with consent a limit offers every company the question names', () => {
   const extra = roles();
   extra.roles.designer = { instance: 'third', model: 'm', vendor: 'google', level: 'mid' };
-  assert.deepEqual(providerChoices(extra, extra.roles.builder, true).map((p) => p.instance), ['cursor']);
+  assert.deepEqual(providerChoices(extra, extra.roles.builder, true).map((p) => p.instance), otherVendors(extra).map((c) => c.instance));
+});
+
+test('the question names the receiver of every role, and says what works there', () => {
+  const extra = roles();
+  extra.roles.designer = { instance: 'third', model: 'm', vendor: 'google', level: 'mid' };
+  assert.deepEqual(otherVendors(extra).map(({ instance }) => instance), ['cursor', 'third']);
+  const title = consentQuestion(otherVendors(extra), 'o/r');
+  assert.match(title, /OpenAI, whose model reviews/);
+  assert.match(title, /Google, whose model works as the designer/);
+});
+
+test('without consent a role elsewhere takes a role of Claude Code, and reviewers are left to the review plan', () => {
+  const moved = roles();
+  moved.roles.builder = { instance: 'cursor', model: 'gpt', vendor: 'openai', level: 'mid' };
+  const { roles: kept } = withoutConsent(moved).file;
+  assert.deepEqual(kept.builder, moved.roles.builderUp);
+  assert.notEqual(kept.builder, kept.builderUp);
+  assert.deepEqual(kept.codeReviewer, moved.roles.codeReviewer);
+  for (const role of Object.values(moved.roles)) role.instance = 'cursor';
+  assert.deepEqual(withoutConsent(moved).missing.slice(0, 2), ['planner', 'taskCreator']);
 });
