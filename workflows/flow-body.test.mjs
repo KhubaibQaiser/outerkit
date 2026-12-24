@@ -192,9 +192,9 @@ const chunkFile = (name) => `# ${name}\n\nStatus: todo\nBuilder: builder\n\n## A
 const finding = { where: 'a.txt:1', problem: 'wrong', example: 'x', fix: 'y' };
 const firstFinding = () => {
   let found = false;
-  return () => {
-    const findings = found ? [] : [finding];
-    found = true;
+  return (input) => {
+    const findings = found || !input.pr.endsWith('one') ? [] : [finding];
+    found ||= findings.length > 0;
     return { findings, summary: 's', questions: [] };
   };
 };
@@ -275,6 +275,7 @@ function start(script = {}) {
     agent: async (name, options) => {
       assert.ok(options.timeout, `${name} has no timeout`);
       assert.ok(options.returns, `${name} returns no data`);
+      await script.hold?.(name);
       if (!options.thread) {
         const failure = script.openFails?.(name, options);
         return failure ?? open(options);
@@ -609,7 +610,8 @@ test('a decision completed on the second go is shown complete, and a dropped one
     let calls = 0;
     const flow = start({
       replies: {
-        codeReview: () => {
+        codeReview: (input) => {
+          if (!input.pr.endsWith('one')) return { findings: [], summary: 's', questions: [] };
           calls++;
           const questions = calls === 1 ? [open('Which store?', [{ value: 'A', description: 'a' }])] : calls === 2 ? second : [];
           return { findings: [], summary: 's', questions };
@@ -780,23 +782,58 @@ test('a stage that says done with files it did not commit goes back to the agent
   assert.match(plans[1].input.answers.at(-1).answer, /plan\.md/);
 });
 
-test('one limit of one provider is one question, whatever the number of chunks, and is in the result', async () => {
-  const cut = new Set();
-  const flow = start({
-    fails: (name) => {
-      const chunk = /^build-one-(\d\d)/.exec(name)?.[1];
-      if (!chunk || cut.has(chunk)) return null;
-      cut.add(chunk);
-      return "the agent's turn was cut short: failed";
+const gate = () => {
+  let open;
+  const passed = new Promise((resolve) => (open = resolve));
+  return { open, passed };
+};
+const limitRun = (script) => {
+  const retried = gate();
+  let turns = 0;
+  return start({
+    hold: (name) => {
+      if (name.startsWith('build-one-01') && ++turns === 2) retried.open();
+      return script.held?.(name) ? retried.passed : undefined;
     },
-    answer: (name) => (name.startsWith('limit-') ? 'Wait, then try again' : undefined),
+    fails: script.fails,
+    answer: async (name) => {
+      if (!name.startsWith('limit-')) return undefined;
+      await script.before;
+      return 'Wait, then try again';
+    },
+  });
+};
+const limitsAsked = (flow) => flow.world.asked.filter((q) => q.name.startsWith('limit-'));
+
+test('one limit of one provider is one question, whatever the number of chunks, and is in the result', async () => {
+  const both = gate();
+  const once = cutOnce(['01', '02']);
+  let cuts = 0;
+  const flow = limitRun({
+    before: both.passed,
+    fails: (name) => {
+      const cut = once(name);
+      if (cut && ++cuts === 2) both.open();
+      return cut;
+    },
   });
   const result = await flow.run();
-  const asked = flow.world.asked.filter((q) => q.name.startsWith('limit-'));
-  assert.equal(asked.length, 1);
-  assert.match(asked[0].choices.find((c) => c.value.startsWith('Continue on')).description, /guardrail/i);
+  assert.equal(limitsAsked(flow).length, 1);
+  assert.match(limitsAsked(flow)[0].choices.find((c) => c.value.startsWith('Continue on')).description, /guardrail/i);
   assert.equal(result.limits.length, 1);
   assert.match(result.limits[0], /claudeAgent/);
+});
+
+test('a chunk that starts after the answer and is cut short is asked about again', async () => {
+  const flow = limitRun({ held: (name) => name.startsWith('open-build-one-02'), fails: cutOnce(['01', '02']) });
+  await flow.run();
+  assert.equal(limitsAsked(flow).length, 2);
+});
+
+test('a chunk that was running when the answer came is not asked about again', async () => {
+  const flow = limitRun({ held: (name) => name.startsWith('build-one-02'), fails: cutOnce(['01', '02']) });
+  await flow.run();
+  assert.equal(limitsAsked(flow).length, 1);
 });
 
 test('the question after three tries names the chunk and what the builder last said', async () => {
@@ -955,7 +992,8 @@ test('a second go that leaves a question out is not taken, so every question is 
   let calls = 0;
   const flow = start({
     replies: {
-      codeReview: () => {
+      codeReview: (input) => {
+        if (!input.pr.endsWith('one')) return { findings: [], summary: 's', questions: [] };
         calls++;
         const questions = calls === 1 ? [open('Which store?', [{ value: 'A', description: 'a' }]), open('Which port?')] : calls === 2 ? [open('Which store?')] : [];
         return { findings: [], summary: 's', questions };
