@@ -174,3 +174,64 @@ for (let i = 0; i < 150; i++) setSession(${JSON.stringify(dir)}, ${JSON.stringif
   assert.equal(list(sessions(dir)).length, 10);
   assert.equal(list(repos(dir)).length, 1, basename(here));
 });
+
+test('a set that cannot save says so and saves nothing', () => {
+  const blocked = {
+    'a folder where the repo file goes': (dir, here) => {
+      setSession(dir, 'other', state(), here, NOW);
+      const file = join(repos(dir), readdirSync(repos(dir))[0]);
+      rmSync(file);
+      mkdirSync(join(file, 'inside'), { recursive: true });
+    },
+    'a link loop among the sessions': (dir) => {
+      mkdirSync(sessions(dir), { recursive: true });
+      symlinkSync('loop', join(sessions(dir), 'loop'));
+    },
+    'a folder where the session file goes, outside a repository': (dir) => mkdirSync(join(sessions(dir), 's1.json', 'inside'), { recursive: true }),
+  };
+  for (const [name, block] of Object.entries(blocked)) {
+    const dir = folder();
+    const here = name.includes('outside') ? folder() : repo();
+    block(dir, here);
+    assert.throws(() => setSession(dir, 's1', state('poc'), here, NOW), { name: 'Error', message: /^nothing was saved: E[A-Z]+: .+mode/ }, name);
+    assert.equal(list(sessions(dir)).includes('s1.json') && !name.includes('session file'), false, name);
+  }
+});
+
+test('an error that is not from the file system is not reworded', () => {
+  const overrides = Object.defineProperty({}, 'toJSON', { value: () => { throw new Error('broken value'); } });
+  assert.throws(() => setSession(folder(), 's1', state('poc', { overrides }), folder(), NOW), { name: 'Error', message: 'broken value' });
+});
+
+test('a session file that cannot be written says the repository already remembers the mode', () => {
+  const dir = folder();
+  const here = repo();
+  mkdirSync(join(sessions(dir), 's1.json', 'inside'), { recursive: true });
+  assert.throws(() => setSession(dir, 's1', state('poc'), here, NOW), { message: /^saved as the last mode used in this repository, but not for this session: E[A-Z]+: .+s1\.json/ });
+  assert.equal(lastForRepo(dir, here, NOW).mode, 'poc');
+});
+
+test('sessions that read one damaged file at the same moment all read it as not set', async () => {
+  const dir = folder();
+  const rounds = Array.from({ length: 100 }, () => folder());
+  for (const round of rounds) {
+    mkdirSync(sessions(round), { recursive: true });
+    writeFileSync(join(sessions(round), 's1.json'), '{');
+  }
+  const start = Date.now() + 1000;
+  const script = `import { getSession } from ${JSON.stringify(MODULE)};
+for (const [i, round] of ${JSON.stringify(rounds)}.entries()) {
+  while (Date.now() < ${start} + i * 5);
+  const { state } = getSession(round, 's1', new Date());
+  if (state !== null) throw new Error('read a state');
+}`;
+  const results = await Promise.all([1, 2, 3, 4].map(() => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stderr }));
+  })));
+  assert.deepEqual(results, Array(4).fill({ status: 0, stderr: '' }));
+  for (const round of rounds) assert.equal(list(sessions(round)).filter((name) => name.startsWith('s1.json.bad-')).length, 1);
+});

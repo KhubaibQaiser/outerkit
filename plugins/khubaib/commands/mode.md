@@ -22,4 +22,6 @@ node "${CLAUDE_PLUGIN_ROOT}/lib/mode.mjs" --session "${CLAUDE_SESSION_ID}"
 node "${CLAUDE_PLUGIN_ROOT}/lib/mode.mjs" --session "${CLAUDE_SESSION_ID}" '<mode>' ['--reviews' '<n>' ...]
 ```
 
-Print the output as it is, in a code block. On a non-zero exit, show the message and stop: nothing was set. Do not retry with a changed value. Never edit the saved mode by hand or by any other command.
+**Flags without a mode.** Show the usage from the `argument-hint` and run nothing: a knob flag needs a mode.
+
+Print the output as it is, in a code block. On a non-zero exit, show the message and stop. The message says what was saved. Do not retry with a changed value. Never edit the saved mode by hand or by any other command.

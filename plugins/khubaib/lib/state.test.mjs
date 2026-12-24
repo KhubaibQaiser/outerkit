@@ -129,6 +129,27 @@ test('setAside refuses to overwrite an earlier set-aside file', () => {
   assert.ok(existsSync(file));
 });
 
+test('setAside answers null for a file that is already gone', () => {
+  assert.equal(setAside(join(tmp(), 'mode.json'), new Date()), null);
+  const dir = tmp();
+  const file = join(dir, 'mode.json');
+  const now = new Date('2026-12-20T10:11:12.000Z');
+  writeFileSync(file, 'first');
+  setAside(file, now);
+  assert.equal(setAside(file, now), null);
+});
+
+test('setAside throws any other rename error', () => {
+  const dir = tmp();
+  writeFileSync(join(dir, 'mode.json'), 'x');
+  chmodSync(dir, 0o500);
+  try {
+    assert.throws(() => setAside(join(dir, 'mode.json'), new Date()), { code: 'EACCES' });
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+});
+
 test('prune refuses an age that is not a non-negative number', () => {
   for (const days of [-1, Number.NaN, '30']) assert.throws(() => prune(tmp(), days, new Date()), /days/);
 });

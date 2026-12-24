@@ -192,7 +192,13 @@ export function formatMode(state, source, now) {
 function planPath(given, cwd, home) {
   if (/\s/.test(given)) throw new ModeError(`--plan-file takes a path with no spaces, got ${JSON.stringify(given)}`);
   const path = resolve(cwd, given.startsWith('~/') ? join(home, given.slice(2)) : given);
-  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new ModeError(`--plan-file names no file: ${path}`);
+  let found;
+  try {
+    found = statSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    throw new ModeError(`--plan-file names no file: ${path} (${error.message})`, { cause: error });
+  }
+  if (!found?.isFile()) throw new ModeError(`--plan-file names no file: ${path}`);
   return path;
 }
 

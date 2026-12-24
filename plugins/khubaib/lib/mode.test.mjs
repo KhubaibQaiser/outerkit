@@ -437,6 +437,44 @@ test('the command runs through a link', (t) => {
   assert.equal(run(['--session', 's1'], { script: join(dir, 'linked lib', 'mode.mjs') }).out, 'Delivery mode: not set\n');
 });
 
+test('a set that cannot save exits 1 with the path and the cause, and no stack', (t) => {
+  const { run, stateFolder } = cli(t);
+  mkdirSync(join(stateFolder, 'mode', 'sessions'), { recursive: true });
+  symlinkSync('loop', join(stateFolder, 'mode', 'sessions', 'loop'));
+  const result = run(['--session', 's1', 'poc']);
+  assert.equal(result.status, 1);
+  assert.match(result.err, /^nothing was saved: ELOOP: .*sessions\/loop/);
+  assert.doesNotMatch(result.err, /^\s+at /m);
+  assert.equal(result.out, '');
+});
+
+test('a plan file path that cannot be read is refused without a stack', (t) => {
+  const { run, work, wroteNothing } = cli(t);
+  symlinkSync('loop', join(work, 'loop'));
+  for (const [given, code] of [['loop', /ELOOP/], ['a'.repeat(5000), /ENAMETOOLONG/]]) {
+    const result = run(['--session', 's1', 'yolo', '--plan-file', given]);
+    assert.equal(result.status, 1, code.source);
+    assert.match(result.err, /^--plan-file names no file: /);
+    assert.match(result.err, code);
+    assert.doesNotMatch(result.err, /^\s+at /m);
+  }
+  assert.ok(wroteNothing());
+});
+
+test('the command file keeps its safety rules', () => {
+  const [, , body] = read('../commands/mode.md').split(/^---$/m);
+  for (const rule of [
+    /still starts with `\$`.*run nothing/,
+    /only words that start with `--` are the flags in the `argument-hint`/,
+    /word fails these rules.*run nothing/,
+    /Flags without a mode.*run nothing/,
+    /Set it at once, with no question/,
+    /non-zero exit.*\bstop\b/,
+    /Never edit the saved mode/,
+  ]) assert.match(body, rule);
+  assert.doesNotMatch(body, /ask first|nothing was set/i);
+});
+
 test('the command file passes the session, checks the arguments and pre-approves nothing', () => {
   const text = read('../commands/mode.md');
   const [, front, body] = text.split(/^---$/m);
