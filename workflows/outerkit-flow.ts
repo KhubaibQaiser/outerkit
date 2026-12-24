@@ -262,9 +262,13 @@ workflow(
         const { thread } = ref
         function* send(prompt: string) {
           const attempt = agent.try(name(ref.base), { thread, brief: prompt, returns, timeout })
-          return yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, attempt) : attempt
+          const started = Effect.gen(function* () {
+            seen = kept.get(ref.seat)?.count ?? 0
+            return yield* attempt
+          })
+          return yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, started) : started
         }
-        const seen = kept.get(ref.seat)?.count ?? 0
+        let seen = 0
         const result = yield* send(brief)
         if (result.outcome === 'done') {
           if (!result.value.questions?.some(incomplete)) return { ref, value: result.value }

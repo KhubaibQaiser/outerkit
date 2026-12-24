@@ -1090,7 +1090,7 @@ const rolesFile = () => join(copy, 'outerkit-flow/roles.json');
 async function withRoles(change, run) {
   const shipped = readFileSync(rolesFile(), 'utf8');
   const file = JSON.parse(shipped);
-  change(file.roles);
+  change(file.roles, file);
   writeFileSync(rolesFile(), JSON.stringify(file));
   try {
     return await run();
@@ -1147,4 +1147,26 @@ test('a provider you continue on keeps that role to the end, and another role is
   const fixes = flow.seen.briefs.filter((b) => b.name.startsWith('fix-'));
   assert.ok(fixes.length > 0);
   assert.equal(fixes.every((b) => b.model.instanceId === 'cursor'), true);
+});
+
+test('a chunk that was still waiting for an agent place when the answer came is asked about again', async () => {
+  const answered = gate();
+  const turns = [];
+  let held = 0;
+  const flow = start({
+    hold: (name) => (name.startsWith('build-') && ++held === 2 ? answered.passed : undefined),
+    fails: (name) => {
+      if (!name.startsWith('build-')) return null;
+      turns.push(name);
+      return turns.length === 1 || turns.length === 3 ? "the agent's turn was cut short: failed" : null;
+    },
+    answer: (name) => {
+      if (!name.startsWith('limit-')) return undefined;
+      setImmediate(answered.open);
+      return 'Wait, then try again';
+    },
+  });
+  await withRoles((_roles, file) => (file.agentsAtOnce = 1), () => flow.run());
+  assert.notEqual(turns[2].slice(0, 'build-one-01'.length), turns[0].slice(0, 'build-one-01'.length));
+  assert.equal(limitsAsked(flow).length, 2);
 });
