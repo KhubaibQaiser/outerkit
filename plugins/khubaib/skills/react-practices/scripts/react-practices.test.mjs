@@ -982,3 +982,41 @@ test('a package.json that holds null fails with its path', () => {
   const root = tempRepo({ 'package.json': 'null', 'index.ts': '' });
   assert.throws(() => newViolations('index.ts', null, "export * from './x';\n", join(root, 'index.ts')), /package\.json does not hold an object/);
 });
+
+test('React.memo and React.forwardRef declare components, as memo and forwardRef do', () => {
+  for (const declaration of [
+    'const B = React.memo(A);',
+    'export const B = React.memo(function B() { return null; });',
+    'const B = React.memo<Props>(A);',
+    'const B = React.forwardRef((p, ref) => null);',
+    'export const B = React.forwardRef<HTMLInputElement, Props>((p, ref) => null);',
+    'const B =\n  React.memo(A);',
+    'const B = React.memo(A) as typeof A;',
+    'const B: Card = React.memo(A);',
+  ]) {
+    assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A', 'B'], declaration);
+  }
+});
+
+test('other wrappers stay unrecognised, and the guard reads no name for react but React', () => {
+  for (const declaration of ['const B = observer(A);', 'const B = React.observer(A);', 'const B = mobx.memo(A);', 'const B = MyReact.memo(A);', 'const B = R.memo(A);']) {
+    assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A'], declaration);
+  }
+});
+
+test('a file whose only component is wrapped in React.memo keeps its logic hooks out', () => {
+  const text = 'export const Nav = React.memo(() => { useA(); useB(); useC(); return null; });\n';
+  assert.deepEqual(newViolations('nav.tsx', null, text).map((v) => v.name), ['useA', 'useB', 'useC']);
+});
+
+test('memo and forwardRef are read up to the opening bracket, whatever the type arguments hold', () => {
+  for (const declaration of [
+    'const B = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>((p, ref) => null);',
+    'const B = forwardRef<\n  HTMLDivElement,\n  React.HTMLAttributes<HTMLDivElement>\n>((p, ref) => null);',
+    'const B = React.memo<React.FC<Props>>(A);',
+    'const B = memo<{ on: () => void }>(A);',
+  ]) {
+    assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A', 'B'], declaration);
+  }
+  assert.deepEqual(findMultipleComponents('function A() {}\nconst B = React_memo(A);\n'), ['A']);
+});
