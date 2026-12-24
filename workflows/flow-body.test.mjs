@@ -1,0 +1,984 @@
+import '../plugins/khubaib/lib/test-temp.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+const git = (dir, ...args) => {
+  for (let tries = 5; ; tries--) {
+    try {
+      return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    } catch (error) {
+      if (tries === 0 || !String(error.stderr).includes('cannot lock ref')) throw error;
+    }
+  }
+};
+const put = (path, text) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+};
+
+const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
+async function drive(generator) {
+  let input;
+  for (;;) {
+    const { value, done } = generator.next(input);
+    if (done) return value;
+    input = await value.run();
+  }
+}
+const some = (value) => ({ some: true, value });
+const none = { some: false };
+const schema = new Proxy(function () {}, { get: () => schema, apply: () => schema });
+globalThis.Schema = schema;
+globalThis.Schedule = schema;
+globalThis.Option = { isNone: (o) => !o.some, getOrNull: (o) => (o.some ? o.value : null) };
+globalThis.Effect = {
+  fn: (generator) => (...args) => effect(() => drive(generator(...args))),
+  gen: (generator) => effect(() => drive(generator())),
+  all: (effects) => effect(async () => {
+    const ended = await Promise.allSettled(effects.map((e) => e.run()));
+    const failed = ended.find(({ status }) => status === 'rejected');
+    if (failed) throw failed.reason;
+    return ended.map(({ value }) => value);
+  }),
+  tryPromise: ({ try: work, catch: wrap }) => effect(() => work().catch((error) => { throw new Error(wrap(error)); })),
+  map: (e, f) => effect(async () => f(await e.run())),
+  asVoid: (e) => effect(async () => { await e.run(); }),
+  fail: (message) => effect(async () => { throw new Error(message); }),
+};
+
+class Stop extends Error {}
+let world;
+let body;
+const claim = (name, produce) =>
+  effect(async () => {
+    assert.ok(!world.claimed.has(name), `the step name ${name} is used twice`);
+    world.claimed.add(name);
+    if (world.resume && world.journal.has(name)) return world.journal.get(name);
+    if (world.replay) {
+      assert.ok(world.journal.has(name), `a replay reached the new step ${name}`);
+      return world.journal.get(name);
+    }
+    const value = await produce();
+    world.journal.set(name, value);
+    return value;
+  });
+globalThis.T3 = {
+  workflow: (name, options, run) => { body = run; },
+  step: (name, options, inner) => claim(name, async () => {
+    for (let tries = options.retry?.times ?? 0; ; tries--) {
+      try {
+        const value = await inner.run();
+        return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+      } catch (error) {
+        if (tries === 0) throw error;
+      }
+    }
+  }),
+  agent: { try: (name, options) => claim(name, () => world.agent(name, options)) },
+  ask: (name, options) => claim(name, async () => {
+    world.asked.push({ name, ...options });
+    const reply = await world.answer(name, options);
+    if (reply === null) return none;
+    const value = typeof reply === 'string' ? { choice: reply } : reply;
+    const choice = options.choices.find((c) => c.value === value.choice);
+    assert.ok(choice, `${name} has no choice ${value.choice}: ${options.choices.map((c) => c.value)}`);
+    assert.ok(!choice.requireReason || value.reason, `${name}: ${value.choice} needs words`);
+    return some(value);
+  }),
+  within: (pool, { limit }, inner) => effect(async () => {
+    world.pools.add(`${pool} ${limit}`);
+    const places = world.held.get(pool) ?? world.held.set(pool, new Set()).get(pool);
+    while (places.size >= limit) await Promise.race(places);
+    let leave;
+    const place = new Promise((resolve) => (leave = resolve));
+    places.add(place);
+    try {
+      return await inner.run();
+    } finally {
+      places.delete(place);
+      leave();
+    }
+  }),
+  sleep: (name) => claim(name, async () => { world.slept.push(name); }),
+  title: (text) => effect(async () => { world.titles.push(text); }),
+  stop: (reason) => effect(async () => { throw new Stop(reason); }),
+  store: { entry: (key) => ({
+    get: effect(async () => (world.store.has(key) ? some(world.store.get(key)) : none)),
+    set: (value) => effect(async () => { world.store.set(key, value); }),
+  }) },
+  pullRequests: { wait: (name) => claim(name, async () => some(world.checks(name))) },
+};
+
+const BRIEFS = ['align', 'design', 'plan', 'taskCreator', 'builder', 'planReview', 'codeReview', 'uiReview', 'prHandler', 'tracker'];
+const copy = mkdtempSync(join(tmpdir(), 'flow-code-'));
+cpSync(new URL('./outerkit-flow', import.meta.url), join(copy, 'outerkit-flow'), { recursive: true });
+cpSync(new URL('./outerkit-flow.ts', import.meta.url), join(copy, 'outerkit-flow.ts'));
+cpSync(new URL('./outerkit-flow/briefs.ts', import.meta.url), join(copy, 'outerkit-flow/briefs-real.ts'));
+put(
+  join(copy, 'outerkit-flow/briefs.ts'),
+  "import * as real from './briefs-real.ts'\n" +
+    BRIEFS.map((kind) => `export const ${kind}Brief = (input: any) => (real.${kind}Brief(input), JSON.stringify({ kind: '${kind}', ...input }))\n`).join(''),
+);
+await import(pathToFileURL(join(copy, 'outerkit-flow.ts')).href);
+
+const bin = mkdtempSync(join(tmpdir(), 'flow-bin-'));
+const threads = join(bin, 'threads');
+mkdirSync(threads);
+put(join(bin, 't3'), `#!/bin/sh\ncat "${threads}/$3.json"\n`);
+put(join(bin, 'open'), `#!/bin/sh\necho "$1" >> "${bin}/opened"\n`);
+put(
+  join(bin, 'gh'),
+  `#!${process.execPath}
+const { execFileSync } = require('node:child_process');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+const url = process.argv[4];
+const key = url.split('/').pop();
+const heads = execFileSync('git', ['-C', process.env.FLOW_ORIGIN, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads'], { encoding: 'utf8' });
+const head = heads.trim().split('\\n').map((line) => line.split(' ')).find(([, name]) => name.replace(/\\W/g, '') === key);
+const dir = ${JSON.stringify(bin)};
+const left = (file) => {
+  const n = existsSync(dir + file) ? Number(readFileSync(dir + file, 'utf8')) : 0;
+  for (let used = 0; used < n; used++) {
+    try {
+      writeFileSync(dir + file + '-used-' + used, '', { flag: 'wx' });
+      return true;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
+  return false;
+};
+const red = existsSync(dir + '/red') ? readFileSync(dir + '/red', 'utf8') : '';
+const views = () => {
+  const n = existsSync(dir + '/views-' + key) ? Number(readFileSync(dir + '/views-' + key, 'utf8')) : 0;
+  writeFileSync(dir + '/views-' + key, String(n + 1));
+  return n + 1;
+};
+console.log(JSON.stringify({
+  state: left('/merged') ? 'MERGED' : 'OPEN', number: 7, mergeable: left('/conflicting') ? 'CONFLICTING' : 'MERGEABLE', headRefName: head[1], headRefOid: views() > 1 && left('/stale') ? 'the commit before' : head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
+  statusCheckRollup: left('/unlisted') ? [] : [{ name: 'lint', conclusion: 'SUCCESS' }, ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])],
+}));
+`,
+);
+chmodSync(join(bin, 'gh'), 0o755);
+chmodSync(join(bin, 't3'), 0o755);
+chmodSync(join(bin, 'open'), 0o755);
+process.env.PATH = `${bin}:${process.env.PATH}`;
+let threadCount = 0;
+
+function repo() {
+  const base = mkdtempSync(join(tmpdir(), 'flow-repo-'));
+  const origin = join(base, 'origin.git');
+  const root = join(base, 'root');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'trunk', origin]);
+  execFileSync('git', ['clone', '-q', origin, root], { stdio: 'ignore' });
+  git(root, 'config', 'user.name', 't');
+  git(root, 'config', 'user.email', 't@example.invalid');
+  git(root, 'checkout', '-qb', 'trunk');
+  put(join(root, 'a.txt'), 'one\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'start');
+  git(root, 'push', '-q', 'origin', 'trunk');
+  return { base, origin, root };
+}
+
+const CHUNKS = ['01-a', '02-b', '03-c'];
+const chunkFile = (name) => `# ${name}\n\nStatus: todo\nBuilder: builder\n\n## Acceptance criteria\n- ${name} exists.\n`;
+const finding = { where: 'a.txt:1', problem: 'wrong', example: 'x', fix: 'y' };
+
+function start(script = {}) {
+  const at = repo();
+  process.env.FLOW_ORIGIN = at.origin;
+  put(join(bin, 'unlisted'), String(script.unlisted ?? 0));
+  put(join(bin, 'wrongbase'), String(script.wrongBase ?? 0));
+  put(join(bin, 'red'), script.red ?? '');
+  put(join(bin, 'merged'), String(script.merged ?? 0));
+  for (const file of readdirSync(bin)) if (file.startsWith('views-') || file.includes('-used-')) rmSync(join(bin, file));
+  put(join(bin, 'stale'), String(script.stale ?? 0));
+  put(join(bin, 'conflicting'), String(script.conflicting ?? 0));
+  let worktrees = Promise.resolve();
+  const seen = { briefs: [], agents: [], merged: false };
+  const threadInfo = new Map();
+  const lastInput = new Map();
+  const save = (worktree, files, message) => {
+    for (const [file, text] of Object.entries(files)) put(join(worktree, file), text);
+    git(worktree, 'add', '-A');
+    git(worktree, 'commit', '-qm', message, '--allow-empty');
+  };
+  const open = (options) => {
+    const made = worktrees.then(() => {
+      const id = `t${++threadCount}`;
+      const dir = join(at.base, id);
+      git(at.root, 'fetch', '-q', 'origin');
+      assert.equal(realpathSync(options.project), realpathSync(at.root), `a run of an earlier test opened ${options.title}`);
+      git(at.root, 'worktree', 'add', '-q', '--detach', dir, options.workspace.baseRef);
+      put(join(threads, `${id}.json`), JSON.stringify({ thread: { worktreePath: dir }, error: 'usage limit, resets at five' }));
+      threadInfo.set(id, { dir, options });
+      return { outcome: 'done', value: { ready: true }, thread: { threadId: id } };
+    });
+    worktrees = made;
+    return made;
+  };
+  const work = (input) => `docs/plans/${input.work}`;
+  const defaults = {
+    align: (input, dir) => {
+      if (input.answers.length === 0) {
+        return { done: false, ui: true, summary: '', questions: [{ question: 'Which format?', why: 'w', choices: [{ value: 'CSV', description: 'c' }, { value: 'PDF', description: 'p' }], recommended: 'CSV' }] };
+      }
+      save(dir, { [`${work(input)}/alignment.md`]: `agreed ${input.answers.length}\n` }, 'align');
+      return { done: true, ui: true, summary: 'agreed', questions: [] };
+    },
+    design: (input, dir) => {
+      save(dir, { [`${input.mockupFolder}/tabs.html`]: '<p>tabs</p>', [`${input.mockupFolder}/tabs.png`]: 'png', [`${input.mockupFolder}/list.html`]: '<p>list</p>', [`${input.mockupFolder}/list.png`]: 'png' }, 'design');
+      return { done: true, questions: [], recommended: { name: 'Tabs', reason: 'r' }, mockups: [{ name: 'Tabs', idea: 'two tabs', page: 'tabs.html', screenshots: ['tabs.png'], pros: ['quick to scan'], cons: ['two clicks'] }, { name: 'List', idea: 'one list', page: 'list.html', screenshots: ['list.png'], pros: ['nothing hidden'], cons: ['long'] }] };
+    },
+    plan: (input, dir) => {
+      save(dir, { [`${work(input)}/plan.md`]: `# Plan\n\n## Pull requests\nTwo, they stand alone.\n${input.findings ?? ''}\n` }, 'plan');
+      return { done: true, summary: 'planned', questions: [] };
+    },
+    taskCreator: (input, dir) => {
+      save(dir, Object.fromEntries(CHUNKS.map((name) => [`${work(input)}/tasks/${name}.md`, chunkFile(name)])), 'tasks');
+      return { done: true, summary: 's', questions: [], pullRequests: [
+        { slug: 'one', title: 'First', steps: [['01-a', '02-b']] },
+        { slug: 'two', title: 'Second', steps: [['03-c']] },
+      ] };
+    },
+    builder: (input, dir) => {
+      save(dir, { [`${input.chunk}.txt`]: `${input.findings ?? 'built'}\n` }, input.chunk);
+      if (input.branch) git(dir, 'push', '-q', 'origin', `HEAD:${input.branch}`);
+      return { done: true, summary: `built ${input.chunk}`, tests: ['t'], installs: [], questions: [] };
+    },
+    planReview: () => ({ findings: [], summary: 'plan fine', questions: [] }),
+    codeReview: () => ({ findings: [], summary: 'code fine', questions: [] }),
+    uiReview: () => ({ findings: [], summary: 'screens fine', questions: [] }),
+    tracker: (input) => ({ items: input.items.map((item) => ({ ...item, key: `KEY-${item.id.split('/')[1]}` })), cannot: [], questions: [] }),
+    prHandler: (input) => ({ done: true, url: `https://github.com/o/r/pull/${input.branch.replace(/\W/g, '')}`, number: 7, head: input.branch, summary: 's', questions: [] }),
+  };
+  const replies = { ...defaults, ...script.replies };
+
+  world = {
+    claimed: new Set(), held: new Map(), journal: new Map(), asked: [], slept: [], titles: [], pools: new Set(), store: new Map(), replay: false,
+    checks: script.checks ?? (() => ({ state: 'open', checks: 'passing' })),
+    agent: async (name, options) => {
+      assert.ok(options.timeout, `${name} has no timeout`);
+      assert.ok(options.returns, `${name} returns no data`);
+      if (!options.thread) {
+        const failure = script.openFails?.(name, options);
+        return failure ?? open(options);
+      }
+      for (const key of ['model', 'workspace', 'project', 'title']) assert.equal(options[key], undefined, `${name} continues a thread with ${key}`);
+      const info = threadInfo.get(options.thread.threadId);
+      const fix = !options.brief.startsWith('{');
+      const input = fix ? { ...lastInput.get(options.thread.threadId), correction: options.brief } : JSON.parse(options.brief);
+      lastInput.set(options.thread.threadId, input);
+      seen.briefs.push({ name, input, model: info.options.model, thread: options.thread.threadId });
+      const failure = script.fails?.(name, input, info);
+      if (failure) return { outcome: 'failed', reason: failure, thread: options.thread };
+      return { outcome: 'done', value: replies[input.kind](input, info.dir, info), thread: options.thread };
+    },
+    answer: async (name, options) => {
+      const scripted = await script.answer?.(name, options);
+      if (scripted !== undefined) return scripted;
+      if (name.startsWith('plan-')) {
+        git(at.root, 'fetch', '-q', 'origin');
+        const branch = git(at.root, 'branch', '-r', '--no-merged', 'trunk', '--list', 'origin/work/*').trim();
+        git(at.root, 'merge', '-q', '--no-ff', '--no-edit', branch);
+        git(at.root, 'push', '-q', 'origin', 'trunk');
+        return 'I merged it, start building';
+      }
+      if (name.startsWith('handover-')) return "I'll take it from here";
+      if (name.startsWith('alignment-')) return 'Approve';
+      if (name.startsWith('consent-')) return 'Yes';
+      return options.choices[0].value;
+    },
+  };
+  const run = () => body({ project: script.project ?? at.root, request: 'Add an export of the list' }).run();
+  const resume = () => (Object.assign(world, { claimed: new Set(), resume: true }), run());
+  return { at, world, seen, run, resume, replies: defaults, use: (more) => Object.assign(replies, more) };
+}
+
+const shown = (q) => `${q.title}\n${q.data?.body ?? ''}`;
+const onOrigin = (at, branch, file) => git(at.origin, 'show', `${branch}:${file}`);
+const branchOf = (at, end) => git(at.origin, 'branch', '--list', `*-${end}`).replace(/^[* ]+/, '');
+
+test('one request ends in the plan pull request and then each pull request, none of them merged by the flow', async () => {
+  const flow = start();
+  const trunkBefore = git(flow.at.origin, 'rev-parse', 'trunk');
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => [pr.slug, pr.state, pr.checks, pr.openFindings, pr.crossReviewed]),
+    [['one', 'yours to merge', 'passing', 0, true], ['two', 'yours to merge', 'passing', 0, true]]);
+  assert.match(result.planPullRequest, /^https:/);
+  assert.equal(onOrigin(flow.at, branchOf(flow.at, 'one'), '01-a.txt'), 'built');
+  assert.equal(onOrigin(flow.at, branchOf(flow.at, 'one'), '02-b.txt'), 'built');
+  assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
+  assert.equal(git(flow.at.origin, 'log', '--format=%s', `${trunkBefore}..trunk`).includes('01-a'), false);
+  const asked = flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')).sort();
+  assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner', 'tracker-choice']);
+  assert.deepEqual([...flow.world.pools].filter((pool) => !pool.startsWith('outerkit-merge-')), ['outerkit-builders 3']);
+  assert.match(readFileSync(join(bin, 'opened'), 'utf8'), /mockups\/tabs\.html/);
+  assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('plan-'))), /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);
+  const builders = flow.seen.briefs.filter((b) => b.input.kind === 'builder');
+  assert.equal(builders.length, 3);
+  assert.equal(builders[0].input.mockup.endsWith('mockups/tabs.html'), true);
+  for (const title of ['interview', 'design', 'plan', 'building']) assert.ok(flow.world.titles.some((t) => t.includes(title)), title);
+});
+
+test('a replay of the same run reaches the same steps and runs nothing again', async () => {
+  const flow = start();
+  const first = await flow.run();
+  flow.world.claimed = new Set();
+  flow.world.replay = true;
+  assert.deepEqual(await flow.run(), first);
+  assert.equal(flow.world.claimed.size, flow.world.journal.size);
+});
+
+test('saying the plan is merged when it is not asks again and builds nothing before', async () => {
+  let times = 0;
+  const flow = start({ answer: (name) => (name.startsWith('plan-') && ++times === 1 ? 'I merged it, start building' : undefined) });
+  await flow.run();
+  const plan = flow.world.asked.filter((q) => q.name.startsWith('plan-'));
+  assert.equal(plan.length, 2);
+  assert.match(shown(plan[1]), /not merged/);
+});
+
+test('a question with no answer stops the run and builds nothing', async () => {
+  const flow = start({ answer: (name) => (name.startsWith('alignment-') ? null : undefined) });
+  await assert.rejects(flow.run(), Stop);
+  assert.equal(flow.seen.briefs.some((b) => b.input.kind === 'builder'), false);
+});
+
+test('stopping at the plan opens no branch for a pull request', async () => {
+  const flow = start({ answer: (name) => (name.startsWith('plan-') ? 'Stop' : undefined) });
+  await assert.rejects(flow.run(), Stop);
+  assert.equal(git(flow.at.origin, 'branch', '--list', 'feature/*'), '');
+});
+
+test('what you type about the plan goes to the planner and the plan is asked again', async () => {
+  let times = 0;
+  const flow = start({ answer: (name) => (name.startsWith('plan-') && ++times === 1 ? { choice: 'Change something', reason: 'smaller please' } : undefined) });
+  await flow.run();
+  assert.ok(flow.seen.briefs.some((b) => b.input.kind === 'plan' && b.input.findings?.includes('smaller please')));
+});
+
+test('without consent the review stays with the vendor of the builder and says so', async () => {
+  const flow = start({ answer: (name) => (name.startsWith('consent-') ? 'No' : undefined) });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.crossReviewed), [false, false]);
+  assert.equal(flow.seen.briefs.some((b) => b.model.instanceId === 'cursor'), false);
+  assert.ok(flow.seen.briefs.some((b) => b.input.review?.result.includes('not cross-reviewed')));
+});
+
+test('review findings are fixed for two rounds and then stated as open', async () => {
+  const flow = start({ replies: { codeReview: () => ({ findings: [finding], summary: 's', questions: [] }) } });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.openFindings), [1, 1]);
+  assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('fix-one-review')).length, 2);
+  assert.match(flow.world.asked.find((q) => q.name.startsWith('handover-one')).title, /1 finding\(s\) open/);
+});
+
+test('failing checks get two fixing rounds and are then stated', async () => {
+  const flow = start({ checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') ? 'failing' : 'passing' }) });
+  const result = await flow.run();
+  assert.equal(result.pullRequests[0].checks, 'failing');
+  assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('fix-one-checks')).length, 2);
+  assert.match(flow.world.asked.find((q) => q.name.startsWith('handover-one')).title, /checks still fail/);
+});
+
+test('a change asked at the handover starts a fixing round and asks again', async () => {
+  let times = 0;
+  const flow = start({ answer: (name) => (name.startsWith('handover-one') && ++times === 1 ? { choice: 'Change something', reason: 'rename it' } : undefined) });
+  await flow.run();
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('handover-one')).length, 2);
+  assert.match(onOrigin(flow.at, branchOf(flow.at, 'one'), '01-a.txt'), /rename it/);
+});
+
+test('a chunk that keeps failing gets two tries, one a level up, and then a question', async () => {
+  const flow = start({
+    fails: (name) => (name.startsWith('build-two') ? "the agent's turn was stopped: it was not done after 2 hours" : null),
+    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : undefined),
+  });
+  const result = await flow.run();
+  assert.deepEqual(flow.seen.briefs.filter((b) => b.name.startsWith('build-two')).map((b) => b.model.model), ['sonnet', 'sonnet', 'opus']);
+  assert.match(result.pullRequests[1].state, /^stopped/);
+  assert.equal(result.pullRequests[0].state, 'yours to merge');
+});
+
+test('a turn that is cut short is asked about with its error and can go on at another provider with the work so far', async () => {
+  let cut = 0;
+  const flow = start({
+    fails: (name, input, info) => {
+      if (!name.startsWith('build-two') || ++cut > 1) return null;
+      put(join(info.dir, 'half.txt'), 'half\n');
+      git(info.dir, 'mv', 'a.txt', 'kept.txt');
+      put(join(info.dir, 'kept.txt'), 'changed\n');
+      return "the agent's turn was cut short: failed";
+    },
+    answer: (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined),
+  });
+  const result = await flow.run();
+  assert.ok(result.untracked.some((path) => path.endsWith('half.txt')));
+  assert.ok(flow.world.asked.some((q) => q.name.startsWith('handover-') && /not committed[\s\S]*half\.txt/.test(shown(q))));
+  assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('limit-'))), /usage limit, resets at five/);
+  const builds = flow.seen.briefs.filter((b) => b.name.startsWith('build-two'));
+  assert.deepEqual(builds.map((b) => b.model.instanceId), ['claudeAgent', 'cursor']);
+  assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), 'kept.txt'), 'changed');
+  assert.throws(() => onOrigin(flow.at, branchOf(flow.at, 'two'), 'half.txt'));
+});
+
+test('every worktree is marked with the role of its thread and the plan folder', async () => {
+  const flow = start();
+  await flow.run();
+  const dirs = git(flow.at.root, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)).slice(1);
+  assert.ok(dirs.length > 5);
+  for (const dir of dirs) {
+    const marker = join(git(dir, 'rev-parse', '--absolute-git-dir'), 'outerkit-work.json');
+    assert.ok(existsSync(marker), dir);
+    assert.match(JSON.parse(readFileSync(marker, 'utf8')).planFolder, /^docs\/plans\/[0-9]{4}-/);
+  }
+});
+
+const linear = (name) => {
+  if (name.startsWith('tracker-choice')) return 'Linear';
+  if (name.startsWith('tracker-space')) return { choice: 'Type it', reason: 'Team' };
+  if (name.startsWith('tracker-container')) return { choice: 'Type it', reason: ' Web / App ' };
+  return undefined;
+};
+const tracked = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'tracker');
+const opening = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.chunks);
+const stateOf = (brief) => brief.input.items.slice(1).map((item) => `${item.id.split('/')[1]} ${item.status}`).join(', ');
+
+test('with a tracker the items are made after the plan is merged, follow the stages and close by their keys', async () => {
+  let beforeMerge;
+  let flow;
+  flow = start({ answer: (name) => (name.startsWith('plan-') ? void (beforeMerge = tracked(flow).length) : linear(name)) });
+  await flow.run();
+  assert.equal(beforeMerge, 0);
+  assert.deepEqual(JSON.parse(onOrigin(flow.at, 'trunk', '.outerkit/tracker.json')), { tracker: 'Linear', space: 'Team', container: 'Web / App' });
+  const seen = tracked(flow).map(stateOf);
+  assert.deepEqual(seen.sort(), ['01 building, 02 building', '01 in review, 02 in review', '03 building', '03 in review']);
+  assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
+});
+
+test('a repository that recorded its tracker and its consent is not asked again', async () => {
+  const flow = start({ answer: linear });
+  await flow.run();
+  flow.world.claimed = new Set();
+  flow.world.journal = new Map();
+  flow.world.asked = [];
+  await flow.run();
+  assert.equal(flow.world.asked.some((q) => /^(tracker-choice|consent)/.test(q.name)), false);
+});
+
+test('a tracker file that does not parse stops the run and names it', async () => {
+  const flow = start();
+  put(join(flow.at.root, '.outerkit/tracker.json'), '{');
+  git(flow.at.root, 'add', '-A');
+  git(flow.at.root, 'commit', '-qm', 'broken');
+  git(flow.at.root, 'push', '-q', 'origin', 'trunk');
+  await assert.rejects(flow.run(), /tracker\.json/);
+});
+
+test('a tracker that cannot be reached is asked about and building goes on without it', async () => {
+  const flow = start({
+    fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
+    answer: (name) => (name.startsWith('tracker-failed') ? 'Go on without the tracker' : linear(name)),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('tracker-failed')).length, 2);
+  assert.equal(tracked(flow).length, 2);
+  assert.deepEqual(opening(flow).map((b) => b.input.issues), [undefined, undefined]);
+  for (const pr of result.pullRequests) assert.match(pr.tracker, /you chose to go on without it/);
+});
+
+test('an unanswered tracker question never means go on: the run pauses and asks again when resumed', async () => {
+  let asked = 0;
+  const flow = start({
+    fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
+    answer: (name) => (name.startsWith('tracker-failed') ? (++asked <= 2 ? null : 'Go on without the tracker') : linear(name)),
+  });
+  await assert.rejects(flow.run(), /paused.*resume/i);
+  assert.equal(opening(flow).length, 0);
+  let result;
+  for (let tries = 0; !result && tries < 5; tries++) {
+    try {
+      result = await flow.resume();
+    } catch (error) {
+      assert.match(error.message, /paused/i);
+    }
+  }
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  assert.ok(asked >= 4);
+});
+
+test('checks are waited for until they are listed for the last commit', async () => {
+  const flow = start({ unlisted: 4 });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['passing', 'passing']);
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-')).length, 3);
+});
+
+test('checks that never appear are named after ten minutes and are not called green', async () => {
+  const flow = start({ unlisted: 1000 });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['missing', 'missing']);
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-one-')).length, 10);
+  for (const q of flow.world.asked.filter((q) => /^(plan|handover)-/.test(q.name))) {
+    assert.match(shown(q), /no checks ran/);
+    assert.doesNotMatch(shown(q), /checks are green/);
+  }
+  assert.equal(flow.seen.briefs.some((b) => /-checks-/.test(b.name)), false);
+});
+
+test('a tracker that reads back something else is asked about and can be tried again', async () => {
+  let calls = 0;
+  const flow = start({
+    answer: linear,
+    replies: {
+      tracker: (input) => {
+        calls++;
+        return { items: input.items.map((item) => ({ ...item, title: calls === 1 ? 'other' : item.title, key: `KEY-${item.id.split('/')[1]}` })), cannot: [], questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  const asked = flow.world.asked.filter((q) => q.name.startsWith('tracker-failed'));
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].title, /is different/);
+  assert.equal(tracked(flow).filter((b) => b.name.startsWith('track-')).length, 5);
+});
+
+test('a pull request that stops is shown as stopped in the tracker', async () => {
+  const flow = start({
+    fails: (name) => (name.startsWith('build-two') ? "the agent's turn was stopped: it was not done after 2 hours" : null),
+    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : linear(name)),
+  });
+  await flow.run();
+  assert.ok(tracked(flow).some((b) => stateOf(b) === '03 stopped'));
+});
+
+test('a chunk built at another vendor is not counted as cross reviewed by that vendor', async () => {
+  let cut = 0;
+  const flow = start({
+    fails: (name) => (name.startsWith('build-two') && ++cut === 1 ? "the agent's turn was cut short: failed" : null),
+    answer: (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.crossReviewed), [true, false]);
+});
+
+const option = (value) => ({ value, description: value, pros: ['p'], cons: ['c'] });
+const open = (question, choices = [option('A'), option('B')]) => ({ question, why: 'w', decision: true, choices, recommended: 'A' });
+const firstOnly = (questions, then) => {
+  let calls = 0;
+  return (input, dir) => {
+    const value = then(input, dir);
+    return calls++ === 0 ? { ...value, done: false, questions } : value;
+  };
+};
+const corrections = (flow) => flow.seen.briefs.filter((b) => b.input.correction);
+const questionsAsked = (flow, text) => flow.world.asked.filter((q) => q.title.includes(text));
+
+test('a decision without options or pros and cons goes back once and is then shown as incomplete', async () => {
+  const bare = open('Which store?', [{ value: 'A', description: 'a' }]);
+  const flow = start({ replies: { plan: (input, dir) => (input.answers.some((a) => a.question === 'Which store?') ? flow.replies.plan(input, dir) : { done: false, summary: '', questions: [bare] }) } });
+  await flow.run();
+  assert.equal(corrections(flow).length, 1);
+  assert.match(corrections(flow)[0].input.correction, /pros and cons/);
+  const asked = questionsAsked(flow, 'Which store?');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].title, /incomplete/);
+  assert.ok(flow.seen.briefs.findIndex((b) => b.input.kind === 'planReview') > flow.seen.briefs.findIndex((b) => b.input.kind === 'plan' && b.input.answers.some((a) => a.question === 'Which store?')));
+});
+
+test('a decision completed on the second go is shown complete, and a dropped one is still shown', async () => {
+  for (const [second, mark] of [[[open('Which store?')], false], [[], true]]) {
+    let calls = 0;
+    const flow = start({
+      replies: {
+        codeReview: () => {
+          calls++;
+          const questions = calls === 1 ? [open('Which store?', [{ value: 'A', description: 'a' }])] : calls === 2 ? second : [];
+          return { findings: [], summary: 's', questions };
+        },
+      },
+    });
+    await flow.run();
+    const asked = questionsAsked(flow, 'Which store?');
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].title.includes('incomplete'), mark);
+    assert.match(asked[0].data.body, mark ? /w/ : /For: p[\s\S]*Against: c/);
+  }
+});
+
+test('every stage asks its questions and goes on in the same thread with the answers', async () => {
+  const stages = ['plan', 'taskCreator', 'planReview', 'builder', 'codeReview', 'uiReview', 'prHandler', 'design'];
+  const asks = (kind, then) => firstOnly([open(`About ${kind}?`)], then);
+  const plain = start();
+  await plain.run();
+  const replies = {};
+  const flow = start({ replies });
+  for (const kind of stages) replies[kind] = asks(kind, (input, dir) => flow.replies[kind](input, dir));
+  flow.use(replies);
+  await flow.run();
+  for (const kind of stages) {
+    assert.ok(questionsAsked(flow, `About ${kind}?`).length >= 1, kind);
+    const briefs = flow.seen.briefs.filter((b) => b.input.kind === kind);
+    assert.ok(briefs.some((b, at) => briefs.slice(0, at).some((earlier) => earlier.thread === b.thread) && b.input.answers.some((a) => a.question === `About ${kind}?`)), `${kind} got no answer back in its thread`);
+  }
+});
+
+test('a question while building holds only its own chunk', { timeout: 60000 }, async () => {
+  let built;
+  const others = new Promise((resolve) => (built = resolve));
+  let asked = false;
+  const flow = start({
+    replies: {
+      builder: (input, dir) => {
+        if (input.chunk === '01-a' && !input.answers.some((a) => a.question === 'About 01?')) return { done: false, summary: '', tests: [], installs: [], questions: [open('About 01?')] };
+        const value = flow.replies.builder(input, dir);
+        if (input.chunk === '02-b') built();
+        return value;
+      },
+    },
+    answer: async (name, options) => {
+      if (!options.title.includes('About 01?')) return undefined;
+      await others;
+      asked = true;
+      return options.choices[0].value;
+    },
+  });
+  await flow.run();
+  assert.equal(asked, true);
+});
+
+test('no question is taken as answered when nobody answers it', async () => {
+  for (const prefix of ['consent', 'question-planner', 'alignment', 'mockup', 'plan-']) {
+    const flow = start({ answer: (name) => (name.startsWith(prefix) ? null : undefined) });
+    await assert.rejects(flow.run(), Stop, prefix);
+    assert.equal(flow.seen.briefs.some((b) => b.input.kind === 'builder'), false, prefix);
+  }
+});
+
+test('the plan review is fixed for two rounds and no more', async () => {
+  const flow = start({ replies: { planReview: () => ({ findings: [finding], summary: 's', questions: [] }) } });
+  await flow.run();
+  assert.equal(flow.seen.briefs.filter((b) => b.input.kind === 'planReview').length, 3);
+});
+
+test('chunk files that stay refused are asked about after two corrections', async () => {
+  const flow = start({
+    replies: { taskCreator: (input, dir) => ({ ...flow.replies.taskCreator(input, dir), pullRequests: [] }) },
+    answer: (name) => (name.startsWith('failed-tasks') ? 'Stop' : undefined),
+  });
+  await assert.rejects(flow.run(), Stop);
+  assert.equal(flow.seen.briefs.filter((b) => b.input.kind === 'taskCreator').length, 3);
+});
+
+test('without consent a builder that is cut short is not offered another vendor', async () => {
+  let cut = 0;
+  const flow = start({
+    fails: (name) => (name.startsWith('build-two') && ++cut === 1 ? "the agent's turn was cut short: failed" : null),
+    answer: (name, options) => (name.startsWith('consent') ? 'No' : name.startsWith('limit-') ? options.choices[0].value : undefined),
+  });
+  await flow.run();
+  const limit = flow.world.asked.find((q) => q.name.startsWith('limit-'));
+  assert.equal(limit.choices.some((c) => c.value.includes('cursor')), false);
+});
+
+const titled = (flow, prefix) => shown(flow.world.asked.find((q) => q.name.startsWith(prefix)));
+
+test('a check that stays red and cannot be fixed still ends in the handover, which names it and says why', async () => {
+  const flow = start({
+    red: 'one',
+    checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') ? 'failing' : 'passing' }),
+    replies: { builder: (input, dir) => (input.findings ? { done: false, summary: 'the check reads a control file', tests: [], installs: [], questions: [] } : flow.replies.builder(input, dir)) },
+  });
+  const result = await flow.run();
+  assert.equal(result.pullRequests[0].state, 'yours to merge');
+  assert.equal(flow.world.asked.some((q) => q.name.startsWith('stuck-')), false);
+  assert.match(titled(flow, 'handover-one'), /checks still fail: gate[\s\S]*the check reads a control file/);
+});
+
+test('a red check on the plan pull request is named in the question about the plan', async () => {
+  const flow = start({ red: 'work', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-plan') ? 'failing' : 'passing' }) });
+  await flow.run();
+  assert.match(titled(flow, 'plan-'), /checks still fail: gate/);
+});
+
+test('the text of a pull request is written after its checks ran', async () => {
+  const flow = start({ red: 'one', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') ? 'failing' : 'passing' }) });
+  await flow.run();
+  const written = flow.seen.briefs.filter((b) => b.input.review && b.input.branch.endsWith('-one'));
+  assert.match(written[0].input.review.result, /checks still fail/);
+});
+
+test('a pull request that is not from the branch into the default branch is sent back', async () => {
+  const flow = start({ wrongBase: 1 });
+  await flow.run();
+  assert.match(titled(flow, 'failed-plan-pr'), /other/);
+});
+
+test('a pull request the handler names with another number is sent back', async () => {
+  let calls = 0;
+  const flow = start({ replies: { prHandler: (input, dir) => ({ ...flow.replies.prHandler(input, dir), ...(++calls === 1 ? { number: 9 } : {}) }) } });
+  await flow.run();
+  assert.match(titled(flow, 'failed-plan-pr'), /9/);
+});
+
+test('a mockup path inside the worktree is taken, and any other goes back to the designer', async () => {
+  let calls = 0;
+  const flow = start({
+    replies: {
+      design: (input, dir) => {
+        const value = flow.replies.design(input, dir);
+        const page = ++calls === 1 ? '/etc/hosts' : `${dir}/${input.mockupFolder}/tabs.html`;
+        return { ...value, mockups: [{ ...value.mockups[0], page }, value.mockups[1]] };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(calls, 2);
+});
+
+test('an option called Stop by an agent does not stop the run', async () => {
+  const flow = start({
+    replies: { align: (input, dir) => (input.answers.length ? flow.replies.align(input, dir) : { done: false, ui: false, summary: '', questions: [{ ...open('What on error?', [option('Stop'), option('Retry')]), recommended: 'Retry' }] }) },
+    answer: (name) => (name.startsWith('question-') ? 'Stop' : undefined),
+  });
+  await flow.run();
+  assert.ok(flow.seen.briefs.some((b) => b.input.answers.some((a) => a.answer === 'Stop')));
+});
+
+test('a stage that says done with files it did not commit goes back to the agent', async () => {
+  let calls = 0;
+  const flow = start({
+    replies: {
+      plan: (input, dir) => {
+        if (++calls > 1) return flow.replies.plan(input, dir);
+        put(join(dir, `docs/plans/${input.work}/plan.md`), '# Plan\n');
+        return { done: true, summary: 's', questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  const plans = flow.seen.briefs.filter((b) => b.input.kind === 'plan');
+  assert.equal(plans.length, 2);
+  assert.match(plans[1].input.answers.at(-1).answer, /plan\.md/);
+});
+
+test('one limit of one provider is one question, whatever the number of chunks, and is in the result', async () => {
+  const cut = new Set();
+  const flow = start({
+    fails: (name) => {
+      const chunk = /^build-one-(\d\d)/.exec(name)?.[1];
+      if (!chunk || cut.has(chunk)) return null;
+      cut.add(chunk);
+      return "the agent's turn was cut short: failed";
+    },
+    answer: (name) => (name.startsWith('limit-') ? 'Wait, then try again' : undefined),
+  });
+  const result = await flow.run();
+  const asked = flow.world.asked.filter((q) => q.name.startsWith('limit-'));
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].choices.find((c) => c.value.startsWith('Continue on')).description, /guardrail/i);
+  assert.equal(result.limits.length, 1);
+  assert.match(result.limits[0], /claudeAgent/);
+});
+
+test('the question after three tries names the chunk and what the builder last said', async () => {
+  const flow = start({
+    replies: { builder: (input, dir) => (input.chunk === '03-c' ? { done: false, summary: 'the port is taken', tests: [], installs: [], questions: [] } : flow.replies.builder(input, dir)) },
+    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : undefined),
+  });
+  await flow.run();
+  const title = titled(flow, 'stuck-');
+  assert.match(title, /03-c[\s\S]*the port is taken/);
+  assert.doesNotMatch(title, /build-/);
+});
+
+test('a fix that reports done without a new commit is not done', async () => {
+  const flow = start({
+    replies: {
+      codeReview: () => ({ findings: [finding], summary: 's', questions: [] }),
+      builder: (input, dir) => (input.findings ? { done: true, summary: 'nothing to change', tests: [], installs: [], questions: [] } : flow.replies.builder(input, dir)),
+    },
+  });
+  await flow.run();
+  assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('fix-one-review')).length, 3);
+  assert.match(titled(flow, 'handover-one'), /nothing to change/);
+});
+
+test('a project id is refused with a sentence before anything starts', async () => {
+  const flow = start({ project: 'prj_123' });
+  await assert.rejects(flow.run(), /folder/);
+  assert.equal(flow.world.claimed.size, 0);
+});
+
+test('each mockup is offered with its pros and cons', async () => {
+  const flow = start();
+  await flow.run();
+  assert.match(titled(flow, 'mockup-'), /For: quick to scan[\s\S]*Against: two clicks/);
+});
+
+test('what was decided while building reaches the reviewers and the text of the pull request', async () => {
+  const flow = start({
+    replies: {
+      builder: (input, dir) => (input.chunk === '01-a' && !input.answers.some((a) => a.question === 'Which port?') ? { done: false, summary: '', tests: [], installs: [], questions: [open('Which port?')] } : flow.replies.builder(input, dir)),
+    },
+  });
+  await flow.run();
+  const reviews = flow.seen.briefs.filter((b) => b.input.kind === 'codeReview');
+  const handled = flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.branch.endsWith('-one'));
+  assert.ok(reviews.some((b) => b.input.answers.some((a) => a.question === 'Which port?' && a.answer === 'A')));
+  assert.equal(handled.length, 2);
+  for (const b of handled) assert.deepEqual(b.input.decisions, [{ question: 'Which port?', options: ['A', 'B'], chosen: 'A' }]);
+});
+
+test('a list of small decisions can be confirmed or changed in words', async () => {
+  const list = { question: 'Small things', why: 'w', choices: [{ value: 'All fine as listed', description: 'x' }], recommended: 'All fine as listed' };
+  const flow = start({
+    replies: { align: (input, dir) => (input.answers.length ? flow.replies.align(input, dir) : { done: false, ui: false, summary: '', questions: [list] }) },
+    answer: (name) => (name.startsWith('question-') ? { choice: 'Something else', reason: 'use blue' } : undefined),
+  });
+  await flow.run();
+  assert.equal(corrections(flow).length, 0);
+  assert.ok(flow.seen.briefs.some((b) => b.input.answers?.some((a) => a.answer === 'use blue')));
+});
+
+test('no answer about which tracker pauses the run instead of going on', async () => {
+  const flow = start({ answer: (name) => (name.startsWith('tracker-choice') ? null : undefined) });
+  await assert.rejects(flow.run(), /paused.*resume/i);
+  assert.equal(flow.seen.briefs.some((b) => b.input.kind === 'builder'), false);
+});
+
+test('merges into the shared repository take turns, also across pull requests', async () => {
+  const flow = start();
+  await flow.run();
+  assert.ok([...flow.world.pools].some((pool) => /^outerkit-merge-.* 1$/.test(pool)));
+});
+
+const cutOnce = (chunks) => {
+  const cut = new Set();
+  return (name) => {
+    const chunk = /^build-one-(\d\d)/.exec(name)?.[1];
+    if (!chunks.includes(chunk) || cut.has(chunk)) return null;
+    cut.add(chunk);
+    return "the agent's turn was cut short: failed";
+  };
+};
+
+test('two chunks of one pull request that are both handed over push to their own branches', async () => {
+  const flow = start({
+    fails: cutOnce(['01', '02']),
+    answer: (name, asked) => (name.startsWith('limit-') ? asked.choices.find((c) => c.value.startsWith('Continue on')).value : undefined),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  const handed = git(flow.at.origin, 'branch', '--list', '*handover*').split('\n').map((line) => line.trim());
+  assert.equal(new Set(handed).size, 2);
+});
+
+for (const [said, answer] of [['Stop', 'Stop'], ['nothing', null]]) {
+  test(`saying ${said} to the limit question stops that part only`, async () => {
+    const flow = start({ fails: cutOnce(['01']), answer: (name) => (name.startsWith('limit-') ? answer : undefined) });
+    const result = await flow.run();
+    assert.match(result.pullRequests[0].state, /^stopped: 01-a/);
+    assert.equal(result.pullRequests[1].state, 'yours to merge');
+  });
+}
+
+test('a pull request that is merged already is checked like any other', async () => {
+  const flow = start({ merged: 1, wrongBase: 1 });
+  await flow.run();
+  assert.match(titled(flow, 'failed-plan-pr'), /other/);
+});
+
+test('a fix that is committed and not pushed is not done', async () => {
+  const flow = start({
+    replies: {
+      codeReview: () => ({ findings: [finding], summary: 's', questions: [] }),
+      builder: (input, dir) => (input.findings ? flow.replies.builder({ ...input, branch: undefined }, dir) : flow.replies.builder(input, dir)),
+    },
+  });
+  await flow.run();
+  assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('fix-one-review')).length, 3);
+});
+
+test('checks listed for an earlier commit do not count', async () => {
+  const flow = start({ stale: 2 });
+  await flow.run();
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-')).length, 2);
+});
+
+test('a pull request that conflicts with its base is reported as conflicting', async () => {
+  const flow = start({ conflicting: 1000 });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['conflicting', 'conflicting']);
+  assert.match(titled(flow, 'handover-one'), /conflicts with its base/);
+});
+
+test('the first mockups are two, each with pros and cons, and a changed one comes alone', async () => {
+  let calls = 0;
+  let changes = 0;
+  const flow = start({
+    replies: {
+      design: (input, dir) => {
+        const value = flow.replies.design(input, dir);
+        const [tabs, list] = value.mockups;
+        const given = [[tabs], [tabs, { ...list, cons: [' '] }], [tabs, { ...list, name: tabs.name }], [tabs, list], [{ ...tabs, pros: [] }], [tabs]][calls++];
+        return { ...value, mockups: given };
+      },
+    },
+    answer: (name) => (name.startsWith('mockup') && ++changes === 1 ? { choice: 'Change something', reason: 'bigger' } : undefined),
+  });
+  await flow.run();
+  assert.equal(calls, 6);
+  assert.deepEqual(flow.world.asked.filter((q) => q.name.startsWith('mockup')).map((q) => q.choices.length), [4, 3]);
+  assert.match(titled(flow, 'failed-designer'), /pros and cons/);
+});
+
+test('a second go that leaves a question out is not taken, so every question is still asked', async () => {
+  let calls = 0;
+  const flow = start({
+    replies: {
+      codeReview: () => {
+        calls++;
+        const questions = calls === 1 ? [open('Which store?', [{ value: 'A', description: 'a' }]), open('Which port?')] : calls === 2 ? [open('Which store?')] : [];
+        return { findings: [], summary: 's', questions };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(questionsAsked(flow, 'Which port?').length, 1);
+  assert.equal(questionsAsked(flow, 'Which store?').length, 1);
+});
+
+test('a stored consent covers only the receivers it named', async () => {
+  const flow = start();
+  const key = `outerkit-flow/consent-to/${git(flow.at.root, 'remote', 'get-url', 'origin')}`;
+  const again = async (stored) => {
+    Object.assign(flow.world, { claimed: new Set(), journal: new Map(), asked: [] });
+    flow.world.store = new Map(stored);
+    await flow.run();
+    return flow.world.asked.some((q) => q.name.startsWith('consent'));
+  };
+  await flow.run();
+  const saved = flow.world.store.get(key);
+  assert.deepEqual(saved, { yes: true, to: ['cursor openai'] });
+  assert.equal(await again([[key, saved]]), false);
+  assert.equal(await again([[key, { yes: true, to: ['another openai'] }]]), true);
+  assert.equal(await again([[key.replace('consent-to', 'consent'), true]]), true);
+});
+
+test('no answer at the handover leaves a finished pull request yours to merge and its items as they are', async () => {
+  const flow = start({ answer: (name) => (name.startsWith('handover-') ? null : linear(name)) });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  assert.equal(tracked(flow).map(stateOf).some((state) => state.includes('stopped')), false);
+});

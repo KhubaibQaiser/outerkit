@@ -1,0 +1,858 @@
+import { readFileSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import {
+  alignBrief, builderBrief, codeReviewBrief, designBrief, planBrief, planReviewBrief, prHandlerBrief, taskCreatorBrief, trackerBrief, uiReviewBrief,
+} from './outerkit-flow/briefs.ts'
+import type { Answer, BuilderResult, Decision, PrHandlerResult, Question, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
+import {
+  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, receiverKey, resultText, section,
+} from './outerkit-flow/decide.ts'
+import type { Checks, Grouping } from './outerkit-flow/decide.ts'
+import type { Seen } from './outerkit-flow/machine.ts'
+import {
+  commitFile, createBranch, handOver, headOf, holds, mergeChunks, openPages, planMerged, pullRequestSeen, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
+  threadWorktree, unsaved, writeMarker,
+} from './outerkit-flow/machine.ts'
+import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
+import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
+import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, askOf, handover, incomplete, mockupAsk, planMergeAsk, retryAsk, stopChoice, tooFew } from './outerkit-flow/questions.ts'
+import type { Ask } from './outerkit-flow/questions.ts'
+import { nextAttempt } from './outerkit-flow/retry.ts'
+import type { Attempt } from './outerkit-flow/retry.ts'
+import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
+import type { Role } from './outerkit-flow/roles.ts'
+import { LINEAR, NONE, TRACKER_FILE, WITHOUT, issuesOf, keysOf, nameAsk, readSetting, settingFile, trackerAsk, trackerFailed } from './outerkit-flow/tracker.ts'
+import type { Setting } from './outerkit-flow/tracker.ts'
+
+const { workflow, step, agent, ask, within, title, stop, sleep, store, pullRequests } = T3
+
+const POOL = 'outerkit-builders'
+const ASK_TIMEOUT = '7 days'
+const TIMEOUT = { open: '10 minutes', plan: '1 hour', design: '2 hours', build: '2 hours', review: '1 hour', handler: '30 minutes', tracker: '20 minutes', checks: '1 hour' }
+const COMPLETE_BRIEF =
+  'A decision question of your last result lacks two options with pros and cons. Change no file. Return your whole result again, with each decision question completed: at least two choices, each with `pros` and `cons`. Keep every question with its text unchanged; decide none yourself.'
+const OPEN_BRIEF = 'This turn only opens the worktree of an outerkit step. Read nothing, change nothing and return `ready` true.'
+const PAUSED = 'Paused: there is no answer about the tracker, and nothing goes on without one. Resume the run to be asked again: t3 workflow resume <run>'
+const CHECKS_FAIL = (url: string) => `The checks of the pull request fail. Read them with \`gh pr checks ${url}\` and their logs, and fix the cause.`
+
+const text = Schema.String
+const flag = Schema.Boolean
+const list = (of: unknown) => Schema.Array(of)
+const record = (fields: Record<string, unknown>) => Schema.Struct(fields)
+
+const choice = record({ value: text, description: text, pros: Schema.optional(list(text)), cons: Schema.optional(list(text)) })
+const questions = list(record({ question: text, why: text, decision: Schema.optional(flag), choices: list(choice), recommended: text }))
+const done = { done: flag, summary: text, questions }
+const RETURNS = {
+  ready: record({ ready: flag }),
+  align: record({ ...done, ui: flag }),
+  design: record({
+    done: flag,
+    questions,
+    mockups: list(record({ name: text, idea: text, page: text, screenshots: list(text), pros: list(text), cons: list(text) })),
+    recommended: Schema.NullOr(record({ name: text, reason: text })),
+  }),
+  plan: record(done),
+  tasks: record({ ...done, pullRequests: list(record({ slug: text, title: text, steps: list(list(text)) })) }),
+  build: record({ ...done, tests: list(text), installs: list(text) }),
+  review: record({ findings: list(record({ where: text, problem: text, example: text, fix: text })), summary: text, questions }),
+  handler: record({ ...done, url: text, number: Schema.Number, head: text }),
+  tracker: record({
+    items: list(record({
+      id: text,
+      title: text,
+      parent: Schema.NullOr(text),
+      status: Schema.Literals(['todo', 'building', 'in review', 'done', 'stopped']),
+      build: Schema.NullOr(text),
+      review: Schema.NullOr(text),
+      pr: Schema.NullOr(text),
+      key: text,
+    })),
+    cannot: list(text),
+    questions,
+  }),
+}
+
+const SEEN = record({ open: flag, number: Schema.Number, conflicting: flag, head: text, base: text, commit: text, pushed: text, checks: Schema.Number, failing: list(text) })
+
+type Level = 'builder' | 'builderUp'
+type Chunk = { name: string; title: string; text: string; builder: Level }
+type Ref = { base: string; kind: string; role: Role; thread: { threadId: string }; worktree: string; branch: string }
+type Built = { name: string; text: string; summary: string; tests: string[] }
+type Work = { sha: string; summary: string; tests: string[]; level: Level; vendor: string }
+type Status = 'todo' | 'building' | 'in review' | 'stopped'
+type Tracking = { off: boolean; note: string | null; ref: Ref | null }
+type Heard = { answers: Answer[]; decisions: Decision[] }
+type Result = { checks: Checks; failing: string[] }
+type Mockup = { name: string; idea: string; page: string; screenshots: string[]; pros: string[]; cons: string[] }
+type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; tracker: string | null }
+
+class Stopped extends Error {}
+
+const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
+
+workflow(
+  'outerkit-flow',
+  { version: 1, payload: record({ project: text, request: text }) },
+  Effect.fn(function* (input: { project: string; request: string }) {
+    const name = namer()
+    const io = (base: string, returns: unknown, work: () => Promise<unknown>) =>
+      step(
+        name(base),
+        { returns, retry: { times: 2, schedule: Schedule.spaced('10 seconds') } },
+        Effect.tryPromise({ try: work, catch: (error: unknown) => (error instanceof Error ? error.message : String(error)) }),
+      )
+
+    function* shown(base: string, asked: Ask, links: { label: string; url: string }[] = []) {
+      const [title, ...rest] = asked.title.split('\n')
+      const body = [...rest, asked.body].filter(Boolean).join('\n\n')
+      return yield* ask(name(base), { title, choices: asked.choices, links, data: body ? { body } : undefined, timeout: ASK_TIMEOUT })
+    }
+
+    function* put(base: string, asked: Ask, links: { label: string; url: string }[] = []) {
+      const answer = yield* shown(base, asked, links)
+      if (Option.isNone(answer)) throw new Stopped(`no answer to: ${asked.title}`)
+      if (answer.value.choice === STOP && asked.choices.includes(stopChoice)) throw new Stopped('you chose to stop')
+      return answer.value as { choice: string; reason?: string }
+    }
+
+    function* settle(base: string, open: readonly Question[]) {
+      const answers: Answer[] = []
+      for (const question of open) {
+        const asked = askOf(question)
+        const reply = yield* put(`question-${base}`, asked)
+        answers.push({ question: question.question, answer: asked.answer(reply) })
+      }
+      return answers
+    }
+
+    if (!isAbsolute(input.project)) {
+      return yield* stop('`project` takes the folder of the repository, as a full path. A T3 Code project id is not accepted.')
+    }
+
+    const request = oneLine(input.request)
+    const short = request.length > 60 ? `${request.slice(0, 60)}…` : request
+
+    function* flow() {
+      yield* title(`${short}: starting`)
+      const repo = yield* io('repository', record({ root: text, remote: text, defaultBranch: text }), () => repository(input.project))
+      const rolesText = yield* io('roles', text, async () => readFileSync(new URL('./outerkit-flow/roles.json', import.meta.url), 'utf8'))
+      const roles = readRoles(rolesText)
+      const work: string = yield* io('work', text, async () => workName(today(), slugOf(input.request), await takenSlugs(repo.root)))
+      const folder = planFolder(work)
+      const planBranch = workBranch(work)
+
+      const limits: string[] = []
+      const untracked: string[] = []
+      const limited: Record<string, { count: number; other: Role | null } | undefined> = {}
+
+      function* patient(base: string, asked: Ask): Generator<unknown, { choice: string; reason?: string }, any> {
+        for (;;) {
+          const answer = yield* shown(base, asked)
+          if (!Option.isNone(answer)) {
+            if (answer.value.choice === STOP && asked.choices.includes(stopChoice)) throw new Stopped('you chose to stop')
+            return answer.value
+          }
+          const waiting = name(`paused-${base}`)
+          const paused = store.entry(`outerkit-flow/paused/${work}/${waiting}`, flag)
+          yield* step(
+            waiting,
+            { returns: Schema.Void },
+            Effect.gen(function* () {
+              if (!Option.isNone(yield* paused.get)) return
+              yield* paused.set(true)
+              return yield* Effect.fail(PAUSED)
+            }),
+          )
+        }
+      }
+
+      let consented = false
+      const others = otherVendors(roles)
+      if (others.length > 0) {
+        const consent = record({ yes: flag, to: list(text) })
+        const entry = store.entry(`outerkit-flow/consent-to/${repo.remote}`, consent)
+        const known = yield* step(name('consent-read'), { returns: Schema.NullOr(consent) }, Effect.map(entry.get, Option.getOrNull))
+        const to = others.map(receiverKey)
+        if (known === null || !to.every((receiver) => known.to.includes(receiver))) {
+          const reply = yield* put('consent', { title: consentQuestion(others, repo.remote), choices: [{ value: 'Yes' }, { value: 'No' }] })
+          consented = reply.choice === 'Yes'
+          yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set({ yes: consented, to })))
+        } else consented = known.yes
+      }
+      const reviewsFor = (writers: Level[]) => ({ chosen: reviewPlan(roles, consented, writers), inside: reviewPlan(roles, false, writers) })
+      const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
+
+      function* trouble(base: string, role: Role, reason: string, threadId: string | null, seen: number) {
+        if (!cutShort(reason)) {
+          yield* put(`failed-${base}`, retryAsk(`${work}, ${base} failed: ${reason}`))
+          return null
+        }
+        const error: string = threadId ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
+        const chosen: { other: Role | null } | { stopped: string } = yield* within(
+          `outerkit-limit-${work}-${role.instance}`,
+          { limit: 1 },
+          Effect.gen(function* () {
+            const last = limited[role.instance]
+            if (last && (last.other || last.count > seen)) return { other: last.other }
+            const providers = providerChoices(roles, role, consented)
+            const labels = providers.map((other) => `Continue on ${other.model} (${other.instance})`)
+            const wait = 'Wait, then try again'
+            limits.push(`${role.instance} (${role.model}): ${error}`)
+            let reply: { choice: string }
+            try {
+              reply = yield* put(`limit-${role.instance}`, {
+                title: `${work}: ${role.model} (${role.instance}) was cut short: ${error}`,
+                choices: [
+                  { value: wait, description: 'Answer when the provider works again' },
+                  ...providers.map((other, at) => ({
+                    value: labels[at] as string,
+                    ...(other.instance === 'claudeAgent' ? {} : { description: 'Work there runs without the Claude Code guard hooks, so guardrails may be missing' }),
+                  })),
+                  stopChoice,
+                ],
+              })
+            } catch (error) {
+              if (!(error instanceof Stopped)) throw error
+              return { stopped: error.message }
+            }
+            const other = providers[labels.indexOf(reply.choice)] ?? null
+            limited[role.instance] = { count: (last?.count ?? 0) + 1, other }
+            return { other }
+          }),
+        )
+        if ('stopped' in chosen) throw new Stopped(chosen.stopped)
+        return chosen.other
+      }
+
+      function* open(base: string, kind: string, role: Role, from: string, branch = from, again?: (reason: string) => Generator<unknown, boolean, any>): Generator<unknown, Ref | null, any> {
+        const seen = limited[role.instance]?.count ?? 0
+        const opened = yield* agent.try(name(`open-${base}`), {
+          project: repo.root,
+          model: { instanceId: role.instance, model: role.model },
+          workspace: { type: 'worktree', baseRef: `origin/${from}`, startFromOrigin: true },
+          title: `${work}: ${base}`,
+          brief: OPEN_BRIEF,
+          returns: RETURNS.ready,
+          timeout: TIMEOUT.open,
+        })
+        if (opened.outcome !== 'done') {
+          if (again) return (yield* again(opened.reason)) ? yield* open(base, kind, role, from, branch, again) : null
+          const other = yield* trouble(base, role, opened.reason, opened.thread?.threadId ?? null, seen)
+          return yield* open(base, kind, other ?? role, from, branch)
+        }
+        const worktree: string = yield* io(`worktree-${base}`, text, () => threadWorktree(opened.thread.threadId))
+        yield* io(`marker-${base}`, Schema.Void, () => writeMarker(worktree, { planFolder: folder, role: kind, checkout: repo.root }))
+        return { base, kind, role, thread: opened.thread, worktree, branch }
+      }
+
+      function* openSure(base: string, kind: string, role: Role, from: string, branch = from): Generator<unknown, Ref, any> {
+        return (yield* open(base, kind, role, from, branch)) as Ref
+      }
+
+      function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
+        const { thread } = ref
+        function* send(prompt: string) {
+          const attempt = agent.try(name(ref.base), { thread, brief: prompt, returns, timeout })
+          return yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, attempt) : attempt
+        }
+        const seen = limited[ref.role.instance]?.count ?? 0
+        const result = yield* send(brief)
+        if (result.outcome === 'done') {
+          if (!result.value.questions?.some(incomplete)) return { ref, value: result.value }
+          const again = yield* send(COMPLETE_BRIEF)
+          const kept = again.outcome === 'done' && result.value.questions.every(({ question }: Question) => again.value.questions.some((q: Question) => q.question === question))
+          return { ref, value: kept ? again.value : result.value }
+        }
+        if (options.counted && !cutShort(result.reason)) return { ref, value: null }
+        const other = yield* trouble(ref.base, ref.role, result.reason, ref.thread.threadId, seen)
+        if (!other) return yield* turn(ref, brief, returns, timeout, options)
+        const handed = handoverBranch(`${ref.branch}--${ref.base}`, Number(name(`handed-${ref.base}`).split('-').at(-1)))
+        const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, handed, folder))
+        untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
+        const next = yield* openSure(ref.base, ref.kind, other, handed, ref.branch)
+        return yield* turn(next, brief, returns, timeout, options)
+      }
+
+      function* review(base: string, role: Role, fallback: Role, from: string, authors: string[], brief: (answers: Answer[]) => string) {
+        const answers: Answer[] = []
+        let reviewer = role
+        let ref: Ref | null = null
+        for (;;) {
+          ref ??= yield* openSure(base, 'codeReviewer', reviewer, from)
+          const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), RETURNS.review, TIMEOUT.review, { counted: true })
+          ref = result.ref
+          const value = result.value as ReviewResult | null
+          if (!value) {
+            ref = null
+            if (!authors.includes(reviewer.vendor) && reviewer !== fallback) reviewer = fallback
+            else yield* put(`failed-${base}`, retryAsk(`${work}, ${base}: the reviewer did not finish`))
+            continue
+          }
+          if (value.questions.length === 0) return { ...value, crossReviewed: !authors.includes(result.ref.role.vendor) }
+          answers.push(...(yield* settle(base, value.questions)))
+        }
+      }
+
+      function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
+        for (;;) {
+          const result: { ref: Ref; value: any } = yield* turn(ref, brief(common([...answers, ...heard.answers]), heard.decisions), RETURNS.handler, TIMEOUT.handler)
+          ref = result.ref
+          const value = result.value as PrHandlerResult
+          if (value.questions.length > 0) {
+            heard.answers.push(...(yield* settle(ref.base, value.questions)))
+            continue
+          }
+          let problem = value.summary
+          if (value.done && /^https:\/\/\S+$/u.test(value.url)) {
+            const seen: Seen = yield* io(`pr-seen-${ref.base}`, SEEN, () => pullRequestSeen(repo.root, value.url, branch))
+            problem = wrongWith(value, seen, branch)
+            if (!problem) return { ref, url: value.url }
+          }
+          yield* put(`failed-${ref.base}`, retryAsk(`${work}, ${ref.base}: ${problem}`))
+        }
+      }
+
+      const wrongWith = (value: PrHandlerResult, seen: Seen, branch: string) =>
+        [
+          value.number && value.number !== seen.number ? `the pull request is #${seen.number}, not #${value.number}` : '',
+          seen.head !== branch || (value.head && value.head !== branch) ? `its branch is ${seen.head} (reported ${value.head}), not ${branch}` : '',
+          seen.base !== repo.defaultBranch ? `it goes into ${seen.base}, not ${repo.defaultBranch}` : '',
+          seen.pushed && seen.commit !== seen.pushed ? `it does not show the last commit of ${branch}` : '',
+        ].filter(Boolean).join('; ')
+
+      function* waitChecks(base: string, url: string, branch: string): Generator<unknown, Result, any> {
+        const look = () => io(`listed-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch))
+        for (let minute = 0; ; minute++) {
+          const seen: Seen = yield* look()
+          if (!seen.open) return { checks: 'closed', failing: [] }
+          if (seen.conflicting) return { checks: 'conflicting', failing: [] }
+          if (seen.commit === seen.pushed && seen.checks > 0) break
+          if (minute === CHECKS_APPEAR_MINUTES) return { checks: 'missing', failing: [] }
+          yield* sleep(name(`appear-${base}`), '1 minute')
+        }
+        const standing = yield* pullRequests.wait(name(`checks-${base}`), { project: repo.root, url }, { until: 'checks', timeout: TIMEOUT.checks })
+        const checks = checksState(Option.getOrNull(standing))
+        return { checks, failing: checks === 'failing' ? (yield* look()).failing : [] }
+      }
+
+      const answers: Answer[] = []
+      const common = (given: readonly Answer[] = answers) => ({ work, statusFile: null, statusBoard: null, answers: [...given] })
+      const read = (ref: Ref, path: string) => io(`read-${ref.base}`, text, () => readIn(ref.worktree, path))
+
+      function* planTurn(ref: Ref, brief: (lost: Answer[]) => string, returns: unknown, timeout: string, expected: (value: any, worktree: string) => string[]) {
+        const lost: Answer[] = []
+        for (;;) {
+          yield* io(`sync-${ref.base}`, Schema.Void, () => syncWorktree((ref as Ref).worktree, ref.branch))
+          const result = yield* turn(ref, brief(lost), returns, timeout)
+          ref = result.ref
+          const sha: string = yield* io(`push-${ref.base}`, text, () => pushHead(result.ref.worktree, result.ref.branch))
+          const { value } = result
+          if (!value.done || value.questions.length > 0) return { ref, value, sha }
+          const missing: string[] = yield* io(`unsaved-${ref.base}`, list(text), () => unsaved(result.ref.worktree, folder, expected(value, result.ref.worktree)))
+          if (missing.length === 0) return { ref, value, sha }
+          lost.push({ question: 'These files of the step are not in your commit. Write them if they are missing and commit them.', answer: missing.join(', ') })
+          if (lost.length > MAX_ROUNDS) yield* put(`failed-${ref.base}`, retryAsk(`${work}, ${ref.base}: not committed: ${missing.join(', ')}`))
+        }
+      }
+
+      function* agreed<V extends { done: boolean; questions: Question[]; summary?: string }>(ref: Ref, brief: (lost: Answer[]) => string, returns: unknown, timeout: string, files: string[]) {
+        for (;;) {
+          const result = yield* planTurn(ref, brief, returns, timeout, () => files)
+          ref = result.ref
+          const value = result.value as V
+          if (value.questions.length > 0) answers.push(...(yield* settle(ref.base, value.questions)))
+          else if (value.done) return { ref, value, sha: result.sha }
+          else yield* put(`failed-${ref.base}`, retryAsk(`${work}, ${ref.base} is not done: ${value.summary ?? ''}`))
+        }
+      }
+
+      const link = (label: string, sha: string, path: string) => {
+        const url = githubBlob(repo.remote, sha, path)
+        return url ? [{ label, url }] : []
+      }
+
+      yield* title(`${short}: interview`)
+      let planner = yield* openSure('planner', 'planner', roles.roles.planner, repo.defaultBranch, planBranch)
+      let setting: Setting | null | undefined
+      const saved: string | null = yield* io('tracker-read', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
+      if (saved !== null) setting = readSetting(saved)
+      else {
+        function* typed(base: string, question: string) {
+          for (;;) {
+            const value = (yield* patient(base, nameAsk(repo.remote, question))).reason?.trim()
+            if (value) return value
+          }
+        }
+        const { choice } = yield* patient('tracker-choice', trackerAsk(repo.remote))
+        if (choice === NONE) setting = null
+        else {
+          const linear = choice === LINEAR
+          const tracker = linear ? LINEAR : yield* typed('tracker-tool', 'Which tool is it?')
+          const space = yield* typed('tracker-space', linear ? 'Which team?' : 'Which space?')
+          setting = { tracker, space, container: yield* typed('tracker-container', linear ? 'Which project?' : 'Which project or board?') }
+        }
+        const content = settingFile(setting)
+        const worktree = planner.worktree
+        yield* io('tracker-save', Schema.Void, () => commitFile(worktree, TRACKER_FILE, content, 'Record the tracker of this repository'))
+      }
+      let alignment = ''
+      let ui = false
+      for (;;) {
+        const aligned = yield* agreed<{ done: boolean; ui: boolean; summary: string; questions: Question[] }>(
+          planner, (lost) => alignBrief({ ...common([...answers, ...lost]), request: input.request }), RETURNS.align, TIMEOUT.plan, [`${folder}/alignment.md`],
+        )
+        planner = aligned.ref
+        ui = aligned.value.ui
+        alignment = yield* read(planner, `${folder}/alignment.md`)
+        const reply = yield* put(
+          'alignment',
+          approval(`${short}: approve what we agreed?\n${aligned.value.summary}`),
+          link('alignment.md', aligned.sha, `${folder}/alignment.md`),
+        )
+        if (reply.choice !== CHANGE) break
+        answers.push({ question: 'What is wrong with the alignment note?', answer: reply.reason ?? '' })
+      }
+
+      let mockup: string | undefined
+      if (ui) {
+        yield* title(`${short}: design`)
+        let designer = yield* openSure('designer', 'designer', roles.roles.designer, planBranch)
+        let remarks: string | undefined
+        for (;;) {
+          const local = (path: string, worktree: string) => insideFolder(path, mockupFolder(work), worktree)
+          const designed = yield* planTurn(
+            designer,
+            (lost) => designBrief({ ...common([...answers, ...lost]), alignmentText: alignment, mockupFolder: mockupFolder(work), remarks }),
+            RETURNS.design,
+            TIMEOUT.design,
+            (made, worktree) => made.mockups.flatMap((m: Mockup) => [m.page, ...m.screenshots].map((path) => local(path, worktree))).filter(Boolean),
+          )
+          designer = designed.ref
+          const value = designed.value
+          if (value.questions.length > 0) {
+            answers.push(...(yield* settle('designer', value.questions)))
+            continue
+          }
+          const mockups: Mockup[] = value.mockups.flatMap((m: Mockup) => {
+            const page = local(m.page, designer.worktree)
+            const screenshots = m.screenshots.flatMap((path) => local(path, designer.worktree) ?? [])
+            return page && !/\s/u.test(page) && screenshots.length === m.screenshots.length ? [{ ...m, page, screenshots }] : []
+          })
+          if (!value.done || mockups.length !== value.mockups.length || tooFew(mockups, remarks === undefined ? 2 : 1)) {
+            yield* put('failed-designer', retryAsk(`${work}: the designer made no usable mockup. The first time it makes two, after your remarks one, each with its own name and with pros and cons. Every page and screenshot lies in ${mockupFolder(work)}, and a page path holds no space.`))
+            continue
+          }
+          yield* io('open-pages', Schema.Void, () => openPages(designer.worktree, mockups.map((m) => m.page)))
+          const asked = mockupAsk<Mockup>(mockups, value.recommended)
+          const links = mockups.flatMap((m) => m.screenshots.flatMap((path) => link(`${m.name}: ${path.split('/').at(-1)}`, designed.sha, path)))
+          const reply = yield* put('mockup', { title: `${short}: which design? The pages are open in your browser.`, body: asked.body, choices: asked.choices }, links)
+          if (reply.choice === CHANGE) {
+            remarks = reply.reason
+            continue
+          }
+          const chosen = asked.pick(reply.choice)
+          mockup = chosen.page
+          break
+        }
+      }
+
+      yield* title(`${short}: plan`)
+      let taskCreator: Ref | null = null
+      let handler: Ref | null = null
+      let findings: string | undefined
+      let chunks: Chunk[] = []
+      let grouping: Grouping[] = []
+      let planUrl = ''
+      for (;;) {
+        let planText = ''
+        let planOpen: ReviewResult['findings'] = []
+        let planCrossReviewed = false
+        let planReview = ''
+        for (let fixes = 0; ; fixes++) {
+          const planned = yield* agreed(
+            planner, (lost) => planBrief({ ...common([...answers, ...lost]), alignmentText: alignment, mockup, findings }), RETURNS.plan, TIMEOUT.plan, [`${folder}/plan.md`],
+          )
+          planner = planned.ref
+          planText = yield* read(planner, `${folder}/plan.md`)
+          const reviewed = yield* review(
+            'plan-reviewer', roleOf(reviewsFor(['builder']).chosen.plan), roleOf(reviewsFor(['builder']).inside.plan), planBranch, [roles.roles.planner.vendor],
+            (own) => planReviewBrief({ ...common([...answers, ...own]), alignmentText: alignment, planText, mockup }),
+          )
+          planOpen = reviewed.findings
+          planReview = reviewed.summary
+          planCrossReviewed = reviewed.crossReviewed
+          if (afterReview(fixes, planOpen.length) !== 'fix') break
+          findings = findingsText(planOpen)
+        }
+
+        taskCreator ??= yield* openSure('task-creator', 'taskCreator', roles.roles.taskCreator, planBranch)
+        const refused: Answer[] = []
+        for (;;) {
+          const tasked = yield* agreed<{ done: boolean; summary: string; questions: Question[]; pullRequests: Grouping[] }>(
+            taskCreator, (lost) => taskCreatorBrief({ ...common([...answers, ...refused, ...lost]), planText, tracker: false }), RETURNS.tasks, TIMEOUT.plan, [],
+          )
+          taskCreator = tasked.ref
+          const worktree = tasked.ref.worktree
+          const found: { chunks: Chunk[]; problem: string | null } = yield* io(
+            'chunks',
+            record({ chunks: list(record({ name: text, title: text, text, builder: Schema.Literals(['builder', 'builderUp']) })), problem: Schema.NullOr(text) }),
+            async () => {
+              try {
+                const all = readChunks(join(worktree, folder))
+                return {
+                  chunks: await Promise.all(all.map(async ({ name, title, builder }) => ({ name, title, builder, text: await readIn(worktree, `${folder}/tasks/${name}.md`) }))),
+                  problem: null,
+                }
+              } catch (error) {
+                return { chunks: [], problem: (error as Error).message }
+              }
+            },
+          )
+          const problem = found.problem ?? groupingProblem(tasked.value.pullRequests, found.chunks.map((c) => c.name))
+          if (!problem) {
+            chunks = found.chunks
+            grouping = tasked.value.pullRequests
+            break
+          }
+          refused.push({ question: 'The chunk files or the pull requests you returned were refused. Fix them.', answer: problem })
+          if (refused.length > MAX_ROUNDS) yield* put('failed-tasks', retryAsk(`${work}: the chunk files are still refused: ${problem}`))
+        }
+
+        handler ??= yield* openSure('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
+        yield* io('sync-plan-pr', Schema.Void, () => syncWorktree((handler as Ref).worktree, planBranch))
+        const heard: Heard = { answers: [], decisions: [] }
+        const opened = yield* handlerTurn(handler, (shared) => prHandlerBrief({ ...shared, branch: planBranch, title: `Plan: ${short}` }), heard, planBranch)
+        handler = opened.ref
+        planUrl = opened.url
+        const { checks, failing } = yield* waitChecks('plan', planUrl, planBranch)
+        const result = resultText({ summary: planReview, open: planOpen, checks, failing, crossReviewed: planCrossReviewed })
+        handler = (
+          yield* handlerTurn(handler, (shared) => prHandlerBrief({ ...shared, branch: planBranch, pr: planUrl, review: { result, crossReviewed: planCrossReviewed } }), heard, planBranch)
+        ).ref
+        const sha: string = yield* io('plan-head', text, () => headOf((taskCreator as Ref).worktree))
+
+        const facts = [
+          `${short}: the plan is ready. Merge its pull request on GitHub, then answer.`,
+          `${grouping.length} pull request(s) will follow: ${grouping.map((pr) => pr.title).join('; ')}`,
+          section(planText, 'Pull requests'),
+          planOpen.length > 0 ? `${planOpen.length} review finding(s) are still open, see the pull request.` : '',
+          planCrossReviewed ? '' : 'The plan was not cross-reviewed.',
+          checks === 'passing' || checks === 'closed' ? '' : `On its pull request, ${checksLine(checks, failing)}.`,
+        ].filter(Boolean).join('\n')
+
+        let note = ''
+        let reply: { choice: string; reason?: string }
+        for (;;) {
+          reply = yield* put('plan', planMergeAsk(`${facts}${note}`), [{ label: 'Plan pull request', url: planUrl }])
+          if (reply.choice !== MERGED) break
+          const merged: boolean = yield* io('plan-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder))
+          if (merged) break
+          note = `\n${repo.defaultBranch} does not hold this plan yet: it is not merged.`
+        }
+        if (reply.choice === MERGED) break
+        findings = `The person wants this changed: ${reply.reason ?? ''}`
+      }
+
+      const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
+      const trackedBy = setting as Setting | null
+
+      function* goOn(tracked: Tracking, label: string, problem: string) {
+        const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)
+        const answer = yield* patient(`tracker-failed-${label}`, asked)
+        if (answer.choice !== WITHOUT) return true
+        tracked.off = true
+        tracked.note = `tracker not updated from ${label} on: you chose to go on without it`
+        return false
+      }
+
+      function* track(tracked: Tracking, slug: string, stage: string, names: string[], status: Status, url: string | null): Generator<unknown, Record<string, string>, any> {
+        if (!trackedBy || tracked.off) return {}
+        tracked.ref ??= yield* open(`tracker-${slug}`, 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason) => goOn(tracked, `${slug}-open`, reason))
+        if (!tracked.ref) return {}
+        const label = `${slug}-${stage}`
+        const states = Object.fromEntries(
+          names.map((chunk) => {
+            const level: Level = roles.roles.builderUp ? chunkOf(chunk).builder : 'builder'
+            return [chunk, { status, pr: url, reviewer: reviewsFor([level]).chosen.code.role }]
+          }),
+        )
+        const items = trackerItems(names.map(chunkOf), { work, title: short, status: 'building', chunks: states }, roles)
+        const thread = tracked.ref.thread
+        for (;;) {
+          const result = yield* within(
+            `outerkit-tracker-${work}`,
+            { limit: 1 },
+            agent.try(name(`track-${label}`), { thread, brief: trackerBrief({ ...common(), setting: trackedBy, items }), returns: RETURNS.tracker, timeout: TIMEOUT.tracker }),
+          )
+          let problem: string
+          if (result.outcome !== 'done') problem = result.reason
+          else {
+            const value = result.value as TrackerResult
+            const read = value.items.filter(({ id }) => items.some((item) => item.id === id))
+            const keys = keysOf(work, names, read)
+            const wrong = [
+              ...value.cannot,
+              ...value.questions.map(({ question }) => question),
+              ...trackerDiff(items, read).map((difference) => `${difference.id} is ${difference.problem}`),
+              ...(issuesOf(keys, names) ? [] : ['a chunk has no usable key']),
+            ]
+            if (wrong.length === 0) return keys
+            problem = wrong.join('; ')
+          }
+          if (!(yield* goOn(tracked, label, problem))) return {}
+        }
+      }
+
+      function* beside<U, T>(update: () => Generator<unknown, U, any>, main: () => Generator<unknown, T, any>): Generator<unknown, [U, T], any> {
+        const [updated, ended]: [U, { value: T } | { stopped: string }] = yield* Effect.all(
+          [
+            Effect.gen(update),
+            Effect.gen(function* () {
+              try {
+                return { value: yield* main() }
+              } catch (error) {
+                if (!(error instanceof Stopped)) throw error
+                return { stopped: error.message }
+              }
+            }),
+          ],
+          { concurrency: 'unbounded' },
+        )
+        if ('stopped' in ended) throw new Stopped(ended.stopped)
+        return [updated, ended.value]
+      }
+
+      yield* title(`${short}: building ${grouping.length} pull request(s)`)
+
+      function* builderWork(job: { base: string; from: string; chunk: Chunk; heard: Heard; findings?: string; target?: string; soft?: boolean }): Generator<unknown, Work | { failed: string }, any> {
+        const own: Answer[] = []
+        let history: Attempt[] = []
+        let ref: Ref | null = null
+        let level: Level | null = null
+        let start = ''
+        let last = 'It gave no summary.'
+        for (;;) {
+          const next = nextAttempt(history, roles.roles, job.chunk.builder) as Level | 'ask'
+          if (next === 'ask') {
+            if (job.soft) return { failed: last }
+            const reply = yield* put(
+              `stuck-${job.base}`,
+              retryAsk(`${work}: chunk ${job.chunk.name} "${job.chunk.title}" is not done after ${history.length} tries. The builder last said: ${last} Try again?`),
+            )
+            if (reply.choice === AGAIN) history = []
+            continue
+          }
+          if (!ref || level !== next) {
+            ref = yield* openSure(job.base, 'builder', roles.roles[next] as Role, job.from, job.target ?? job.from)
+            level = next
+            const worktree: string = ref.worktree
+            start = yield* io(`start-${job.base}`, text, () => headOf(worktree))
+          }
+          const brief = builderBrief({ ...common([...answers, ...own]), defaultBranch: repo.defaultBranch, chunk: job.chunk.name, chunkText: job.chunk.text, mockup, findings: job.findings, branch: job.target })
+          const result = yield* turn(ref, brief, RETURNS.build, TIMEOUT.build, { counted: true, pooled: true })
+          ref = result.ref
+          const value = result.value as BuilderResult | null
+          if (value && value.questions.length > 0) {
+            const replies = yield* settle(job.base, value.questions)
+            own.push(...replies)
+            job.heard.answers.push(...replies)
+            job.heard.decisions.push(...value.questions.map(({ question, choices }, at) => ({ question, options: choices.map((c) => c.value), chosen: (replies[at] as Answer).answer })))
+            continue
+          }
+          if (value && value.installs.length > 0) {
+            const installed = 'Installed'
+            yield* put(`install-${job.base}`, {
+              title: `${work}: install ${value.installs.join(', ')} in ${ref.worktree}, then answer`,
+              choices: [{ value: installed }, stopChoice],
+            })
+            own.push({ question: `Are ${value.installs.join(', ')} installed?`, answer: 'Yes, in your worktree' })
+            continue
+          }
+          if (value) last = value.summary || last
+          if (value?.done) {
+            const worktree: string = ref.worktree
+            const head: string = yield* io(`head-${job.base}`, text, () => headOf(worktree))
+            const target = job.target
+            const landed: boolean = head !== start && (!target || (yield* io(`landed-${job.base}`, flag, () => holds(repo.root, target, head))))
+            if (landed) return { sha: head, summary: value.summary || 'No summary was given.', tests: value.tests, level: level as Level, vendor: ref.role.vendor }
+          }
+          history.push({ outcome: 'failed' })
+        }
+      }
+
+      function* buildPr(pr: Grouping, report: Report, tracked: Tracking) {
+        const branch = prBranch(work, pr.slug)
+        const heading = oneLine(pr.title)
+        const built: Built[] = []
+        const levels = new Set<Level>()
+        const vendors = new Set<string>()
+        const names = pr.steps.flat()
+        const heard: Heard = { answers: [], decisions: [] }
+        let unfixed = ''
+        const together: Chunk = { ...chunkOf(names[0] as string), text: names.map((n) => chunkOf(n).text).join('\n\n') }
+
+        function* fix(label: string, what: string) {
+          const fixed = yield* builderWork({ base: `fix-${pr.slug}-${label}`, from: branch, target: branch, chunk: together, findings: what, heard, soft: true })
+          if ('failed' in fixed) {
+            unfixed = `the builder could not fix it: ${fixed.failed}`
+            return false
+          }
+          unfixed = ''
+          levels.add(fixed.level)
+          vendors.add(fixed.vendor)
+          return true
+        }
+
+        function* buildSteps() {
+          yield* io(`branch-${pr.slug}`, text, () => createBranch(repo.root, branch, repo.defaultBranch))
+          for (const chunksOfStep of pr.steps) {
+            const results: ((Work & { name: string }) | { stopped: string })[] = yield* Effect.all(
+              chunksOfStep.map((chunkName) =>
+                Effect.gen(function* () {
+                  try {
+                    return { name: chunkName, ...((yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName), heard })) as Work) }
+                  } catch (error) {
+                    if (!(error instanceof Stopped)) throw error
+                    return { stopped: `${chunkName}: ${error.message}` }
+                  }
+                }),
+              ),
+              { concurrency: 'unbounded' },
+            )
+            const commits: { chunk: string; sha: string }[] = []
+            for (const result of results) {
+              if ('stopped' in result) throw new Stopped(result.stopped)
+              commits.push({ chunk: result.name, sha: result.sha })
+              levels.add(result.level)
+              vendors.add(result.vendor)
+              built.push({ name: result.name, text: chunkOf(result.name).text, summary: result.summary, tests: result.tests })
+            }
+            const merged: { conflicts: { chunk: string; sha: string }[] } = yield* within(
+              `outerkit-merge-${repo.remote}`,
+              { limit: 1 },
+              io(`merge-${pr.slug}`, record({ conflicts: list(record({ chunk: text, sha: text })) }), () => mergeChunks(repo.root, branch, commits)),
+            )
+            for (const conflict of merged.conflicts) {
+              for (;;) {
+                yield* fix('conflict', `Merge commit ${conflict.sha} (the chunk ${conflict.chunk}) into your branch and solve the conflicts, keeping the intent of both sides.`)
+                const held: boolean = yield* io(`held-${pr.slug}`, flag, () => holds(repo.root, branch, conflict.sha))
+                if (held) break
+                yield* put(`failed-conflict-${pr.slug}`, retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`))
+              }
+            }
+          }
+        }
+
+        const [keys] = yield* beside(() => track(tracked, pr.slug, 'building', names, 'building', null), buildSteps)
+
+        const chunksForReview = built.map(({ name, text }) => ({ name, text }))
+        const issues = tracked.off ? undefined : issuesOf(keys, built.map((chunk) => chunk.name))
+        let prRef = yield* openSure(`pr-${pr.slug}`, 'prHandler', roles.roles.prHandler, branch)
+        const opened = yield* handlerTurn(
+          prRef, (shared, decisions) => prHandlerBrief({ ...shared, decisions, branch, title: heading, chunks: built, ...(issues ? { issues } : {}) }), heard, branch,
+        )
+        prRef = opened.ref
+        const url = opened.url
+        report.url = url
+
+        let openFindings: ReviewResult['findings'] = []
+        let summary = ''
+        let crossReviewed = false
+        function* reviewRounds() {
+          for (let fixes = 0; ; fixes++) {
+            const { chosen, inside } = reviewsFor([...levels])
+            const code = yield* review(
+              `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
+              (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview }),
+            )
+            const screen = ui
+              ? yield* review(
+                  `ui-${pr.slug}`, roleOf(chosen.ui), roleOf(inside.ui), branch, [...vendors],
+                  (own) => uiReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, mockup }),
+                )
+              : null
+            openFindings = [...code.findings, ...(screen?.findings ?? [])]
+            summary = [code.summary, screen?.summary].filter(Boolean).join('\n')
+            crossReviewed = code.crossReviewed && (screen?.crossReviewed ?? true)
+            if (afterReview(fixes, openFindings.length) !== 'fix') break
+            if (!(yield* fix('review', findingsText(openFindings)))) break
+          }
+        }
+
+        function* writeResult({ checks, failing }: Result) {
+          const result = [resultText({ summary, open: openFindings, checks, failing, crossReviewed }), unfixed].filter(Boolean).join('\n\n')
+          prRef = (
+            yield* handlerTurn(prRef, (shared, decisions) => prHandlerBrief({ ...shared, decisions, branch, pr: url, review: { result, crossReviewed } }), heard, branch)
+          ).ref
+        }
+
+        function* greenChecks(): Generator<unknown, Result, any> {
+          for (let fixes = 0; ; fixes++) {
+            const seen = yield* waitChecks(pr.slug, url, branch)
+            if (seen.checks !== 'failing' || fixes >= MAX_ROUNDS) return seen
+            if (!(yield* fix('checks', CHECKS_FAIL(url)))) return seen
+          }
+        }
+
+        function* reviewAndCheck() {
+          yield* reviewRounds()
+          const seen = yield* greenChecks()
+          if (seen.checks !== 'closed') yield* writeResult(seen)
+          return seen
+        }
+
+        let [, { checks, failing }] = yield* beside(() => track(tracked, pr.slug, 'review', names, 'in review', url), reviewAndCheck)
+        Object.assign(report, { checks, openFindings: openFindings.length, crossReviewed })
+
+        while (checks !== 'closed') {
+          const state = [
+            checksLine(checks, failing),
+            unfixed,
+            openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
+            untracked.length > 0 ? `not committed, still in their worktrees: ${untracked.join(' ')}` : '',
+            crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
+            tracked.note,
+          ].filter(Boolean).join(', ')
+          const answer = yield* shown(`handover-${pr.slug}`, handover(`"${heading}": ${state}`), [{ label: heading, url }])
+          if (Option.isNone(answer) || answer.value.choice === TAKE_OVER) break
+          const reply = answer.value as { reason?: string }
+          yield* fix('change', `The person wants this changed: ${reply.reason ?? ''}`)
+          const seen = yield* greenChecks()
+          ;({ checks, failing } = seen)
+          report.checks = checks
+          if (checks !== 'closed') yield* writeResult(seen)
+        }
+        report.state = checks === 'closed' ? 'merged or closed by you' : 'yours to merge'
+      }
+
+      const reports: Report[] = yield* Effect.all(
+        grouping.map((pr) =>
+          Effect.gen(function* () {
+            const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false, tracker: null }
+            const tracked: Tracking = { off: false, note: null, ref: null }
+            try {
+              yield* buildPr(pr, report, tracked)
+            } catch (error) {
+              if (!(error instanceof Stopped)) throw error
+              report.state = `stopped: ${error.message}`
+              yield* track(tracked, pr.slug, 'stopped', pr.steps.flat(), 'stopped', report.url)
+            }
+            report.tracker = tracked.note
+            return report
+          }),
+        ),
+        { concurrency: 'unbounded' },
+      )
+      yield* title(`${short}: done`)
+      return { work, planPullRequest: planUrl, pullRequests: reports, limits, untracked }
+    }
+
+    try {
+      return yield* flow()
+    } catch (error) {
+      if (!(error instanceof Stopped)) throw error
+      return yield* stop(error.message)
+    }
+  }),
+)

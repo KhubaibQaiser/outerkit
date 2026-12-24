@@ -1,0 +1,123 @@
+import { posix } from 'node:path'
+import type { Role, Roles } from './roles.ts'
+import type { ReviewResult } from './briefs.ts'
+
+export const MAX_ROUNDS = 2
+const SERVICES: Record<string, string> = {
+  claudeAgent: 'Anthropic (Claude Code)',
+  cursor: 'Anysphere (Grok Build, formerly Cursor)',
+}
+const VENDORS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI' }
+
+export type Grouping = { slug: string; title: string; steps: string[][] }
+export type Findings = ReviewResult['findings']
+export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed'
+
+export const CHECKS_APPEAR_MINUTES = 10
+const CHECKS_LINES: Record<Checks, string> = {
+  passing: 'checks are green',
+  failing: 'checks still fail',
+  missing: `no checks ran on the last commit within ${CHECKS_APPEAR_MINUTES} minutes`,
+  pending: 'checks are still running after 1 hour',
+  conflicting: 'the pull request conflicts with its base',
+  closed: '',
+}
+export const checksLine = (checks: Checks, failing: readonly string[] = []) =>
+  checks === 'failing' && failing.length > 0 ? `${CHECKS_LINES.failing}: ${failing.join(', ')}` : CHECKS_LINES[checks]
+
+export function groupingProblem(pullRequests: readonly Grouping[], chunks: readonly string[]): string | null {
+  if (pullRequests.length === 0) return 'there is no pull request'
+  const slugs = new Set<string>()
+  const placed: string[] = []
+  for (const { slug, title, steps } of pullRequests) {
+    if (!/^[a-z0-9-]+$/u.test(slug) || slugs.has(slug)) return `each pull request needs its own slug of a-z, 0-9 and -: slug ${slug}`
+    slugs.add(slug)
+    if (title.trim() === '') return `pull request ${slug} has no title`
+    if (steps.length === 0 || steps.some((step) => step.length === 0)) return `pull request ${slug} has an empty step`
+    placed.push(...steps.flat())
+  }
+  const unknown = placed.find((name) => !chunks.includes(name))
+  if (unknown) return `${unknown} is not a chunk`
+  const doubled = placed.find((name, at) => placed.indexOf(name) !== at)
+  if (doubled) return `${doubled} is placed more than once`
+  const left = chunks.find((name) => !placed.includes(name))
+  return left ? `${left} is in no pull request` : null
+}
+
+export function afterReview(fixes: number, findings: number): 'clean' | 'fix' | 'open' {
+  if (findings === 0) return 'clean'
+  return fixes < MAX_ROUNDS ? 'fix' : 'open'
+}
+
+export const cutShort = (reason: string) => reason.startsWith("the agent's turn was cut short")
+
+export function checksState(standing: { state: string; checks: string; mergeability?: string } | null): Checks {
+  if (standing === null) return 'pending'
+  if (standing.state !== 'open') return 'closed'
+  if (standing.mergeability === 'conflicting') return 'conflicting'
+  if (standing.checks === 'none') return 'missing'
+  return standing.checks === 'passing' || standing.checks === 'pending' ? standing.checks : 'failing'
+}
+
+type Receiver = Pick<Role, 'instance' | 'vendor'>
+
+export const receiverKey = ({ instance, vendor }: Receiver) => `${instance} ${vendor}`
+
+const elsewhere = ({ builder }: Roles['roles'], { instance, vendor }: Receiver) => instance !== builder.instance || vendor !== builder.vendor
+
+export function otherVendors({ roles }: Roles): Receiver[] {
+  const found = new Map<string, Receiver>()
+  for (const { instance, vendor } of [roles.codeReviewer, roles.uiReviewer]) {
+    if (elsewhere(roles, { instance, vendor })) found.set(receiverKey({ instance, vendor }), { instance, vendor })
+  }
+  return [...found.values()]
+}
+
+const receiver = ({ instance, vendor }: Receiver) =>
+  `${SERVICES[instance] ?? instance}, provider "${instance}" in T3 Code, and from there to ${VENDORS[vendor] ?? vendor}, whose model reviews`
+
+export function consentQuestion(others: readonly Receiver[], repository: string): string {
+  return `May the code of ${repository} go to other companies for review? It would go to ${others.map(receiver).join('; and to ')}. Asked once per repository and receiver.`
+}
+
+export function providerChoices(file: Roles, current: Role, consented: boolean): Role[] {
+  const named = consented ? otherVendors(file).map(receiverKey) : []
+  const found = new Map<string, Role>()
+  for (const role of Object.values(file.roles)) {
+    if (role.instance === current.instance || found.has(role.instance)) continue
+    if (!elsewhere(file.roles, role) || named.includes(receiverKey(role))) found.set(role.instance, role)
+  }
+  return [...found.values()]
+}
+
+export const findingsText = (findings: Findings) =>
+  findings.map(({ where, problem, example, fix }) => `- ${where}: ${problem}\n  Example: ${example}\n  Fix: ${fix}`).join('\n')
+
+export function resultText(input: { summary: string; open: Findings; checks: Checks; failing?: readonly string[]; crossReviewed: boolean }): string {
+  return [
+    input.summary,
+    input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
+    input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks, input.failing)}.`,
+    input.crossReviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
+  ].filter(Boolean).join('\n\n') || 'The review found nothing to report.'
+}
+
+export function section(markdown: string, heading: string): string {
+  const lines = markdown.split('\n')
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`)
+  if (start < 0) return ''
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex((line) => /^##? /u.test(line))
+  return rest.slice(0, end < 0 ? rest.length : end).join('\n').trim()
+}
+
+export function insideFolder(path: string, folder: string, worktree?: string): string | null {
+  const local = worktree && path.startsWith(`${worktree}/`) ? path.slice(worktree.length + 1) : path
+  const full = posix.normalize(local !== path || local === folder || local.startsWith(`${folder}/`) ? local : posix.join(folder, local))
+  return !local || posix.isAbsolute(local) || !full.startsWith(`${folder}/`) ? null : full
+}
+
+export function githubBlob(remote: string, sha: string, path: string): string | null {
+  const repository = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/u.exec(remote)?.[1]
+  return repository ? `https://github.com/${repository}/blob/${sha}/${path.split('/').map(encodeURIComponent).join('/')}?raw=true` : null
+}

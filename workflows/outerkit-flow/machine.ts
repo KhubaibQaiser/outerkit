@@ -1,0 +1,181 @@
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+
+async function run(command: string, args: string[]): Promise<string> {
+  const { stdout } = await exec(command, args, { maxBuffer: 16 * 1024 * 1024 })
+  return stdout.trim()
+}
+
+const git = (dir: string, ...args: string[]) => run('git', ['-C', dir, ...args])
+
+export type Repository = { root: string; remote: string; defaultBranch: string }
+export type Commit = { chunk: string; sha: string }
+
+export async function repository(project: string): Promise<Repository> {
+  const root = await git(project, 'rev-parse', '--show-toplevel')
+  const remote = (await git(root, 'remote', 'get-url', 'origin')).replace(/^([a-z][a-z0-9+.-]*:\/\/)?[^/]*@/iu, '$1')
+  const head = await git(root, 'ls-remote', '--symref', 'origin', 'HEAD')
+  const defaultBranch = /^ref: refs\/heads\/(\S+)\s+HEAD$/mu.exec(head)?.[1]
+  if (!defaultBranch) throw new Error(`${remote}: origin names no default branch`)
+  return { root, remote, defaultBranch }
+}
+
+const remoteHeads = async (dir: string, pattern: string) =>
+  (await git(dir, 'ls-remote', '--heads', 'origin', pattern)).split('\n').filter(Boolean).map((line) => line.split('refs/heads/')[1])
+
+export const takenSlugs = async (root: string) => (await remoteHeads(root, 'refs/heads/work/*')).map((branch) => branch.slice('work/'.length))
+
+export const headOf = (dir: string) => git(dir, 'rev-parse', 'HEAD')
+
+export async function pushHead(worktree: string, branch: string): Promise<string> {
+  await git(worktree, 'push', 'origin', `HEAD:refs/heads/${branch}`)
+  return headOf(worktree)
+}
+
+async function fetched(dir: string, branch: string): Promise<string> {
+  const sha = (await git(dir, 'ls-remote', 'origin', `refs/heads/${branch}`)).split('\t')[0]
+  if (!sha) throw new Error(`origin has no branch ${branch}`)
+  await git(dir, 'fetch', '--refmap=', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`)
+  return sha
+}
+
+export async function createBranch(root: string, branch: string, from: string): Promise<string> {
+  const sha = await fetched(root, from)
+  await git(root, 'push', 'origin', `${sha}:refs/heads/${branch}`)
+  return sha
+}
+
+export async function syncWorktree(worktree: string, branch: string): Promise<void> {
+  if (!(await remoteHeads(worktree, `refs/heads/${branch}`)).includes(branch)) return
+  await git(worktree, 'merge', '--ff-only', await fetched(worktree, branch))
+}
+
+export async function holds(root: string, branch: string, sha: string): Promise<boolean> {
+  const head = await fetched(root, branch)
+  return Number(await git(root, 'rev-list', '--count', `${head}..${sha}`)) === 0
+}
+
+export async function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {
+  const parent = await mkdtemp(join(tmpdir(), 'outerkit-merge-'))
+  const worktree = join(parent, basename(parent))
+  try {
+    await git(root, 'worktree', 'add', '--detach', worktree, await fetched(root, branch))
+    const conflicts: Commit[] = []
+    for (const commit of commits) {
+      try {
+        await git(worktree, 'merge', '--no-ff', '--no-edit', commit.sha)
+      } catch (error) {
+        if (!(await git(worktree, 'diff', '--name-only', '--diff-filter=U'))) throw error
+        await git(worktree, 'merge', '--abort')
+        conflicts.push(commit)
+      }
+    }
+    await pushHead(worktree, branch)
+    return { conflicts }
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+    await git(root, 'worktree', 'prune')
+  }
+}
+
+export async function handOver(worktree: string, branch: string, folder: string): Promise<string[]> {
+  await git(worktree, 'add', '-u')
+  if (await git(worktree, 'ls-files', '--others', '--modified', '--exclude-standard', '--', folder)) await git(worktree, 'add', '--', folder)
+  if (await git(worktree, 'diff', '--cached', '--name-only')) await git(worktree, 'commit', '-m', 'Unfinished work, handed to another agent')
+  await pushHead(worktree, branch)
+  return (await git(worktree, 'ls-files', '--others', '--exclude-standard')).split('\n').filter(Boolean)
+}
+
+export async function unsaved(worktree: string, folder: string, expected: readonly string[]): Promise<string[]> {
+  const changed = (await git(worktree, 'status', '--porcelain', '--no-renames', '--untracked-files=all', '--', folder)).split('\n').filter(Boolean)
+  const missing = await Promise.all(expected.map(async (path) => ((await git(worktree, 'ls-tree', 'HEAD', '--', path)) ? [] : [path])))
+  return [...new Set([...changed.map((line) => line.replace(/^\s*\S+\s+/u, '')), ...missing.flat()])].sort()
+}
+
+export async function planMerged(root: string, defaultBranch: string, branch: string, pushed: string, folder: string): Promise<boolean> {
+  const head = (await remoteHeads(root, `refs/heads/${branch}`)).includes(branch) ? await fetched(root, branch) : pushed
+  const main = await fetched(root, defaultBranch)
+  return (await git(root, 'ls-tree', main, folder)) === (await git(root, 'ls-tree', head, folder))
+}
+
+const FAILED = ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']
+
+export type Seen = {
+  open: boolean
+  number: number
+  conflicting: boolean
+  head: string
+  base: string
+  commit: string
+  pushed: string
+  checks: number
+  failing: string[]
+}
+
+export async function pullRequestSeen(root: string, url: string, branch: string): Promise<Seen> {
+  const pushed = (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'state,number,mergeable,headRefName,baseRefName,headRefOid,statusCheckRollup'])) as {
+    state: string
+    number: number
+    mergeable: string
+    headRefName: string
+    baseRefName: string
+    headRefOid: string
+    statusCheckRollup: { name?: string; context?: string; conclusion?: string; state?: string }[]
+  }
+  return {
+    open: seen.state === 'OPEN',
+    number: seen.number,
+    conflicting: seen.mergeable === 'CONFLICTING',
+    head: seen.headRefName,
+    base: seen.baseRefName,
+    commit: seen.headRefOid,
+    pushed,
+    checks: seen.statusCheckRollup.length,
+    failing: seen.statusCheckRollup.filter((each) => FAILED.includes(each.conclusion || each.state || '')).map((each) => each.name ?? each.context ?? 'a check without a name'),
+  }
+}
+
+export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {
+  const path = await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json')
+  await writeFile(resolve(worktree, path), `${JSON.stringify(marker, null, 2)}\n`)
+}
+
+export async function readIn(worktree: string, path: string): Promise<string> {
+  const [root, file] = await Promise.all([realpath(worktree), realpath(join(worktree, path))])
+  if (!file.startsWith(`${root}${sep}`)) throw new Error(`${path} is outside the worktree`)
+  return readFile(file, 'utf8')
+}
+
+export async function readDefault(root: string, defaultBranch: string, path: string): Promise<string | null> {
+  const main = await fetched(root, defaultBranch)
+  if (!(await git(root, 'ls-tree', main, path))) return null
+  return git(root, 'show', `${main}:${path}`)
+}
+
+export async function commitFile(worktree: string, path: string, content: string, message: string): Promise<void> {
+  await mkdir(dirname(join(worktree, path)), { recursive: true })
+  await writeFile(join(worktree, path), content)
+  await git(worktree, 'add', '--', path)
+  if (await git(worktree, 'status', '--porcelain', '--', path)) await git(worktree, 'commit', '-m', message, '--', path)
+}
+
+export async function openPages(worktree: string, pages: readonly string[]): Promise<void> {
+  for (const page of pages) await run('open', [join(worktree, page)])
+}
+
+const thread = async (id: string) =>
+  JSON.parse(await run('t3', ['thread', 'show', id, '--json'])) as { thread: { worktreePath: string | null }; error: string | null }
+
+export async function threadWorktree(id: string): Promise<string> {
+  const path = (await thread(id)).thread.worktreePath
+  if (!path) throw new Error(`thread ${id} has no worktree`)
+  return path
+}
+
+export const threadError = async (id: string) => (await thread(id)).error ?? 'T3 Code shows no error text for this turn'
