@@ -15,7 +15,7 @@ const SCRIPT = /\.([cm]?[jt]sx?|jsonc?|json5)$/i;
 const VUE = /\.vue$/i;
 const CONFIGURES = /^\s*(eslint|eslint-enable|eslint-env|globals?|exported)(\s|$)/;
 const HTML_DIRECTIVE = /^\s*eslint-(?:disable(?:-next-line|-line)?|enable)(?:\s|$)/;
-const VUE_PART = /<!--([\s\S]*?)(?:-->|$)|(<script\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)<\/script\s*>/gi;
+const VUE_PART = /<!--([\s\S]*?)(?:-->|$)|(<script(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*(?<!\/)>)([\s\S]*?)<\/[Ss][Cc][Rr][Ii][Pp][Tt]\s*>/g;
 
 const squeeze = (text) => text.replace(/\s+/g, ' ').trim();
 

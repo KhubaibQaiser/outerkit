@@ -136,7 +136,7 @@ describe('an edit that adds a disable comment', () => {
 
   it('lists the comments of a .vue file in the order of the file, with their lines', () => {
     assert.match(reasonOf(write('<script>\n// eslint-disable-line\n</script>\n<template>\n<!-- eslint-disable -->\n</template>\n', null, 'a.vue')), /a\.vue:2 [^\n]*\n[^\n]*a\.vue:5 /);
-    assert.match(reasonOf(write('<template>\n<p />\n</template>\n<SCRIPT>\n// eslint-disable-line\n</SCRIPT>\n', null, 'A.VUE')), /A\.VUE:5 /);
+    assert.match(reasonOf(write('<template>\n<p />\n</template>\n<script>\n// eslint-disable-line\n</SCRIPT>\n', null, 'A.VUE')), /A\.VUE:5 /);
   });
 
   it('cuts a long comment to 80 characters', () => {
@@ -171,6 +171,19 @@ describe('HTML comments in a .vue file', () => {
       allows(write(`${tag}\nconst s = '<!-- eslint-disable -->';\n</script>\n`, null, 'a.vue'));
     }
     allows(write('<script data-note="> // eslint-disable-line">\nx();\n</script>\n', null, 'a.vue'));
+  });
+
+  it('reads a component whose name starts with script as a component', () => {
+    for (const component of ['<script-editor />', '<script-editor>\\n  </script-editor>']) reasonOf(write(`<template>\\n  ${component}\\n  <!-- eslint-disable -->\\n</template>\\n<script>\\nx();\\n</script>\\n`, null, 'a.vue'));
+  });
+
+  it('reads a capitalised Script tag as a component', () => {
+    for (const component of ['<Script />', '<Script>\\n  </Script>']) reasonOf(write(`<template>\\n  ${component}\\n  <!-- eslint-disable -->\\n</template>\\n<script>\\nx();\\n</script>\\n`, null, 'a.vue'));
+    reasonOf(write('<template>\n  <Script>\n    <!-- eslint-disable -->\n  </Script>\n</template>\n', null, 'a.vue'));
+  });
+
+  it('reads a self-closing script tag as holding nothing', () => {
+    reasonOf(write('<template>\n  <script />\n  <!-- eslint-disable -->\n</template>\n<script>\nx();\n</script>\n', null, 'a.vue'));
   });
 
   it('are not read inside a vue script string', () => {
