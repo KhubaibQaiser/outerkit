@@ -40,7 +40,8 @@ jobs:
         run: |
           set -euo pipefail
           git checkout-index --all --prefix="$RUNNER_TEMP/tracked/"
-          "$RUNNER_TEMP/gitleaks" dir --redact --no-banner --verbose --ignore-gitleaks-allow "$RUNNER_TEMP/tracked"
+          cd "$RUNNER_TEMP/tracked"
+          "$RUNNER_TEMP/gitleaks" dir --redact --no-banner --verbose --ignore-gitleaks-allow .
   tracked-text:
     runs-on: ubuntu-latest
     permissions:
