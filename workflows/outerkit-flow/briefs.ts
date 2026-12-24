@@ -20,7 +20,8 @@ export type TrackerInput = Common & { setting: { tracker: string; space: string;
 export type Question = {
   question: string
   why: string
-  choices: { value: string; description: string }[]
+  decision?: boolean
+  choices: { value: string; description: string; pros?: string[]; cons?: string[] }[]
   recommended: string
 }
 type Asks = { questions: Question[] }
@@ -137,7 +138,7 @@ function brief(common: Common, { role, goal, inputs, files, rules, returns, stop
     ])}`,
     `## Return\n${list([
       ...returns,
-      '`questions`: a list, empty if none; each with `question`, `why` (one line: what depends on it), `choices` (2 to 4, each `value` and `description`) and `recommended` (one `value`). The workflow adds "Something else" with a typed answer itself.',
+      '`questions`: a list, empty if none; each with `question`, `why` (one line: what depends on it), `choices` (2 to 4, each `value` and `description`) and `recommended` (one `value`). A design or system design choice also has `decision` true, and each of its choices `pros` and `cons` (lists of short strings). The workflow adds "Something else" with a typed answer itself.',
     ])}`,
     `## Stop when\n${stop}\nAlso stop, and return, when you cannot go on without an answer.`,
     `## Data\n${blocks.map(block).join('\n\n')}`,
@@ -148,7 +149,7 @@ const closed = list([
   'Control files: `.github/workflows/`, `.github/actions/`, `gate/`, `.outerkit/` (design mockups under .outerkit/design/ are the one exception), `.claude/`, `.cursor/`, `.mcp.json`, `.gitattributes`, `.gitmodules`.',
   'Dependency files: `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `bun.lock`, `bun.lockb`, `deno.json`, `deno.jsonc`, `deno.lock`, `Cargo.toml`, `Cargo.lock`, `go.mod`, `go.sum`, `go.work`, `pyproject.toml`, `requirements*.txt`, `requirements/*.txt`, `constraints.txt`, `setup.py`, `Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock`, `Gemfile`, `Gemfile.lock`, `composer.json`, `composer.lock`, `Brewfile`, `Brewfile.lock.json`, `.pnpmfile.cjs`, `.yarnrc.yml`, `.yarn/`, `patches/`, `bunfig.toml`, `Podfile`, `Podfile.lock`, `Package.swift`, `Package.resolved`, `build.gradle`, `build.gradle.kts`, `pom.xml`, `pubspec.yaml`, `*.csproj`.',
   'Secrets: environment files, secret and credential files and folders, private keys, certificates, keystores, infrastructure state files, and tool settings that can hold a token.',
-  'Lint and test configuration: `eslint.config.*`, `.eslintrc*`, `.eslintignore`, `biome.json`, `.prettierrc*`, `.prettierignore`, `prettier.config.*`, `.stylelintrc*`, `stylelint.config.*`, `.shellcheckrc`, `knip.*`, `tsconfig*.json`, `jsconfig.json`, `jest.config.*`, `vitest.config.*`, `playwright.config.*`, `cypress.config.*`, `.mocharc*`, `vite.config.*`, `babel.config.*`, `.oxlintrc.json`, `.editorconfig`, `pytest.ini`, `tox.ini`, `ruff.toml`, `.golangci.yml`, `.rubocop.yml`, `.swiftlint.yml`, `lefthook.yml`, `.pre-commit-config.yaml`, `.husky/`.',
+  'Lint and test configuration: `eslint.config.*`, `.eslintrc*`, `.eslintignore`, `biome.json`, `biome.jsonc`, `.prettierrc*`, `.prettierignore`, `prettier.config.*`, `.stylelintrc*`, `stylelint.config.*`, `.shellcheckrc`, `knip.*`, `tsconfig*.json`, `jsconfig.json`, `{jest,vitest,playwright,cypress}.{config,setup,workspace}*`, `.mocharc*`, `vite.config.*`, `babel.config.*`, `.oxlintrc.json`, `.editorconfig`, `pytest.ini`, `tox.ini`, `ruff.toml`, `.golangci.yml`, `.rubocop.yml`, `.swiftlint.yml`, `lefthook.yml`, `.pre-commit-config.yaml`, `.husky/`.',
   'Links: no symlink and no submodule.',
 ])
 
@@ -157,6 +158,11 @@ const unplannable = closedRule(
   'Plan no chunk that needs a change to one of the paths below; ask in `questions` instead. Adding an approved package is not such a need: the person installs it.',
 )
 
+const owner = 'The person takes every design and system design decision: recommend, never decide.'
+const areas = "A decision is anything a person could reasonably want otherwise and that is costly to change later: the outside service or API (limits, cost, terms, keys, what happens when it is down); logic in the browser or server; the shape of the API between them; what is stored, where and for how long; caching and how fresh data must be; errors, retries and time limits; sign-in and permissions; a new package; layout, navigation and interaction on screen. What the project's patterns already settle is not asked: state it in the note."
+const noKeys = 'Keys never go into code, notes or questions.'
+const facts = `Look up each fact about an outside service (address, limits, terms) in its official documentation and put the link in the note, not from memory. An option whose API needs a key says so. ${noKeys}`
+const record = (file: string) => `${file} has a section "Decisions" (each decision, the options, what the person chose, and why, in their words where they gave a reason) and a section "Assumptions" (what you assumed). List nothing as decided that the person was not asked.`
 const only = (...paths: string[]) => [...paths, 'Change no other file.']
 const noFiles = ['None of the repository: edit, create, delete and commit nothing in it.']
 const commit = 'Commit your change on the current branch, as the repository\'s commit rules say. Do not push, open a pull request or merge.'
@@ -175,6 +181,11 @@ export function alignBrief(input: AlignInput): string {
     rules: [
       'Use the skill `superpowers:brainstorming` for how to question. Hold no turn-by-turn conversation, write no separate design document, plan or code, and start no subagent.',
       'Read the repository first. Never ask what you can find there.',
+      owner,
+      areas,
+      'Order: product questions first, then system design, then screen design. Ask a system design decision now if it changes the result, otherwise in the Plan stage.',
+      facts,
+      record('alignment.md'),
       'Return at most 4 questions a round, those that change the result most first, building on the answers so far. There is no fixed number of rounds, and no question for the sake of asking.',
       'Cover: the purpose and who it is for; what is in and out; behaviour at the edges (empty, wrong, twice, no connection, no permission); data and what already exists; how the person will see that it is done.',
       'Set `ui` to true when a person will see a new or changed screen, and say so in one line of alignment.md. Then ask about its design too: on which screen and where it lives, which screen or component it should resemble, what the person must notice first, wide and narrow screens, the states, the tone of the text. Ask only what the design documents leave open.',
@@ -234,16 +245,21 @@ export function planBrief(input: PlanInput): string {
     ],
     files: only(`${folder}/plan.md`, `${folder}/decisions/`),
     rules: [
-      'Use the skill `superpowers:writing-plans` for its care: exact files and behaviour, no placeholders. A later step makes the chunks, so plan.md gets no skill header and no `Task N` blocks: only the sections below.',
-      'The sections: Brief, Problem, Scope, Functional requirements, Non-functional requirements (by the standard engineering principles), Acceptance criteria (what the end result looks like) and Pull requests. Add a Mermaid diagram wherever one fits: architecture, flow, user journey, class.',
+      'Use the skill `superpowers:writing-plans` for its care (exact files, no placeholders), but plan.md gets no skill header and no `Task N` blocks: only the sections below.',
+      owner,
+      areas,
+      'Ask what is still open, system design before screen design. Return each open decision as a question with `done` false, and write no part of plan.md as if it were settled.',
+      facts,
+      record('plan.md'),
+      'The sections: Brief, Problem, Scope, Functional requirements, Non-functional requirements (by the standard engineering principles), Acceptance criteria (what the end result looks like), Pull requests, Decisions and Assumptions. Add a Mermaid diagram wherever one fits: architecture, flow, user journey, class.',
       'Pull requests: how many and why, and what each delivers. A part that can be delivered on its own gets its own pull request. Parts that need each other share one, so that no pull request waits for another to be merged. One pull request is right when nothing can be delivered on its own.',
-      'A new or upgraded dependency: research two or three options and their trade-offs. While the choice is open, put the options into a question and write no note.',
+      'A new or upgraded dependency is such a decision: research two or three options and their trade-offs, and write no note while it is open.',
       `Once an answer names the choice, write ${folder}/decisions/NN-<package>.md (NN from 01): plain Markdown with no code block, no HTML (no \`<\` before a word) and no angle-bracket link. After a blank line it ends with its only line that starts \`Chosen:\`, in the form \`Chosen: name@exact-version\`. Leave no note without a \`Chosen:\` line.`,
       unplannable,
       commit,
     ],
-    returns: written,
-    stop: 'plan.md has every section, each chosen dependency has its note, and both are committed.',
+    returns: ['`done`: true only when plan.md is written and committed and no decision is open.', '`summary`: what you wrote, in a few sentences.'],
+    stop: 'plan.md has every section, each chosen dependency has its note, and both are committed; or each open decision is in `questions`.',
     data,
   })
 }
@@ -292,6 +308,7 @@ export function builderBrief(input: BuilderInput): string {
     inputs: [
       'The chunk, below.',
       `The plan, in your worktree: ${folder}/plan.md`,
+      `What was agreed: ${folder}/alignment.md`,
       ...approved(mockup),
       ...(input.findings ? ['What to fix, below: fix each point, or say in `summary` why it is wrong.'] : []),
     ],
@@ -306,6 +323,8 @@ export function builderBrief(input: BuilderInput): string {
       'Use the skill `superpowers:verification-before-completion` before you report the chunk as done.',
       'No workaround (private or unstable API, hand-written library feature, cast or swallowed error): without a clean way, ask.',
       'No lint disable of any kind.',
+      `${owner} One that turns up and that neither alignment.md nor plan.md settles (a person could want it otherwise and it is costly to change later) comes back as a question with its choices: never decide it alone, and stop.`,
+      noKeys,
       install,
       `Add or upgrade no package yourself. \`installs\` holds only a package the repository does not have yet, chosen by a \`Chosen: name@version\` line in ${folder}/decisions/: return it and stop. When it is already installed, go on and commit what the install changed as they are, unedited. Without that line, ask with two or three options and their trade-offs.`,
       ...(input.findings
@@ -349,7 +368,7 @@ export function planReviewBrief(input: PlanReviewInput): string {
     inputs: ['The alignment note the person approved and the plan, below.', ...approved(mockup), `The decision notes: ${folder}/decisions/`, 'The code of the repository, to check what the plan says about it.'],
     files: noFiles,
     rules: [
-      ...reviewRules('a defect that would make the work come out wrong: something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, or work that needs one of the paths below.'),
+      ...reviewRules('a defect that would make the work come out wrong: something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, a decision the plan takes that the person was not asked, or work that needs one of the paths below.'),
       closedRule('The paths no chunk may change:'),
     ],
     returns: findingsReturn('the section of the plan'),
@@ -373,6 +392,7 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       `The pull request: ${need(input.pr, 'pr', oneWord)}. Review the whole pull request.`,
       'The chunks it builds, below.',
       `The plan, in your worktree: ${folder}/plan.md`,
+      `What was agreed: ${folder}/alignment.md`,
       ...approved(mockup),
     ],
     files: [...noFiles, 'Notes and screenshots outside the repository are fine.'],
@@ -380,6 +400,7 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       "Your worktree is on the pull request's branch. Run `git fetch origin` and read `git diff origin/main...HEAD`. You may run the tests and the app.",
       install,
       ...rules,
+      'A design or system design decision in the diff that neither alignment.md nor plan.md records under "Decisions" is a finding; its example is the other choice the person could have made.',
       closedRule("A change to one of these paths is a finding, except what the person's install of an approved package changed:"),
       "The workflow itself writes each chunk's status line and status row into the pull request: that is not a finding.",
       `Do not comment on, approve or merge the pull request. ${person}`,
