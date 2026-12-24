@@ -9,7 +9,7 @@ import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 import { lineOf, newViolations } from './quality-guard.mjs';
 
-const NAME = 'khubaib:no-lint-disables';
+const NAME = 'outerkit no-lint-disables';
 const RULE = 'lint-disable';
 const SCRIPT = /\.([cm]?[jt]sx?|jsonc?|json5)$/i;
 const VUE = /\.vue$/i;

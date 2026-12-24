@@ -88,7 +88,7 @@ const inert = [
 describe('an edit that adds a disable comment', () => {
   for (const [name, text] of added) {
     it(`is denied: ${name}`, () => {
-      assert.match(reasonOf(write(text)), /khubaib:no-lint-disables/);
+      assert.match(reasonOf(write(text)), /outerkit no-lint-disables/);
     });
   }
 
@@ -282,7 +282,7 @@ describe('the hook itself', () => {
     it(`blocks on ${name}`, () => {
       const result = run(input);
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /khubaib:no-lint-disables failed, so the edit is blocked: /);
+      assert.match(result.stderr, /outerkit no-lint-disables failed, so the edit is blocked: /);
     });
   }
 
