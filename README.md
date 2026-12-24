@@ -342,8 +342,6 @@ What it leaves out:
   `main`, `index`, `App` or `app` at a package root or in `src/`; and any file that builds routes,
   meaning it imports `Route`, `useRoutes` or a `create…Router`, `create…Route` or `create…Navigator`
   function from a package with `router`, `navigation` or `wouter` in its name.
-- `.mdx` files are not read. Where one has an `import` line, the check prints a note and does not judge
-  rules 5 and 7 or the `components/` layout in that package.
 
 It checks the whole repository that holds the folder you give it. Each finding is one line that ends in
 `move <file> to <path>, ...`: every file that moves, each with its full destination, so a unit moves
@@ -354,14 +352,19 @@ It says `not judged`, and names no move, where a move is not safe:
 
 - the move would take a public or app entry, a file another package imports, or a file that a config,
   manifest, HTML file, stylesheet, `/// <reference path>` in a `.d.ts`, `.mdx` import or path string names;
-- the file is imported from another package, or is reached only through a re-export file;
+- the file is a re-export file (nothing but imports and exports of other files), or is reached only
+  through one;
+- the unit imports, by a relative path, a stylesheet, image or data file that would stay behind. Only
+  files with the unit's own name move with it, so loose assets and variants such as `icon@2x.png` keep
+  their unit in place;
+- the destination is behind a symbolic link;
 - the destination is taken or ignored by git, two moves would take one path, or the rules would move a file back and
   forth;
 - an import that looks local does not resolve (an alias only a bundler knows, or a missing file). Then
   no file in that package is judged by who imports it, so install the dependencies first.
 
 It exits 0 with nothing to do (lines about entries, other packages and named files may still print), 1
-with findings, a taken destination or an import that does not resolve, and 2 when it could not do the
+with findings, an unsafe destination or an import that does not resolve, and 2 when it could not do the
 check, such as a file it cannot parse. To skip the `components/` layout check, put this in the
 repository's `.outerkit/guardrails.json`:
 

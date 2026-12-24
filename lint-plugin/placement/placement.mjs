@@ -33,6 +33,13 @@ const PATH_PATTERN = /^\.\.?\//
 const NEXT_BUILTIN = /^(server|client)-only$/
 const MOCK_CALL = /^(mock|unmock|doMock|dontMock|requireActual|requireMock|importActual|importMock|setMock|createMockFromModule)$/
 const ENTRY_REASON = 'is a public or app entry'
+const MENTIONS = [
+  [/(^|\/)(package|[tj]sconfig[^/]*)\.json$/, /"((?:\\.|[^"\\\n])*)"/g],
+  [/\.html$/, /\b(?:src|href)=["']([^"']+)/g],
+  [STYLE, /(?:@import|@use|@forward|url\()\s*["']?([^"')\s;]+)/g],
+  [/\.mdx$/, /^import\s(?:[^'"]*?from\s*)?['"]([^'"]+)/gm],
+  [/\.d\.[cm]?ts$/, /<reference\s+path=["']([^"']+)/g],
+]
 
 let ts
 
@@ -123,7 +130,9 @@ const headOf = (node) => {
   return null
 }
 
-const isBarrel = (path, source) => stemOf(path) === 'index' && source.statements.some((node) => ts.isExportDeclaration(node) && !!node.moduleSpecifier)
+const isReExport = ({ statements }) =>
+  statements.every((node) => ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || (ts.isExportAssignment(node) && ts.isIdentifier(node.expression))) &&
+  statements.some((node) => ts.isExportDeclaration(node) || ts.isExportAssignment(node))
 
 const hasDefaultExport = (source) =>
   source.statements.some(
@@ -132,8 +141,6 @@ const hasDefaultExport = (source) =>
       node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.DefaultKeyword) ||
       (ts.isExportDeclaration(node) && !!node.exportClause && ts.isNamedExports(node.exportClause) && node.exportClause.elements.some(({ name }) => name.text === 'default')),
   )
-
-const stringsIn = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : [])
 
 const literalsIn = (source, skip) => {
   const found = []
@@ -336,7 +343,7 @@ const load = async (root, all, pkg) => {
   }
 
   const present = new Set(all)
-  const assets = new Map()
+  const others = new Map()
   const edges = []
   const unresolved = new Map()
   const exact = new Map()
@@ -346,7 +353,7 @@ const load = async (root, all, pkg) => {
     for (const base of bases) {
       const star = value.indexOf('*')
       if (star === -1) named(posix.join(base, value), where)
-      else prefixes.push([posix.join(base, value.slice(0, star)), where, isTool(where)])
+      else if (star > 0) prefixes.push([posix.join(base, value.slice(0, star)), where, isTool(where)])
     }
   }
   for (const path of code) {
@@ -358,10 +365,10 @@ const load = async (root, all, pkg) => {
         } else if (!isTest(path) && !isTool(path) && looksLocal(head, path)) unresolved.set(pkg.folderFor(path), [head, path])
         continue
       }
-      const bare = specifier.replace(/\?.*$/, '')
-      if (bare.startsWith('.') && ASSET.test(bare) && present.has(posix.join(folderOf(path), bare))) push(assets, posix.join(folderOf(path), bare), path)
       const found = target(specifier, path)
-      if (found && known.has(found)) edges.push({ from: path, to: found, kind })
+      const code = found && known.has(found)
+      if (!code && kind !== 'mock' && specifier.startsWith('.')) push(others, path, found ?? posix.join(folderOf(path), specifier.replace(/\?.*$/, '')))
+      if (code) edges.push({ from: path, to: found, kind })
       else if (!found && kind !== 'mock' && !isTest(path) && !isTool(path) && looksLocal(specifier, path)) {
         unresolved.set(pkg.folderFor(path), [specifier, path])
         if (workspaces.has(nameOf(specifier))) unresolved.set(workspaces.get(nameOf(specifier)), [specifier, path])
@@ -372,57 +379,36 @@ const load = async (root, all, pkg) => {
       else if ((isTool(path) || isTest(path)) && value.includes('/')) mention(value, [pkg.folderFor(path)], path)
     }
   }
-  for (const path of all) {
-    const name = fileName(path)
-    if (name === 'package.json' || /^[tj]sconfig.*\.json$/.test(name)) {
-      const { config, error } = ts.readConfigFile(join(root, path), ts.sys.readFile)
-      if (error) throw new Error(`${path}: ${ts.flattenDiagnosticMessageText(error.messageText, ' ')}`)
-      for (const value of stringsIn(config).flatMap((text) => text.split(/\s+/))) if (!value.includes('*')) named(posix.join(folderOf(path), value), path)
-    } else if (path.endsWith('.html')) {
-      for (const [, value] of readFileSync(join(root, path), 'utf8').matchAll(/\b(?:src|href)=["']([^"']+)/g)) {
-        named(posix.join(value.startsWith('/') ? pkg.folderFor(path) : folderOf(path), value.replace(/^\/+/, '')), path)
+  for (const file of all) {
+    const pattern = MENTIONS.find(([files]) => files.test(file))?.[1]
+    if (!pattern) continue
+    for (const [, text] of readFileSync(join(root, file), 'utf8').matchAll(pattern)) {
+      for (const value of text.split(/[\s\\"'=]+/)) {
+        if (value === '' || /^([a-z][a-z0-9+.-]*:|[~#])/i.test(value)) continue
+        const path = posix.join(value.startsWith('/') ? pkg.folderFor(file) : folderOf(file), value.replace(/^\/+|[?#].*$/g, ''))
+        const partial = posix.join(folderOf(path), `_${fileName(path)}`)
+        const found = [path, partial].flatMap((base) => ['', '.css', '.scss', '.sass', '.less'].map((end) => base + end)).find((candidate) => present.has(candidate))
+        const resolved = found ?? (file.endsWith('.mdx') ? target(value, file) : undefined)
+        named(resolved ?? path, file)
+        if (resolved && STYLE.test(file)) named(file, file)
       }
     }
   }
-  for (const sheet of all.filter((path) => STYLE.test(path))) {
-    for (const [, imported, url] of readFileSync(join(root, sheet), 'utf8').matchAll(/(?:@import|@use|@forward)\s+["']([^"']+)["']|url\(\s*["']?([^"')]+)/g)) {
-      const value = (imported ?? url).replace(/[?#].*$/, '')
-      if (/^([a-z][a-z0-9+.-]*:|[/~#])/i.test(value)) continue
-      const base = posix.join(folderOf(sheet), value)
-      const partial = posix.join(folderOf(base), `_${fileName(base)}`)
-      const found = [base, partial].flatMap((path) => [path, `${path}.css`, `${path}.scss`, `${path}.sass`, `${path}.less`]).find((path) => present.has(path))
-      if (!found) continue
-      named(found, sheet)
-      named(sheet, sheet)
-    }
-  }
-  const unread = new Map()
-  for (const file of all.filter((path) => path.endsWith('.mdx'))) {
-    const text = readFileSync(join(root, file), 'utf8')
-    if (!/^import\s/m.test(text)) continue
-    if (pkg.isReact(file)) push(unread, pkg.folderFor(file), file)
-    for (const [, specifier] of text.matchAll(/^import\s(?:[^'"]*?from\s*)?['"]([^'"]+)['"]/gm)) {
-      const found = target(specifier, file)
-      if (found) named(found, file)
-    }
-  }
-  for (const file of all.filter((path) => /\.d\.[cm]?ts$/.test(path))) {
-    for (const { fileName: referenced } of ts.preProcessFile(readFileSync(join(root, file), 'utf8')).referencedFiles) {
-      named(posix.join(folderOf(file), referenced), file)
-    }
-  }
   const crossed = new Map(edges.filter(({ from, to }) => pkg.folderFor(from) !== pkg.folderFor(to)).map(({ from, to }) => [to, from]))
+  const importersOf = Map.groupBy(edges.filter(({ from, kind }) => kind !== 'mock' && !isTest(from)), ({ to }) => to)
+  const reExports = new Set(code.filter((path) => isReExport(sources.get(path))))
+  const onlyReExported = (path) => reExports.has(path) || !!importersOf.get(path)?.every(({ from }) => reExports.has(from))
   const namedIn = (from, to) =>
     exact.get(from) ?? exact.get(from.replace(CODE, '')) ?? prefixes.find(([prefix, , keeps]) => from.startsWith(prefix) && !(keeps && to.startsWith(prefix)))?.[1]
 
   const isPublic = memo((path) => isPackageEntry(join(root, path)))
   const holdsComponent = memo((path) => findMultipleComponents(sources.get(path).text).length > 0)
 
-  return { assets, present, isPublic, holdsComponent, root, pkg, route, code, sources, edges, unresolved, unread, routers, crossed, namedIn, isTest, isTool }
+  return { others, onlyReExported, present, isPublic, holdsComponent, root, pkg, route, code, sources, edges, unresolved, routers, crossed, namedIn, isTest, isTool }
 }
 
 const judgeAll = (facts, layout, now) => {
-  const { pkg, route, routers, isTest, isTool, unread, isPublic, holdsComponent, sources } = facts
+  const { pkg, route, routers, isTest, isTool, holdsComponent } = facts
   const files = [...now.values()]
   const was = new Map([...now].map(([original, current]) => [current, original]))
   const code = facts.code.map((path) => now.get(path)).sort()
@@ -465,12 +451,6 @@ const judgeAll = (facts, layout, now) => {
   }
   const cycleOf = cyclesOf(imports)
 
-  const owned = new Map()
-  for (const [asset, users] of facts.assets) {
-    const [group, ...more] = unique(users.map((user) => groupOf(now.get(user))))
-    if (more.length === 0 && within(folderOf(group), now.get(asset))) push(owned, group, now.get(asset))
-  }
-
   const featureOf = (path) => /^(.*?features\/[^/]+)\//.exec(path)?.[1] ?? unitChain(folderOf(path)).at(-1) ?? groupOf(path)
   const kept = (folder) => folder.split('/').filter((part) => part && !CONTAINERS.has(part) && !/^[([_@]/.test(part))
   const keptOf = (path) => {
@@ -492,7 +472,7 @@ const judgeAll = (facts, layout, now) => {
     const companions = ['__tests__', '__mocks__', '__snapshots__']
       .flatMap((name) => inFolder.get(posix.join(folder, name)) ?? [])
       .filter((file) => nameStem(file) === fileName(group) && !testsAnother(file))
-    const members = isMain ? files.filter((file) => within(folder, file)) : unique([...beside, ...companions, ...(owned.get(group) ?? [])])
+    const members = isMain ? files.filter((file) => within(folder, file)) : [...beside, ...companions]
     const isFolder = isMain || beside.length > 1
     const movesInto = (dir) => members.map((file) => [file, posix.join(dir, file.slice(folder === '' ? 0 : folder.length + 1))])
     return {
@@ -540,7 +520,7 @@ const judgeAll = (facts, layout, now) => {
     const screens = (user) => SCREENS.has(stemOf(user.path)) && route(user.path).framework
     const outside = (isMain ? (folderUsers.get(folder) ?? []) : others).filter((user) => cycleOf(user.group) !== cycleOf(group))
     const users = outside.some((user) => !screens(user)) ? outside.filter((user) => !screens(user)) : outside
-    if (!unread.has(pkg.folderFor(path)) && users.length > 0) {
+    if (users.length > 0) {
       const chains = users.map((user) => unitChain(folderOf(user.path)))
       const common = chains[0].find((candidate) => chains.every((chain) => chain.includes(candidate)))
       const owners = unique(users.map((user, index) => chains[index][0] ?? user.group))
@@ -599,12 +579,7 @@ const judgeAll = (facts, layout, now) => {
     const [path] = paths
     const { expoRoute, local } = route(path)
     const direct = importers.get(group) ?? []
-    if (!pkg.isReact(path) || paths.some(isPublic)) continue
-    const barredBy = () => {
-      if (direct.some((user) => pkg.folderFor(user.path) !== pkg.folderFor(path))) return 'is imported from another package'
-      const barrels = (file) => isBarrel(file, sources.get(was.get(file)))
-      return paths.some(barrels) || (direct.length > 0 && direct.every((user) => barrels(user.path))) ? 'is reached only through a re-export file' : null
-    }
+    if (!pkg.isReact(path)) continue
     if (expoRoute && direct.length > 0) {
       const unit = unitOf(group)
       const home = unit.under(posix.join(pkg.folderFor(path), local.startsWith('src/') ? 'src' : '', 'components'))
@@ -613,9 +588,7 @@ const judgeAll = (facts, layout, now) => {
     }
     if (paths.some(isEntry)) continue
     const found = judge(group, paths, direct)
-    const reason = found && barredBy()
-    if (reason) plans.set(group, { ...found, path, moves: [], barred: `${was.get(path)} ${reason}` })
-    else if (found && (found.key === group || !plans.has(found.key))) plans.set(found.key, found)
+    if (found && (found.key === group || !plans.has(found.key))) plans.set(found.key, found)
   }
   for (const [path, units] of tested) {
     if (!pkg.isReact(path) || PACKAGE_TEST_FOLDER.test(pkg.localTo(path))) continue
@@ -641,8 +614,9 @@ const ignoredBy = (root, paths) => {
 }
 
 const blocker = (facts, { was, files, isRouter, plans }) => {
-  const { root, pkg, route, sources, crossed, namedIn, isPublic, present } = facts
-  const ignored = ignoredBy(root, unique(plans.flatMap((plan) => plan.moves.map(([, to]) => to))))
+  const { root, pkg, route, sources, crossed, namedIn, isPublic, present, others, onlyReExported } = facts
+  const linked = memo((folder) => folder !== '' && (!!lstatSync(join(root, folder), { throwIfNoEntry: false })?.isSymbolicLink() || linked(folderOf(folder))))
+  const ignored = ignoredBy(root, unique(plans.flatMap((plan) => plan.moves.map(([, to]) => to))).filter((to) => !linked(folderOf(to))))
   const taken = takenPaths(files)
   const pinned = (path, to, plan) => {
     const original = was.get(path)
@@ -652,6 +626,7 @@ const blocker = (facts, { was, files, isRouter, plans }) => {
       const movableImport = plan.expo && expoRoute && !hasDefaultExport(sources.get(original)) && !/^(_layout|\+)/.test(fileName(path))
       if (isRouter(path) || (framework && !movableImport)) return `${original} ${ENTRY_REASON}`
     }
+    if (onlyReExported(original)) return `${original} is reached only through a re-export file`
     if (crossed.has(original)) return `${original} is imported from another package, by ${crossed.get(original)}`
     const where = namedIn(original, to)
     return where === undefined ? null : `${where} names ${original} by its path`
@@ -663,10 +638,16 @@ const blocker = (facts, { was, files, isRouter, plans }) => {
       const reason = pinned(from, to, plan)
       if (reason) return { reason, fails: false }
     }
+    const moving = new Set(plan.moves.map(([from]) => was.get(from)))
+    for (const original of moving) {
+      const left = others.get(original)?.find((path) => !moving.has(path))
+      if (left) return { reason: `${original} imports ${left}, which would not move with it`, fails: false }
+    }
     const shared = [plan.makes].flat().find((name) => CONTAINERS.has(name))
     if (shared) return { reason: `a folder named ${shared}/ holds shared files, not one unit`, fails: true }
     for (const [from, to] of plan.moves) {
       if (CODE.test(to) && route(to).framework) return { reason: `${to} would be a route or app entry`, fails: true }
+      if (linked(folderOf(to))) return { reason: `${to} is behind a symbolic link`, fails: true }
       if (ignored.has(to)) return { reason: `${to} is ignored by git`, fails: true }
       if (taken(to, sourcesMoved) || (from !== to && !present.has(to) && existsSync(join(root, to)))) return { reason: `${to} is already taken`, fails: true }
       if (pkg.folderFor(to) !== pkg.folderFor(from)) return { reason: `${to} is in another package`, fails: true }
@@ -689,10 +670,6 @@ const pass = (facts, layout, from, frozen = new Set()) => {
     const safe = []
     for (const plan of world.plans) {
       const original = was.get(plan.path)
-      if (plan.barred) {
-        skipped.set(original, { rule: plan.rule, reason: plan.barred, fails: false })
-        continue
-      }
       if (plan.moves.length === 0) {
         lazy.set(original, plan)
         continue
@@ -795,11 +772,7 @@ const check = async (root) => {
 
   const facts = { ...(await load(root, all, pkg)), all }
   const { findings, unjudged, failed } = report(planMoves(facts, layoutIsOn(root)), facts.unresolved)
-  const notes = [...facts.unread].map(([folder, files]) => {
-    const more = files.length > 1 ? ` and ${files.length - 1} more` : ''
-    return `placement: note: ${files[0]}${more}: .mdx files are not read, so rules 5 and 7 and the components/ layout are not judged in ${folder || 'the repository root package'}`
-  })
-  return { lines: [...findings, ...unjudged, ...notes], failed }
+  return { lines: [...findings, ...unjudged], failed }
 }
 
 const main = async (args) => {

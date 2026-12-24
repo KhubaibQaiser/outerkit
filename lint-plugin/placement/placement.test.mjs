@@ -309,7 +309,7 @@ test('tsconfig paths are followed, through extends and references', () => {
 
 test('require, export from, import equals and import types count as imports', () => {
   const x = 'export const x = 1\n'
-  for (const line of ["require('./utils/x')", "export { x } from './utils/x'", "import x = require('./utils/x')", "type X = import('./utils/x').X"]) {
+  for (const line of ["require('./utils/x')", "export { x } from './utils/x'\nconst y = 1", "import x = require('./utils/x')", "type X = import('./utils/x').X"]) {
     const { stdout } = run(repo({ 'src/a.ts': `${line}\n`, 'src/utils/x.ts': x }))
     assert.match(stdout, /^src\/utils\/x\.ts: rule 7 /, line)
   }
@@ -333,13 +333,13 @@ test('monorepo: a package is judged by itself, and what another package imports 
   ))
 
 test('a package entry and a config file are left where they are', () =>
-  clean({
+  held({
     'package.json': JSON.stringify({ dependencies: { react: '19.0.0' }, main: './src/utils/entry.ts' }),
     'src/a.tsx': component('A', use('e', './utils/entry')),
     'src/utils/entry.ts': 'export const e = 1\n',
     'vite.config.ts': 'export default {}\n',
     'src/b.ts': "import '../vite.config'\n",
-  }))
+  }, 'src/utils/entry.ts', 'src/utils/entry.ts is a public or app entry'))
 
 test('a file it cannot parse stops the run', () =>
   cannot([repo({ ...tidy, 'src/broken.ts': 'const = (\n' })], /^placement: could not check: src\/broken\.ts:1 cannot be parsed/))
@@ -487,14 +487,10 @@ test('a file that builds routes with a routing library is an entry file', () => 
   ])
 })
 
-test('.mdx imports are not read, so placement by use is not judged and the report says so', () => {
-  const files = { 'src/a.tsx': component('A', use('Row', './components/row')), 'src/components/row.tsx': component('Row'), 'src/docs/post.mdx': "import { Row } from '../components/row'\n\n<Row />\n" }
-  assert.deepEqual(run(repo(files)), {
-    status: 0,
-    stdout: 'placement: note: src/docs/post.mdx: .mdx files are not read, so rules 5 and 7 and the components/ layout are not judged in the repository root package\n',
-    stderr: '',
-  })
-  findings({ ...files, 'src/docs/post.mdx': '# Title\n' }, [only('src/components/row.tsx', 'src/a.tsx', 'src/a/components/row.tsx', 'a.tsx')])
+test('a file an .mdx file imports is not moved, and the rest of its package is judged', () => {
+  const files = { ...lone, 'src/c.tsx': component('C', use('Row', './components/row')), 'src/components/row.tsx': component('Row'), 'src/docs/post.mdx': "import { Row } from '../components/row'\n\n<Row />\n" }
+  held(files, 'src/components/row.tsx', 'src/docs/post.mdx names src/components/row.tsx by its path')
+  assert.ok(movesOf(files).moves['src/utils/x.ts'])
 })
 
 test('a file is never told to move to where it is: its owner moves instead', () =>
@@ -711,24 +707,6 @@ test('a shared destination follows what the file is: a hook, a component or neit
   findings({ 'src/features/a/[id]/schema.ts': x, ...two('../a/[id]/schema', 'x') }, [shared('src/features/a/[id]/schema.ts', 'src/lib/a/schema.ts')])
 })
 
-test('.mdx notes name the package, count the files, skip other packages and leave rule 9 on', () => {
-  const mdx = "import { Row } from './x'\n"
-  const { stdout, status } = run(
-    repo({
-      'package.json': '{}',
-      'docs/a.mdx': mdx,
-      'packages/ui/package.json': manifest(),
-      'packages/ui/a.mdx': mdx,
-      'packages/ui/b.mdx': mdx,
-      'packages/ui/main.tsx': app(use('Chart', './chart')),
-      'packages/ui/lazy.tsx': component('L', "const load = () => import('./chart')"),
-      'packages/ui/chart.tsx': component('Chart'),
-    }),
-  )
-  assert.equal(status, 1)
-  assert.match(stdout, /^packages\/ui\/chart\.tsx: rule 9 .*\nplacement: note: packages\/ui\/a\.mdx and 1 more: .* in packages\/ui\n$/)
-})
-
 test('a file only another package imports is left where it is', () =>
   held(
     {
@@ -739,7 +717,7 @@ test('a file only another package imports is left where it is', () =>
       'packages/web/b.tsx': component('B', use('x', '../ui/z')),
     },
     'packages/ui/z.ts',
-    'packages/ui/z.ts is imported from another package',
+    'packages/ui/z.ts is imported from another package, by packages/web/b.tsx',
   ))
 
 test('Expo Router under src/ names a destination under src/', () =>
@@ -1137,25 +1115,91 @@ test('server-only and client-only need no package in a Next.js package', () => {
   assert.deepEqual(movesOf(files).moves, {})
 })
 
-test('a stylesheet or an image with its own name that only one unit uses moves with it', () => {
-  const { moves } = movesOf({
+test('a unit that imports a stylesheet, an image or data with another name by a relative path stays whole', () => {
+  for (const asset of ['styles.module.css', 'logo.svg', 'data.json', 'medal.png']) {
+    const files = {
+      'src/a.tsx': component('A', use('Card', './ui-parts/card')),
+      'src/ui-parts/card.tsx': component('Card', `import './${asset}'`),
+      'src/ui-parts/card.test.tsx': use('Card', './card'),
+      [`src/ui-parts/${asset.replace('medal.', 'medal@2x.')}`]: '{}',
+    }
+    assert.deepEqual(movesOf(files).moves, {})
+    held(files, 'src/ui-parts/card.tsx', `src/ui-parts/card.tsx imports src/ui-parts/${asset}, which would not move with it`)
+  }
+})
+
+test('a stylesheet or a declaration with the name of its unit still moves with it', () => {
+  const { moves, lines } = movesOf({
     'src/a.tsx': component('A', use('Card', './ui-parts/card')),
-    'src/ui-parts/card.tsx': component('Card', "import './styles.module.css'", "import logo from './logo.svg?url'", "import './shared.css'"),
-    'src/ui-parts/styles.module.css': '',
-    'src/ui-parts/logo.svg': '',
-    'src/ui-parts/shared.css': '',
-    'src/b.tsx': component('B', "import './ui-parts/shared.css'"),
+    'src/ui-parts/card.tsx': component('Card', "import './card.module.css?inline'"),
+    'src/ui-parts/card.module.css': '',
   })
-  assert.equal(moves['src/ui-parts/styles.module.css'], 'src/a/components/ui-parts/styles.module.css')
-  assert.equal(moves['src/ui-parts/logo.svg'], 'src/a/components/ui-parts/logo.svg')
-  assert.equal(moves['src/ui-parts/shared.css'], undefined)
+  assert.equal(moves['src/ui-parts/card.module.css'], 'src/a/components/card/card.module.css', lines.join('\n'))
+})
+
+test('a file of nothing but imports and exports of other files is a re-export file, whatever its name', () => {
+  const parts = { 'src/components/chip.tsx': component('Chip'), 'src/components/tag.tsx': component('Tag') }
+  for (const [name, text] of [
+    ['index.ts', "import { Chip } from './chip'\nimport Tag from './tag'\nexport { Chip }\nexport default Tag\n"],
+    ['all.ts', barrel('chip', 'tag')],
+  ]) {
+    const files = { ...parts, 'src/main.tsx': app(use('Chip', `./components/${name.slice(0, -3)}`)), [`src/components/${name}`]: text }
+    assert.deepEqual(movesOf(files).moves, {})
+    assert.ok(movesOf(files).lines.some((line) => line.startsWith('placement: not judged: src/components/chip.tsx: ') && line.endsWith(viaBarrel)))
+  }
+})
+
+test('a file a re-export file and other code import is judged', () =>
+  assert.ok(
+    movesOf({
+      'src/features/a/x.ts': x,
+      'src/features/a/index.ts': barrel('x'),
+      'src/features/b/b.tsx': component('B', use('x', '../a/x')),
+    }).moves['src/features/a/x.ts'],
+  ))
+
+test('a path pattern with nothing before its first * names no file', () => {
+  for (const [where, text] of [
+    ['vite.config.ts', "export default { include: '**/*', also: '*/*' }\n"],
+    ['src/x.test.ts', "export const all = '**/*.ts'\n"],
+  ]) {
+    assert.ok(movesOf({ ...lone, [where]: text }).moves['src/utils/x.ts'], where)
+  }
+})
+
+test('a destination behind a symbolic link is not judged, and the rest is checked', () => {
+  const dir = repo({ ...lone, 'src/c.tsx': component('C', use('y', './lib2/y')), 'src/lib2/y.ts': x, 'elsewhere/keep': '' })
+  symlinkSync(join(dir, 'elsewhere'), join(dir, 'src/a'))
+  const { status, stdout, stderr } = run(dir)
+  assert.equal(stderr, '')
+  assert.match(stdout, /^placement: not judged: src\/utils\/x\.ts: .*, but src\/a\/a\.tsx is behind a symbolic link$/m)
+  assert.match(stdout, /^src\/lib2\/y\.ts: rule 7 /m)
+  assert.equal(status, 1)
+})
+
+test('a not-judged line about what has to stay exits 0, one about a destination exits 1', () => {
+  assert.equal(movesOf({ ...lone, 'index.html': '<script src="/src/utils/x.ts"></script>\n' }).status, 0)
+  assert.equal(movesOf({ ...lone, 'src/a/x.ts/build.log': '', '.gitignore': '*.log\n' }).status, 1)
+  assert.equal(movesOf({ 'src/a.tsx': component('A', use('Card', './ui-parts/card')), 'src/ui-parts/card.tsx': component('Card', "import './other.css'"), 'src/ui-parts/other.css': '' }).status, 0)
+})
+
+test('a template that only starts with a dot names no folder', () =>
+  assert.ok(movesOf({ ...lone, 'src/ext.ts': 'export const ext = (e) => import(`.${e}`)\n' }).moves['src/utils/x.ts']))
+
+test('a git that cannot answer about ignored files stops the run', () => {
+  const dir = repo(lone)
+  const bin = mkdtempSync(join(tmpdir(), 'placement-git-'))
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n[ "$3" = check-ignore ] && { echo broken >&2; exit 128; }\nPATH='${process.env.PATH}' exec git "$@"\n`, { mode: 0o755 })
+  const { status, stderr } = spawnSync(process.execPath, [script, dir], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+  assert.match(stderr, /git check-ignore failed/)
+  assert.equal(status, 2)
 })
 
 test('a group another package imports is named as not judged', () =>
   held(
     { 'src/utils/x.ts': x, 'packages/b/package.json': manifest(), 'packages/b/screen.ts': "import '../../src/utils/x'\n" },
     'src/utils/x.ts',
-    'src/utils/x.ts is imported from another package',
+    'src/utils/x.ts is imported from another package, by packages/b/screen.ts',
   ))
 
 test('only a string that starts with ./ or ../ is a pattern of paths', () => {
@@ -1169,3 +1213,35 @@ test('a path a test file reads keeps the file', () =>
     'src/utils/x.ts',
     'src/x.test.ts names src/utils/x.ts by its path',
   ))
+
+test('a path pattern of a package with nothing before its first * names no file', () =>
+  assert.ok(
+    movesOf({
+      'packages/ui/package.json': manifest(),
+      'packages/ui/src/all.test.ts': "export const include = '**/*.ts'\n",
+      'packages/ui/src/a.tsx': lone['src/a.tsx'],
+      'packages/ui/src/utils/x.ts': x,
+    }).moves['packages/ui/src/utils/x.ts'],
+  ))
+
+test('an .mdx import by a path alias and a Sass partial are read', () => {
+  held(
+    {
+      ...lone,
+      'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } }, "include": ["src"] }',
+      'docs/post.mdx': "import { x } from '@/utils/x'\n",
+    },
+    'src/utils/x.ts',
+    'docs/post.mdx names src/utils/x.ts by its path',
+  )
+  held(
+    {
+      'src/a.tsx': component('A', use('Card', './ui-parts/card')),
+      'src/ui-parts/card.tsx': component('Card', "import './card.scss'"),
+      'src/ui-parts/card.scss': "@use 'colors';\n",
+      'src/ui-parts/_colors.scss': '',
+    },
+    'src/ui-parts/card.tsx',
+    'src/ui-parts/card.scss names src/ui-parts/card.scss by its path',
+  )
+})
