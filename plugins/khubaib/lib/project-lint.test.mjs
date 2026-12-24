@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { findLint, runLint } from './project-lint.mjs';
+import './test-temp.mjs';
 
 const made = [];
 after(() => {

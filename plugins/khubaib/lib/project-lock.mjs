@@ -2,12 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
-import { LayerError, projectDir } from './layers.mjs';
+import { describe, isObject, LayerError, projectDir, refuseDuplicateKeys } from './layers.mjs';
 
 const FORMAT = 1;
 const HIDDEN = /[\p{Cc}\p{Cf}]/u;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const KEYS_AND_BRACES = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}\[\]]/g;
 const TOOL_LISTS = [
   { list: 'skills', kind: 'skill', label: 'skill' },
   { list: 'plugins', kind: 'plugin', label: 'plugin' },
@@ -17,24 +16,6 @@ const DECLINED_KINDS = ['skill', 'plugin', 'mcp', 'guardrail', 'lint'];
 const TOP_KEYS = ['version', 'outerkit', 'baseline', ...TOOL_LISTS.map(({ list }) => list), 'declined'];
 
 const refuse = (file, detail, options) => new LayerError(detail, { file, layer: 'project' }, options);
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const describe = (value) => {
-  if (Array.isArray(value)) return 'an array';
-  return isObject(value) ? 'an object' : JSON.stringify(value);
-};
-
-function refuseDuplicateKeys(json, file) {
-  const open = [];
-  for (const [token, string, colon] of json.matchAll(KEYS_AND_BRACES)) {
-    if (token === '{' || token === '[') open.push(new Set());
-    else if (token === '}' || token === ']') open.pop();
-    else if (colon) {
-      const key = JSON.parse(string);
-      if (open.at(-1).has(key)) throw refuse(file, `duplicate key ${JSON.stringify(key)}`);
-      open.at(-1).add(key);
-    }
-  }
-}
 
 function checkKeys(value, keys, at, file) {
   if (!isObject(value)) throw refuse(file, `${at} must be an object`);
@@ -67,7 +48,7 @@ export function parseLock(text, file) {
   }
   if (!isObject(lock)) throw refuse(file, 'not a JSON object');
   try {
-    refuseDuplicateKeys(text, file);
+    refuseDuplicateKeys(text, { file, layer: 'project' });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     throw refuse(file, 'too large to check for duplicate keys', { cause: error });

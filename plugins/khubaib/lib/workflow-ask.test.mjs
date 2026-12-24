@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { GIT_TIMEOUT_MS } from './workflow-ask.mjs';
+import './test-temp.mjs';
 
 process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
 
