@@ -381,13 +381,29 @@ test('marked files that are not staged do not stop a commit', () => {
   assert.deepEqual(r.linted().map((run) => run.files), [[join(r.root, 'a.js')]]);
 });
 
+test('a marked staged file that no lint reads does not stop a commit', () => {
+  const r = repo();
+  r.stage({ 'a.js': 'ok\n', 'data.json': '{}\n' });
+  r.git('update-index', '--assume-unchanged', 'data.json');
+  passes(hook(r));
+});
+
+test('a marked staged file whose name looks like a path pattern is denied', () => {
+  const r = repo();
+  r.write(':x.js', 'BAD\n');
+  r.git('--literal-pathspecs', 'add', '--', ':x.js');
+  r.write(':x.js', 'ok\n');
+  r.git('--literal-pathspecs', 'update-index', '--assume-unchanged', ':x.js');
+  assert.match(denied(hook(r)), /:x\.js/);
+});
+
 test('a marked staged file is found among more names than one command line takes', () => {
   const r = repo();
-  const folder = `${'é'.repeat(100)}/${'é'.repeat(100)}`;
-  const names = Array.from({ length: 300 }, (_, i) => `${folder}/${String(i).padStart(3, '0')}.js`);
+  const folder = Array(4).fill('é'.repeat(100)).join('/');
+  const names = Array.from({ length: 2800 }, (_, i) => `${folder}/${String(i).padStart(4, '0')}.js`);
   r.stage(Object.fromEntries(names.map((name) => [name, 'ok\n'])));
   r.git('update-index', '--assume-unchanged', names.at(-1));
-  assert.match(denied(hook(r)), /299\.js/);
+  assert.match(denied(hook(r)), /2799\.js/);
 });
 
 test('a renamed file with a staged violation and a clean disk copy is denied', () => {
