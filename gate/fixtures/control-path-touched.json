@@ -1,0 +1,41 @@
+{
+  "complete": true,
+  "pr": {
+    "number": 8,
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "work": "2026-01-02-demo",
+    "chunk": "01-login-form"
+  },
+  "files": [
+    {
+      "path": "src/login.ts",
+      "mode": "100644",
+      "base": "old\n",
+      "head": "new\n"
+    },
+    {
+      "path": "docs/plans/2026-01-02-demo/tasks/01-login-form.md",
+      "mode": "100644",
+      "base": "# Login form\n\nStatus: building\n",
+      "head": "# Login form\n\nStatus: done\n"
+    },
+    {
+      "path": "docs/plans/status/2026-01-02-demo.md",
+      "mode": "100644",
+      "base": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n",
+      "head": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | done |\n"
+    },
+    {
+      "path": "gate/gate.mjs",
+      "mode": "100644",
+      "base": "a\n",
+      "head": "b\n"
+    }
+  ],
+  "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"chunk\",\"chunk\":\"01-login-form\",\"stage\":\"build\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"},{\"what\":\"chunks\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T02:00:00Z\"},{\"what\":\"merge\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T03:00:00Z\"}],\"run\":\"run-1\"}",
+  "allowance": null,
+  "base": {
+    "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"plan\",\"stage\":\"tasks\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"}],\"run\":\"run-1\"}",
+    "notes": []
+  }
+}

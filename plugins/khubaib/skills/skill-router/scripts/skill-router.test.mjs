@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DAY_MS, FAIL_MS, formatVet, loadInventory, validateInventory } from './inventory.mjs';
 import { triggerRegex } from './route.mjs';
+import '../../../lib/test-temp.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const IN_REPO = join('plugins', 'khubaib', 'skill-inventory.json');
@@ -856,7 +857,7 @@ test('add and remove refuse an inventory with a key they would drop', () => {
     const repo = w.clone();
     const withKey = { ...INV, skills: [{ ...INV.skills[0], why: 'kept by hand' }, ...INV.skills.slice(1)] };
     writeFileSync(join(repo, IN_REPO), JSON.stringify(withKey));
-    failed(edit(w, ['remove', 'bar'], repo).r, /skill 1: unknown key "why" \(allowed: name, tags, builtin\)/);
+    failed(edit(w, ['remove', 'bar'], repo).r, /skill 1: unknown key "why" \(allowed: name, tags, builtin, always\)/);
     failed(edit(w, ['add', 'extra', 'react'], repo).r, /unknown key "why"/);
     assert.equal(readFileSync(join(repo, IN_REPO), 'utf8'), JSON.stringify(withKey));
   });
@@ -1119,4 +1120,35 @@ test('adding a tag to a built-in skill, and removing one, keep the flag', () => 
     assert.equal(e.r.status, 0, e.r.stderr);
     assert.deepEqual(e.skills.at(-1), { name: 'sec-review', tags: ['react'], builtin: true });
   });
+});
+
+test('the five process skills of P8, and no other, are marked always', () => {
+  assert.deepEqual(loadInventory().skills.filter((s) => s.always).map((s) => s.name).sort(), [
+    'superpowers:brainstorming',
+    'superpowers:systematic-debugging',
+    'superpowers:test-driven-development',
+    'superpowers:verification-before-completion',
+    'superpowers:writing-plans',
+  ]);
+});
+
+test('always passes validation only as always: true', () => {
+  const only = (skill) => ({ ...INV, skills: [skill] });
+  assert.doesNotThrow(() => validateInventory(only({ name: 'pack:design', tags: ['ui'], always: true })));
+  for (const bad of [false, 'yes', 1, null]) {
+    assert.throws(() => validateInventory(only({ name: 'pack:design', tags: ['ui'], always: bad })), /always must be true when present/, String(bad));
+  }
+});
+
+test('adding a tag to an always skill, and removing one, keep the mark', () => {
+  const inv = { ...INV, skills: [{ name: 'bar', tags: ['react', 'debug'], always: true }] };
+  for (const [args, tags] of [[['add', 'bar', 'ui'], ['react', 'debug', 'ui']], [['remove', 'bar', 'debug'], ['react']]]) {
+    withWorld({}, (w) => {
+      const repo = w.clone();
+      writeFileSync(join(repo, IN_REPO), `${JSON.stringify(inv, null, 2)}\n`);
+      const e = edit(w, args, repo);
+      assert.equal(e.r.status, 0, e.r.stderr);
+      assert.deepEqual(e.skills, [{ name: 'bar', tags, always: true }]);
+    });
+  }
 });
