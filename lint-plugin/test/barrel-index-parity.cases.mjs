@@ -63,7 +63,7 @@ export const agree = [
   pkg('main without an extension', { main: './src/index' }, 'src/index.ts', false),
   pkg('a nested barrel in a package', { main: 'dist/index.js' }, 'src/card/index.ts', true),
   pkg('main in another module format', { main: './index.cjs' }, 'index.js', false),
-  pkg('a wildcard ends where the entry ends', { exports: { './*': './src/*' } }, 'src/a/b/index.ts', true),
+  pkg('a wildcard also matches a nested index', { exports: { './*': './src/*' } }, 'src/a/b/index.ts', false),
   tree(
     'a package folder whose name ends like a file',
     { 'chart.js/package.json': json({ main: 'index.js' }), 'chart.js/index.ts': star },
