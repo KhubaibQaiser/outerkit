@@ -61,6 +61,7 @@ test('fixed HTML, reads, comparisons and lookalikes pass', () => {
     '<iframe srcDoc="<hr>" />',
     "<iframe srcDoc={'<hr>'} />",
     'const srcDoc = load();',
+    '<iframe srcDoc={undefined} />',
   ]) assert.deepEqual(rules(code), [], code);
 });
 

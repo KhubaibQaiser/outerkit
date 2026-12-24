@@ -10,7 +10,7 @@ const REACT_HTML = /(?<![\w$])dangerouslySetInnerHTML\s*[=:]\s*/g;
 const REACT_HTML_VALUE = /^(?:\{\s*)?\{\s*__html\s*:\s*/;
 const REACT_HTML_NONE = /^\{?\s*undefined\b|^\{\s*__html\s*:\s*string\s*;?\s*\}/;
 const HTML_PROPERTY = /\.(?:innerHTML|outerHTML|srcdoc)\s*(?:\+|\|\||&&|\?\?)?=(?![=>])\s*/g;
-const FRAME_HTML = /(?<![\w$.])srcDoc=\{\s*/g;
+const FRAME_HTML = /(?<![\w$.])srcDoc=\{(?!\s*undefined\b)\s*/g;
 const HTML_CALL = /(?:\.(?:setHTMLUnsafe|createContextualFragment)|(?<![\w$])document\.write(?:ln)?)\s*\(\s*/g;
 const HTML_INSERT = /\.insertAdjacentHTML\s*\(\s*/g;
 const STORAGE_CALL = /(?<![\w$])(?:local|session)Storage\s*\??\.\s*setItem\s*\(\s*/g;
