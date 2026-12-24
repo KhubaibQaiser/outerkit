@@ -108,7 +108,7 @@ marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries th
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
 Postgres quality bar and no-workarounds `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
-`/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, and the skills `khubaib:adhd-replies`,
+`/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, `/khubaib:mode`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
 `khubaib:postgres-quality-bar`, `khubaib:no-workarounds`, `khubaib:design-doc`, `khubaib:learn`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
@@ -251,6 +251,16 @@ text, skips binary files, files over 1 MB, links and
 
 A plugin can't deliver `CLAUDE.md`, so it keeps its symlink install from `./setup install`. The
 guard hooks stay in `home/settings.json` and in the managed install.
+
+### Delivery mode
+
+`/khubaib:mode [critical|standard|poc|yolo]` sets the delivery mode of this session and prints what
+it changes: the knobs (tests, review rounds, PR size and so on) and the rules held in every mode. A
+knob flag such as `--reviews 3` overrides one knob, and `yolo` also takes `--deadline 48h` and
+`--plan-file <path>`. With no argument it shows the current mode and the mode last used in this
+repository. The mode is kept per session in outerkit's state folder, and nothing is written to the
+project. The command pre-approves nothing, so Claude Code may ask before it runs the script. Nothing reads
+the saved mode yet.
 
 ### Learning a ruling
 

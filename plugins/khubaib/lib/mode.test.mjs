@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -319,4 +319,178 @@ test('loading the resolver beside a damaged table fails', (t) => {
   const run = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(join(dir, 'mode.mjs')).href)})`], { encoding: 'utf8' });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /modes\.json: mode poc: flag tests is missing/);
+});
+
+const SCRIPT = fileURLToPath(new URL('./mode.mjs', import.meta.url));
+
+function cli(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mode-cli-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, 'home');
+  const work = join(dir, 'work');
+  const stateFolder = join(dir, 'state');
+  mkdirSync(home);
+  mkdirSync(work);
+  assert.equal(spawnSync('git', ['init', '-q', work]).status, 0);
+  const run = (args, { cwd = work, script = SCRIPT } = {}) => {
+    const result = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env: { ...process.env, HOME: home, OUTERKIT_STATE_DIR: stateFolder } });
+    return { status: result.status, out: result.stdout, err: result.stderr, first: result.stdout.split('\n')[0] };
+  };
+  const saved = (id = 's1') => JSON.parse(readFileSync(join(stateFolder, 'mode', 'sessions', `${id}.json`), 'utf8'));
+  return { dir, home, work, stateFolder, run, saved, wroteNothing: () => !existsSync(join(stateFolder, 'mode')) };
+}
+
+test('the command with no mode says not set', (t) => {
+  const { run, wroteNothing } = cli(t);
+  const result = run(['--session', 's1']);
+  assert.equal(result.status, 0, result.err);
+  assert.equal(result.out, 'Delivery mode: not set\n');
+  assert.ok(wroteNothing());
+});
+
+test('the command sets a mode, prints it with its overrides and shows it again', (t) => {
+  const { run, saved } = cli(t);
+  const set = run(['--session', 's1', 'yolo', '--deadline', '48h', '--reviews', '2']);
+  assert.equal(set.status, 0, set.err);
+  assert.equal(set.first, 'Delivery mode: yolo (reviews 2) (this session)');
+  assert.match(set.out, /^ {2}reviews +2 .*\(override\)$/m);
+  assert.match(set.out, /^Deadline: \S+Z \(4[78]h left\)$/m);
+  assert.match(set.out, /^Held in every mode:$/m);
+  const file = saved();
+  assert.deepEqual([file.mode, file.overrides], ['yolo', { reviews: 2 }]);
+  assert.ok(Math.abs(Date.parse(file.deadlineEnd) - Date.parse(file.setAt) - 48 * 3_600_000) < 1000);
+  const shown = run(['--session', 's1']);
+  assert.equal(shown.first, set.first);
+  assert.match(shown.out, /^Last used in this repo: yolo$/m);
+  assert.doesNotMatch(set.out, /Last used/);
+  const other = run(['--session', 's2']);
+  assert.equal(other.out, 'Delivery mode: not set\nLast used in this repo: yolo\n');
+});
+
+test('the command says why a saved mode could not be used', (t) => {
+  const { run, stateFolder } = cli(t);
+  mkdirSync(join(stateFolder, 'mode', 'sessions'), { recursive: true });
+  writeFileSync(join(stateFolder, 'mode', 'sessions', 's1.json'), '{');
+  const result = run(['--session', 's1']);
+  assert.equal(result.status, 0, result.err);
+  assert.match(result.out, /^Delivery mode: not set\nThe saved mode could not be used: .*does not parse.*kept as s1\.json\.bad-/);
+});
+
+test('--cwd chooses the repository', (t) => {
+  const { run, work, home } = cli(t);
+  run(['--session', 's1', '--cwd', work, 'poc'], { cwd: home });
+  assert.match(run(['--session', 's2']).out, /^Last used in this repo: poc$/m);
+  assert.doesNotMatch(run(['--session', 's2'], { cwd: home }).out, /Last used/);
+});
+
+test('--json prints the facts', (t) => {
+  const { run } = cli(t);
+  assert.deepEqual(JSON.parse(run(['--session', 's1', '--json']).out), { state: null });
+  const set = JSON.parse(run(['--session', 's1', 'poc', '--json']).out);
+  assert.equal(set.state.mode, 'poc');
+  assert.deepEqual(JSON.parse(run(['--session', 's2', '--json']).out), { state: null, last: 'poc' });
+});
+
+test('the command refuses bad input with a message and writes nothing', (t) => {
+  const { run, wroteNothing } = cli(t);
+  const cases = [
+    [['--session', 's1', 'sprint', '--deadline', '48h'], /unknown mode "sprint"/],
+    [['--session', 's1', 'poc', '--deadline', '48h'], /only with yolo/],
+    [['--session', 's1', 'poc', '--builder', 'x'], /unknown flag --builder/],
+    [['poc'], /--session is needed/],
+    [['--session', '${CLAUDE_SESSION_ID}', 'poc'], /session id/],
+    [['--session', '../../x', 'poc'], /session id/],
+  ];
+  for (const [args, message] of cases) {
+    const result = run(args);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.match(result.err, message, args.join(' '));
+    assert.doesNotMatch(result.err, /^\s+at /m, args.join(' '));
+    assert.equal(result.out, '');
+  }
+  assert.ok(wroteNothing());
+});
+
+test('a plan file is stored as one absolute path however it is written', (t) => {
+  const { run, saved, work, home } = cli(t);
+  writeFileSync(join(work, 'plan.md'), 'x');
+  writeFileSync(join(home, 'plan.md'), 'x');
+  for (const [given, expected] of [['plan.md', join(work, 'plan.md')], [join(work, 'plan.md'), join(work, 'plan.md')], ['~/plan.md', join(home, 'plan.md')]]) {
+    const result = run(['--session', 's1', 'yolo', '--plan-file', given]);
+    assert.equal(result.status, 0, result.err);
+    assert.equal(saved().planFile, expected, given);
+  }
+});
+
+test('a plan file that does not exist, is a folder or has a space is refused', (t) => {
+  const { run, work, wroteNothing } = cli(t);
+  writeFileSync(join(work, 'my plan.md'), 'x');
+  for (const [given, message] of [['missing.md', /names no file/], ['.', /names no file/], ['my plan.md', /no spaces/]]) {
+    const result = run(['--session', 's1', 'yolo', '--plan-file', given]);
+    assert.equal(result.status, 1, given);
+    assert.match(result.err, message, given);
+  }
+  assert.ok(wroteNothing());
+});
+
+test('the command runs through a link', (t) => {
+  const { dir, run } = cli(t);
+  symlinkSync(fileURLToPath(new URL('.', import.meta.url)), join(dir, 'linked lib'));
+  assert.equal(run(['--session', 's1'], { script: join(dir, 'linked lib', 'mode.mjs') }).out, 'Delivery mode: not set\n');
+});
+
+test('a set that cannot save exits 1 with the path and the cause, and no stack', (t) => {
+  const { run, stateFolder } = cli(t);
+  mkdirSync(join(stateFolder, 'mode', 'sessions'), { recursive: true });
+  symlinkSync('loop', join(stateFolder, 'mode', 'sessions', 'loop'));
+  const result = run(['--session', 's1', 'poc']);
+  assert.equal(result.status, 1);
+  assert.match(result.err, /^nothing was saved: ELOOP: .*sessions\/loop/);
+  assert.doesNotMatch(result.err, /^\s+at /m);
+  assert.equal(result.out, '');
+});
+
+test('a plan file path that cannot be read is refused without a stack', (t) => {
+  const { run, work, wroteNothing } = cli(t);
+  symlinkSync('loop', join(work, 'loop'));
+  for (const [given, code] of [['loop', /ELOOP/], ['a'.repeat(5000), /ENAMETOOLONG/]]) {
+    const result = run(['--session', 's1', 'yolo', '--plan-file', given]);
+    assert.equal(result.status, 1, code.source);
+    assert.match(result.err, /^--plan-file names no file: /);
+    assert.match(result.err, code);
+    assert.doesNotMatch(result.err, /^\s+at /m);
+  }
+  assert.ok(wroteNothing());
+});
+
+test('the command file keeps its safety rules', () => {
+  const [, , body] = read('../commands/mode.md').split(/^---$/m);
+  for (const rule of [
+    /still starts with `\$`.*run nothing/,
+    /only words that start with `--` are the flags in the `argument-hint`/,
+    /word fails these rules.*run nothing/,
+    /Flags without a mode.*run nothing/,
+    /Set it at once, with no question/,
+    /non-zero exit.*\bstop\b/,
+    /Never edit the saved mode/,
+  ]) assert.match(body, rule);
+  assert.doesNotMatch(body, /ask first|nothing was set/i);
+});
+
+test('the command file passes the session, checks the arguments and pre-approves nothing', () => {
+  const text = read('../commands/mode.md');
+  const [, front, body] = text.split(/^---$/m);
+  assert.match(front, /^description: .+$/m);
+  for (const flag of [...MODES, ...Object.values(KNOBS).map((spec) => `--${spec.flag}`), '--deadline', '--plan-file']) assert.ok(front.includes(flag), flag);
+  assert.doesNotMatch(front, /allowed-tools/);
+  assert.match(body, /node "\$\{CLAUDE_PLUGIN_ROOT\}\/lib\/mode\.mjs" --session "\$\{CLAUDE_SESSION_ID\}"/);
+  assert.equal(body.match(/\$\{CLAUDE_SESSION_ID\}/g).length, 2);
+  assert.doesNotMatch(body, /--cwd "|qa-level|\.outerkit|\.claude\//);
+  assert.ok(body.includes('`^(--)?[A-Za-z0-9][A-Za-z0-9=:.+_/~-]*$`'));
+  assert.ok(body.includes('`^(~/|/)?[A-Za-z0-9][A-Za-z0-9=:.+_/~-]*$`'));
+  assert.match(body, /`--session`, `--cwd` and `--json` are never taken from the arguments/);
+  assert.match(body, /inside single quotes/);
+  assert.match(body, /still starts with `\$`.*run nothing/s);
+  const words = [['clau', 'de'], ['son', 'net'], ['op', 'us'], ['hai', 'ku'], ['fab', 'le'], ['g', 'pt'], ['gr', 'ok']].map((parts) => parts.join(''));
+  for (const word of words) assert.doesNotMatch(text.replace(/CLAUDE_[A-Z_]+/g, '') + read('./mode-store.mjs'), new RegExp(`\\b${word}`, 'i'), word);
 });
