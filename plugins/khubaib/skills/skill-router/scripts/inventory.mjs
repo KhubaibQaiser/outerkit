@@ -56,12 +56,13 @@ export function validateInventory(inv) {
   inv.skills.forEach((s, i) => {
     const at = `skill inventory skill ${i + 1}`;
     if (!isObject(s)) throw new Error(`${at} must be an object`);
-    onlyKeys(s, ['name', 'tags', 'builtin'], at);
+    onlyKeys(s, ['name', 'tags', 'builtin', 'always'], at);
     if (typeof s.name !== 'string' || !SKILL_NAME.test(s.name)) throw new Error(`${at}: bad skill name ${JSON.stringify(s.name)}`);
     if (names.has(s.name)) throw new Error(`${at}: skill "${s.name}" is listed twice`);
     names.add(s.name);
     // A skill that ships inside Claude Code has no file to find, so the installed check takes the flag's word for it.
     if (s.builtin !== undefined && s.builtin !== true) throw new Error(`${at} (${s.name}): builtin must be true when present`);
+    if (s.always !== undefined && s.always !== true) throw new Error(`${at} (${s.name}): always must be true when present`);
     if (s.builtin && s.name.includes(':')) throw new Error(`${at} (${s.name}): a plugin skill cannot be built-in`);
     if (!Array.isArray(s.tags) || s.tags.length === 0) throw new Error(`${at} (${s.name}): tags must be a non-empty array`);
     for (const t of s.tags) {
@@ -497,7 +498,7 @@ export function addSkill(inv, name, tags, first = false, builtin = false) {
   const merged = [...new Set([...(old?.tags ?? []), ...tags])];
   if (old && merged.length === old.tags.length && !first) throw new Error(`${name} is already listed under ${tags.join(', ')}`);
   const rest = inv.skills.filter((s) => s !== old);
-  const entry = { name, tags: merged, ...(builtin || old?.builtin ? { builtin: true } : {}) };
+  const entry = { name, tags: merged, ...(builtin || old?.builtin ? { builtin: true } : {}), ...(old?.always ? { always: true } : {}) };
   let skills;
   if (first) skills = [entry, ...rest];
   else if (old) skills = inv.skills.map((s) => (s === old ? entry : s));

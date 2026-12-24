@@ -4,6 +4,7 @@ on:
     paths:
       - lint-plugin/**
       - lint-config/**
+      - plugins/khubaib/skills/react-practices/scripts/**
 permissions:
   contents: read
 jobs:
