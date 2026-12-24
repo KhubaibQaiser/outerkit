@@ -404,3 +404,17 @@ test('a brief refuses an input that is missing or malformed', () => {
   refused('trackerBrief', { setting: { tracker: 'Linear', space: 'S' } }, /container/);
   refused('trackerBrief', { setting: { tracker: 'Linear' } }, /space/);
 });
+
+test('the PR handler ends a work pull request with a Fixes line for each issue key it is given', () => {
+  has(make('prHandlerBrief', { issues: ['ABC-12', '#7'] }), 'End the text with these lines', 'Fixes ABC-12\nFixes #7', 'Write no issue key you were not given');
+  lacks(make('prHandlerBrief'), 'Fixes ');
+  has(make('prHandlerBrief'), 'Write no issue key you were not given');
+  has(ready(), 'keep the rest of the text', '`Fixes` lines stay at the end');
+});
+
+test('issue keys are refused when malformed, not one per chunk, or given to the plan pull request', () => {
+  for (const issues of [['ABC 12', 'ABC-13'], ['ABC-12\nFixes X-1', 'ABC-13'], ['ABC-12'], []]) {
+    assert.throws(() => make('prHandlerBrief', { issues }), /issues/, JSON.stringify(issues));
+  }
+  assert.throws(() => briefs.prHandlerBrief({ ...base, branch: 'work/export', title: 'Plan', issues: ['ABC-12'] }), /issues/);
+});
