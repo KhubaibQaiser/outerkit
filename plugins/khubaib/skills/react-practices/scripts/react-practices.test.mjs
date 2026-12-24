@@ -988,3 +988,15 @@ test('a file whose only component is wrapped in React.memo keeps its logic hooks
   const text = 'export const Nav = React.memo(() => { useA(); useB(); useC(); return null; });\n';
   assert.deepEqual(newViolations('nav.tsx', null, text).map((v) => v.name), ['useA', 'useB', 'useC']);
 });
+
+test('memo and forwardRef are read up to the opening bracket, whatever the type arguments hold', () => {
+  for (const declaration of [
+    'const B = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>((p, ref) => null);',
+    'const B = forwardRef<\n  HTMLDivElement,\n  React.HTMLAttributes<HTMLDivElement>\n>((p, ref) => null);',
+    'const B = React.memo<React.FC<Props>>(A);',
+    'const B = memo<{ on: () => void }>(A);',
+  ]) {
+    assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A', 'B'], declaration);
+  }
+  assert.deepEqual(findMultipleComponents('function A() {}\nconst B = React_memo(A);\n'), ['A']);
+});
