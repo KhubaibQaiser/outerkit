@@ -12,10 +12,11 @@ const VENDORS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenA
 
 export type Grouping = { slug: string; title: string; steps: string[][] }
 export type Findings = ReviewResult['findings']
-export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed' | 'skipped' | 'uncounted'
+export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed' | 'skipped' | 'unrun' | 'uncounted'
 
 export const CHECKS_APPEAR_MINUTES = 10
 export const CHECKS_RUN_MINUTES = 60
+export const SKIPPED_RERUN_MINUTES = 2
 const CHECKS_LINES: Record<Checks, string> = {
   passing: 'checks are green',
   failing: 'checks still fail',
@@ -23,14 +24,15 @@ const CHECKS_LINES: Record<Checks, string> = {
   pending: 'checks are still running',
   conflicting: 'the pull request conflicts with its base',
   closed: '',
-  skipped: 'not every check ran',
+  skipped: 'every check that ran passed',
+  unrun: 'no check ran',
   uncounted: 'the checks are not counted as passed',
 }
 export const checksLine = (checks: Checks, failing: readonly string[] = [], skipped: readonly string[] = []) =>
   [
     failing.length > 0 ? `${CHECKS_LINES[checks]}: ${failing.join(', ')}` : CHECKS_LINES[checks],
-    skipped.length > 0 ? `skipped and not run: ${skipped.join(', ')}` : '',
-  ].filter(Boolean).join(', ')
+    skipped.length > 0 ? `skipped: ${skipped.join(', ')}` : '',
+  ].filter(Boolean).join('; ')
 
 type Run = { name: string; running: boolean; failed: boolean; skipped: boolean }
 
@@ -45,7 +47,8 @@ export function checksNow(seen: { open: boolean; conflicting: boolean; commit: s
   if (failed.length > 0) return is('failing', failed)
   const running = named((run) => run.running)
   if (running.length > 0) return is('pending', running)
-  return is(skipped.length > 0 ? 'skipped' : 'passing')
+  if (skipped.length === 0) return is('passing')
+  return is(seen.latest.every((run) => run.skipped) ? 'unrun' : 'skipped')
 }
 
 export function altered(before: Facts, after: Facts, readied: boolean): string[] {

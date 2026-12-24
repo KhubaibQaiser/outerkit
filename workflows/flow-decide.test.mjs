@@ -170,5 +170,8 @@ test('the checks are passing only when every check of the pushed head has finish
   assert.deepEqual(checksNow(seen([run('x', { failed: true }), run('y', { running: true }), run('z', { skipped: true })])), { checks: 'failing', failing: ['x'], skipped: ['z'] });
   assert.deepEqual(checksNow(seen([run('y', { running: true })])), { checks: 'pending', failing: ['y'], skipped: [] });
   assert.deepEqual(checksNow(seen([run('x'), run('z', { skipped: true })])), { checks: 'skipped', failing: [], skipped: ['z'] });
-  assert.equal(checksLine('skipped', [], ['z']), 'not every check ran, skipped and not run: z');
+  assert.equal(checksLine('skipped', [], ['z']), 'every check that ran passed; skipped: z');
+  assert.equal(checksNow(seen([run('z', { skipped: true })])).checks, 'unrun');
+  assert.equal(checksLine('unrun', [], ['z']), 'no check ran; skipped: z');
+  assert.equal(checksLine('failing', ['x'], ['z']), 'checks still fail: x; skipped: z');
 });

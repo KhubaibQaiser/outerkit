@@ -1610,11 +1610,11 @@ test('a check that stays red after ready gets two repairs, is written into the t
 
 test('a check skipped on the draft that never runs again is named to you as not run', async () => {
   const { flow, result } = await lineRun({}, { files: { noready: 'yes' } });
-  for (const title of [titled(flow, 'handover-'), titled(flow, 'plan-')]) {
-    assert.match(title, /skipped and not run: line/);
-    assert.doesNotMatch(title, /green/);
+  for (const said of [titled(flow, 'handover-'), titled(flow, 'plan-'), codeReadied(flow).at(-1).input.review.result]) {
+    assert.match(said, /every check that ran passed; skipped: line/);
+    assert.doesNotMatch(said, /green/);
   }
-  assert.match(codeReadied(flow).at(-1).input.review.result, /skipped and not run: line/);
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('ready-wait-one-')).length, 2);
   assert.equal(result.pullRequests[0].checks, 'skipped');
   assert.equal(textRepairs(flow).length, 0);
 });
@@ -1984,9 +1984,11 @@ test('a check your repository skips on purpose is named, and is neither green no
   const flow = start({ optional: 'yes' });
   const result = await flow.run();
   for (const said of [titled(flow, 'handover-one'), titled(flow, 'plan-'), textOfOne(flow)]) {
-    assert.match(said, /skipped and not run: optional/);
+    assert.equal(said.split('every check that ran passed; skipped: optional').length, 2);
+    assert.equal(said.split('optional').length, 2);
     assert.doesNotMatch(said, /green|still fail/);
   }
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('ready-wait-one-')).length, 2);
   assert.equal(oneOf(result).checks, 'skipped');
   assert.equal(builderFixes(flow).length, 0);
   assert.equal(codeRepairs(flow).length + textRepairs(flow).length, 0);
@@ -2029,4 +2031,47 @@ test('a plan merged with its new grouping is built with that grouping', async ()
   } finally {
     forgetClosed();
   }
+});
+
+const goneAfter = (when) => (name, input) => (when() && input.kind === 'codeReview' && input.pr.endsWith('one') ? 'the model is gone' : null);
+const stopFailed = (name) => (name.startsWith('failed-code-one') ? 'Stop' : undefined);
+const nothingPassed = (report) => {
+  assert.match(report.state, /^stopped/);
+  assert.deepEqual([report.checks, report.reviewed, report.crossReviewed], [null, false, false]);
+};
+
+test('a change you asked for whose review fails leaves nothing saying it passed', async () => {
+  let asked = false;
+  const flow = start({
+    answer: (name) => {
+      if (!name.startsWith('handover-one') || asked) return stopFailed(name);
+      asked = true;
+      writeFileSync(join(bin, 'red'), 'one');
+      return { choice: 'Change something', reason: 'x' };
+    },
+    fails: goneAfter(() => asked),
+  });
+  nothingPassed(oneOf(await flow.run()));
+});
+
+test('a commit pushed by hand whose review fails leaves nothing saying it passed', async () => {
+  let pushed = false;
+  const gone = goneAfter(() => pushed);
+  const flow = start({
+    answer: stopFailed,
+    fails: (name, input) => {
+      if (!pushed && input.kind === 'prHandler' && input.review && input.pr.endsWith('one')) {
+        pushed = true;
+        pushByHand(flow.at.root);
+      }
+      return gone(name, input);
+    },
+  });
+  nothingPassed(oneOf(await flow.run()));
+});
+
+test('a commit that arrives while the text is written is named as the reason no review line is written', async () => {
+  const { flow } = await lineRun({}, { onStep: (name) => name.startsWith('line-head-one') && pushByHand(join(dirname(process.env.FLOW_ORIGIN), 'root')) });
+  assert.match(handoverOfOne(flow), /the review line is not written: the code changed after the review/);
+  assert.match(handoverOfOne(flow), /the last change of the code is not reviewed/);
 });

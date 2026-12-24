@@ -5,7 +5,7 @@ import {
 } from './outerkit-flow/briefs.ts'
 import type { Answer, BuilderResult, Decision, PrHandlerResult, PrRepairResult, Question, ReviewLine, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, afterReview, altered, checksLine, checksNow, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, receiverKey, resultText, section, withoutConsent,
+  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, SKIPPED_RERUN_MINUTES, afterReview, altered, checksLine, checksNow, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, receiverKey, resultText, section, withoutConsent,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
@@ -395,8 +395,9 @@ workflow(
           const seen: Seen = yield* io(`ready-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch))
           const now: Result = { ...checksNow(seen), latest: seen.latest }
           if (now.checks === 'closed' || now.checks === 'conflicting' || minute === CHECKS_RUN_MINUTES) return now
-          const due = now.checks === 'missing' || (expected && seen.latest.some((each) => each.skipped && drafts.has(each.run)))
-          if (!seen.latest.some((each) => each.running) && (!due || minute >= CHECKS_APPEAR_MINUTES)) return now
+          const awaited = expected && seen.latest.some((each) => each.skipped && drafts.has(each.run))
+          const patience = now.checks === 'missing' ? CHECKS_APPEAR_MINUTES : awaited ? SKIPPED_RERUN_MINUTES : 0
+          if (!seen.latest.some((each) => each.running) && minute >= patience) return now
         }
       }
 
@@ -1209,7 +1210,7 @@ workflow(
               yield* buildPr(pr, report, tracked)
             } catch (error) {
               if (!(error instanceof Stopped)) throw error
-              report.state = `stopped: ${error.message}`
+              Object.assign(report, { state: `stopped: ${error.message}`, checks: null, reviewed: false, crossReviewed: false })
               yield* track(tracked, pr.slug, 'stopped', pr.steps.flat(), 'stopped', report.url)
             }
             report.tracker = tracked.note
