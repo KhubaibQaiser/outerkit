@@ -121,15 +121,15 @@ export type Seen = {
   latest: { name: string; run: string; running: boolean; failed: boolean }[]
 }
 
-type Rolled = { name?: string; context?: string; workflowName?: string; conclusion?: string; state?: string; status?: string; startedAt?: string; detailsUrl?: string; targetUrl?: string }
-
-const latestRuns = (rolled: readonly Rolled[]) =>
-  [...new Map([...rolled].sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? '')).map((each) => [`${each.workflowName ?? ''}\0${each.name ?? each.context}`, each])).values()].map((each) => ({
-    name: each.name ?? each.context ?? 'a check without a name',
-    run: `${each.startedAt ?? ''} ${each.detailsUrl ?? each.targetUrl ?? ''}`,
-    running: (each.status !== undefined && each.status !== 'COMPLETED') || each.state === 'PENDING' || each.state === 'EXPECTED',
-    failed: FAILED.includes(each.conclusion || each.state || ''),
+async function latestRuns(url: string) {
+  const checks = JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,workflow,event,state,bucket,startedAt,link'])) as { name: string; state: string; bucket: string; startedAt: string; link: string }[]
+  return checks.map((each) => ({
+    name: each.name,
+    run: `${each.startedAt} ${each.link}`,
+    running: each.bucket === 'pending' && !FAILED.includes(each.state),
+    failed: FAILED.includes(each.state),
   }))
+}
 
 export const pullRequestText = (url: string) => run('gh', ['pr', 'view', url, '--json', 'title,body,labels'])
 
@@ -142,9 +142,9 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     headRefName: string
     baseRefName: string
     headRefOid: string
-    statusCheckRollup: Rolled[]
+    statusCheckRollup: object[]
   }
-  const latest = latestRuns(seen.statusCheckRollup)
+  const latest = seen.statusCheckRollup.length > 0 ? await latestRuns(url) : []
   return {
     open: seen.state === 'OPEN',
     number: seen.number,
@@ -154,7 +154,7 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     commit: seen.headRefOid,
     pushed,
     checks: seen.statusCheckRollup.length,
-    failing: latest.filter((each) => each.failed).map((each) => each.name),
+    failing: [...new Set(latest.filter((each) => each.failed).map((each) => each.name))],
     latest,
   }
 }

@@ -172,9 +172,14 @@ const contract = () => {
   if (runs.length === 0 || (runs.at(-1) !== body && !read('/norerun', ''))) writeFileSync(dir + '/runs-' + key, JSON.stringify([...runs, body]));
   return JSON.parse(read('/runs-' + key, '[]')).map((seen, at) => ({ name: 'contract', workflowName: 'c', status: 'COMPLETED', conclusion: seen.includes(wanted) ? 'SUCCESS' : 'FAILURE', startedAt: '2000-01-01T00:00:0' + at + 'Z', detailsUrl: 'run/' + at }));
 };
+const listed = () => [{ name: 'lint', conclusion: 'SUCCESS' }, ...contract(), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])];
+if (process.argv[3] === 'checks') {
+  console.log(JSON.stringify([...new Map(listed().map((each) => [each.name, { name: each.name, state: each.conclusion, bucket: 'pass', startedAt: each.startedAt ?? '', link: each.detailsUrl ?? '' }])).values()]));
+  process.exit(0);
+}
 console.log(JSON.stringify({
   state: left('/merged') ? 'MERGED' : 'OPEN', number: 7, mergeable: left('/conflicting') ? 'CONFLICTING' : 'MERGEABLE', headRefName: head[1], headRefOid: views() > 1 && left('/stale') ? 'the commit before' : head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
-  statusCheckRollup: left('/unlisted') ? [] : [{ name: 'lint', conclusion: 'SUCCESS' }, ...contract(), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])],
+  statusCheckRollup: left('/unlisted') ? [] : listed(),
 }));
 `,
 );

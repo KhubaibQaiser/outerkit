@@ -181,7 +181,8 @@ test('a pull request is read with its branches, the commit the branch holds and 
   const sha = await m.pushHead(dir, 'feature/x');
   const bin = mkdtempSync(join(tmpdir(), 'flow-gh-'));
   const answer = join(bin, 'answer.json');
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" > "${bin}/asked"\ncat "${answer}"\n`);
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nif [ "$2" = checks ]; then cat "${bin}/checks.json"; else echo "$@" > "${bin}/asked"; cat "${answer}"; fi\n`);
+  writeFileSync(join(bin, 'checks.json'), JSON.stringify([['a', 'SUCCESS'], ['b', 'FAILURE'], ['c', 'ERROR'], ['d', '']].map(([name, state]) => ({ name, state, bucket: 'pass', startedAt: '', link: '' }))));
   chmodSync(join(bin, 'gh'), 0o755);
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
@@ -199,28 +200,27 @@ test('a pull request is read with its branches, the commit the branch holds and 
   }
 });
 
-test('a later run of a check replaces its earlier one, and a run not yet done is shown as running', async () => {
+test('the checks of a pull request are read as GitHub shows them, one latest run for each workflow and event', async () => {
   const { root, worktree } = repo();
   const dir = worktree('a');
   commit(dir, 'b.txt', 'b\n');
   const sha = await m.pushHead(dir, 'feature/y');
   const bin = mkdtempSync(join(tmpdir(), 'flow-gh-'));
   const answer = join(bin, 'answer.json');
-  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncat "${answer}"\n`);
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\nif [ "$2" = checks ]; then echo "$@" > "${bin}/asked"; cat "${bin}/checks.json"; else cat "${answer}"; fi\n`);
   chmodSync(join(bin, 'gh'), 0o755);
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
-  const ran = (name, workflowName, startedAt, conclusion, status = 'COMPLETED') => ({ name, workflowName, startedAt, conclusion, status, detailsUrl: `run/${startedAt}` });
+  const ran = (name, event, state, bucket) => ({ name, workflow: 'one', event, state, bucket, startedAt: '2', link: `run/${event}` });
   try {
-    writeFileSync(answer, JSON.stringify({
-      state: 'OPEN', number: 7, mergeable: 'MERGEABLE', headRefName: 'feature/y', baseRefName: 'trunk', headRefOid: sha,
-      statusCheckRollup: [ran('text', 'one', '2', 'SUCCESS'), ran('text', 'one', '1', 'FAILURE'), ran('text', 'two', '1', 'FAILURE'), ran('build', 'one', '3', '', 'IN_PROGRESS')],
-    }));
+    writeFileSync(answer, JSON.stringify({ state: 'OPEN', number: 7, mergeable: 'MERGEABLE', headRefName: 'feature/y', baseRefName: 'trunk', headRefOid: sha, statusCheckRollup: [{}, {}, {}] }));
+    writeFileSync(join(bin, 'checks.json'), JSON.stringify([ran('text', 'pull_request', 'SUCCESS', 'pass'), ran('text', 'push', 'FAILURE', 'fail'), ran('build', 'push', 'IN_PROGRESS', 'pending'), ran('start', 'push', 'STARTUP_FAILURE', 'pending')]));
     const seen = await m.pullRequestSeen(root, 'https://github.com/o/r/pull/1', 'feature/y');
-    assert.deepEqual(seen.failing, ['text']);
+    assert.deepEqual(seen.failing, ['text', 'start']);
     assert.deepEqual(seen.latest.map(({ name, run, running, failed }) => [name, run, running, failed]), [
-      ['text', '2 run/2', false, false], ['text', '1 run/1', false, true], ['build', '3 run/3', true, false],
+      ['text', '2 run/pull_request', false, false], ['text', '2 run/push', false, true], ['build', '2 run/push', true, false], ['start', '2 run/push', false, true],
     ]);
+    assert.match(readFileSync(join(bin, 'asked'), 'utf8'), /^pr checks https:\/\/github.com\/o\/r\/pull\/1 --json name,workflow,event,state,bucket,startedAt,link/);
     assert.equal(await m.pullRequestText('https://github.com/o/r/pull/1'), readFileSync(answer, 'utf8'));
   } finally {
     process.env.PATH = path;
