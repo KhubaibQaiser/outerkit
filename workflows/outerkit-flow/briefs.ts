@@ -6,7 +6,7 @@ export type Decision = { question: string; options: readonly string[]; chosen: s
 
 export type AlignInput = Common & { request: string }
 export type DesignInput = Common & { alignmentText: string; mockupFolder: string; remarks?: string }
-export type PlanInput = Common & { alignmentText: string; mockup?: string; findings?: string }
+export type PlanInput = Common & { alignmentText: string; mockup?: string; findings?: string; chunkFiles?: boolean }
 export type TaskCreatorInput = Common & { planText: string; tracker: boolean }
 export type BuilderInput = Common & { chunk: string; chunkText: string; mockup?: string; findings?: string; branch?: string; defaultBranch: string }
 export type PlanReviewInput = Common & { alignmentText: string; planText: string; mockup?: string }
@@ -16,6 +16,8 @@ export type PrHandlerInput = Common & { branch: string; decisions?: readonly Dec
   | { title: string; chunks?: readonly BuiltChunk[]; issues?: readonly string[] }
   | { pr: string; review: { result: string; crossReviewed: boolean } }
 )
+export type PrRepairInput = Common & { branch: string; pr: string; failing: readonly string[]; known: string }
+export type PrRepairResult = Asks & { done: boolean; rest: string[]; summary: string }
 export type TrackerInput = Common & { setting: { tracker: string; space: string; container: string }; items: readonly object[] }
 
 export type Question = {
@@ -251,7 +253,7 @@ export function planBrief(input: PlanInput): string {
       ...approved(mockup),
       ...(input.findings ? ['The findings of the plan review, below: fix each one, or say in `summary` why it is wrong.'] : []),
     ],
-    files: only(`${folder}/plan.md`, `${folder}/decisions/`),
+    files: only(`${folder}/plan.md`, `${folder}/decisions/`, ...(input.chunkFiles ? [`${folder}/tasks/`] : [])),
     rules: [
       'Use the skill `superpowers:writing-plans` for its care; plan.md gets no skill header and no `Task N` blocks.',
       owner,
@@ -514,7 +516,8 @@ export function prHandlerBrief(input: PrHandlerInput): string {
     rules: [
       `${pushed} Run \`git fetch origin\` and read \`origin/${branch}\`, not a local branch.`,
       `Open one pull request with \`gh pr create --draft --head ${branch} --base <default branch> --title <the title> --body-file <a file outside the repository>\`. If one is open for the branch, update its text instead of opening a second one, and return that one.`,
-      "Follow the repository's pull request template if it has one.",
+      "Before you write, read the repository's pull request template and what says how the text must be: its contributing and agent files, and each workflow in `.github/workflows/` that reads the pull request. Meet it with true statements only.",
+      'Where the repository sets a form for titles, keep the words of the title and put them in that form.',
       planPr
         ? 'The text says what was agreed, and how many pull requests follow and why. It holds no test results. Building starts only after the person has merged it.'
         : "Write the text from the builders' summaries and tests: what changed and why, how it was tested, and each acceptance criterion with its result.",
@@ -527,6 +530,36 @@ export function prHandlerBrief(input: PrHandlerInput): string {
     returns,
     stop: `the draft pull request is open, ${stopped}`,
     data: [...data, ...decided],
+  })
+}
+
+export function prRepairBrief(input: PrRepairInput): string {
+  const pr = need(input.pr, 'pr', oneWord)
+  return brief(input, {
+    role: 'PR handler',
+    goal: `Make the failing checks that read the text of the pull request ${pr} pass, by changing only that text.`,
+    inputs: [`Its branch: ${need(input.branch, 'branch', oneWord)}`, 'The failing checks and what is known about the work, below.'],
+    files: noFiles,
+    rules: [
+      `Read the log of each failing check (\`gh pr checks ${pr}\`, \`gh run view --log-failed\`), the workflow or script behind it, and the repository's pull request template and rules for the text.`,
+      'You may change only the title, the description and labels of the pull request, with `gh pr edit`. Push nothing.',
+      'Keep what the text says already that is true, and its `Fixes` lines at the end.',
+      'Never say that something happened, such as a review, a test or an approval, unless the data below says it or you saw it yourself.',
+      'Never write a line that a reviewer or a tool is meant to produce unless you were given that line.',
+      'Add no label and no words that switch a check off, waive it or stand for a person\'s approval, and create no label.',
+      'A check that only an untrue statement would satisfy stays red: say so in `summary`.',
+      `Never merge, approve or close a pull request. ${person}`,
+    ],
+    returns: [
+      '`done`: true only when you changed the text for every failing check that is about it.',
+      '`rest`: the names, as given, of the failing checks that are about the code or the files of the pull request, not about its text.',
+      '`summary`: what you changed, and each check the text cannot satisfy, with why.',
+    ],
+    stop: 'each failing check about the text has what it asks for, or cannot get it truthfully.',
+    data: [
+      ['The failing checks', some(input.failing, 'failing').join('\n')],
+      ['What is known about the work', need(input.known, 'known')],
+    ],
   })
 }
 

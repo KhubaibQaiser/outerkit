@@ -114,7 +114,7 @@ globalThis.T3 = {
   pullRequests: { wait: (name) => claim(name, async () => some(world.checks(name))) },
 };
 
-const BRIEFS = ['align', 'design', 'plan', 'taskCreator', 'builder', 'planReview', 'codeReview', 'uiReview', 'prHandler', 'tracker'];
+const BRIEFS = ['align', 'design', 'plan', 'taskCreator', 'builder', 'planReview', 'codeReview', 'uiReview', 'prHandler', 'prRepair', 'tracker'];
 const copy = mkdtempSync(join(tmpdir(), 'flow-code-'));
 cpSync(new URL('./outerkit-flow', import.meta.url), join(copy, 'outerkit-flow'), { recursive: true });
 cpSync(new URL('./outerkit-flow.ts', import.meta.url), join(copy, 'outerkit-flow.ts'));
@@ -159,9 +159,22 @@ const views = () => {
   writeFileSync(dir + '/views-' + key, String(n + 1));
   return n + 1;
 };
+const read = (file, none) => (existsSync(dir + file) ? readFileSync(dir + file, 'utf8') : none);
+const body = read('/body-' + key, 'opened');
+if (process.argv.includes('title,body,labels')) {
+  console.log(JSON.stringify({ title: 't', body, labels: [] }));
+  process.exit(0);
+}
+const contract = () => {
+  const wanted = read('/contract', '');
+  if (!wanted) return [];
+  const runs = JSON.parse(read('/runs-' + key, '[]'));
+  if (runs.length === 0 || (runs.at(-1) !== body && !read('/norerun', ''))) writeFileSync(dir + '/runs-' + key, JSON.stringify([...runs, body]));
+  return JSON.parse(read('/runs-' + key, '[]')).map((seen, at) => ({ name: 'contract', workflowName: 'c', status: 'COMPLETED', conclusion: seen.includes(wanted) ? 'SUCCESS' : 'FAILURE', startedAt: '2000-01-01T00:00:0' + at + 'Z', detailsUrl: 'run/' + at }));
+};
 console.log(JSON.stringify({
   state: left('/merged') ? 'MERGED' : 'OPEN', number: 7, mergeable: left('/conflicting') ? 'CONFLICTING' : 'MERGEABLE', headRefName: head[1], headRefOid: views() > 1 && left('/stale') ? 'the commit before' : head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
-  statusCheckRollup: left('/unlisted') ? [] : [{ name: 'lint', conclusion: 'SUCCESS' }, ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])],
+  statusCheckRollup: left('/unlisted') ? [] : [{ name: 'lint', conclusion: 'SUCCESS' }, ...contract(), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])],
 }));
 `,
 );
@@ -266,6 +279,7 @@ function start(script = {}) {
     uiReview: () => ({ findings: [], summary: 'screens fine', questions: [] }),
     tracker: (input) => ({ items: input.items.map((item) => ({ ...item, key: `KEY-${item.id.split('/')[1]}` })), cannot: [], questions: [] }),
     prHandler: (input) => ({ done: true, url: `https://github.com/o/r/pull/${input.branch.replace(/\W/g, '')}`, number: 7, head: input.branch, summary: 's', questions: [] }),
+    prRepair: (input) => ({ done: false, rest: input.failing, summary: 's', questions: [] }),
   };
   const replies = { ...defaults, ...script.replies };
 
@@ -1169,4 +1183,96 @@ test('a chunk that was still waiting for an agent place when the answer came is 
   await withRoles((_roles, file) => (file.agentsAtOnce = 1), () => flow.run());
   assert.notEqual(turns[2].slice(0, 'build-one-01'.length), turns[0].slice(0, 'build-one-01'.length));
   assert.equal(limitsAsked(flow).length, 2);
+});
+
+const bodyFile = (url) => join(bin, `body-${url.split('/').pop()}`);
+const contractRun = async (script, noRerun = false) => {
+  writeFileSync(join(bin, 'contract'), 'TRACK');
+  if (noRerun) writeFileSync(join(bin, 'norerun'), 'yes');
+  try {
+    const flow = start({ checks: () => ({ state: 'open', checks: 'failing' }), ...script });
+    return { flow, result: await flow.run() };
+  } finally {
+    for (const file of readdirSync(bin).filter((name) => /^(contract|norerun|body-|runs-)/.test(name))) rmSync(join(bin, file));
+  }
+};
+const rewrites = (word) => ({
+  prRepair: (input) => {
+    writeFileSync(bodyFile(input.pr), `${word} ${Math.random()}`);
+    return { done: true, rest: [], summary: 'set the text', questions: [] };
+  },
+});
+const textRepairs = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prRepair');
+const builderFixes = (flow) => flow.seen.briefs.filter((b) => b.name.startsWith('fix-'));
+
+test('a red check about the text of a pull request is repaired by the PR handler, on the plan and on the feature pull requests', async () => {
+  const { flow } = await contractRun({ replies: rewrites('TRACK') });
+  assert.equal(textRepairs(flow).length, 3);
+  for (const repair of textRepairs(flow)) {
+    assert.deepEqual(repair.input.failing, ['contract']);
+    assert.ok(repair.input.known);
+  }
+  assert.equal(repairs(flow).length, 0);
+  assert.equal(builderFixes(flow).length, 0);
+  assert.equal(asks(flow, 'repair-').length, 0);
+  assert.doesNotMatch(titled(flow, 'plan-'), /checks still fail/);
+});
+
+test('a text that stays red gets two repairs and is reported', async () => {
+  const { flow } = await contractRun({ replies: rewrites('nothing') });
+  assert.equal(textRepairs(flow).length, 6);
+  assert.match(titled(flow, 'plan-'), /checks still fail: contract/);
+  assert.equal(builderFixes(flow).length, 0);
+});
+
+test('a text check the PR handler cannot satisfy goes to nobody who cannot edit the text and is reported', async () => {
+  const { flow } = await contractRun({ replies: { prRepair: () => ({ done: false, rest: [], summary: 'it asks for a review nobody did', questions: [] }) } });
+  assert.equal(textRepairs(flow).length, 3);
+  assert.equal(repairs(flow).length, 0);
+  assert.equal(builderFixes(flow).length, 0);
+  assert.match(titled(flow, 'plan-'), /checks still fail: contract/);
+});
+
+test('a check that does not run again for the new text is said so', async () => {
+  const { flow } = await contractRun({ replies: rewrites('TRACK') }, true);
+  assert.equal(textRepairs(flow).length, 3);
+  assert.match(titled(flow, 'plan-'), /checks still fail: contract/);
+  assert.match(titled(flow, 'handover-'), /did not run again/);
+});
+
+test('a red check on a chunk file is repaired by the planner and the changed chunk goes to you', async () => {
+  let calls = 0;
+  const flow = start({
+    ...planRed(1),
+    replies: {
+      plan: (input, dir) => {
+        if (++calls === 1) return flow.replies.plan(input, dir);
+        put(join(dir, `docs/plans/${input.work}/tasks/01-a.md`), chunkFile('01-a').replace('exists', 'is repaired'));
+        git(dir, 'commit', '-qam', 'repair');
+        return { done: true, summary: 's', questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(repairs(flow)[0].input.chunkFiles, true);
+  assert.equal(flow.seen.briefs.filter((b) => b.input.kind === 'plan')[0].input.chunkFiles, undefined);
+  assert.match(titled(flow, 'repair-'), /tasks\/01-a\.md/);
+});
+
+test('a red text check and a red code check are repaired in the same round, each by who can', async () => {
+  const { flow } = await contractRun({
+    red: 'one',
+    replies: {
+      prRepair: (input) => {
+        writeFileSync(bodyFile(input.pr), 'TRACK');
+        return { done: true, rest: ['gate'], summary: 'set the text', questions: [] };
+      },
+    },
+    checks: () => ({ state: 'open', checks: 'failing' }),
+  });
+  assert.ok(builderFixes(flow).length > 0);
+  for (const fix of builderFixes(flow)) {
+    assert.match(fix.input.findings, /Failing: gate/);
+    assert.doesNotMatch(fix.input.findings, /contract/);
+  }
 });

@@ -25,6 +25,7 @@ const inputs = {
   codeReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
   uiReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
   prHandlerBrief: { branch: 'work/export', title: 'Export the list', chunks: built },
+  prRepairBrief: { branch: 'work/export', pr, failing: ['FAILING-CHECK'], known: 'KNOWN-RESULT' },
   trackerBrief: { setting, items: [{ id: `${work}/overview`, title: 'ITEM-TITLE' }] },
 };
 const names = Object.keys(inputs);
@@ -89,7 +90,7 @@ test('Align, the design step, Plan and Tasks may change only their own place', (
 });
 
 test('reviewers, the PR handler and the tracker change no file of the repository', () => {
-  for (const name of ['planReviewBrief', 'codeReviewBrief', 'uiReviewBrief', 'prHandlerBrief', 'trackerBrief']) {
+  for (const name of ['planReviewBrief', 'codeReviewBrief', 'uiReviewBrief', 'prHandlerBrief', 'prRepairBrief', 'trackerBrief']) {
     has(section(make(name), 'Files you may change'), 'None of the repository');
   }
 });
@@ -279,6 +280,7 @@ test('text from files and tools stands in a block that says it is data', () => {
     codeReviewBrief: [['CHUNK-ONE'], ['CHUNK-TWO']],
     uiReviewBrief: [['CHUNK-ONE'], ['CHUNK-TWO']],
     prHandlerBrief: [['CHUNK-ONE'], ['SUMMARY-0'], ['TEST-RUN-1']],
+    prRepairBrief: [['FAILING-CHECK'], ['KNOWN-RESULT']],
     trackerBrief: [['ITEM-TITLE'], ['PROJECT-NAME']],
   };
   const inBlock = (text, mark) =>
@@ -626,4 +628,19 @@ test('the look is asked about only for work with a screen', () => {
 
 test('an upgraded package is a decision like a new one', () => {
   for (const name of ['alignBrief', 'planBrief']) has(make(name), 'a new or upgraded package;');
+});
+
+test('the PR handler reads what the repository asks of the text before it opens a pull request', () => {
+  has(make('prHandlerBrief'), 'Before you write', 'pull request template', '.github/workflows/', 'true statements only', 'form for titles');
+});
+
+test('a repair of the text changes only the text and states nothing that did not happen', () => {
+  const text = make('prRepairBrief');
+  has(text, 'gh pr checks', 'only the title, the description and labels', 'Push nothing', 'Never say that something happened',
+    'switch a check off', 'stays red', '`rest`', 'Never merge', '`Fixes` lines');
+});
+
+test('the planner may change the chunk files only to repair a check', () => {
+  has(section(make('planBrief', { chunkFiles: true }), 'Files you may change'), 'tasks/');
+  lacks(section(make('planBrief'), 'Files you may change'), 'tasks/');
 });

@@ -118,7 +118,20 @@ export type Seen = {
   pushed: string
   checks: number
   failing: string[]
+  latest: { name: string; run: string; running: boolean; failed: boolean }[]
 }
+
+type Rolled = { name?: string; context?: string; workflowName?: string; conclusion?: string; state?: string; status?: string; startedAt?: string; detailsUrl?: string; targetUrl?: string }
+
+const latestRuns = (rolled: readonly Rolled[]) =>
+  [...new Map([...rolled].sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? '')).map((each) => [`${each.workflowName ?? ''}\0${each.name ?? each.context}`, each])).values()].map((each) => ({
+    name: each.name ?? each.context ?? 'a check without a name',
+    run: `${each.startedAt ?? ''} ${each.detailsUrl ?? each.targetUrl ?? ''}`,
+    running: (each.status !== undefined && each.status !== 'COMPLETED') || each.state === 'PENDING' || each.state === 'EXPECTED',
+    failed: FAILED.includes(each.conclusion || each.state || ''),
+  }))
+
+export const pullRequestText = (url: string) => run('gh', ['pr', 'view', url, '--json', 'title,body,labels'])
 
 export async function pullRequestSeen(root: string, url: string, branch: string): Promise<Seen> {
   const pushed = (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
@@ -129,8 +142,9 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     headRefName: string
     baseRefName: string
     headRefOid: string
-    statusCheckRollup: { name?: string; context?: string; conclusion?: string; state?: string }[]
+    statusCheckRollup: Rolled[]
   }
+  const latest = latestRuns(seen.statusCheckRollup)
   return {
     open: seen.state === 'OPEN',
     number: seen.number,
@@ -140,7 +154,8 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     commit: seen.headRefOid,
     pushed,
     checks: seen.statusCheckRollup.length,
-    failing: seen.statusCheckRollup.filter((each) => FAILED.includes(each.conclusion || each.state || '')).map((each) => each.name ?? each.context ?? 'a check without a name'),
+    failing: latest.filter((each) => each.failed).map((each) => each.name),
+    latest,
   }
 }
 

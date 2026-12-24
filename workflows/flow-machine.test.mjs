@@ -190,10 +190,38 @@ test('a pull request is read with its branches, the commit the branch holds and 
       state: 'OPEN', number: 7, mergeable: 'CONFLICTING', headRefName: 'feature/x', baseRefName: 'trunk', headRefOid: sha,
       statusCheckRollup: [{ name: 'a', conclusion: 'SUCCESS' }, { name: 'b', conclusion: 'FAILURE' }, { context: 'c', state: 'ERROR' }, { name: 'd', conclusion: '' }],
     }));
-    assert.deepEqual(await m.pullRequestSeen(root, 'https://github.com/o/r/pull/1', 'feature/x'), {
-      open: true, number: 7, conflicting: true, head: 'feature/x', base: 'trunk', commit: sha, pushed: sha, checks: 4, failing: ['b', 'c'],
-    });
+    const { latest, ...seen } = await m.pullRequestSeen(root, 'https://github.com/o/r/pull/1', 'feature/x');
+    assert.deepEqual(seen, { open: true, number: 7, conflicting: true, head: 'feature/x', base: 'trunk', commit: sha, pushed: sha, checks: 4, failing: ['b', 'c'] });
+    assert.deepEqual(latest.map((each) => each.name), ['a', 'b', 'c', 'd']);
     assert.match(readFileSync(join(bin, 'asked'), 'utf8'), /^pr view https:\/\/github.com\/o\/r\/pull\/1 --json state,number,mergeable,headRefName,baseRefName,headRefOid,statusCheckRollup/);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+test('a later run of a check replaces its earlier one, and a run not yet done is shown as running', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('a');
+  commit(dir, 'b.txt', 'b\n');
+  const sha = await m.pushHead(dir, 'feature/y');
+  const bin = mkdtempSync(join(tmpdir(), 'flow-gh-'));
+  const answer = join(bin, 'answer.json');
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\ncat "${answer}"\n`);
+  chmodSync(join(bin, 'gh'), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const ran = (name, workflowName, startedAt, conclusion, status = 'COMPLETED') => ({ name, workflowName, startedAt, conclusion, status, detailsUrl: `run/${startedAt}` });
+  try {
+    writeFileSync(answer, JSON.stringify({
+      state: 'OPEN', number: 7, mergeable: 'MERGEABLE', headRefName: 'feature/y', baseRefName: 'trunk', headRefOid: sha,
+      statusCheckRollup: [ran('text', 'one', '2', 'SUCCESS'), ran('text', 'one', '1', 'FAILURE'), ran('text', 'two', '1', 'FAILURE'), ran('build', 'one', '3', '', 'IN_PROGRESS')],
+    }));
+    const seen = await m.pullRequestSeen(root, 'https://github.com/o/r/pull/1', 'feature/y');
+    assert.deepEqual(seen.failing, ['text']);
+    assert.deepEqual(seen.latest.map(({ name, run, running, failed }) => [name, run, running, failed]), [
+      ['text', '2 run/2', false, false], ['text', '1 run/1', false, true], ['build', '3 run/3', true, false],
+    ]);
+    assert.equal(await m.pullRequestText('https://github.com/o/r/pull/1'), readFileSync(answer, 'utf8'));
   } finally {
     process.env.PATH = path;
   }

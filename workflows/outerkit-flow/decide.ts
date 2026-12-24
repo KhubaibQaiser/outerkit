@@ -14,6 +14,7 @@ export type Findings = ReviewResult['findings']
 export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed'
 
 export const CHECKS_APPEAR_MINUTES = 10
+export const CHECKS_RUN_MINUTES = 60
 const CHECKS_LINES: Record<Checks, string> = {
   passing: 'checks are green',
   failing: 'checks still fail',
