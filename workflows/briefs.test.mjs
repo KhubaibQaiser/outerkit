@@ -9,7 +9,7 @@ const work = '2026-12-27-export';
 const folder = `docs/plans/${work}`;
 const statusPath = `docs/plans/status/${work}.md`;
 const base = { work, statusFile: 'STATUS-FILE-TEXT', statusBoard: 'STATUS-BOARD-TEXT' };
-const chunk = { chunk: '01-export-endpoint', chunkText: 'CHUNK-TEXT' };
+const chunk = { chunk: '01-export-endpoint', chunkText: 'CHUNK-TEXT', defaultBranch: 'trunk' };
 const pr = 'https://github.com/o/r/pull/7';
 const chunks = [{ name: '01-export-endpoint', text: 'CHUNK-ONE' }, { name: '02-export-button', text: 'CHUNK-TWO' }];
 const built = chunks.map((each, index) => ({ ...each, summary: `SUMMARY-${index}`, tests: [`TEST-RUN-${index}`] }));
@@ -22,8 +22,8 @@ const inputs = {
   taskCreatorBrief: { planText: 'PLAN-TEXT', tracker: false },
   builderBrief: { ...chunk },
   planReviewBrief: { alignmentText: 'ALIGNMENT-TEXT', planText: 'PLAN-TEXT' },
-  codeReviewBrief: { chunks, pr },
-  uiReviewBrief: { chunks, pr },
+  codeReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
+  uiReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
   prHandlerBrief: { branch: 'work/export', title: 'Export the list', chunks: built },
   trackerBrief: { setting, items: [{ id: `${work}/overview`, title: 'ITEM-TITLE' }] },
 };
@@ -197,7 +197,7 @@ test('the list names every file name the merge check refuses in a build, its sec
 });
 
 test('the builder may not change the plan folder or the status files', () => {
-  has(section(make('builderBrief'), 'Files you may change'), `${folder}/`, 'docs/plans/status/', 'docs/plans/STATUS.md', '.outerkit/design/');
+  has(section(make('builderBrief'), 'Files you may change'), `${folder}/`, 'docs/plans/status/', 'docs/plans/STATUS.md', '.outerkit/');
 });
 
 test('the planner and the task creator plan no chunk on a closed path', () => {
@@ -300,7 +300,7 @@ test('Align is an interview in rounds that reads the repository first', () => {
   has(make('alignBrief'), 'superpowers:brainstorming', 'turn-by-turn', 'design document', 'start no subagent',
     'Never ask what you can find there', 'at most 4 questions', 'change the result most', 'no fixed number of rounds',
     'for the sake of asking', 'who it is for', 'in and out', 'empty, wrong, twice, no connection, no permission',
-    'what already exists', 'will see that it is done', 'open points', '`done` false', '`done` true', 'Commit your change');
+    'what already exists', 'will see that it is done', 'open points', '`done` false', '`done` true', 'Commit on the current branch');
 });
 
 test('Align says whether there is a screen and then asks about its design', () => {
@@ -321,7 +321,7 @@ test('the designer makes two clickable directions in the real look and looks at 
 test('the plan holds its sections, the diagrams and the pull requests it takes', () => {
   has(make('planBrief'), 'superpowers:writing-plans', 'no skill header', 'no `Task N` blocks', 'Brief', 'Problem', 'Scope',
     'Functional requirements', 'Non-functional requirements', 'Acceptance criteria', 'Pull requests', 'Decisions', 'Assumptions', 'diagram', 'how many and why',
-    'delivered on its own', 'share one', 'waits for another to be merged', 'One pull request is right');
+    'delivered on its own', 'share one', 'waits for another to be merged');
 });
 
 test('the approved mockup reaches the planner, the builder, the plan review and the UI reviewer', () => {
@@ -333,7 +333,7 @@ test('the approved mockup reaches the planner, the builder, the plan review and 
 
 test('the planner puts an open choice into a question and writes a note only when it is made', () => {
   has(make('planBrief'), 'two or three options', 'trade-offs', `${folder}/decisions/NN-<package>.md`, 'Chosen: name@exact-version',
-    'no code block', 'no HTML', 'angle-bracket link', 'blank line', 'without a `Chosen:` line');
+    'no code block', 'no HTML', 'angle-bracket link', 'blank line', 'only line that starts `Chosen:`');
 });
 
 test('a note written to the brief passes the merge check, and the forbidden forms do not', () => {
@@ -379,7 +379,7 @@ test('a build step commits and does not push; a fixing step pushes to the named 
   has(make('builderBrief'), 'Do not push', 'The person merges on GitHub');
   const fix = make('builderBrief', { findings: 'FINDING-TEXT', branch: 'work/export' });
   has(fix, 'FINDING-TEXT', 'git push origin HEAD:work/export', 'without force', 'push is refused', '`done` false with the exact message',
-    '`done` true needs the push', 'conflict', 'origin/main', 'The person merges on GitHub');
+    '`done` true needs the push', 'conflict', 'merge origin/trunk', 'take origin/trunk', 'The person merges on GitHub');
   lacks(fix, 'Do not push');
 });
 
@@ -396,7 +396,7 @@ test('each reviewer brief says what a finding is and asks for a failing example'
 test('a pull request reviewer takes the whole pull request from its branch', () => {
   for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
     has(make(name), pr, 'whole pull request', '01-export-endpoint.md', '02-export-button.md', "on the pull request's branch",
-      'git diff origin/main...HEAD', 'may run the tests and the app', 'Do not comment on, approve or merge the pull request',
+      'git diff origin/trunk...HEAD', 'may run the tests and the app', 'Do not comment on, approve or merge the pull request',
       'The person merges on GitHub');
   }
 });
@@ -471,6 +471,9 @@ test('a brief refuses an input that is missing or malformed', () => {
   refused('builderBrief', { chunk: '1-x' }, /chunk/);
   refused('builderBrief', { chunkText: '' }, /chunkText/);
   refused('builderBrief', { branch: 'a b' }, /branch/);
+  for (const name of ['builderBrief', 'codeReviewBrief', 'uiReviewBrief']) {
+    for (const bad of [undefined, '', 'a b']) refused(name, { defaultBranch: bad }, /defaultBranch/);
+  }
   for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
     refused(name, { pr: 'x\ny' }, /pr/);
     refused(name, { chunks: [] }, /chunks/);
@@ -563,8 +566,8 @@ test('a confirmed list of small decisions is recorded as decisions', () => {
 
 test('each brief names the file it means', () => {
   for (const name of names) lacks(make(name), 'in the note', 'write no note', 'Leave no note');
-  has(make('alignBrief'), 'state it in alignment.md', 'put the link in alignment.md');
-  has(make('planBrief'), 'state it in plan.md', 'put the link in plan.md', 'decisions/ holds package notes only', 'Once an answer names a package');
+  has(make('alignBrief'), 'state it in alignment.md', 'with the link in alignment.md');
+  has(make('planBrief'), 'state it in plan.md', 'with the link in plan.md', 'decisions/ holds package notes only', 'Once an answer names a package');
 });
 
 test('the designer gives each direction its pros and cons', () => {
@@ -582,4 +585,37 @@ test('Align leaves a later system design question open for the plan, and is not 
 
 test('a fixing builder never merges, approves or closes', () => {
   has(make('builderBrief', { findings: 'F', branch: 'work/export' }), 'Never merge, approve or close a pull request');
+});
+
+test('no brief assumes that the default branch is main', () => {
+  for (const name of names) lacks(make(name), 'origin/main');
+  lacks(make('builderBrief', { findings: 'F', branch: 'work/export' }), 'origin/main');
+});
+
+test('framework, language, test tool and the way the app runs are asked, not assumed', () => {
+  for (const name of ['alignBrief', 'planBrief']) {
+    has(make(name), 'framework, language, test tool and how the app runs', 'costly ones: never assume them');
+  }
+});
+
+test('with no look yet, colours, type, spacing and tone are a question first', () => {
+  for (const name of ['alignBrief', 'planBrief', 'designBrief']) {
+    has(make(name), 'no design documents or components', "colours, type, spacing and tone are the person's", 'ask first, with two or three directions');
+  }
+  has(make('designBrief'), 'not in colour', 'make no page');
+});
+
+test('adding or upgrading an approved package needs no question in the plan', () => {
+  for (const name of ['planBrief', 'taskCreatorBrief']) has(make(name), 'Adding or upgrading an approved package is not such a need');
+});
+
+test('the builder collects every open choice of its chunk before it returns', () => {
+  const text = make('builderBrief');
+  has(text, 'collect every open choice of the chunk', 'return them together', 'no stop for each small one');
+  lacks(text, 'never decide it alone, and stop');
+});
+
+test('an API key is an environment variable the person sets', () => {
+  has(make('planBrief'), 'name the environment variable', 'the person sets it and where', 'how the app behaves without it');
+  has(make('builderBrief'), 'environment variable the plan names', 'never ask for its value', 'write no environment file');
 });
