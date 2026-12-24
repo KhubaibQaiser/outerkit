@@ -492,6 +492,8 @@ interview ends.
 | O-S2-104 | Made-up values in old tests that the new scans report (task 2.1, 2026-12-24) | "Rewrite the 16 lines (Recommended)" | The tests put such values together while they run. The scans get no list of exceptions |
 | O-S2-105 | Who takes design and system design decisions in a run (tasks 2.3 and 2.5, 2026-12-24) | "the agent can recommend me a couple of options with pros and cons, but I'll choose what design decision or system design to go with" | Every such decision goes to him as a question with at least two options, their pros and cons and a recommendation, at any stage of the run. The notes list what he chose under "Decisions" and what an agent assumed under "Assumptions". A decision in the code that is in neither is a review finding |
 | O-S2-106 | A repository that has no app yet (task 2.9, 2026-12-24) | "Yes, by Saturday" | The workflow can start a project from nothing. He chooses the framework, with options, pros and cons. After his approval only the approved commands run, and a setup pull request holds nothing but the setup files. He merges it; then the normal rules apply and configuration files are closed to agents again. A repository with an app skips this |
+| O-S2-107 | Whether task 6.8 also protects the id file of the layer notes (2026-12-24) | "Yes, add it to 6.8 (Recommended)" | `outerkit-copy-id` in the project's git folder joins the protected files, for the same reason as `layers/` (O-S2-84) |
+| O-S2-108 | How the agents' instructions name secrets files (task 2.3, 2026-12-24) | "Yes, that's enough (Recommended)" | The instructions describe them by kind. The exact names stay in the guard and in the merge check, which enforce them |
 
 ### The roles table (W3), as he corrected it
 
