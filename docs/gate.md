@@ -181,8 +181,9 @@ workflow at a pinned commit:
 
 ## Not yet tried live
 
-The `outerkit-acceptance` job has not run on GitHub, and neither have the check names that now depend
-on the event, those of skipped jobs among them.
+The `outerkit-acceptance` job has not yet run a project's commands on GitHub. On the PR that added it,
+it stopped because the base had no runner yet, and the skipped gate job was listed under its name
+expression, not under a required name. A skipped acceptance job has not been seen.
 
 A private repository calling another private repository's workflow. GitHub's docs say the called
 repository must allow access in its Actions settings. The caller's token cannot read a second private
