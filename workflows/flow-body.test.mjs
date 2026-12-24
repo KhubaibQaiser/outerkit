@@ -161,6 +161,10 @@ const views = () => {
 };
 const read = (file, none) => (existsSync(dir + file) ? readFileSync(dir + file, 'utf8') : none);
 const body = read('/body-' + key, 'opened');
+if (process.argv.includes('state,baseRefName,headRefOid,isDraft,labels')) {
+  console.log(JSON.stringify({ state: existsSync(dir + '/closed-' + key) || existsSync(dir + '/shut-' + key) ? 'MERGED' : 'OPEN', baseRefName: read('/base-' + key, 'trunk'), headRefOid: head[0], isDraft: !existsSync(dir + '/ready-' + key), labels: JSON.parse(read('/labels-' + key, '[]')) }));
+  process.exit(0);
+}
 if (process.argv.includes('title,body,labels')) {
   console.log(JSON.stringify({ title: 't', body, labels: [] }));
   process.exit(0);
@@ -172,9 +176,41 @@ const contract = () => {
   if (runs.length === 0 || (runs.at(-1) !== body && !read('/norerun', ''))) writeFileSync(dir + '/runs-' + key, JSON.stringify([...runs, body]));
   return JSON.parse(read('/runs-' + key, '[]')).map((seen, at) => ({ name: 'contract', workflowName: 'c', status: 'COMPLETED', conclusion: seen.includes(wanted) ? 'SUCCESS' : 'FAILURE', startedAt: '2000-01-01T00:00:0' + at + 'Z', detailsUrl: 'run/' + at }));
 };
-const listed = () => [{ name: 'lint', conclusion: 'SUCCESS' }, ...contract(), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])];
+const first = (file) => {
+  const used = file + '-' + key + '-used';
+  const n = Number(read(used, '0'));
+  if (n >= Number(read(file, '0'))) return false;
+  writeFileSync(dir + used, String(n + 1));
+  return true;
+};
+const skipsDrafts = () => {
+  const wanted = read('/line', '');
+  if (!wanted) return [];
+  const ready = existsSync(dir + '/ready-' + key);
+  const runs = JSON.parse(read('/line-' + key, '[]'));
+  const now = JSON.stringify([ready, body]);
+  if (runs.at(-1)?.now !== now && !(ready && (read('/noready', '') || first('/late')))) {
+    runs.push({ now, conclusion: !ready ? 'SKIPPED' : body.includes(wanted) ? 'SUCCESS' : 'FAILURE' });
+    writeFileSync(dir + '/line-' + key, JSON.stringify(runs));
+  }
+  const last = runs.at(-1);
+  const conclusion = ready && last.conclusion !== 'SKIPPED' && first('/slow') ? 'IN_PROGRESS' : last.conclusion;
+  return [{ name: 'line', workflowName: 'l', status: 'COMPLETED', conclusion, startedAt: '2000-01-01T00:00:0' + runs.length + 'Z', detailsUrl: 'line/' + runs.length }];
+};
+const twice = () => {
+  const wanted = read('/twice', '');
+  if (!wanted) return [];
+  const runs = JSON.parse(read('/twice-' + key, '[]'));
+  if (runs.at(-1) !== body) writeFileSync(dir + '/twice-' + key, JSON.stringify([...runs, body]));
+  const last = JSON.parse(read('/twice-' + key, '[]'));
+  return [
+    { name: 'both', workflowName: 'w', event: 'push', conclusion: read('/pushed', 'FAILURE'), startedAt: '2000-01-01T00:00:00Z', detailsUrl: 'push/1' },
+    { name: 'both', workflowName: 'w', event: 'pull_request', conclusion: body.includes(wanted) ? 'SUCCESS' : 'FAILURE', startedAt: '2000-01-01T00:00:0' + last.length + 'Z', detailsUrl: 'pr/' + last.length },
+  ];
+};
+const listed = () => [{ name: 'lint', conclusion: 'SUCCESS' }, ...twice(), ...skipsDrafts(), ...contract(), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])];
 if (process.argv[3] === 'checks') {
-  console.log(JSON.stringify([...new Map(listed().map((each) => [each.name, { name: each.name, state: each.conclusion, bucket: 'pass', startedAt: each.startedAt ?? '', link: each.detailsUrl ?? '' }])).values()]));
+  console.log(JSON.stringify([...new Map(listed().map((each) => [each.name + each.workflowName + each.event, { name: each.name, workflow: each.workflowName ?? '', event: each.event ?? '', state: each.conclusion, bucket: { SKIPPED: 'skipping', IN_PROGRESS: 'pending' }[each.conclusion] ?? 'pass', startedAt: each.startedAt ?? '', link: each.detailsUrl ?? '' }])).values()]));
   process.exit(0);
 }
 console.log(JSON.stringify({
@@ -206,6 +242,12 @@ function repo() {
 }
 
 const CHUNKS = ['01-a', '02-b', '03-c'];
+const markedReady = (input) => {
+  if (!input.review) return undefined;
+  writeFileSync(join(bin, `ready-${input.pr.split('/').pop()}`), 'yes');
+  if (existsSync(join(bin, 'line'))) writeFileSync(bodyFile(input.pr), `opened ${input.review.line?.text ?? ''}`);
+  return undefined;
+};
 const chunkFile = (name) => `# ${name}\n\nStatus: todo\nBuilder: builder\n\n## Acceptance criteria\n- ${name} exists.\n`;
 const finding = { where: 'a.txt:1', problem: 'wrong', example: 'x', fix: 'y' };
 const firstFinding = () => {
@@ -283,8 +325,8 @@ function start(script = {}) {
     codeReview: () => ({ findings: [], summary: 'code fine', questions: [] }),
     uiReview: () => ({ findings: [], summary: 'screens fine', questions: [] }),
     tracker: (input) => ({ items: input.items.map((item) => ({ ...item, key: `KEY-${item.id.split('/')[1]}` })), cannot: [], questions: [] }),
-    prHandler: (input) => ({ done: true, url: `https://github.com/o/r/pull/${input.branch.replace(/\W/g, '')}`, number: 7, head: input.branch, summary: 's', questions: [] }),
-    prRepair: (input) => ({ done: false, rest: input.failing, summary: 's', questions: [] }),
+    prHandler: (input) => markedReady(input) ?? ({ done: true, url: `https://github.com/o/r/pull/${input.branch.replace(/\W/g, '')}`, number: 7, head: input.branch, summary: 's', questions: [] }),
+    prRepair: (input) => ({ done: false, rest: input.failing, stuck: [], summary: 's', questions: [] }),
   };
   const replies = { ...defaults, ...script.replies };
 
@@ -556,6 +598,7 @@ test('checks that never appear are named after ten minutes and are not called gr
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['missing', 'missing']);
   assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-one-')).length, 10);
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('ready-wait-one-')).length, 10);
   for (const q of flow.world.asked.filter((q) => /^(plan|handover)-/.test(q.name))) {
     assert.match(shown(q), /no checks ran/);
     assert.doesNotMatch(shown(q), /checks are green/);
@@ -1208,7 +1251,7 @@ const contractRun = async (script, noRerun = false) => {
 const rewrites = (word) => ({
   prRepair: (input) => {
     writeFileSync(bodyFile(input.pr), `${word} ${Math.random()}`);
-    return { done: true, rest: [], summary: 'set the text', questions: [] };
+    return { done: true, rest: [], stuck: [], summary: 'set the text', questions: [] };
   },
 });
 const textRepairs = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prRepair');
@@ -1235,7 +1278,7 @@ test('a text that stays red gets two repairs and is reported', async () => {
 });
 
 test('a text check the PR handler cannot satisfy goes to nobody who cannot edit the text and is reported', async () => {
-  const { flow } = await contractRun({ replies: { prRepair: () => ({ done: false, rest: [], summary: 'it asks for a review nobody did', questions: [] }) } });
+  const { flow } = await contractRun({ replies: { prRepair: (input) => ({ done: false, rest: [], stuck: input.failing, summary: 'it asks for a review nobody did', questions: [] }) } });
   assert.equal(textRepairs(flow).length, 3);
   assert.equal(repairs(flow).length, 0);
   assert.equal(builderFixes(flow).length, 0);
@@ -1244,7 +1287,9 @@ test('a text check the PR handler cannot satisfy goes to nobody who cannot edit 
 
 test('a check that does not run again for the new text is said so', async () => {
   const { flow } = await contractRun({ replies: rewrites('TRACK') }, true);
-  assert.equal(textRepairs(flow).length, 3);
+  assert.equal(textRepairs(flow).length, 6);
+  assert.ok(builderFixes(flow).length > 0);
+  assert.match(builderFixes(flow)[0].input.findings, /Failing: contract/);
   assert.match(titled(flow, 'plan-'), /checks still fail: contract/);
   assert.match(titled(flow, 'handover-'), /did not run again/);
 });
@@ -1274,7 +1319,7 @@ test('a red text check and a red code check are repaired in the same round, each
     replies: {
       prRepair: (input) => {
         writeFileSync(bodyFile(input.pr), 'TRACK');
-        return { done: true, rest: ['gate'], summary: 'set the text', questions: [] };
+        return { done: true, rest: ['gate'], stuck: [], summary: 'set the text', questions: [] };
       },
     },
     checks: () => ({ state: 'open', checks: 'failing' }),
@@ -1477,3 +1522,269 @@ for (const slow of ['one-01', 'one-02', 'two-03']) {
     assert.equal(flow.world.claimed.size, flow.world.journal.size);
   });
 }
+
+const WANTED = 'VERDICT:';
+const LINE = `${WANTED} 0 blockers`;
+const lineReview = (more = {}) => () => ({ findings: [], summary: 's', resultLine: LINE, followed: ['REVIEW.md'], questions: [], ...more });
+const forgetful = (input) => {
+  writeFileSync(join(bin, `ready-${input.pr.split('/').pop()}`), 'yes');
+  return { done: true, url: input.pr ?? `https://github.com/o/r/pull/${input.branch.replace(/\W/g, '')}`, number: 7, head: input.branch, summary: 's', questions: [] };
+};
+const forgets = (flowReplies) => (input, dir) => (input.review ? forgetful(input) : flowReplies.prHandler(input, dir));
+const cannot = (input) => ({ done: false, rest: [], stuck: input.failing, summary: 'no line was given', questions: [] });
+const adds = (input) => {
+  if (!input.line) return cannot(input);
+  writeFileSync(bodyFile(input.pr), `opened ${input.line.text}`);
+  return { done: true, rest: [], stuck: [], summary: 'added the line', questions: [] };
+};
+const lineRun = async (replies = {}, { files = {}, handlerForgets = false, ...script } = {}) => {
+  writeFileSync(join(bin, 'line'), WANTED);
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(bin, name), value);
+  try {
+    const flow = start({ replies: { codeReview: lineReview(), prRepair: adds, ...replies }, ...script });
+    if (handlerForgets) flow.use({ prHandler: forgets(flow.replies) });
+    return { flow, result: await flow.run() };
+  } finally {
+    for (const file of readdirSync(bin).filter((name) => /^(line|noready|late|slow|body-|ready-|twice|pushed|labels-|base-|closed-|shut-)/.test(name))) rmSync(join(bin, file));
+  }
+};
+const readied = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.review);
+const ofPlan = (input) => !/(one|two)$/.test(input.pr);
+const codeReadied = (flow) => readied(flow).filter((b) => !ofPlan(b.input));
+const codeRepairs = (flow) => textRepairs(flow).filter((b) => !ofPlan(b.input));
+
+test('the line a repository asks its reviewer for reaches the PR handler unchanged, with who reviewed and what they followed', async () => {
+  const { flow } = await lineRun();
+  assert.equal(codeReadied(flow).length, 2);
+  for (const { input } of codeReadied(flow)) {
+    assert.equal(input.review.line.text, LINE);
+    assert.match(input.review.line.by, /^gpt-6\.3-astra from openai$/);
+    assert.deepEqual(input.review.line.followed, ['REVIEW.md']);
+  }
+  assert.equal(codeRepairs(flow).length, 0);
+  assert.doesNotMatch(titled(flow, 'handover-'), /checks still fail|skipped/);
+  for (const { input } of readied(flow).filter((b) => ofPlan(b.input))) assert.equal(input.review.line, null);
+});
+
+test('a check that skips drafts and fails once the pull request is ready is repaired with the line, on the newest run', async () => {
+  for (const files of [{}, { late: '5' }, { slow: '5' }]) {
+    const { flow } = await lineRun({}, { handlerForgets: true, files });
+    assert.equal(codeRepairs(flow).length, 2, JSON.stringify(files));
+    for (const { input } of codeRepairs(flow)) assert.equal(input.line.text, LINE);
+    assert.doesNotMatch(titled(flow, 'handover-'), /checks still fail|skipped/);
+  }
+});
+
+test('the plan pull request is read again after it is marked ready and its failing check is repaired before you are asked', async () => {
+  const { flow } = await lineRun();
+  const plan = textRepairs(flow).filter((b) => ofPlan(b.input));
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].input.line, null);
+  assert.match(titled(flow, 'plan-'), /checks still fail: line/);
+});
+
+test('a check that stays red after ready gets two repairs, is written into the text and is told to you', async () => {
+  const touch = (input) => {
+    writeFileSync(bodyFile(input.pr), `still ${Math.random()}`);
+    return { done: true, rest: [], stuck: [], summary: 's', questions: [] };
+  };
+  const { flow } = await lineRun({ prRepair: touch }, { handlerForgets: true });
+  assert.equal(codeRepairs(flow).length, 4, 'two rounds for each of the two pull requests');
+  assert.match(titled(flow, 'handover-'), /checks still fail: line/);
+  assert.match(codeReadied(flow).at(-1).input.review.result, /checks still fail: line/);
+});
+
+test('a check skipped on the draft that never runs again is named to you as not run', async () => {
+  const { flow } = await lineRun({}, { files: { noready: 'yes' } });
+  assert.match(titled(flow, 'handover-'), /skipped on the draft and not run since, after 10 minutes: line/);
+  assert.match(titled(flow, 'plan-'), /skipped on the draft and not run since, after 10 minutes: line/);
+  assert.equal(textRepairs(flow).length, 0);
+});
+
+test('no line is written when the repository asks for none, or the reviewer followed none of its instructions', async () => {
+  for (const review of [lineReview({ resultLine: null, followed: [] }), lineReview({ followed: [] })]) {
+    const { flow } = await lineRun({ codeReview: review });
+    for (const { input } of codeReadied(flow)) assert.equal(input.review.line, null);
+    for (const { input } of codeRepairs(flow)) assert.equal(input.line, null);
+  }
+});
+
+test('the reviewer is given the open findings of the screens, and the line of the last round is the one written', async () => {
+  let rounds = 0;
+  const { flow } = await lineRun({
+    codeReview: (input) => {
+      const blockers = input.screenFindings ? 1 : 0;
+      return { ...lineReview()(), resultLine: `${WANTED} ${blockers} blockers` };
+    },
+    uiReview: (input) => ({ findings: input.pr.endsWith('one') && ++rounds === 1 ? [finding] : [], summary: 's', questions: [] }),
+  });
+  const reviews = flow.seen.briefs.filter((b) => b.input.kind === 'codeReview' && b.input.pr.endsWith('one'));
+  assert.equal(reviews.length, 2);
+  assert.match(reviews[0].input.screenFindings, /a\.txt:1: wrong/);
+  assert.equal(reviews[1].input.screenFindings, undefined);
+  for (const { input } of codeReadied(flow)) assert.equal(input.review.line.text, LINE);
+});
+
+test('a line from before a later change of the code is not written again and is taken out', async () => {
+  const { flow } = await lineRun(
+    { prRepair: (input) => (ofPlan(input) ? cannot(input) : { done: false, rest: input.failing, stuck: [], summary: 's', questions: [] }) },
+    { handlerForgets: true },
+  );
+  assert.ok(builderFixes(flow).length > 0);
+  const last = codeReadied(flow).filter((b) => b.input.pr.endsWith('one')).at(-1).input.review;
+  assert.equal(last.line, null);
+  assert.equal(last.earlierLine, LINE);
+  assert.match(titled(flow, 'handover-'), /the review line is not written: the code changed after the review/);
+});
+
+test('a replay of a run with a check that skips drafts asks and reads nothing new', async () => {
+  const { flow } = await lineRun({}, { handlerForgets: true });
+  const asked = flow.world.asked.length;
+  Object.assign(flow.world, { claimed: new Set(), replay: true });
+  await flow.run();
+  assert.equal(flow.world.asked.length, asked);
+});
+
+const labelled = (flow, kind) => flow.seen.briefs.filter((b) => b.input.kind === kind);
+
+test('a failing check the PR handler names in neither list goes to the builder when the text is unchanged', async () => {
+  const { flow } = await contractRun({ replies: { prRepair: () => ({ done: false, rest: [], stuck: [], summary: 's', questions: [] }) } });
+  assert.ok(builderFixes(flow).length > 0);
+  assert.match(builderFixes(flow)[0].input.findings, /Failing: contract/);
+});
+
+test('one name in a workflow for push and for pull requests is two checks: the one that did not run again goes to the builder', async () => {
+  const { flow } = await lineRun({ prRepair: rewrites('TRACK').prRepair }, { files: { twice: 'TRACK', line: '' }, checks: () => ({ state: 'open', checks: 'failing' }) });
+  assert.ok(builderFixes(flow).length > 0);
+  assert.match(builderFixes(flow)[0].input.findings, /Failing: both/);
+  assert.match(titled(flow, 'handover-'), /checks still fail: both/);
+});
+
+test('a label, a base branch or a draft state the PR handler changed is told to you and the checks are not counted', async () => {
+  for (const [file, value, said] of [['labels', '[{"name":"skip"}]', /the labels are now: skip/], ['base', 'other', /the base branch is now other/]]) {
+    const { flow } = await lineRun({}, {
+      handlerForgets: true,
+      fails: (name, input) => {
+        if (input.kind === 'prRepair' && !ofPlan(input)) writeFileSync(join(bin, `${file}-${input.pr.split('/').pop()}`), value);
+        return null;
+      },
+    });
+    assert.match(titled(flow, 'handover-'), said);
+    assert.match(titled(flow, 'handover-'), /the checks are not counted as passed/);
+    assert.equal(codeRepairs(flow).length, 2);
+  }
+});
+
+test('a pull request that is left a draft is told to you', async () => {
+  const { flow } = await lineRun({}, {
+    fails: (name, input) => {
+      if (input.kind === 'prHandler' && input.review && !ofPlan(input)) setImmediate(() => rmSync(join(bin, `ready-${input.pr.split('/').pop()}`), { force: true }));
+      return null;
+    },
+  });
+  assert.match(titled(flow, 'handover-'), /it is a draft/);
+});
+
+test('a pull request that was closed is not handed to the PR handler for a repair', async () => {
+  const flow = await lineRun({}, {
+    handlerForgets: true,
+    fails: (name, input) => {
+      if (input.kind === 'prHandler' && input.review && !ofPlan(input)) writeFileSync(join(bin, `closed-${input.pr.split('/').pop()}`), 'yes');
+      return null;
+    },
+  });
+  assert.equal(codeRepairs(flow.flow).length, 0);
+});
+
+const repairingPlanner = (edit, merge) => {
+  let calls = 0;
+  const flow = start({
+    ...planRed(1),
+    ...(merge ? { answer: (name) => (name.startsWith('plan-') ? 'I merged it, start building' : undefined) } : {}),
+    replies: {
+      plan: (input, dir) => {
+        if (++calls === 1) return flow.replies.plan(input, dir);
+        put(join(dir, `docs/plans/${input.work}/${edit.file}`), edit.text);
+        git(dir, 'commit', '-qam', 'repair');
+        if (merge) {
+          const branch = `work/${input.work.slice('yyyy-mm-dd-'.length)}`;
+          git(dir, 'push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+          git(flow.at.root, 'fetch', '-q', 'origin');
+          git(flow.at.root, 'merge', '-q', '--no-ff', '--no-edit', `origin/${branch}`);
+          git(flow.at.root, 'push', '-q', 'origin', 'trunk');
+          writeFileSync(join(bin, `closed-${branch.replace(/\W/g, '')}`), 'yes');
+        }
+        return { done: true, summary: 's', questions: [] };
+      },
+    },
+  });
+  return flow;
+};
+const built = (flow, chunk) => flow.seen.briefs.find((b) => b.input.kind === 'builder' && b.input.chunk === chunk);
+const forgetClosed = () => {
+  for (const file of readdirSync(bin).filter((name) => /^(closed-|ready-)/.test(name))) rmSync(join(bin, file));
+};
+
+test('a repaired chunk file that you merged during the repair is what gets built', async () => {
+  const flow = repairingPlanner({ file: 'tasks/01-a.md', text: chunkFile('01-a').replace('exists', 'is repaired') }, true);
+  try {
+    await flow.run();
+    assert.match(built(flow, '01-a').input.chunkText, /is repaired/);
+    assert.equal(asks(flow, 'recut-').length, 0);
+  } finally {
+    forgetClosed();
+  }
+});
+
+test('a repaired plan that you merged before its chunk files were cut again is cut again and shown to you', async () => {
+  const flow = repairingPlanner({ file: 'plan.md', text: '# Plan\n\n## Pull requests\nTwo, repaired.\n' }, true);
+  try {
+    await flow.run();
+    assert.equal(labelled(flow, 'taskCreator').length, 2);
+    assert.equal(asks(flow, 'recut-').length, 1);
+  } finally {
+    forgetClosed();
+  }
+});
+
+test('after a new cut the text of the plan pull request is given the pull requests as they are now', async () => {
+  let cuts = 0;
+  const flow = repairingPlanner({ file: 'plan.md', text: '# Plan\n\n## Pull requests\nOne.\n' }, false);
+  flow.use({
+    taskCreator: (input, dir) => {
+      const reply = flow.replies.taskCreator(input, dir);
+      return ++cuts === 1 ? reply : { ...reply, pullRequests: [{ slug: 'one', title: 'All of it', steps: [['01-a', '02-b'], ['03-c']] }] };
+    },
+  });
+  await flow.run();
+  assert.deepEqual(readied(flow).filter((b) => ofPlan(b.input)).at(-1).input.review.pullRequests, ['All of it']);
+});
+
+test('a run of the same name that passed on push and did not run again sends nobody after it', async () => {
+  const { flow } = await lineRun({ prRepair: rewrites('TRACK').prRepair }, { files: { twice: 'TRACK', pushed: 'SUCCESS', line: '' }, checks: () => ({ state: 'open', checks: 'failing' }) });
+  assert.ok(textRepairs(flow).length > 0);
+  assert.equal(builderFixes(flow).length, 0);
+});
+
+test('what the PR handler changed while it wrote the result is written into the text and told to you', async () => {
+  const { flow } = await lineRun({}, {
+    fails: (name, input) => {
+      if (input.kind === 'prHandler' && input.review && !ofPlan(input)) writeFileSync(join(bin, `labels-${input.pr.split('/').pop()}`), `[{"name":"n${input.review.result.length}"}]`);
+      return null;
+    },
+  });
+  assert.match(codeReadied(flow).at(-1).input.review.result, /the checks are not counted as passed/);
+  assert.match(titled(flow, 'handover-'), /the labels are now/);
+});
+
+test('a pull request closed before the repair of its text is not handed to the PR handler for it', async () => {
+  const { flow } = await lineRun({}, {
+    files: { twice: 'TRACK', line: '' },
+    checks: () => ({ state: 'open', checks: 'failing' }),
+    fails: (name, input) => {
+      if (input.kind === 'prHandler' && input.title && /(one|two)$/.test(input.branch)) writeFileSync(join(bin, `shut-${input.branch.replace(/\W/g, '')}`), 'yes');
+      return null;
+    },
+  });
+  assert.equal(codeRepairs(flow).length, 0);
+});

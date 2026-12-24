@@ -3,14 +3,14 @@ import { isAbsolute, join } from 'node:path'
 import {
   alignBrief, builderBrief, codeReviewBrief, designBrief, planBrief, planReviewBrief, prHandlerBrief, prRepairBrief, taskCreatorBrief, trackerBrief, uiReviewBrief,
 } from './outerkit-flow/briefs.ts'
-import type { Answer, BuilderResult, Decision, PrHandlerResult, PrRepairResult, Question, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
+import type { Answer, BuilderResult, Decision, PrHandlerResult, PrRepairResult, Question, ReviewLine, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, receiverKey, resultText, section, withoutConsent,
+  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, afterReview, altered, checksLine, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, receiverKey, resultText, section, withoutConsent,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
-import type { Seen } from './outerkit-flow/machine.ts'
+import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
-  checkoutLatest, commitFile, createBranch, handOver, changedFiles, headOf, holds, mergeChunks, openPages, planMerged, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
+  checkoutLatest, commitFile, createBranch, handOver, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
   threadWorktree, unsaved, writeMarker,
 } from './outerkit-flow/machine.ts'
 import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
@@ -45,6 +45,7 @@ const record = (fields: Record<string, unknown>) => Schema.Struct(fields)
 const choice = record({ value: text, description: text, pros: Schema.optional(list(text)), cons: Schema.optional(list(text)) })
 const questions = list(record({ question: text, why: text, decision: Schema.optional(flag), choices: list(choice), recommended: text }))
 const done = { done: flag, summary: text, questions }
+const review = { findings: list(record({ where: text, problem: text, example: text, fix: text })), summary: text, questions }
 const RETURNS = {
   ready: record({ ready: flag }),
   align: record({ ...done, ui: flag }),
@@ -57,9 +58,10 @@ const RETURNS = {
   plan: record(done),
   tasks: record({ ...done, pullRequests: list(record({ slug: text, title: text, steps: list(list(text)) })) }),
   build: record({ ...done, tests: list(text), installs: list(text) }),
-  review: record({ findings: list(record({ where: text, problem: text, example: text, fix: text })), summary: text, questions }),
+  review: record(review),
+  codeReview: record({ ...review, resultLine: Schema.NullOr(text), followed: list(text) }),
   handler: record({ ...done, url: text, number: Schema.Number, head: text }),
-  repair: record({ ...done, rest: list(text) }),
+  repair: record({ ...done, rest: list(text), stuck: list(text) }),
   tracker: record({
     items: list(record({
       id: text,
@@ -76,7 +78,8 @@ const RETURNS = {
   }),
 }
 
-const SEEN = record({ open: flag, number: Schema.Number, conflicting: flag, head: text, base: text, commit: text, pushed: text, checks: Schema.Number, failing: list(text), latest: list(record({ name: text, run: text, running: flag, failed: flag })) })
+const FACTS = record({ open: flag, base: text, commit: text, draft: flag, labels: list(text) })
+const SEEN = record({ open: flag, number: Schema.Number, conflicting: flag, head: text, base: text, commit: text, pushed: text, checks: Schema.Number, failing: list(text), latest: list(record({ name: text, key: text, run: text, running: flag, failed: flag, skipped: flag })) })
 
 type Level = 'builder' | 'builderUp'
 type Chunk = { name: string; title: string; text: string; builder: Level }
@@ -303,13 +306,13 @@ workflow(
         return yield* turn(moved, brief, returns, timeout, options)
       }
 
-      function* review(base: string, role: Role, fallback: Role, from: string, authors: string[], brief: (answers: Answer[]) => string) {
+      function* review(base: string, role: Role, fallback: Role, from: string, authors: string[], brief: (answers: Answer[]) => string, returns = RETURNS.review) {
         const answers: Answer[] = []
         let reviewer = role
         let ref: Ref | null = null
         for (;;) {
           ref ??= yield* openSure(base, 'codeReviewer', reviewer, from)
-          const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), RETURNS.review, TIMEOUT.review, { counted: true })
+          const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), returns, TIMEOUT.review, { counted: true })
           ref = result.ref
           const value = result.value as ReviewResult | null
           if (!value) {
@@ -318,7 +321,7 @@ workflow(
             else yield* put(`failed-${base}`, retryAsk(`${work}, ${base}: the reviewer did not finish`))
             continue
           }
-          if (value.questions.length === 0) return { ...value, crossReviewed: !authors.includes(result.ref.role.vendor) }
+          if (value.questions.length === 0) return { ...value, crossReviewed: !authors.includes(result.ref.role.vendor), by: `${result.ref.role.model} from ${result.ref.role.vendor}` }
           answers.push(...(yield* settle(base, value.questions)))
         }
       }
@@ -367,57 +370,148 @@ workflow(
         return { checks, failing, latest }
       }
 
-      function* waitRerun(base: string, url: string, branch: string, names: string[], before: Seen['latest']): Generator<unknown, Result, any> {
-        const old = new Map(before.map((each) => [each.name, each.run]))
+      function* waitRerun(base: string, url: string, branch: string, keys: string[], before: Seen['latest']): Generator<unknown, Result & { unran: string[] }, any> {
+        const old = new Set(before.map((each) => each.run))
         for (let minute = 0; ; minute++) {
           const seen: Seen = yield* io(`rerun-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch))
-          if (!seen.open) return { checks: 'closed', failing: [] }
-          if (seen.conflicting) return { checks: 'conflicting', failing: [] }
-          const stale = names.filter((each) => seen.latest.some((run) => run.name === each && !run.running && run.run === old.get(each)))
+          if (!seen.open) return { checks: 'closed', failing: [], unran: [] }
+          if (seen.conflicting) return { checks: 'conflicting', failing: [], unran: [] }
+          const stale = seen.latest.filter((each) => keys.includes(each.key) && !each.running && old.has(each.run))
           const running = seen.latest.some((each) => each.running)
           const { failing, latest } = seen
-          if (stale.length === 0 && !running) return { checks: failing.length > 0 ? 'failing' : 'passing', failing, latest }
-          if (stale.length > 0 && minute === CHECKS_APPEAR_MINUTES) return { checks: 'failing', failing, note: `the text was changed, but ${stale.join(', ')} did not run again for it` }
-          if (minute === CHECKS_RUN_MINUTES) return { checks: 'pending', failing: [] }
+          if (!running && (stale.length === 0 || minute >= CHECKS_APPEAR_MINUTES)) {
+            return { checks: failing.length > 0 ? 'failing' : 'passing', failing, latest, unran: [...new Set(stale.map((each) => each.name))] }
+          }
+          if (minute === CHECKS_RUN_MINUTES) return { checks: 'pending', failing: [], unran: [] }
           yield* sleep(name(`rerun-wait-${base}`), '1 minute')
         }
       }
 
-      function* repairChecks(at: { base: string; url: string; branch: string; known: string; heard: Heard; handler: () => Ref; moved: (ref: Ref) => void; code: (rest: string[]) => Generator<unknown, boolean, any> }): Generator<unknown, Result, any> {
-        const { base, url, branch } = at
-        let state = yield* waitChecks(base, url, branch)
-        for (let fixes = 0; state.checks === 'failing' && fixes < MAX_ROUNDS && !state.note; fixes++) {
+      const factsOf = (base: string, url: string) => io(`facts-${base}`, FACTS, () => pullRequestFacts(url))
+
+      const redSince = (seen: Seen, judged: Set<string>, known: readonly string[]) =>
+        [...new Set(seen.latest.filter((each) => each.failed && (!judged.has(each.run) || known.includes(each.name))).map((each) => each.name))]
+
+      function* waitReady(base: string, url: string, branch: string, before: Seen, drafts: Set<string>, state: Result, expected: boolean): Generator<unknown, Result & { unrun: string[] }, any> {
+        const judged = new Set(before.latest.map((each) => each.run))
+        for (let minute = 1; ; minute++) {
+          yield* sleep(name(`ready-wait-${base}`), '1 minute')
+          const seen: Seen = yield* io(`ready-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch))
+          const unrun = seen.latest.filter((each) => each.skipped && drafts.has(each.run)).map((each) => each.name)
+          const rest = { latest: seen.latest, unrun }
+          if (!seen.open) return { ...rest, checks: 'closed', failing: [] }
+          if (seen.conflicting) return { ...rest, checks: 'conflicting', failing: [] }
+          const due = seen.checks === 0 || (expected && unrun.length > 0)
+          const running = seen.latest.some((each) => each.running)
+          if (!running && (!due || minute >= CHECKS_APPEAR_MINUTES)) {
+            const failing = redSince(seen, judged, state.failing)
+            if (seen.checks === 0) return { ...rest, checks: 'missing', failing: [] }
+            const red = failing.length > 0 || (state.checks === 'failing' && state.failing.length === 0)
+            return { ...rest, checks: red ? 'failing' : 'passing', failing }
+          }
+          if (minute === CHECKS_RUN_MINUTES) return { ...rest, checks: 'pending', failing: [] }
+        }
+      }
+
+      function* standing(base: string, url: string, branch: string, known: Result): Generator<unknown, Result, any> {
+        if (known.checks === 'closed' || known.checks === 'uncounted') return known
+        const seen: Seen = yield* io(`standing-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch))
+        if (!seen.open) return { ...known, checks: 'closed', failing: [] }
+        if (seen.conflicting) return { ...known, checks: 'conflicting', failing: [] }
+        const failing = redSince(seen, new Set((known.latest ?? seen.latest).map((each) => each.run)), known.failing)
+        if (failing.length > 0) return { ...known, checks: 'failing', failing }
+        return seen.latest.some((each) => each.running) ? { ...known, checks: 'pending', failing: [] } : known
+      }
+
+      type Watch = { left: number; altered: string[] }
+      const uncounted = (watch: Watch): Result => ({ checks: 'uncounted', failing: [], note: `changed while the PR handler worked, which it may not change: ${watch.altered.join(', ')}` })
+      const failedRuns = (state: Result) => (state.latest ?? []).filter((each) => each.failed).map((each) => each.key)
+
+      function* publish(at: { base: string; url: string; branch: string; watch: Watch; write: (seen: Result) => Generator<unknown, void, any>; repair: (from: Result) => Generator<unknown, Result, any> }, checked: Result): Generator<unknown, Result, any> {
+        const { base, url, branch, watch } = at
+        const facts: Facts = yield* factsOf(base, url)
+        if (!facts.open) return { checks: 'closed', failing: [] }
+        const draft: Seen | null = facts.draft ? yield* io(`draft-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch)) : null
+        const drafts = new Set(draft?.latest.filter((each) => each.skipped).map((each) => each.run))
+        let state = checked
+        let before: Seen | null = draft
+        for (let writes = 0, restated = false; ; writes++) {
+          const held: Facts = yield* factsOf(base, url)
+          if (!held.open) return { checks: 'closed', failing: [] }
+          before ??= (yield* io(`before-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch))) as Seen
+          yield* at.write(state)
+          watch.altered.push(...altered(held, yield* factsOf(base, url), true).filter((each) => !watch.altered.includes(each)))
+          const after: Result & { unrun: string[] } = yield* waitReady(base, url, branch, before as Seen, drafts, state, writes === 0)
+          before = null
+          if (after.checks === 'closed') return after
+          const fresh = after.checks === 'failing' && (state.checks !== 'failing' || failedRuns(after).some((each) => !failedRuns(state).includes(each)))
+          if (!watch.altered.length && fresh && watch.left > 0) {
+            state = yield* at.repair(after)
+            if (state.checks === 'closed') return state
+          } else {
+            const now = watch.altered.length ? uncounted(watch) : after
+            if (!restated && checksLine(now.checks, now.failing) !== checksLine(state.checks, state.failing)) {
+              restated = true
+              state = now
+            } else {
+              const unrun = after.unrun.length > 0 ? `skipped on the draft and not run since, after ${CHECKS_APPEAR_MINUTES} minutes: ${after.unrun.join(', ')}` : ''
+              return { ...now, note: [...new Set([now.note, after.checks === 'failing' ? state.note : '', unrun])].filter(Boolean).join(', ') || undefined }
+            }
+          }
+        }
+      }
+
+      function* repairChecks(at: { base: string; url: string; branch: string; watch: Watch; known: string; heard: Heard; handler: () => Ref; moved: (ref: Ref) => void; code: (rest: string[]) => Generator<unknown, boolean, any>; line?: () => Generator<unknown, ReviewLine | null, any>; from?: Result }): Generator<unknown, Result, any> {
+        const { base, url, branch, watch } = at
+        let state = at.from ?? (yield* waitChecks(base, url, branch))
+        while (state.checks === 'failing' && watch.left > 0) {
+          watch.left--
           const { failing } = state
           if (failing.length === 0) {
             if (!(yield* at.code(failing))) return state
             state = yield* waitChecks(base, url, branch)
             continue
           }
+          const before: Facts = yield* factsOf(base, url)
+          if (!before.open) return { checks: 'closed', failing: [] }
           const textOf = () => io(`text-${base}`, text, () => pullRequestText(url))
-          const before = yield* textOf()
+          const written = yield* textOf()
+          const line = at.line ? yield* at.line() : null
           let reply: PrRepairResult
           for (;;) {
-            const result = yield* turn(at.handler(), prRepairBrief({ ...common([...answers, ...at.heard.answers]), branch, pr: url, failing, known: at.known }), RETURNS.repair, TIMEOUT.handler)
+            const result = yield* turn(at.handler(), prRepairBrief({ ...common([...answers, ...at.heard.answers]), branch, pr: url, failing, known: at.known, line }), RETURNS.repair, TIMEOUT.handler)
             at.moved(result.ref)
             reply = result.value as PrRepairResult
             if (reply.questions.length === 0) break
             at.heard.answers.push(...(yield* settle(result.ref.base, reply.questions)))
           }
+          watch.altered.push(...altered(before, yield* factsOf(base, url), false))
+          if (watch.altered.length) return uncounted(watch)
           const rest = failing.filter((each) => reply.rest.includes(each))
-          const changed = (yield* textOf()) !== before
+          const worded = failing.filter((each) => !rest.includes(each) && !reply.stuck.includes(each))
+          const changed = (yield* textOf()) !== written
+          let unran: string[] = []
           if (changed) {
-            state = yield* waitRerun(base, url, branch, failing.filter((each) => !rest.includes(each)), state.latest ?? [])
-            if (state.checks === 'closed') return state
+            const keys = (state.latest ?? []).filter((each) => each.failed && worded.includes(each.name)).map((each) => each.key)
+            const rerun: Result & { unran: string[] } = yield* waitRerun(base, url, branch, keys, state.latest ?? [])
+            if (rerun.checks === 'closed') return rerun
+            unran = rerun.unran
+            state = rerun
           }
-          if (rest.length > 0) {
-            if (!(yield* at.code(rest))) return state
+          const note = unran.length > 0 ? `the text was changed, but ${unran.join(', ')} did not run again for it` : undefined
+          const code = [...new Set([...rest, ...(changed ? unran : worded)])]
+          if (code.length > 0) {
+            if (!(yield* at.code(code))) return { ...state, note }
             state = yield* waitChecks(base, url, branch)
+            if (state.failing.some((each) => unran.includes(each))) state = { ...state, note }
           } else if (!changed) {
-            state = { ...state, note: `the PR handler left the text as it was: ${reply.summary}` }
+            return { ...state, note: `the PR handler left the text as it was: ${reply.summary}` }
           }
         }
         return state
       }
+
+      const filesOf = (found: readonly Chunk[]) => JSON.stringify(found.map(({ name, text }) => [name, text]))
 
       const answers: Answer[] = []
       const common = (given: readonly Answer[] = answers) => ({ work, statusFile: null, statusBoard: null, answers: [...given] })
@@ -567,6 +661,7 @@ workflow(
       let chunks: Chunk[] = []
       let grouping: Grouping[] = []
       let planUrl = ''
+      const planAltered: string[] = []
       for (;;) {
         let planText = ''
         let planOpen: ReviewResult['findings'] = []
@@ -620,60 +715,95 @@ workflow(
         planUrl = opened.url
         let sha: string = yield* io('plan-head', text, () => headOf((taskCreator as Ref).worktree))
         const before = sha
-        const planState = yield* repairChecks({
-          base: 'plan',
-          url: planUrl,
-          branch: planBranch,
-          known: resultText({ summary: planReview, open: planOpen, checks: 'passing', failing: [], crossReviewed: planCrossReviewed }),
-          heard,
-          handler: () => handler as Ref,
-          moved: (ref) => (handler = ref),
-          code: function* (rest) {
-            const wrong = `${CHECKS_FAIL(planUrl)}${named(rest)}`
-            for (;;) {
-              const repaired: { ref: Ref; value: any; sha: string } = yield* planTurn(
-                planner as Ref, (lost) => planBrief({ ...common([...answers, ...lost]), alignmentText: alignment, mockup, findings: wrong, chunkFiles: true }), RETURNS.plan, TIMEOUT.plan, () => [],
-              )
-              planner = repaired.ref
-              sha = repaired.sha
-              if (sha !== before) unapproved = yield* repairedFiles(before, sha)
-              if (repaired.value.questions.length === 0) return true
-              answers.push(...(yield* settle('repair', repaired.value.questions)))
-            }
-          },
-        })
         const agreedGrouping = grouping
-        let state: Result = planState
         const stillOpen = () => io('plan-open', flag, async () => (await pullRequestSeen(repo.root, planUrl, planBranch)).open)
-        let open = state.checks !== 'closed' && (yield* stillOpen())
-        if (open && sha !== before && (yield* io('repair-touched', list(text), () => changedFiles(repo.root, before, sha, folder))).includes(`${folder}/plan.md`)) {
-          planText = yield* read(planner, `${folder}/plan.md`)
-          sha = yield* cutChunks([{ question: 'plan.md changed to repair a check on its pull request. Bring the chunk files and the pull requests in line with it.', answer: 'Yes' }])
-          yield* io('sync-recut', Schema.Void, () => syncWorktree((planner as Ref).worktree, planBranch))
-          unapproved = yield* repairedFiles(before, sha)
-          state = { ...(yield* waitChecks('plan', planUrl, planBranch)), note: state.note }
-          open = state.checks !== 'closed' && (yield* stillOpen())
+        let cut = before
+
+        const cuts = [{ plan: planText, files: filesOf(chunks) }]
+        const watch: Watch = { left: MAX_ROUNDS, altered: planAltered }
+
+        function* recutPlan(why: string, take = syncWorktree): Generator<unknown, void, any> {
+          sha = yield* cutChunks([{ question: why, answer: 'Yes' }])
+          cuts.push({ plan: planText, files: filesOf(chunks) })
+          yield* io('sync-recut', Schema.Void, () => take((planner as Ref).worktree, planBranch))
         }
-        const { checks, failing } = state
-        const changed: string[] = sha === before ? [] : yield* io('repair-changed', list(text), () => changedFiles(repo.root, before, sha, folder))
-        const missing = !open && changed.length > 0 && !(yield* io('repair-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder)))
-        if (!open) unapproved = ''
-        if (open) {
-          const repairNote = changed.length > 0 ? `After the review, ${changed.join(', ')} changed to repair the checks. No review saw that change.` : ''
-          const result = [resultText({ summary: [planReview, repairNote].filter(Boolean).join('\n'), open: planOpen, checks, failing, crossReviewed: planCrossReviewed }), state.note].filter(Boolean).join('\n\n')
+
+        function* repairPlan(from?: Result): Generator<unknown, Result, any> {
+          let state: Result = yield* repairChecks({
+            from,
+            watch,
+            base: 'plan',
+            url: planUrl as string,
+            branch: planBranch,
+            known: resultText({ summary: planReview, open: planOpen, checks: 'passing', failing: [], crossReviewed: planCrossReviewed }),
+            heard,
+            handler: () => handler as Ref,
+            moved: (ref) => (handler = ref),
+            code: function* (rest) {
+              const wrong = `${CHECKS_FAIL(planUrl as string)}${named(rest)}`
+              for (;;) {
+                const repaired: { ref: Ref; value: any; sha: string } = yield* planTurn(
+                  planner as Ref, (lost) => planBrief({ ...common([...answers, ...lost]), alignmentText: alignment, mockup, findings: wrong, chunkFiles: true }), RETURNS.plan, TIMEOUT.plan, () => [],
+                )
+                planner = repaired.ref
+                sha = repaired.sha
+                if (sha !== before) unapproved = yield* repairedFiles(before, sha)
+                if (repaired.value.questions.length === 0) return true
+                answers.push(...(yield* settle('repair', repaired.value.questions)))
+              }
+            },
+          })
+          if (state.checks !== 'closed' && sha !== cut && (yield* stillOpen()) && (yield* io('repair-touched', list(text), () => changedFiles(repo.root, cut, sha, folder))).includes(`${folder}/plan.md`)) {
+            planText = yield* read(planner as Ref, `${folder}/plan.md`)
+            yield* recutPlan('plan.md changed to repair a check on its pull request. Bring the chunk files and the pull requests in line with it.')
+            unapproved = yield* repairedFiles(before, sha)
+            state = { ...(yield* waitChecks('plan', planUrl as string, planBranch)), note: state.note }
+          }
+          cut = sha
+          return state
+        }
+
+        function* writePlanResult({ checks, failing, note }: Result) {
+          const touched: string[] = sha === before ? [] : yield* io('repair-shown', list(text), () => changedFiles(repo.root, before, sha, folder))
+          const repairNote = touched.length > 0 ? `After the review, ${touched.join(', ')} changed to repair the checks. No review saw that change.` : ''
+          const result = [resultText({ summary: [planReview, repairNote].filter(Boolean).join('\n'), open: planOpen, checks, failing, crossReviewed: planCrossReviewed }), note].filter(Boolean).join('\n\n')
           handler = (
-            yield* handlerTurn(handler, (shared) => prHandlerBrief({ ...shared, branch: planBranch, pr: planUrl, review: { result, crossReviewed: planCrossReviewed } }), heard, planBranch)
+            yield* handlerTurn(handler as Ref, (shared) => prHandlerBrief({ ...shared, branch: planBranch, pr: planUrl as string, review: { result, crossReviewed: planCrossReviewed, line: null, pullRequests: grouping.map((pr) => pr.title) } }), heard, planBranch)
           ).ref
         }
+
+        let state: Result = yield* repairPlan()
+        if (state.checks !== 'closed' && (yield* stillOpen())) {
+          state = yield* publish({ base: 'plan', url: planUrl, branch: planBranch, watch, write: writePlanResult, repair: repairPlan }, state)
+        }
+        const open = state.checks !== 'closed' && (yield* stillOpen())
+        const changed: string[] = sha === before ? [] : yield* io('repair-changed', list(text), () => changedFiles(repo.root, before, sha, folder))
+        const gone = !open && changed.length > 0
+        const missing = gone && !(yield* io('repair-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder)))
+        if (!open) unapproved = ''
         answers.push(...heard.answers)
-        if (missing) {
+        if (gone) {
           yield* io('merged-plan', Schema.Void, () => checkoutLatest((planner as Ref).worktree, repo.defaultBranch))
-          const found = yield* readTasks(planner.worktree)
+          const found = yield* readTasks((planner as Ref).worktree)
+          planText = yield* read(planner as Ref, `${folder}/plan.md`)
+          const files = filesOf(found.chunks)
+          const cutFor = cuts.findLast((each) => each.files === files) ?? cuts.at(-1)
           const fits = [agreedGrouping, grouping].find((each) => !groupingProblem(each, found.chunks.map((c) => c.name)))
-          if (found.problem || !fits) throw new Stopped(`${work}: the plan pull request is closed and ${repo.defaultBranch} does not hold a plan that can be built: ${found.problem ?? 'its chunk files do not match the pull requests'}`)
-          chunks = found.chunks
-          grouping = fits
-          planText = yield* read(planner, `${folder}/plan.md`)
+          if (found.problem) throw new Stopped(`${work}: the plan pull request is closed and ${repo.defaultBranch} does not hold a plan that can be built: ${found.problem}`)
+          if (cutFor?.plan !== planText) {
+            let why = `The plan was merged as below, and the chunk files were not cut again for it. Cut them again for this plan.md:\n${planText}`
+            for (;;) {
+              yield* recutPlan(why, checkoutLatest)
+              const links = chunks.flatMap((chunk) => link(`${chunk.name}.md`, sha, `${folder}/tasks/${chunk.name}.md`))
+              const verdict = yield* put('recut', approval(`${short}: the merged plan changed after its chunk files were cut. Approve the new ones?\n${grouping.length} pull request(s): ${grouping.map((pr) => pr.title).join('; ')}`), links)
+              if (verdict.choice !== CHANGE) break
+              why = `The person wants this changed: ${verdict.reason ?? ''}`
+            }
+          } else {
+            if (!fits) throw new Stopped(`${work}: the plan pull request is closed and ${repo.defaultBranch} does not hold a plan that can be built: its chunk files do not match the pull requests`)
+            chunks = found.chunks
+            grouping = fits
+          }
         } else if (open && changed.length > 0) {
           const found = yield* readTasks(planner.worktree)
           const problem = found.problem ?? groupingProblem(grouping, found.chunks.map((c) => c.name))
@@ -699,7 +829,6 @@ workflow(
           section(planText, 'Pull requests'),
           planOpen.length > 0 ? `${planOpen.length} review finding(s) are still open, see the pull request.` : '',
           planCrossReviewed ? '' : 'The plan was not cross-reviewed.',
-          checks === 'passing' || checks === 'closed' ? '' : `On its pull request, ${checksLine(checks, failing)}.`,
           state.note ?? '',
           missing ? `The repair made after that (${changed.join(', ')}) is not in what you merged; building uses what you merged.` : '',
         ].filter(Boolean).join('\n')
@@ -707,9 +836,11 @@ workflow(
         let note = ''
         let reply: { choice: string; reason?: string }
         for (;;) {
-          reply = yield* put('plan', planMergeAsk(`${facts}${note}`), [{ label: 'Plan pull request', url: planUrl }])
+          const now: Result = yield* standing('plan', planUrl, planBranch, state)
+          const checked = now.checks === 'passing' || now.checks === 'closed' ? '' : `\nOn its pull request, ${checksLine(now.checks, now.failing)}.`
+          reply = yield* put('plan', planMergeAsk(`${facts}${checked}${note}`), [{ label: 'Plan pull request', url: planUrl }])
           if (reply.choice !== MERGED) break
-          const merged: boolean = missing || (yield* io('plan-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder)))
+          const merged: boolean = gone || (yield* io('plan-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder)))
           if (merged) break
           note = `\n${repo.defaultBranch} does not hold this plan yet: it is not merged.`
         }
@@ -928,19 +1059,41 @@ workflow(
         let openFindings: ReviewResult['findings'] = []
         let summary = ''
         let crossReviewed = false
+        let given: { commit: string; line: ReviewLine } | null = null
+        let unfollowed = false
+        let lineNote = ''
+        let written = ''
+        const head = (label: string) => io(`${label}-${pr.slug}`, text, () => remoteHead(repo.root, branch))
+
+        function* currentLine(): Generator<unknown, ReviewLine | null, any> {
+          lineNote = unfollowed ? 'the review line is not written: the reviewer followed no instructions of the repository' : ''
+          if (!given) return null
+          if ((yield* head('line-head')) !== given.commit) {
+            lineNote = 'the review line is not written: the code changed after the review'
+            return null
+          }
+          written = given.line.text
+          return given.line
+        }
+
         function* reviewRounds() {
           for (let fixes = 0; ; fixes++) {
             const { chosen, inside } = reviewsFor([...levels])
-            const code = yield* review(
-              `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
-              (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview }),
-            )
+            const commit: string = yield* head('reviewed')
             const screen = ui
               ? yield* review(
                   `ui-${pr.slug}`, roleOf(chosen.ui), roleOf(inside.ui), branch, [...vendors],
                   (own) => uiReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, mockup }),
                 )
               : null
+            const code = yield* review(
+              `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
+              (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, ...(screen?.findings.length ? { screenFindings: findingsText(screen.findings) } : {}) }),
+              RETURNS.codeReview,
+            )
+            const asked = code.resultLine?.trim()
+            unfollowed = Boolean(asked) && code.followed.length === 0
+            given = asked && !unfollowed ? { commit, line: { text: code.resultLine, by: code.by, followed: code.followed } } : null
             openFindings = [...code.findings, ...(screen?.findings ?? [])]
             summary = [code.summary, screen?.summary].filter(Boolean).join('\n')
             crossReviewed = code.crossReviewed && (screen?.crossReviewed ?? true)
@@ -949,15 +1102,22 @@ workflow(
           }
         }
 
+        let watch: Watch = { left: MAX_ROUNDS, altered: [] }
+
         function* writeResult({ checks, failing, note }: Result) {
+          const line = yield* currentLine()
+          const earlierLine = !line && written ? written : undefined
           const result = [resultText({ summary, open: openFindings, checks, failing, crossReviewed }), note, unfixed].filter(Boolean).join('\n\n')
           prRef = (
-            yield* handlerTurn(prRef, (shared, decisions) => prHandlerBrief({ ...shared, decisions, branch, pr: url, review: { result, crossReviewed } }), heard, branch)
+            yield* handlerTurn(prRef, (shared, decisions) => prHandlerBrief({ ...shared, decisions, branch, pr: url, review: { result, crossReviewed, line, earlierLine } }), heard, branch)
           ).ref
         }
 
-        function* greenChecks(): Generator<unknown, Result, any> {
+        function* greenChecks(from?: Result): Generator<unknown, Result, any> {
           return yield* repairChecks({
+            from,
+            watch,
+            line: currentLine,
             base: pr.slug,
             url,
             branch,
@@ -971,15 +1131,21 @@ workflow(
 
         function* reviewAndCheck() {
           yield* reviewRounds()
-          const seen = yield* greenChecks()
-          if (seen.checks !== 'closed') yield* writeResult(seen)
-          return seen
+          return yield* published(yield* greenChecks())
+        }
+
+        function* published(seen: Result): Generator<unknown, Result, any> {
+          if (seen.checks === 'closed') return seen
+          return yield* publish({ base: pr.slug, url, branch, watch, write: writeResult, repair: greenChecks }, seen)
         }
 
         let [, { checks, failing, note }] = yield* beside(() => track(tracked, pr.slug, 'review', names, 'in review', url), reviewAndCheck)
         Object.assign(report, { checks, openFindings: openFindings.length, crossReviewed })
 
         while (checks !== 'closed') {
+          ;({ checks, failing, note } = yield* standing(pr.slug, url, branch, { checks, failing, note }))
+          Object.assign(report, { checks })
+          if (checks === 'closed') break
           const left: string[] = yield* step(name(`untracked-${pr.slug}`), { returns: list(text) }, Effect.gen(function* () {
             return [...untracked].sort()
           }))
@@ -987,6 +1153,7 @@ workflow(
             checksLine(checks, failing),
             note,
             unfixed,
+            lineNote,
             openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
             left.length > 0 ? `not committed, still in their worktrees: ${left.join(' ')}` : '',
             crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
@@ -996,10 +1163,9 @@ workflow(
           if (Option.isNone(answer) || answer.value.choice === TAKE_OVER) break
           const reply = answer.value as { reason?: string }
           yield* fix('change', `The person wants this changed: ${reply.reason ?? ''}`)
-          const seen = yield* greenChecks()
-          ;({ checks, failing, note } = seen)
+          watch = { left: MAX_ROUNDS, altered: watch.altered }
+          ;({ checks, failing, note } = yield* published(yield* greenChecks()))
           report.checks = checks
-          if (checks !== 'closed') yield* writeResult(seen)
         }
         report.state = checks === 'closed' ? 'merged or closed by you' : 'yours to merge'
       }

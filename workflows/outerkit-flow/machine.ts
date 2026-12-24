@@ -31,6 +31,7 @@ const remoteHeads = async (dir: string, pattern: string) =>
 export const takenSlugs = async (root: string) => (await remoteHeads(root, 'refs/heads/work/*')).map((branch) => branch.slice('work/'.length))
 
 export const headOf = (dir: string) => git(dir, 'rev-parse', 'HEAD')
+export const remoteHead = async (root: string, branch: string) => (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
 
 export const changedFiles = async (dir: string, from: string, to: string, folder: string) =>
   (await git(dir, 'diff', '--name-only', from, to, '--', folder)).split('\n').filter(Boolean)
@@ -122,23 +123,38 @@ export type Seen = {
   pushed: string
   checks: number
   failing: string[]
-  latest: { name: string; run: string; running: boolean; failed: boolean }[]
+  latest: { name: string; key: string; run: string; running: boolean; failed: boolean; skipped: boolean }[]
 }
 
 async function latestRuns(url: string) {
-  const checks = JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,workflow,event,state,bucket,startedAt,link'])) as { name: string; state: string; bucket: string; startedAt: string; link: string }[]
+  const checks = JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,workflow,event,state,bucket,startedAt,link'])) as { name: string; workflow: string; event: string; state: string; bucket: string; startedAt: string; link: string }[]
   return checks.map((each) => ({
     name: each.name,
+    key: `${each.workflow} / ${each.event} / ${each.name}`,
     run: `${each.startedAt} ${each.link}`,
     running: each.bucket === 'pending' && !FAILED.includes(each.state),
     failed: FAILED.includes(each.state),
+    skipped: each.bucket === 'skipping',
   }))
+}
+
+export type Facts = { open: boolean; base: string; commit: string; draft: boolean; labels: string[] }
+
+export async function pullRequestFacts(url: string): Promise<Facts> {
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'state,baseRefName,headRefOid,isDraft,labels'])) as {
+    state: string
+    baseRefName: string
+    headRefOid: string
+    isDraft: boolean
+    labels: { name: string }[]
+  }
+  return { open: seen.state === 'OPEN', base: seen.baseRefName, commit: seen.headRefOid, draft: seen.isDraft, labels: seen.labels.map((each) => each.name).sort() }
 }
 
 export const pullRequestText = (url: string) => run('gh', ['pr', 'view', url, '--json', 'title,body,labels'])
 
 export async function pullRequestSeen(root: string, url: string, branch: string): Promise<Seen> {
-  const pushed = (await git(root, 'ls-remote', '--heads', 'origin', `refs/heads/${branch}`)).split('\t')[0]
+  const pushed = await remoteHead(root, branch)
   const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'state,number,mergeable,headRefName,baseRefName,headRefOid,statusCheckRollup'])) as {
     state: string
     number: number

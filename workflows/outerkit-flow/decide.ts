@@ -1,6 +1,7 @@
 import { posix } from 'node:path'
 import type { Role, Roles } from './roles.ts'
 import type { ReviewResult } from './briefs.ts'
+import type { Facts } from './machine.ts'
 
 export const MAX_ROUNDS = 2
 const SERVICES: Record<string, string> = {
@@ -11,7 +12,7 @@ const VENDORS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenA
 
 export type Grouping = { slug: string; title: string; steps: string[][] }
 export type Findings = ReviewResult['findings']
-export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed'
+export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed' | 'uncounted'
 
 export const CHECKS_APPEAR_MINUTES = 10
 export const CHECKS_RUN_MINUTES = 60
@@ -22,9 +23,20 @@ const CHECKS_LINES: Record<Checks, string> = {
   pending: 'checks are still running after 1 hour',
   conflicting: 'the pull request conflicts with its base',
   closed: '',
+  uncounted: 'the checks are not counted as passed',
 }
 export const checksLine = (checks: Checks, failing: readonly string[] = []) =>
   checks === 'failing' && failing.length > 0 ? `${CHECKS_LINES.failing}: ${failing.join(', ')}` : CHECKS_LINES[checks]
+
+export function altered(before: Facts, after: Facts, readied: boolean): string[] {
+  if (!after.open) return []
+  return [
+    before.base === after.base ? '' : `the base branch is now ${after.base}`,
+    before.commit === after.commit ? '' : 'the head commit changed',
+    JSON.stringify(before.labels) === JSON.stringify(after.labels) ? '' : `the labels are now: ${after.labels.join(', ') || 'none'}`,
+    after.draft === (readied ? false : before.draft) ? '' : after.draft ? 'it is a draft' : 'it was marked ready',
+  ].filter(Boolean)
+}
 
 export function groupingProblem(pullRequests: readonly Grouping[], chunks: readonly string[]): string | null {
   if (pullRequests.length === 0) return 'there is no pull request'
