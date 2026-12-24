@@ -395,9 +395,9 @@ Base: 6b.1.
 
 A file is a component file by the existing guard's definition (O-call-6b-6), so the lint rules and
 the hook agree. The guard's own text (`COMPONENT_DECL` in `react-practices.mjs`): a file is a
-component file when it is not a `use-*` file and it is `.tsx` or `.jsx`, or it declares a component
+component file when it declares a component
 (a PascalCase function, or a PascalCase `const` holding an arrow function, `memo(...)` or
-`forwardRef(...)`, with one capital or a lower-case letter in the name so `MAX` and `API_URL` are
+`forwardRef(...)`, both also as `React.memo` and `React.forwardRef` (O-S2-70), with one capital or a lower-case letter in the name so `MAX` and `API_URL` are
 not components).
 
 **Interfaces:**
@@ -486,7 +486,8 @@ Base: 6b.4.
 
 - In a `use-*.ts` file, reports a `useEffect` or `useLayoutEffect` call (also `React.useEffect`)
   whose first argument is a function written in place without a name. A name passes: a constant or
-  function declared elsewhere in the file, or a named function expression (O-S2-29). Whether the name
+  function declared elsewhere in the file or imported, or a named function expression (O-S2-29). A
+  parameter does not count as a name (O-S2-69). Whether the name
   says enough is not judged, since no rule can judge it.
 - An effect in any file other than a `use-*.ts` hook fails (O-6b-6/7), components included. An
   existing rule carries this, not `no-unnamed-effect`. The rule-mapping research of 2026-12-19
