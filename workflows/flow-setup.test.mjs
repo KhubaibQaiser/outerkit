@@ -676,7 +676,7 @@ test('the folder of the commands stays for every turn of the builder and is remo
 test('a restart in the middle of the commands and the copy starts both again from nothing', async () => {
   const halves = [
     (worktree) => put(join(worktree, 'app/half'), 'x\n'),
-    (worktree) => (put(join(worktree, '.gitignore'), 'cache\n'), put(join(worktree, 'cache/half'), 'x\n')),
+    (worktree) => (put(join(worktree, 'cache/.gitignore'), '*\n'), put(join(worktree, 'cache/half'), 'x\n')),
   ];
   for (const half of halves) {
     const flow = start();
