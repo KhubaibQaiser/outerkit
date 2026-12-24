@@ -186,3 +186,21 @@ test('without consent, code goes only to a vendor and service that wrote it', ()
   assert.deepEqual(reviewPlan(mixed(), false, ['builderUp']).code, { role: 'codeReviewer', crossReviewed: false });
   assert.deepEqual(reviewPlan(mixed(), false, ['builder']).code, { role: 'builder', crossReviewed: false });
 });
+
+const split = () =>
+  read((v) => {
+    const outside = () => role('two', 'mid', 'elsewhere');
+    Object.assign(v.roles, { builder: outside(), codeReviewer: outside(), uiReviewer: outside() });
+  });
+const takeover = { role: 'builderUp', crossReviewed: false };
+
+test('without consent, a reviewer that matches one of two writers does not review', () => {
+  const { code, ui } = reviewPlan(split(), false, ['builder', 'builderUp']);
+  assert.deepEqual({ code, ui }, { code: takeover, ui: takeover });
+});
+
+test('without consent, every writer is compared, not the first one listed', () => {
+  for (const writers of [['builder', 'builderUp'], ['builderUp', 'builder']]) {
+    assert.deepEqual(reviewPlan(split(), false, writers).code, takeover, String(writers));
+  }
+});

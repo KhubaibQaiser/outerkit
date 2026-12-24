@@ -66,7 +66,7 @@ function review({ roles }: Roles, writers: readonly Author[], first: 'codeReview
     return other ? { role: other, crossReviewed: true } : { role: first, crossReviewed: false };
   }
   const inside = reviewers.find((name) =>
-    authors.some((author) => author.vendor === roles[name].vendor && author.instance === roles[name].instance),
+    authors.every((author) => author.vendor === roles[name].vendor && author.instance === roles[name].instance),
   );
   return { role: inside ?? (writers.includes('builderUp') ? 'builderUp' : writers[0]), crossReviewed: false };
 }
