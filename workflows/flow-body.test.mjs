@@ -1,7 +1,7 @@
 import '../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -147,8 +147,13 @@ const left = (file) => {
   return n > 0;
 };
 const red = existsSync(dir + '/red') ? readFileSync(dir + '/red', 'utf8') : '';
+const views = () => {
+  const n = existsSync(dir + '/views-' + key) ? Number(readFileSync(dir + '/views-' + key, 'utf8')) : 0;
+  writeFileSync(dir + '/views-' + key, String(n + 1));
+  return n + 1;
+};
 console.log(JSON.stringify({
-  state: left('/merged') ? 'MERGED' : 'OPEN', number: 7, mergeable: 'MERGEABLE', headRefName: head[1], headRefOid: head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
+  state: left('/merged') ? 'MERGED' : 'OPEN', number: 7, mergeable: left('/conflicting') ? 'CONFLICTING' : 'MERGEABLE', headRefName: head[1], headRefOid: views() > 1 && left('/stale') ? 'the commit before' : head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
   statusCheckRollup: left('/unlisted') ? [] : [{ name: 'lint', conclusion: 'SUCCESS' }, ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])],
 }));
 `,
@@ -186,6 +191,9 @@ function start(script = {}) {
   put(join(bin, 'wrongbase'), String(script.wrongBase ?? 0));
   put(join(bin, 'red'), script.red ?? '');
   put(join(bin, 'merged'), String(script.merged ?? 0));
+  for (const file of readdirSync(bin)) if (file.startsWith('views-')) rmSync(join(bin, file));
+  put(join(bin, 'stale'), String(script.stale ?? 0));
+  put(join(bin, 'conflicting'), String(script.conflicting ?? 0));
   let worktrees = Promise.resolve();
   const seen = { briefs: [], agents: [], merged: false };
   const threadInfo = new Map();
@@ -896,4 +904,17 @@ test('a fix that is committed and not pushed is not done', async () => {
   });
   await flow.run();
   assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('fix-one-review')).length, 3);
+});
+
+test('checks listed for an earlier commit do not count', async () => {
+  const flow = start({ stale: 2 });
+  await flow.run();
+  assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-')).length, 2);
+});
+
+test('a pull request that conflicts with its base is reported as conflicting', async () => {
+  const flow = start({ conflicting: 1000 });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['conflicting', 'conflicting']);
+  assert.match(titled(flow, 'handover-one'), /conflicts with its base/);
 });
