@@ -1155,6 +1155,8 @@ gave it (O-approval-identity), and `docs/gate.md` says so. What stays:
 - [ ] **Steps 2 to 5:** `node --test gate/allowance.test.mjs` FAIL, implement, PASS, PR. The live
       proof, including the re-run with no new commit, is task 3.10.
 
+**Added later (O-S2-118):** for a PR whose author is not the account that answers in the app, the allowance is an approving GitHub review from a person with write access, which the check reads from GitHub. For his own PRs O-R1 stands.
+
 ## Task 3.8: the git pre-commit script and ADR 0007
 
 Base: 3.3.
