@@ -972,6 +972,7 @@ test('a wildcard in a package entry matches folders too, the same text at every 
   const wildcard = (target) => JSON.stringify({ exports: { './*': target } });
   assert.deepEqual(verdict(wildcard('./src/*/index.ts'), 'src/forms/input/index.ts'), []);
   assert.deepEqual(verdict(wildcard('./src/*/*/index.ts'), 'src/a/a/index.ts'), []);
+  assert.deepEqual(verdict(wildcard('./*/*2/index.js'), 'a/a2/index.js'), []);
   assert.deepEqual(verdict(wildcard('./src/*/*/index.ts'), 'src/a/b/index.ts'), ['barrel-index']);
   assert.deepEqual(verdict(wildcard('./*index.ts'), 'index.ts'), ['barrel-index']);
 });

@@ -47,6 +47,7 @@ export const agree = [
   pkg('a wildcard crosses folders', { exports: { './*': './src/*/index.ts' } }, 'src/a/b/index.ts', false),
   pkg('a repeated wildcard names the file', { exports: { './*': './src/*/*/index.ts' } }, 'src/a/a/index.ts', false),
   pkg('a repeated wildcard may hold folders', { exports: { './*': './src/*/x/*/index.ts' } }, 'src/a/b/x/a/b/index.ts', false),
+  pkg('a digit after a repeated wildcard', { exports: { './*': './*/*2/index.js' } }, 'a/a2/index.js', false),
   pkg('a repeated wildcard cannot stand for two texts', { exports: { './*': './src/*/*/index.ts' } }, 'src/a/b/index.ts', true),
   pkg('a wildcard stands for at least one character', { exports: { './*': './*index.ts' } }, 'index.ts', true),
   pkg('a wildcard entry is matched to its end', { exports: { './*': './src/*/card' } }, 'src/x/cards/index.ts', true),

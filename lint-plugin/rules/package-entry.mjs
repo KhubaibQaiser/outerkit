@@ -20,7 +20,7 @@ const entryMatches = (packageDir, entry, filename) => {
   const path = sourcePath(packageDir, entry)
   if (!path.includes('*')) return path === target || join(path, 'index') === target
   const [head, ...tails] = path.split('*').map(escaped)
-  const pattern = new RegExp(`^${head}(.+)${tails.join('\\1')}$`)
+  const pattern = new RegExp(`^${head}(.+)${tails.join('(?:\\1)')}$`)
   return pattern.test(target) || pattern.test(join(target, '..'))
 }
 

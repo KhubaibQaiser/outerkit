@@ -188,7 +188,7 @@ function entryMatches(dir, entry, abs) {
   const candidates = [path, join(path, 'index')];
   if (path.includes('*')) {
     const [head, ...tails] = path.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const pattern = new RegExp(`^${head}(.+)${tails.join('\\1')}$`);
+    const pattern = new RegExp(`^${head}(.+)${tails.join('(?:\\1)')}$`);
     return pattern.test(target) || pattern.test(join(target, '..'));
   }
   return candidates.includes(target);
