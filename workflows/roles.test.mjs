@@ -33,7 +33,7 @@ test('a valid file reads', () => {
 });
 
 test('the shipped roles file reads and gives cross-vendor reviews with consent', () => {
-  const plan = reviewPlan(readRoles(shipped()), true);
+  const plan = reviewPlan(readRoles(shipped()), true, ['builder', 'builderUp']);
   assert.deepEqual(plan, {
     plan: { role: 'codeReviewer', crossReviewed: true },
     code: { role: 'codeReviewer', crossReviewed: true },
@@ -100,46 +100,89 @@ test('agentsAtOnce accepts 1 to 8 and nothing else', () => {
   for (const bad of [0, 9, 2.5, '3', null]) assert.throws(() => read((v) => (v.agentsAtOnce = bad)), /agentsAtOnce/, String(bad));
 });
 
-const fallback = {
+const byAuthor = {
   plan: { role: 'planner', crossReviewed: false },
   code: { role: 'builder', crossReviewed: false },
   ui: { role: 'builder', crossReviewed: false },
 };
+const configured = {
+  plan: { role: 'codeReviewer', crossReviewed: false },
+  code: { role: 'codeReviewer', crossReviewed: false },
+  ui: { role: 'uiReviewer', crossReviewed: false },
+};
+const reviewers = (change) => read((v) => Object.assign(v.roles, { codeReviewer: change(), uiReviewer: change() }));
 
-test('equal vendors give same-vendor reviewers and crossReviewed false', () => {
-  const roles = read((v) => Object.assign(v.roles, { codeReviewer: role('one'), uiReviewer: role('one') }));
-  assert.deepEqual(reviewPlan(roles, true), {
-    plan: { role: 'codeReviewer', crossReviewed: false },
-    code: { role: 'codeReviewer', crossReviewed: false },
-    ui: { role: 'uiReviewer', crossReviewed: false },
-  });
+test('consent that is not true or false throws', () => {
+  for (const bad of ['false', 'no', 1, {}, undefined]) {
+    assert.throws(() => reviewPlan(read(), bad, ['builder']), /consented must be true or false/, JSON.stringify(bad));
+  }
 });
 
-test('no consent gives the author vendor and crossReviewed false', () => {
-  assert.deepEqual(reviewPlan(read(), false), fallback);
+test('a writers list that is empty, not a list or names no builder role throws', () => {
+  for (const bad of [[], undefined, 'builder', ['planner'], ['builder', 'other']]) {
+    assert.throws(() => reviewPlan(read(), true, bad), /writers/, JSON.stringify(bad));
+  }
+  const roles = read((v) => delete v.roles.builderUp);
+  assert.throws(() => reviewPlan(roles, true, ['builderUp']), /writers/);
 });
 
-test('no consent keeps the code off another service even for the same vendor', () => {
-  const roles = read((v) => Object.assign(v.roles, { codeReviewer: role('one', 'mid', 'other'), uiReviewer: role('one', 'mid', 'other') }));
-  assert.deepEqual(reviewPlan(roles, false), fallback);
+test('with consent, equal vendors use the configured reviewers', () => {
+  assert.deepEqual(reviewPlan(reviewers(() => role('one')), true, ['builder']), configured);
+});
+
+test('with consent, equal vendors use the configured reviewers on another instance too', () => {
+  assert.deepEqual(reviewPlan(reviewers(() => role('one', 'mid', 'other')), true, ['builder']), configured);
+});
+
+test('without consent, a configured reviewer of the author vendor and instance is used', () => {
+  assert.deepEqual(reviewPlan(reviewers(() => role('one')), false, ['builder']), configured);
+});
+
+test('without consent, another vendor gives the author role', () => {
+  assert.deepEqual(reviewPlan(read(), false, ['builder']), byAuthor);
+});
+
+test('without consent, another vendor on the author instance gives the author role', () => {
+  assert.deepEqual(reviewPlan(reviewers(() => role('two', 'mid', 'one-host')), false, ['builder']), byAuthor);
+});
+
+test('without consent, the author vendor on another instance gives the author role', () => {
+  assert.deepEqual(reviewPlan(reviewers(() => role('one', 'mid', 'other')), false, ['builder']), byAuthor);
 });
 
 test('a reviewer of the author vendor gives way to one of another vendor', () => {
   const roles = read((v) => (v.roles.codeReviewer = role('one')));
-  assert.deepEqual(reviewPlan(roles, true).code, { role: 'uiReviewer', crossReviewed: true });
-  assert.deepEqual(reviewPlan(roles, true).plan, { role: 'uiReviewer', crossReviewed: true });
+  assert.deepEqual(reviewPlan(roles, true, ['builder']).code, { role: 'uiReviewer', crossReviewed: true });
+  assert.deepEqual(reviewPlan(roles, true, ['builder']).plan, { role: 'uiReviewer', crossReviewed: true });
 });
 
-test('the plan review compares with the planner, code and UI reviews with the builder', () => {
+test('the plan review compares with the planner, code and UI reviews with the writers', () => {
   const roles = read((v) => (v.roles.planner = role('two', 'frontier')));
-  assert.deepEqual(reviewPlan(roles, true), {
+  assert.deepEqual(reviewPlan(roles, true, ['builder']), {
     plan: { role: 'codeReviewer', crossReviewed: false },
     code: { role: 'codeReviewer', crossReviewed: true },
     ui: { role: 'uiReviewer', crossReviewed: true },
   });
 });
 
-test('a reviewer of the builderUp vendor does not count as cross-vendor', () => {
-  const roles = read((v) => (v.roles.builderUp = role('two', 'frontier')));
-  assert.deepEqual(reviewPlan(roles, true).code, { role: 'builder', crossReviewed: false });
+const mixed = () => read((v) => (v.roles.builderUp = role('two', 'frontier')));
+
+test('only the roles that wrote the chunks count as authors', () => {
+  const cases = [
+    [['builder'], { role: 'codeReviewer', crossReviewed: true }],
+    [['builderUp'], { role: 'codeReviewer', crossReviewed: false }],
+    [['builder', 'builderUp'], { role: 'codeReviewer', crossReviewed: false }],
+  ];
+  for (const [writers, code] of cases) assert.deepEqual(reviewPlan(mixed(), true, writers).code, code, String(writers));
+});
+
+test('without consent, code goes only to a vendor and service that wrote it', () => {
+  const none = read((v) => (v.roles.builderUp = role('three', 'frontier')));
+  assert.deepEqual(reviewPlan(none, false, ['builderUp']).code, { role: 'builderUp', crossReviewed: false });
+  assert.deepEqual(reviewPlan(none, false, ['builder']).code, { role: 'builder', crossReviewed: false });
+  for (const writers of [['builder', 'builderUp'], ['builderUp', 'builder']]) {
+    assert.deepEqual(reviewPlan(none, false, writers).ui, { role: 'builderUp', crossReviewed: false });
+  }
+  assert.deepEqual(reviewPlan(mixed(), false, ['builderUp']).code, { role: 'codeReviewer', crossReviewed: false });
+  assert.deepEqual(reviewPlan(mixed(), false, ['builder']).code, { role: 'builder', crossReviewed: false });
 });
