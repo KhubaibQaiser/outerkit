@@ -795,6 +795,7 @@ workflow(
             checksLine(checks, failing),
             unfixed,
             openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
+            untracked.length > 0 ? `not committed, still in their worktrees: ${untracked.join(' ')}` : '',
             crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
             tracked.note,
           ].filter(Boolean).join(', ')

@@ -39,7 +39,12 @@ globalThis.Option = { isNone: (o) => !o.some, getOrNull: (o) => (o.some ? o.valu
 globalThis.Effect = {
   fn: (generator) => (...args) => effect(() => drive(generator(...args))),
   gen: (generator) => effect(() => drive(generator())),
-  all: (effects) => effect(() => Promise.all(effects.map((e) => e.run()))),
+  all: (effects) => effect(async () => {
+    const ended = await Promise.allSettled(effects.map((e) => e.run()));
+    const failed = ended.find(({ status }) => status === 'rejected');
+    if (failed) throw failed.reason;
+    return ended.map(({ value }) => value);
+  }),
   tryPromise: ({ try: work, catch: wrap }) => effect(() => work().catch((error) => { throw new Error(wrap(error)); })),
   map: (e, f) => effect(async () => f(await e.run())),
   asVoid: (e) => effect(async () => { await e.run(); }),
@@ -400,6 +405,7 @@ test('a turn that is cut short is asked about with its error and can go on at an
   });
   const result = await flow.run();
   assert.ok(result.untracked.some((path) => path.endsWith('half.txt')));
+  assert.ok(flow.world.asked.some((q) => q.name.startsWith('handover-') && /not committed[\s\S]*half\.txt/.test(shown(q))));
   assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('limit-'))), /usage limit, resets at five/);
   const builds = flow.seen.briefs.filter((b) => b.name.startsWith('build-two'));
   assert.deepEqual(builds.map((b) => b.model.instanceId), ['claudeAgent', 'cursor']);
