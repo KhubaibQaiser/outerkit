@@ -1192,6 +1192,10 @@ docs and a dated note.
 - [ ] After he has set it, a read-only call (`gh api repos/<owner>/<repo>/branches/main/protection`)
       is run by the builder and its relevant fields (required checks) are recorded in a dated note.
       Acceptance criterion 1 reads that note.
+- **How GitHub picks the check, tried on 2026-12-24** in a throwaway repository: two workflows on
+  `pull_request` each had a job with the required name, GitHub Actions being the source. A PR merged
+  only when both runs had passed. A failed or unfinished run of either one blocked the merge,
+  whichever finished first (four blocked cases, one merged).
 - [ ] Not covered, stated: an administrator who can bypass the rule, and a protection that is turned
       off later (no check watches for that; **future work**).
 

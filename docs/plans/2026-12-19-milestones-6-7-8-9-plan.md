@@ -575,7 +575,8 @@ approving review, O-approval-identity), the gate of stage 3, and the digests of 
 that path to the guard itself; this task extends the same list). Plan-folder `mode` files join the
 protected list; the workflow writes one before the plan PR merges, and any later PR that changes it
 fails CI (O-R7, O-F2). The marker file joins the list too (O-F5). The stage record is a plan-folder
-file plus a marked PR comment (O-3-1); the guard protects the plan-folder file's path.
+file plus a marked PR comment (O-3-1); the guard protects the plan-folder file's path. The saved
+switch answers, `layers/` in the state folder, join the list as well (O-S2-84).
 
 **How the guard knows the role (O-F5).** The workflow writes the plan folder and the thread's role
 into the marker file in the worktree's git folder (O-R11, O-S2-61). The guard reads the role from that file, never
@@ -593,7 +594,8 @@ marker, or any role but the designer, the exception does not apply.
   honour `ask` (O-4-2).
 - The guard cannot import `plugins/khubaib/lib/`. The personal folder's path is computed in the
   guard from `XDG_CONFIG_HOME` and `HOME` by the same rule as `personalDir`, and a test asserts
-  that the two functions agree on 6 inputs.
+  that the two functions agree on 6 inputs. The state folder's path is computed and tested the same
+  way against `stateDir`.
 - Reading is not refused. Files of the guard's own configuration (`agent-guard/`) keep their
   existing rules.
 
@@ -603,7 +605,8 @@ marker, or any role but the designer, the exception does not apply.
       `git diff` of the same paths are allowed; with a marker naming the designer, a write under
       `.outerkit/design/` is allowed and a write to any other `.outerkit/` path is denied; with no
       marker, or a marker naming another role, a write under `.outerkit/design/` is denied; a write to
-      the marker file is denied; a role named in the tool call's own input is ignored; a write to `.outerkit/` in another repository path
+      the marker file is denied; a write under `layers/` in the state folder is denied, and a write
+      elsewhere in the state folder is not matched by this rule; a role named in the tool call's own input is ignored; a write to `.outerkit/` in another repository path
       (not a folder named `.outerkit`) is allowed; `.outerkit-state` (the state folder's marker)
       is not matched; the agreement test with `personalDir`.
 - [ ] **Step 2:** `env -u AGENT_GUARD_ALLOW_INSTALL node --test agent-guard/guard.test.mjs`.
