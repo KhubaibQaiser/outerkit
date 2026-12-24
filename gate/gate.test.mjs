@@ -1,0 +1,347 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { checkPr, GATE_IMPORTS } from './check.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = dirname(here)
+const gate = join(here, 'gate.mjs')
+const fixture = (name) => JSON.parse(readFileSync(join(here, 'fixtures', `${name}.json`), 'utf8'))
+const tmp = () => mkdtempSync(join(tmpdir(), 'gate-'))
+
+const work = '2026-01-02-demo'
+const folder = `docs/plans/${work}`
+const file = (path, base = 'a\n', head = 'b\n') => ({ path, mode: '100644', base, head })
+const withFiles = (pr, ...files) => ({ ...pr, files: [...pr.files, ...files] })
+const withRecord = (pr, change) => ({ ...pr, record: JSON.stringify({ ...JSON.parse(pr.record), ...change }) })
+const rulesOf = (pr) => [...new Set(checkPr(pr).failures.map(({ rule }) => rule))].sort()
+const detailsOf = (pr) => checkPr(pr).failures.map(({ detail }) => detail).join('\n')
+
+test('a plan PR and a chunk PR that are in order pass', () => {
+  for (const name of ['plan-pass', 'chunk-pass']) {
+    assert.deepEqual(checkPr(fixture(name)), { ok: true, failures: [] }, name)
+  }
+})
+
+const expected = {
+  'no-record': ['no-record-no-allowance'],
+  'path-outside-stage': ['path-outside-stage'],
+  'record-invalid': ['record-invalid'],
+  'answered-by-command': ['approval-not-from-app'],
+  'control-path-touched': ['control-path-touched', 'path-outside-stage'],
+  'mode-changed': ['mode-changed', 'path-outside-stage'],
+  'mode-added': ['mode-changed', 'path-outside-stage'],
+  'record-for-another-work': ['record-invalid'],
+  'allowance-for-another-pr': ['no-record-no-allowance'],
+}
+
+for (const [name, rules] of Object.entries(expected)) {
+  test(`fixture ${name} is refused by ${rules.join(' and ')}`, () => {
+    assert.equal(checkPr(fixture(name)).ok, false)
+    assert.deepEqual(rulesOf(fixture(name)), rules)
+  })
+}
+
+test('a path failure names the file and the stage', () => {
+  assert.match(detailsOf(fixture('path-outside-stage')), /"\.outerkit\/config\.json".*build/u)
+})
+
+test('no failure message holds file contents or an unknown key name of the record', () => {
+  const pr = withRecord(withFiles(fixture('chunk-pass'), file('package.json', '{"a":"SECRET-1"}', '{"a":"SECRET-2"}')), {
+    'SECRET-KEY': 1,
+  })
+  assert.equal(checkPr(pr).ok, false)
+  assert.doesNotMatch(detailsOf(pr), /SECRET/u)
+})
+
+test('a file name cannot start a line of its own', () => {
+  const pr = withFiles(fixture('plan-pass'), file('src/a\n::error::b'), file('gate/a\n::error::b'))
+  assert.equal(checkPr(pr).failures.length, 3)
+  assert.ok(checkPr(pr).failures.every(({ detail }) => !detail.includes('\n')), detailsOf(pr))
+})
+
+test('every failure is returned together', () => {
+  const pr = withRecord(
+    withFiles(fixture('chunk-pass'), file('gate/paths.mjs'), file(`${folder}/mode`), file('.outerkit/x.json')),
+    { v: 2, approvals: [{ what: 'plan', answeredBy: 'x', at: '2026-01-02T00:00:00Z' }] },
+  )
+  assert.deepEqual(rulesOf(pr), [
+    'approval-not-from-app',
+    'control-path-touched',
+    'mode-changed',
+    'path-outside-stage',
+    'record-invalid',
+  ])
+})
+
+test('a record for another chunk, kind or stage fails', () => {
+  const chunkPr = fixture('chunk-pass')
+  const planPr = fixture('plan-pass')
+  for (const pr of [
+    withRecord(chunkPr, { chunk: '02-other' }),
+    withRecord(chunkPr, { stage: 'tasks' }),
+    { ...chunkPr, record: planPr.record },
+    { ...planPr, record: chunkPr.record },
+    withRecord(planPr, { stage: 'build' }),
+  ]) {
+    assert.deepEqual(rulesOf(pr).filter((rule) => rule !== 'path-outside-stage'), ['record-invalid'], pr.record)
+  }
+})
+
+test('a chunk PR needs a valid plan record on the base', () => {
+  const pr = fixture('chunk-pass')
+  const onBase = (record) => ({ ...pr, base: { ...pr.base, record } })
+  assert.deepEqual(rulesOf(onBase(null)), ['record-invalid'])
+  assert.deepEqual(rulesOf(onBase(pr.record)), ['record-invalid'])
+  assert.deepEqual(rulesOf(onBase('not json')), ['record-invalid'])
+  const signalled = pr.base.record.replaceAll('T3 Code Desktop', 't3 workflow signal')
+  assert.deepEqual(rulesOf(onBase(signalled)), ['approval-not-from-app'])
+})
+
+test('a plan PR for a work that already has a plan record on the base fails', () => {
+  const pr = fixture('plan-pass')
+  assert.deepEqual(rulesOf({ ...pr, base: { ...pr.base, record: pr.record } }), ['record-invalid'])
+})
+
+test('a record that is not JSON, or repeats a key, is invalid', () => {
+  const pr = fixture('chunk-pass')
+  for (const record of [
+    '',
+    'not json',
+    pr.record.replace('{', '{"v":2,'),
+    pr.record.replace('{', '{"\\u0076":1,'),
+    pr.record.replace('"what":"merge"', '"what":"plan","what":"merge"'),
+    `${'['.repeat(100000)}${']'.repeat(100000)}`,
+  ]) {
+    assert.deepEqual(rulesOf({ ...pr, record }), ['record-invalid'], record)
+  }
+})
+
+test('a record on a PR that belongs to no work fails, and control paths are still checked', () => {
+  const pr = fixture('chunk-pass')
+  const outsideFlow = { ...pr, pr: { ...pr.pr, work: null, chunk: null } }
+  assert.deepEqual(rulesOf(outsideFlow), ['record-invalid'])
+  assert.deepEqual(rulesOf({ ...withFiles(outsideFlow, file('gate/x.mjs')), record: null }), [
+    'control-path-touched',
+    'no-record-no-allowance',
+  ])
+})
+
+test('mode may be added only by the plan PR, and never changed or removed', () => {
+  const planPr = fixture('plan-pass')
+  const mode = `${folder}/mode`
+  const only = (entry) => ({ ...planPr, files: [entry] })
+  assert.ok(checkPr(only(file(mode, null, 'x'))).ok)
+  for (const entry of [file(mode, 'a', 'b'), file(mode, 'a', null), file('docs/plans/2026-01-01-old/mode', 'a', 'b')]) {
+    assert.ok(rulesOf(only(entry)).includes('mode-changed'), entry.path)
+  }
+  assert.ok(rulesOf(only(file('docs/plans/2026-01-01-old/mode', null, 'x'))).includes('mode-changed'))
+  assert.ok(rulesOf(only(file(`docs/plans/${work}/MODE`, 'a', 'b'))).includes('mode-changed'))
+  assert.ok(rulesOf(only(file(`docs/plans/${work}/\uff4dode`, 'a', 'b'))).includes('mode-changed'))
+})
+
+test('a rename is checked on both sides', () => {
+  const pr = fixture('chunk-pass')
+  for (const [from, to] of [
+    ['gate/paths.mjs', 'src/paths.mjs'],
+    ['src/paths.mjs', 'gate/paths.mjs'],
+  ]) {
+    assert.ok(rulesOf(withFiles(pr, file(from, 'a', null), file(to, null, 'a'))).includes('control-path-touched'), from)
+  }
+})
+
+test('the gate, what it imports and the folders that hold them are control paths', () => {
+  const pr = fixture('chunk-pass')
+  for (const path of ['gate', 'gate/new.mjs', 'gate/fixtures/a.json', 'GATE/gate.mjs', '\uff47ate/x.mjs', 'plugins/khubaib/lib/log.mjs', 'plugins/khubaib/lib', ...GATE_IMPORTS]) {
+    assert.ok(rulesOf(withFiles(pr, file(path))).includes('control-path-touched'), path)
+  }
+  assert.ok(!rulesOf(withFiles(pr, file('plugins/khubaib/lib/mode.mjs'))).includes('control-path-touched'))
+})
+
+const importsOf = (path, seen = new Set()) => {
+  for (const [, target] of readFileSync(path, 'utf8').matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/gu)) {
+    const next = resolve(dirname(path), target)
+    if (!seen.has(next)) importsOf(next, seen.add(next))
+  }
+  return seen
+}
+
+test('the list of imported files matches the imports', () => {
+  const outside = [...importsOf(gate)].map((path) => relative(root, path)).filter((path) => !path.startsWith('gate/'))
+  assert.deepEqual([...GATE_IMPORTS].sort(), outside.sort())
+})
+
+function run(args, env = {}) {
+  const state = env.OUTERKIT_STATE_DIR ?? tmp()
+  const result = spawnSync(process.execPath, [gate, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, OUTERKIT_STATE_DIR: state, ...env },
+  })
+  const log = join(state, 'events.jsonl')
+  const lines = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, lines }
+}
+
+function runText(text, env) {
+  const path = join(tmp(), 'pr.json')
+  writeFileSync(path, text)
+  return run(['check', '--pr', path], env)
+}
+
+const runPr = (pr, env) => runText(JSON.stringify(pr), env)
+
+test('the command exits 0 on a pass and writes nothing', () => {
+  const { status, stdout, stderr, lines } = run(['check', '--pr', join(here, 'fixtures', 'chunk-pass.json')])
+  assert.deepEqual({ status, stdout, stderr, lines }, { status: 0, stdout: '', stderr: '', lines: [] })
+})
+
+test('the command exits 1 with one line per failure and one log line per refusing rule', () => {
+  const pr = withFiles(fixture('chunk-pass'), file('.outerkit/a.json'), file('.outerkit/b.json'), file('gate/x.mjs'))
+  const { status, stdout, lines } = runPr(pr)
+  assert.equal(status, 1)
+  const printed = stdout.trimEnd().split('\n')
+  assert.equal(printed.length, checkPr(pr).failures.length)
+  assert.ok(printed.every((line) => /^[a-z-]+: /u.test(line)), stdout)
+  assert.deepEqual(
+    lines.map(({ decision, hook, rule }) => `${decision} ${hook} ${rule}`).sort(),
+    [`stage-refused gate control-path-touched:${work}`, `stage-refused gate path-outside-stage:${work}`],
+  )
+  assert.doesNotMatch(JSON.stringify(lines), /outerkit\/|\.json/u)
+})
+
+test('a refusal outside any work is logged with the rule alone', () => {
+  const pr = fixture('no-record')
+  const { status, lines } = runPr({ ...pr, pr: { ...pr.pr, work: null, chunk: null } })
+  assert.equal(status, 1)
+  assert.deepEqual(lines.map(({ rule }) => rule), ['no-record-no-allowance'])
+})
+
+test('a log that cannot be written leaves the refusal in place and says so', () => {
+  const { status, stdout, stderr } = runPr(fixture('no-record'), { OUTERKIT_STATE_DIR: 'relative' })
+  assert.equal(status, 1)
+  assert.match(stdout, /^no-record-no-allowance: /u)
+  assert.match(stderr, /log could not be written/u)
+})
+
+const faulted = ({ status, stdout, stderr }, label) => {
+  assert.equal(status, 2, `${label}: ${stdout}${stderr}`)
+  assert.match(stderr, /^gate fault: /u, label)
+  assert.doesNotMatch(stderr, /SECRET|\n {4}at /u, label)
+}
+
+test('the command exits 2 for wrong arguments', () => {
+  const passing = join(here, 'fixtures', 'chunk-pass.json')
+  for (const args of [
+    [],
+    ['check'],
+    ['check', '--pr'],
+    ['other', '--pr', passing],
+    ['check', '--file', passing],
+    ['check', '--pr', passing, 'extra'],
+  ]) {
+    faulted(run(args), args.join(' '))
+  }
+})
+
+test('the command exits 2 for a missing file, a folder, text that is not JSON and an empty file', () => {
+  faulted(run(['check', '--pr', join(tmp(), 'none.json')]), 'missing')
+  faulted(run(['check', '--pr', tmp()]), 'folder')
+  faulted(runText('SECRET not json'), 'not JSON')
+  faulted(runText(''), 'empty')
+  faulted(runText(JSON.stringify(fixture('chunk-pass')).slice(0, 200)), 'cut off')
+})
+
+test('the command exits 2 for a PR file with a repeated key', () => {
+  const text = JSON.stringify(fixture('chunk-pass'))
+  faulted(runText(text.replace('{', '{"complete":false,')), 'top level')
+  faulted(runText(text.replace('"path":', '"path":"gate/x","path":')), 'in a file entry')
+})
+
+test('the command exits 2 for incomplete or malformed input, never a pass', () => {
+  const pr = fixture('chunk-pass')
+  const { complete: _, ...unmarked } = pr
+  const { files: __, ...noFiles } = pr
+  const { base: ___, ...noBase } = pr
+  for (const [label, bad] of Object.entries({
+    'marked incomplete': { ...pr, complete: false },
+    'complete not true': { ...pr, complete: 'true' },
+    unmarked,
+    noFiles,
+    noBase,
+    'empty file list': { ...pr, files: [] },
+    'files not a list': { ...pr, files: {} },
+    'unknown key': { ...pr, SECRET: 1 },
+    'not an object': [pr],
+    'no pr number': { ...pr, pr: { ...pr.pr, number: '8' } },
+    'short head': { ...pr, pr: { ...pr.pr, head: 'abc' } },
+    'work not a plan id': { ...pr, pr: { ...pr.pr, work: '../x' } },
+    'chunk name': { ...pr, pr: { ...pr.pr, chunk: '../x' } },
+    'chunk without work': { ...pr, pr: { ...pr.pr, work: null } },
+    'record not text': { ...pr, record: {} },
+    'allowance not text': { ...pr, allowance: {} },
+    'base record not text': { ...pr, base: { ...pr.base, record: {} } },
+    'notes not texts': { ...pr, base: { ...pr.base, notes: [1] } },
+  })) {
+    faulted(runPr(bad), label)
+  }
+})
+
+test('a fault in the input names the field', () => {
+  const pr = fixture('chunk-pass')
+  assert.match(runPr({ ...pr, base: { ...pr.base, notes: [1] } }).stderr, /base\.notes/u)
+  assert.match(runPr({ ...pr, record: {} }).stderr, /the PR file\.record/u)
+})
+
+test('the command exits 2 when a check throws, and prints no content', () => {
+  const pr = fixture('chunk-pass')
+  faulted(runPr(withFiles(pr, { ...file('src/a', 'SECRET', 'SECRET'), previousPath: 'gate/a' })), 'bad entry')
+  faulted(runPr(withFiles(pr, { mode: '100644', base: 'SECRET', head: 'SECRET' })), 'entry without a path')
+  faulted(runPr({ ...pr, base: { ...pr.base, notes: ['Chosen: SECRET'] } }), 'bad note')
+  faulted(runPr(withFiles({ ...pr, base: { ...pr.base, notes: ['Chosen: a@1.0.0'] } }, file('package.json', 'SECRET{', '{}'))), 'bad manifest')
+})
+
+function copyOfTheGate() {
+  const copy = tmp()
+  mkdirSync(join(copy, 'plugins', 'khubaib', 'lib'), { recursive: true })
+  cpSync(here, join(copy, 'gate'), { recursive: true })
+  for (const path of GATE_IMPORTS) cpSync(join(root, path), join(copy, path))
+  return copy
+}
+
+const runCopy = (copy) =>
+  spawnSync(process.execPath, [join(copy, 'gate', 'gate.mjs'), 'check', '--pr', join(here, 'fixtures', 'chunk-pass.json')], {
+    encoding: 'utf8',
+    env: { ...process.env, OUTERKIT_STATE_DIR: tmp() },
+  })
+
+test('the command exits 2 when the gate or a module it imports cannot load', () => {
+  assert.equal(runCopy(copyOfTheGate()).status, 0)
+  for (const path of ['gate/check.mjs', 'gate/paths.mjs', 'gate/record.mjs', ...GATE_IMPORTS]) {
+    const broken = copyOfTheGate()
+    writeFileSync(join(broken, path), 'const SECRET = (\n')
+    faulted(runCopy(broken), `syntax error in ${path}`)
+    const gone = copyOfTheGate()
+    rmSync(join(gone, path))
+    faulted(runCopy(gone), `${path} missing`)
+  }
+})
+
+test('the fixtures are all used', () => {
+  const used = ['plan-pass', 'chunk-pass', ...Object.keys(expected)].map((name) => `${name}.json`)
+  assert.deepEqual(readdirSync(join(here, 'fixtures')).sort(), used.sort())
+})
+
+test('a very long list of problems is still a refusal, not a gate fault', () => {
+  const pr = fixture('chunk-pass')
+  const approvals = Array.from({ length: 200000 }, () => 1)
+  assert.equal(checkPr(withRecord(pr, { approvals })).ok, false)
+})
+
+test('a work id too long for the log is a gate fault', () => {
+  const pr = fixture('no-record')
+  faulted(runPr({ ...pr, pr: { ...pr.pr, work: `2026-01-02-${'a'.repeat(200)}` } }), 'long work id')
+})

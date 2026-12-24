@@ -395,9 +395,9 @@ Base: 6b.1.
 
 A file is a component file by the existing guard's definition (O-call-6b-6), so the lint rules and
 the hook agree. The guard's own text (`COMPONENT_DECL` in `react-practices.mjs`): a file is a
-component file when it is not a `use-*` file and it is `.tsx` or `.jsx`, or it declares a component
+component file when it declares a component
 (a PascalCase function, or a PascalCase `const` holding an arrow function, `memo(...)` or
-`forwardRef(...)`, with one capital or a lower-case letter in the name so `MAX` and `API_URL` are
+`forwardRef(...)`, both also as `React.memo` and `React.forwardRef` (O-S2-70), with one capital or a lower-case letter in the name so `MAX` and `API_URL` are
 not components).
 
 **Interfaces:**
@@ -486,7 +486,8 @@ Base: 6b.4.
 
 - In a `use-*.ts` file, reports a `useEffect` or `useLayoutEffect` call (also `React.useEffect`)
   whose first argument is a function written in place without a name. A name passes: a constant or
-  function declared elsewhere in the file, or a named function expression (O-S2-29). Whether the name
+  function declared elsewhere in the file or imported, or a named function expression (O-S2-29). A
+  parameter does not count as a name (O-S2-69). Whether the name
   says enough is not judged, since no rule can judge it.
 - An effect in any file other than a `use-*.ts` hook fails (O-6b-6/7), components included. An
   existing rule carries this, not `no-unnamed-effect`. The rule-mapping research of 2026-12-19
@@ -661,6 +662,8 @@ Base: 6b.11 and 6b.1.
 **Files:** create `plugins/khubaib/lib/lint-commit-hook.mjs` and its test. **Hand-off to lane A**
 (overlap 1): a new `PreToolUse` Bash entry in `hooks.json` with `"if": "Bash(git *)"` and
 `"onFailure": "block"`, as the other commit gates have, and the pin changes in `tests/run.sh`.
+This wiring is its own PR and waits for task 6.5 (O-S2-76). `lint-commit` can be switched off
+(O-S2-77), and a partly staged file refuses the commit (O-S2-78).
 
 - The hook uses the host edge's `read` and `reply` (stage 1) and the existing commit finder of
   `quality-guard.mjs` to find a `git commit`, then runs `runLint` on the files the commit holds.
@@ -1016,6 +1019,8 @@ rules: no-record-no-allowance, path-outside-stage, record-invalid, approval-not-
 
 ## Task 3.4: the required CI check, with the gate's definition read from `main`
 
+Merged together with tasks 3.6 and 3.7, not before (O-S2-75).
+
 Base: 3.3. The lint step needs task 6b.11 merged (overlap 8); until then the step is left out.
 
 **Files:** create `.github/workflows/gate.yml`, `docs/gate.md`; modify `.github/workflows/ci.yml`
@@ -1025,7 +1030,8 @@ Base: 3.3. The lint step needs task 6b.11 merged (overlap 8); until then the ste
   only. Project settings are read from disk (O-6-3/4). The gate workflow triggers on
   `pull_request_target`. O-call-3-5's re-run on each submitted review is replaced by O-R1, since his
   allowance is no longer a GitHub review; how the check re-runs once his answer is recorded is
-  settled in task 3.7. That event runs the workflow file and the script from the base branch, so a PR cannot change them. The job
+  settled in task 3.7. On a chunk PR the check stays red until his "merge" answer is recorded, and
+  the workflow then runs it again (O-S2-71). That event runs the workflow file and the script from the base branch, so a PR cannot change them. The job
   checks out `main`, fetches the PR's head as data (`git fetch` of the head ref, `git diff
   --name-only`), and never builds or runs anything from it (O-call-3-2). The job's token has
   `contents: read` and `pull-requests: read`.
@@ -1096,8 +1102,9 @@ Base: 3.5.
 **Files:** modify `workflows/outerkit-flow.ts`, `docs/workflows.md`, `docs/gate.md`.
 
 - His approval is a workflow `ask` answered in the app (O-approval-identity). No review is posted.
-  After his "merge" answer, the workflow merges with `pullRequests.act(..., "merge")` as stage 2
-  does, and the merge acts as his account (tested 2026-12-20). A store key or a signal is never the
+  The order is O-S2-71: the workflow waits for every check except `outerkit-gate`, asks him, writes
+  his "merge" answer into the PR's record, runs `outerkit-gate` again with no new commit and waits
+  until it is green. It then merges with `pullRequests.act(..., "merge")` as stage 2 does, and the merge acts as his account (tested 2026-12-20). A store key or a signal is never the
   approval (O-store-gate).
 - The workflow still refuses to merge unless every approval in the run is recorded
   `answeredBy: "T3 Code Desktop"` (stage 2, step 6). The record is not proof that no agent

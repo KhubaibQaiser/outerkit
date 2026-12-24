@@ -349,7 +349,8 @@
       "name": "superpowers:systematic-debugging",
       "tags": [
         "debugging"
-      ]
+      ],
+      "always": true
     },
     {
       "name": "archladder",
@@ -373,13 +374,15 @@
       "name": "superpowers:writing-plans",
       "tags": [
         "planning"
-      ]
+      ],
+      "always": true
     },
     {
       "name": "superpowers:brainstorming",
       "tags": [
         "planning"
-      ]
+      ],
+      "always": true
     },
     {
       "name": "khubaib:ship-readiness-audit",
@@ -433,13 +436,15 @@
       "name": "superpowers:test-driven-development",
       "tags": [
         "coding"
-      ]
+      ],
+      "always": true
     },
     {
       "name": "superpowers:verification-before-completion",
       "tags": [
         "coding"
-      ]
+      ],
+      "always": true
     },
     {
       "name": "khubaib:no-workarounds",

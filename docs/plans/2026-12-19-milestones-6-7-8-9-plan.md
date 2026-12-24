@@ -371,7 +371,8 @@ pull request"), answer 4 ("every guardrail has a fixed id"), O-6-9 (all six qual
     applied at all (none of its switches), the error goes to `errors`, and the run goes on with the
     other layers (O-call-C6-3). This is visible and not silent: the session's first line shows it
     (task 6.6) and `setup show --check` exits non-zero, so checks fail until the file is fixed.
-    Ignoring an invalid file can only leave a guardrail on, since every guardrail starts on.
+    The other layers still apply, so a personal `off` stays in force even when the ignored project
+    file said `on`, and the error is shown.
 - For skills, `registryIds` is the set of known skill ids. In CI the project's switch names are
   checked against the skills in `.outerkit/outerkit.lock` (task 6.14; O-call-C6-4, O-project-lock),
   since CI cannot see plugins installed on his machine. On his machine `setup show` also checks that
