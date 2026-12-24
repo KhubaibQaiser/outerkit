@@ -89,7 +89,7 @@ export function checkHookInput(guard, input) {
 
 // ---- git (the same steps as the khubaib:react-practices commit gate) ----
 
-function git(cwd, args, { allowFail = false, env = process.env } = {}) {
+export function git(cwd, args, { allowFail = false, env = process.env } = {}) {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env, maxBuffer: 256 * 1024 * 1024 });
   if (r.error) throw new Error(`could not run git (${r.error.message})`, { cause: r.error });
   if (r.status !== 0) {
@@ -135,12 +135,12 @@ function readBlobs(top, shas) {
   return blobs;
 }
 
-function commitViolations(guard, { dir, worktree, amend }) {
-  if (!existsSync(dir)) return [];
+export function commitHolds({ dir, worktree, amend }) {
+  if (!existsSync(dir)) return null;
   const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
-  if (!top) return []; // not a repo: git commit reports that itself
+  if (!top) return null; // not a repo: git commit reports that itself
   for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
-    if (existsSync(resolve(top, git(top, ['rev-parse', '--git-path', head]).trim()))) return []; // the incoming side is not the agent's change
+    if (existsSync(resolve(top, git(top, ['rev-parse', '--git-path', head]).trim()))) return null; // the incoming side is not the agent's change
   }
   const head = git(top, ['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true })?.trim() || null;
   const parent = amend && head ? git(top, ['rev-parse', '--verify', '-q', 'HEAD^'], { allowFail: true })?.trim() || null : head;
@@ -156,31 +156,45 @@ function commitViolations(guard, { dir, worktree, amend }) {
       env = { ...process.env, GIT_INDEX_FILE: index };
       git(top, ['add', '-A'], { env });
     }
-    const entries = rawDiff(git(top, ['diff', '--cached', '--raw', '-z', '-M', parent ?? EMPTY_TREE], { env })).filter(
+    const base = parent ?? EMPTY_TREE;
+    const entries = rawDiff(git(top, ['diff', '--cached', '--raw', '-z', '-M', base], { env })).filter(
       // Skip deletions, unmerged paths, submodules and symlinks: none of them is source to read.
-      (e) => 'ACMRT'.includes(e.status) && REGULAR_FILE.test(e.newMode) && guard.files(basename(e.path), join(top, e.path)),
+      (e) => 'ACMRT'.includes(e.status) && REGULAR_FILE.test(e.newMode),
     );
-    const before = (e) => (parent && e.status !== 'A' && e.status !== 'C' && REGULAR_FILE.test(e.oldMode) ? e.oldSha : null);
-    const blobs = readBlobs(top, entries.flatMap((e) => [e.newSha, before(e)].filter(Boolean)));
-    return entries.flatMap((e) => {
-      const abs = join(top, e.path);
-      const old = before(e);
-      return newViolations(guard, shown(abs, dir), old ? blobs.get(old) : null, blobs.get(e.newSha), abs);
-    });
+    return { top, base, parent, entries };
   } finally {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-/** Check a Bash call, as read by the host edge. Returns the violations its commits would add; empty when it commits nothing. */
-export function checkCommitInput(guard, input) {
+function commitViolations(guard, commit) {
+  const held = commitHolds(commit);
+  if (!held) return [];
+  const { top, parent } = held;
+  const entries = held.entries.filter((e) => guard.files(basename(e.path), join(top, e.path)));
+  const before = (e) => (parent && e.status !== 'A' && e.status !== 'C' && REGULAR_FILE.test(e.oldMode) ? e.oldSha : null);
+  const blobs = readBlobs(top, entries.flatMap((e) => [e.newSha, before(e)].filter(Boolean)));
+  return entries.flatMap((e) => {
+    const abs = join(top, e.path);
+    const old = before(e);
+    return newViolations(guard, shown(abs, commit.dir), old ? blobs.get(old) : null, blobs.get(e.newSha), abs);
+  });
+}
+
+/** The commits a Bash call would make, as findCommits reads them; empty when it commits nothing. */
+export function commitsOf(input) {
   if (typeof input.raw !== 'object' || input.raw === null) throw new Error('the hook input is not a JSON object');
   if (input.toolName !== 'Bash') return [];
   const command = input.toolInput?.command;
   if (typeof command !== 'string') throw new Error('Bash call has no command');
   if (!/\bgit\b/.test(command) || !/\bcommit\b/.test(command)) return [];
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
-  return findCommits(command, cwd).flatMap((c) => commitViolations(guard, c));
+  return findCommits(command, cwd);
+}
+
+/** Check a Bash call, as read by the host edge. Returns the violations its commits would add; empty when it commits nothing. */
+export function checkCommitInput(guard, input) {
+  return commitsOf(input).flatMap((c) => commitViolations(guard, c));
 }
 
 const describe = (v) => `${v.file}:${v.line} ${v.rule}: ${v.detail}`;

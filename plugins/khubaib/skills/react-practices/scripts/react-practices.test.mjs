@@ -961,3 +961,22 @@ test('story files: the hook on edit and the commit gate accept several component
   assert.equal(checkHookInput(writeCall(root, 'src/stories.tsx', TWO, null)).violations.length, 2);
   assert.match(gate(root, 'git add -A && git commit -m x').reason, /src\/stories\.tsx:1 one-component-per-file: A/);
 });
+
+test('a wildcard in a package entry matches folders too, the same text at every star', () => {
+  const verdict = (manifest, file) => {
+    const root = tempRepo({ '.git/HEAD': '', 'package.json': manifest, [file]: "export * from './x';\n" });
+    const abs = join(root, file);
+    return newViolations(file, null, readFileSync(abs, 'utf8'), abs).map((v) => v.rule);
+  };
+  const wildcard = (target) => JSON.stringify({ exports: { './*': target } });
+  assert.deepEqual(verdict(wildcard('./src/*/index.ts'), 'src/forms/input/index.ts'), []);
+  assert.deepEqual(verdict(wildcard('./src/*/*/index.ts'), 'src/a/a/index.ts'), []);
+  assert.deepEqual(verdict(wildcard('./*/*2/index.js'), 'a/a2/index.js'), []);
+  assert.deepEqual(verdict(wildcard('./src/*/*/index.ts'), 'src/a/b/index.ts'), ['barrel-index']);
+  assert.deepEqual(verdict(wildcard('./*index.ts'), 'index.ts'), ['barrel-index']);
+});
+
+test('a package.json that holds null fails with its path', () => {
+  const root = tempRepo({ 'package.json': 'null', 'index.ts': '' });
+  assert.throws(() => newViolations('index.ts', null, "export * from './x';\n", join(root, 'index.ts')), /package\.json does not hold an object/);
+});
