@@ -83,6 +83,9 @@ test('home paths are flagged after a command flag, in any letter case on Windows
     `projects/${dashed('home', 'someone', 'work')}`,
     `see ${dashed('Users', 'someone', 'work')}`,
     ['', 'home', 'runner', 'other'].join('/'),
+    ['', 'home', 'node', 'notes'].join('/'),
+    ['', 'home', 'node', 'apps'].join('/'),
+    `log >${['', 'home', 'someone', 'x'].join('/')}`,
     home('home', 'runner-two'),
   ];
   for (const text of planted) {
@@ -101,6 +104,10 @@ test('ordinary text that only looks like a path or an address passes', () => {
     `cd ${['', 'home', 'runner', 'work', 'repo'].join('/')}`,
     `cd ${['', 'Users', 'runner', 'work', 'repo'].join('/')}`,
     'src/components/Users/table.tsx and docs/home/index.md',
+    `<repo>${['', 'home', 'settings.json'].join('/')}`,
+    `~${['', 'home', 'settings.json'].join('/')}`,
+    `WORKDIR ${['', 'home', 'node', 'app'].join('/')}`,
+    `${['', 'home', 'node', 'app', 'src'].join('/')}`,
     'class="go-home-button" style="--home-bg: red" data-x="my-Users-list"',
   ];
   const r = scan({ 'a.md': `${ordinary.join('\n')}\n` });

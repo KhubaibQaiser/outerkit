@@ -18,7 +18,7 @@ const made = () => ['ghp', randomBytes(18).toString('hex')].join('_');
 const line = (token) => `token = "${token}"\n`;
 const git = (cwd, ...args) => assert.equal(spawnSync('git', ['-C', cwd, ...args], { env }).status, 0);
 
-function scan(files, links = {}) {
+function scan(files, links = {}, program = GITLEAKS) {
   const dir = mkdtempSync(join(tmpdir(), 'secrets-proof-'));
   git(dir, 'init', '-q');
   for (const [name, content] of Object.entries(files)) {
@@ -27,13 +27,17 @@ function scan(files, links = {}) {
   }
   for (const [name, target] of Object.entries(links)) symlinkSync(target, join(dir, name));
   git(dir, 'add', '-A', '-f');
-  const r = spawnSync(process.execPath, [SCRIPT, GITLEAKS, dir], { encoding: 'utf8', env });
+  const r = spawnSync(process.execPath, [SCRIPT, program, dir], { encoding: 'utf8', env });
   return { status: r.status, output: r.stdout + r.stderr };
 }
 
 function reported(name, token, result) {
   assert.equal(result.status, 1, result.output);
-  assert.ok(result.output.includes(name), result.output);
+  const found = result.output.replace(/\u001b\[[0-9;]*m/g, '').split('\n');
+  assert.ok(
+    found.some((line) => line === `secret found in ${name}` || line.split(/\s+/).join(' ').startsWith(`File: tree/${name}`)),
+    result.output,
+  );
   assert.ok(!result.output.includes(token), 'the value is not printed');
 }
 
@@ -82,4 +86,19 @@ test('an ignore file among the scanned files does not apply', () => {
 test('an inline allow comment does not apply', () => {
   const token = made();
   reported('a.txt', token, scan({ 'a.txt': `token = "${token}" # ${['gitleaks', 'allow'].join(':')}\n` }));
+});
+
+const program = (body) => {
+  const path = join(mkdtempSync(join(tmpdir(), 'program-')), 'scanner');
+  writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return path;
+};
+
+test('the scan fails when the scan program is missing or stops early', () => {
+  const programs = { missing: join(tmpdir(), 'no-such-program'), errors: program('exit 1'), killed: program('kill -9 $$') };
+  for (const [what, path] of Object.entries(programs)) {
+    const r = scan({ 'a.md': 'clean\n' }, {}, path);
+    assert.notEqual(r.status, 0, what);
+    assert.match(r.output, /gitleaks did not finish/, what);
+  }
 });

@@ -336,12 +336,16 @@ tracked file:
 
 - Job `secrets` runs gitleaks over the tracked files: once as a folder, then each file's content on its
   own, so that files the default configuration leaves out by name are read too. The configuration is
-  set by the scan script and is gitleaks' default rules. Compressed files are opened. Not covered:
-  binary documents and programs, and rules that need a file name in a file left out by name.
+  set by the scan script and is gitleaks' default rules. Not covered: files that gitleaks takes for
+  programs or documents from their first bytes, UTF-16 text, rules that need a file name in a file
+  left out by name, and the inside of a compressed file that is left out by name (for example under
+  `node_modules` or `vendor`). Other compressed files are opened.
 - Job `tracked-text` reports home folder paths (`Users` and `home` folders, Windows paths, and the
   form with dashes for slashes) and email addresses. Not covered: a path written straight after other
   letters (a command flag is covered), user names with spaces, addresses inside a URL or before
-  `:path`, and binary files. The CI workspace `runner/work` is not a personal folder.
+  `:path`, binary files, and file names (only contents are checked). The service folders
+  `runner/work` and `node/app`, and a `home` folder written after `~` or a `<placeholder>`, are not
+  reported.
 
 On a pull request the job summary shows the byte change of each edited skill description and baseline
 rules file. To check the secrets scan itself, set `GITLEAKS` to a gitleaks 8.30.1 program and run

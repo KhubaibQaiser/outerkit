@@ -3,10 +3,10 @@ import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 const NAME = /[\p{L}\p{N}._-]+/u.source;
-const PATH_START = /(?:(?<![\p{L}\p{N}_.*)}\]-]|\$\w+")|(?<=(?<![\p{L}\p{N}-])-[A-Za-z]))/u.source;
-const CI_WORKSPACE = /(?!runner\/work(?![\p{L}\p{N}_-]))/u.source;
+const PATH_START = /(?:(?<![\p{L}\p{N}_.*)}\]~-]|\$\w+"|<[\p{L}\p{N}_-]+>)|(?<=(?<![\p{L}\p{N}-])-[A-Za-z]))/u.source;
+const SERVICE_FOLDERS = /(?!(?:runner\/work|node\/app)(?![\p{L}\p{N}_-]))/u.source;
 const HOME_PATHS = [
-  `${PATH_START}/(?:Users|home)/${CI_WORKSPACE}${NAME}`,
+  `${PATH_START}/(?:Users|home)/${SERVICE_FOLDERS}${NAME}`,
   String.raw`(?<![\p{L}\p{N}])[A-Za-z]:[\\/]+[Uu][Ss][Ee][Rr][Ss][\\/]+${NAME}`,
   String.raw`(?<=^|[\s"'${'`'}(=])-Users-[\p{L}\p{N}]`,
   String.raw`(?<=[\\/])-(?:Users|home)-[\p{L}\p{N}]`,
