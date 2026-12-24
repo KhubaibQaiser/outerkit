@@ -357,6 +357,9 @@ test('trackerDiff compares text without extra spaces, and the state without case
   const folded = items()
   folded[0].title = 'A long title'
   assert.deepEqual(trackerDiff(spaced, folded), [])
+  const tabbed = items()
+  tabbed[0].title = 'A\tlong title'
+  assert.deepEqual(trackerDiff(folded, tabbed), [{ id: folded[0].id, problem: 'different', fields: ['title'] }])
   const [overview, first, second] = items()
   for (const [field, value] of [['title', 'first'], ['title', 'Fi rst'], ['title', 'First\n'.repeat(2)], ['build', 'MODEL-B'], ['pr', ''], ['status', 'don e']]) {
     assert.deepEqual(trackerDiff(items(), [overview, { ...first, [field]: value }, second]), [
