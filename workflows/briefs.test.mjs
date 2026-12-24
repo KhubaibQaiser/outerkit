@@ -576,7 +576,7 @@ test('the task creator asks when the plan leaves a design choice open that a chu
 });
 
 test('Align leaves a later system design question open for the plan, and is not done with more than four open', () => {
-  has(make('alignBrief'), 'under "Open for the plan"', 'nothing else is open', 'more than 4', 'the 4 most important', '`done` stays false');
+  has(make('alignBrief'), 'list it in alignment.md under "Open for the plan"', 'nothing else is open', 'more than 4', 'the 4 most important', '`done` stays false');
   has(make('planBrief'), '"Open for the plan"');
 });
 
