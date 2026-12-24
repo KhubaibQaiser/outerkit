@@ -110,10 +110,14 @@ export function prune(dir, days, now) {
   for (const name of readdirSync(dir)) {
     if (name === MARKER) continue; // uninstall needs it to know the folder is outerkit's
     const path = join(dir, name);
-    const st = statSync(path);
-    if (st.isFile() && now.getTime() - st.mtimeMs > days * DAY) {
-      unlinkSync(path);
-      removed++;
+    try {
+      const st = statSync(path);
+      if (st.isFile() && now.getTime() - st.mtimeMs > days * DAY) {
+        unlinkSync(path);
+        removed++;
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
     }
   }
   return removed;

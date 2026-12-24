@@ -1,7 +1,7 @@
 // Tests for the one state folder. Run: node --test plugins/khubaib/lib/
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -166,6 +166,46 @@ test('prune deletes files past the age and keeps younger ones and the marker', (
   mkdirSync(join(dir, 'folder'));
   assert.equal(prune(dir, 30, now), 1);
   assert.deepEqual(readdirSync(dir).sort(), [MARKER, 'folder', 'young']);
+});
+
+test('prune skips a file that is gone by the time it is read', () => {
+  const dir = tmp();
+  symlinkSync(join(dir, 'gone'), join(dir, 'a-vanished'));
+  writeFileSync(join(dir, 'b-old'), 'x');
+  utimesSync(join(dir, 'b-old'), new Date(0), new Date(0));
+  assert.equal(prune(dir, 30, new Date()), 1);
+  assert.deepEqual(readdirSync(dir), ['a-vanished']);
+});
+
+test('prune still throws any other error on a file', () => {
+  const dir = tmp();
+  symlinkSync(join(dir, 'loop'), join(dir, 'loop'));
+  assert.throws(() => prune(dir, 30, new Date()), { code: 'ELOOP' });
+});
+
+test('two processes pruning one folder at the same moment both succeed and empty it', async () => {
+  const dir = tmp();
+  for (let i = 0; i < 3000; i++) {
+    writeFileSync(join(dir, `f${i}`), '');
+    utimesSync(join(dir, `f${i}`), new Date(0), new Date(0));
+  }
+  const module = new URL('./state.mjs', import.meta.url).href;
+  const start = Date.now() + 500;
+  const script = `import { prune } from ${JSON.stringify(module)};
+while (Date.now() < ${start});
+process.stdout.write(String(prune(${JSON.stringify(dir)}, 30, new Date())));`;
+  const results = await Promise.all([0, 1].map(() => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script]);
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, removed: Number(out), err }));
+  })));
+  assert.deepEqual(results.map(({ status, err }) => ({ status, err })), [{ status: 0, err: '' }, { status: 0, err: '' }]);
+  assert.ok(results[0].removed + results[1].removed >= 3000);
+  assert.deepEqual(readdirSync(dir), []);
 });
 
 test('prune of a missing folder returns 0', () => {

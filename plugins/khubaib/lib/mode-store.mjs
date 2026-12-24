@@ -21,14 +21,6 @@ function readStored(file, now) {
   }
 }
 
-function pruneSessions(dir, now) {
-  try {
-    prune(sessionFolder(dir), KEPT_DAYS, now);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-}
-
 export function getSession(dir, sessionId, now) {
   return readStored(sessionFile(dir, sessionId), now);
 }
@@ -39,7 +31,7 @@ export function setSession(dir, sessionId, state, cwd, now) {
   const key = repoKey(cwd);
   writeJsonAtomic(file, state);
   if (key !== null) writeJsonAtomic(repoFile(dir, key), state);
-  pruneSessions(dir, now);
+  prune(sessionFolder(dir), KEPT_DAYS, now);
   return file;
 }
 
