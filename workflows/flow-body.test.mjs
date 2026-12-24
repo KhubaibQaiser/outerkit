@@ -1436,6 +1436,7 @@ test('a plan pull request you merge during a repair is built as you merged it', 
     assert.equal(asks(flow, 'failed-plan-pr').length, 0);
     assert.equal(asks(flow, 'plan-').length, 1);
     assert.match(titled(flow, 'plan-'), /is not in what you merged/);
+    assert.equal(flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.pr?.includes('work')).length, 0);
     assert.doesNotMatch(flow.seen.briefs.find((b) => b.input.kind === 'builder').input.chunkText, /late repair/);
     assert.equal(result.pullRequests.length, 2);
   } finally {
@@ -1447,5 +1448,32 @@ for (const [said, answer] of [['Stop', 'Stop'], ['nothing', null]]) {
   test(`saying ${said} about a repair names it as still on the pull request`, async () => {
     const flow = start({ ...planRed(1), answer: (name) => (name.startsWith('repair-') ? answer : undefined) });
     await assert.rejects(flow.run(), /repair you did not approve[\s\S]*plan\.md[\s\S]*pull[/]/);
+  });
+}
+
+for (const slow of ['one-01', 'one-02', 'two-03']) {
+  test(`two limit questions keep their own answers in a replay that asks them in another order, ${slow} late`, async () => {
+    const cut = new Set();
+    const answered = gate();
+    let limits = 0;
+    const flow = start({
+      hold: (name) => (name.startsWith(`open-build-${slow}`) ? answered.passed.then(() => later(1500)) : undefined),
+      fails: (name) => {
+        if (!firstTurns.test(name) || cut.has(name)) return null;
+        cut.add(name);
+        return "the agent's turn was cut short: failed";
+      },
+      answer: (name, options) => {
+        if (!name.startsWith('limit-')) return undefined;
+        answered.open();
+        return ++limits === 1 ? 'Wait, then try again' : options.choices.find((c) => c.value.startsWith('Continue on')).value;
+      },
+    });
+    const first = await flow.run();
+    flow.world.claimed = new Set();
+    flow.world.replay = true;
+    const again = await flow.run();
+    assert.deepEqual(again.pullRequests, first.pullRequests);
+    assert.equal(flow.world.claimed.size, flow.world.journal.size);
   });
 }
