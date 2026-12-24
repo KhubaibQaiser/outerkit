@@ -106,7 +106,7 @@ The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and th
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
 (`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
-Postgres quality bar and no-workarounds `PostToolUse` hooks, their commit gates on `PreToolUse` and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
+Postgres quality bar and no-workarounds `PostToolUse` hooks, their commit gates on `PreToolUse`, the commit lint check and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, `/khubaib:mode`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
@@ -154,10 +154,18 @@ shows when each plugin hook last fired, and when it last fired under T3 Code.
 A guardrail that is not held can be switched off in `guardrails.json`, either in your personal folder
 (`~/.config/outerkit/personal`) or in a project's `.outerkit/`, as
 `{"version": 1, "switches": {"summary-block": "off"}}`. The project file wins. The switchable hooks are
-`summary-block`, `ask-via-tool`, `ask-evidence` and `skill-router`. A switched-off hook
+`summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router` and `lint-commit`. A switched-off hook
 lets everything through and logs one `switched-off` line. Held guardrails, the quality guards and
 `workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
+
+### Commit lint check
+
+Before an agent's `git commit`, a hook runs the project's own `lint` script (`npm run lint --`, from
+the nearest `package.json`) on the JavaScript and TypeScript files the commit holds. It refuses the
+commit when lint fails or can't run, and refuses and names a file whose content on disk differs from
+what is staged. A project without a `lint` script is left alone. A commit from your own terminal is
+never checked. It is on by default; the id to switch it off is `lint-commit`.
 
 ### Postgres quality bar
 
