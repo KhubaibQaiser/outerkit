@@ -715,8 +715,10 @@ workflow(
               vendors.add(result.vendor)
               built.push({ name: result.name, text: chunkOf(result.name).text, summary: result.summary, tests: result.tests })
             }
-            const merged: { conflicts: { chunk: string; sha: string }[] } = yield* io(
-              `merge-${pr.slug}`, record({ conflicts: list(record({ chunk: text, sha: text })) }), () => mergeChunks(repo.root, branch, commits),
+            const merged: { conflicts: { chunk: string; sha: string }[] } = yield* within(
+              `outerkit-merge-${repo.remote}`,
+              { limit: 1 },
+              io(`merge-${pr.slug}`, record({ conflicts: list(record({ chunk: text, sha: text })) }), () => mergeChunks(repo.root, branch, commits)),
             )
             for (const conflict of merged.conflicts) {
               for (;;) {

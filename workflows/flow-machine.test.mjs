@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import * as m from './outerkit-flow/machine.ts';
 
@@ -229,7 +229,7 @@ test('a new branch starts at the branch asked for, also when another fetch runs 
   await m.pushHead(dir, 'other');
   const bin = mkdtempSync(join(tmpdir(), 'flow-git-'));
   const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\n"${real}" "$@" || exit 1\ncase "$*" in *" fetch origin trunk") "${real}" -C "$2" fetch -q origin other ;; esac\n`);
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n"${real}" "$@" || exit 1\ncase "$*" in *" fetch "*trunk) "${real}" -C "$2" fetch -q origin other ;; esac\n`);
   chmodSync(join(bin, 'git'), 0o755);
   const path = process.env.PATH;
   process.env.PATH = `${bin}:${path}`;
@@ -240,4 +240,26 @@ test('a new branch starts at the branch asked for, also when another fetch runs 
   } finally {
     process.env.PATH = path;
   }
+});
+
+test('reading a branch of origin touches no tracking ref, so work side by side cannot collide on one', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('a');
+  const sha = commit(dir, 'docs/plans/w/plan.md', 'plan\n');
+  await m.pushHead(dir, 'work/w');
+  const elsewhere = worktree('b');
+  const newer = commit(elsewhere, 'later.txt', 'later\n');
+  git(elsewhere, 'push', '-q', 'origin', 'HEAD:trunk');
+  git(root, 'update-ref', 'refs/remotes/origin/trunk', `${newer}~1`);
+  const locks = ['origin/trunk', 'origin/work/w'].map((ref) => join(root, '.git/refs/remotes', `${ref}.lock`));
+  for (const lock of locks) {
+    mkdirSync(dirname(lock), { recursive: true });
+    writeFileSync(lock, '');
+  }
+  assert.equal(await m.createBranch(root, 'feature/y', 'trunk'), newer);
+  assert.equal(await m.holds(root, 'work/w', sha), true);
+  assert.equal(await m.planMerged(root, 'trunk', 'work/w', sha, 'docs/plans/w'), false);
+  assert.equal(await m.readDefault(root, 'trunk', 'later.txt'), 'later');
+  assert.deepEqual(await m.mergeChunks(root, 'work/w', []), { conflicts: [] });
+  await m.syncWorktree(elsewhere, 'trunk');
 });

@@ -1,7 +1,7 @@
 import '../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -199,6 +199,7 @@ function start(script = {}) {
       const id = `t${++threadCount}`;
       const dir = join(at.base, id);
       git(at.root, 'fetch', '-q', 'origin');
+      assert.equal(realpathSync(options.project), realpathSync(at.root), `a run of an earlier test opened ${options.title}`);
       git(at.root, 'worktree', 'add', '-q', '--detach', dir, options.workspace.baseRef);
       put(join(threads, `${id}.json`), JSON.stringify({ thread: { worktreePath: dir }, error: 'usage limit, resets at five' }));
       threadInfo.set(id, { dir, options });
@@ -302,7 +303,7 @@ test('one request ends in the plan pull request and then each pull request, none
   assert.equal(git(flow.at.origin, 'log', '--format=%s', `${trunkBefore}..trunk`).includes('01-a'), false);
   const asked = flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')).sort();
   assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner', 'tracker-choice']);
-  assert.deepEqual([...flow.world.pools], ['outerkit-builders 3']);
+  assert.deepEqual([...flow.world.pools].filter((pool) => !pool.startsWith('outerkit-merge-')), ['outerkit-builders 3']);
   assert.match(readFileSync(join(bin, 'opened'), 'utf8'), /mockups\/tabs\.html/);
   assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('plan-'))), /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);
   const builders = flow.seen.briefs.filter((b) => b.input.kind === 'builder');
@@ -841,4 +842,10 @@ test('no answer about which tracker pauses the run instead of going on', async (
   const flow = start({ answer: (name) => (name.startsWith('tracker-choice') ? null : undefined) });
   await assert.rejects(flow.run(), /paused.*resume/i);
   assert.equal(flow.seen.briefs.some((b) => b.input.kind === 'builder'), false);
+});
+
+test('merges into the shared repository take turns, also across pull requests', async () => {
+  const flow = start();
+  await flow.run();
+  assert.ok([...flow.world.pools].some((pool) => /^outerkit-merge-.* 1$/.test(pool)));
 });

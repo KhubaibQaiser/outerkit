@@ -37,30 +37,34 @@ export async function pushHead(worktree: string, branch: string): Promise<string
   return headOf(worktree)
 }
 
+async function fetched(dir: string, branch: string): Promise<string> {
+  const sha = (await git(dir, 'ls-remote', 'origin', `refs/heads/${branch}`)).split('\t')[0]
+  if (!sha) throw new Error(`origin has no branch ${branch}`)
+  await git(dir, 'fetch', '--refmap=', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`)
+  return sha
+}
+
 export async function createBranch(root: string, branch: string, from: string): Promise<string> {
-  await git(root, 'fetch', 'origin', from)
-  const sha = await git(root, 'rev-parse', `refs/remotes/origin/${from}`)
+  const sha = await fetched(root, from)
   await git(root, 'push', 'origin', `${sha}:refs/heads/${branch}`)
   return sha
 }
 
 export async function syncWorktree(worktree: string, branch: string): Promise<void> {
   if (!(await remoteHeads(worktree, `refs/heads/${branch}`)).includes(branch)) return
-  await git(worktree, 'fetch', 'origin', branch)
-  await git(worktree, 'merge', '--ff-only', 'FETCH_HEAD')
+  await git(worktree, 'merge', '--ff-only', await fetched(worktree, branch))
 }
 
 export async function holds(root: string, branch: string, sha: string): Promise<boolean> {
-  await git(root, 'fetch', 'origin', branch)
-  return Number(await git(root, 'rev-list', '--count', `origin/${branch}..${sha}`)) === 0
+  const head = await fetched(root, branch)
+  return Number(await git(root, 'rev-list', '--count', `${head}..${sha}`)) === 0
 }
 
 export async function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {
   const parent = await mkdtemp(join(tmpdir(), 'outerkit-merge-'))
   const worktree = join(parent, 'tree')
   try {
-    await git(root, 'fetch', 'origin', branch)
-    await git(root, 'worktree', 'add', '--detach', worktree, `origin/${branch}`)
+    await git(root, 'worktree', 'add', '--detach', worktree, await fetched(root, branch))
     const conflicts: Commit[] = []
     for (const commit of commits) {
       try {
@@ -94,13 +98,9 @@ export async function unsaved(worktree: string, folder: string, expected: readon
 }
 
 export async function planMerged(root: string, defaultBranch: string, branch: string, pushed: string, folder: string): Promise<boolean> {
-  let head = pushed
-  if ((await remoteHeads(root, `refs/heads/${branch}`)).includes(branch)) {
-    await git(root, 'fetch', 'origin', branch)
-    head = await git(root, 'rev-parse', `refs/remotes/origin/${branch}`)
-  }
-  await git(root, 'fetch', 'origin', defaultBranch)
-  return (await git(root, 'ls-tree', `origin/${defaultBranch}`, folder)) === (await git(root, 'ls-tree', head, folder))
+  const head = (await remoteHeads(root, `refs/heads/${branch}`)).includes(branch) ? await fetched(root, branch) : pushed
+  const main = await fetched(root, defaultBranch)
+  return (await git(root, 'ls-tree', main, folder)) === (await git(root, 'ls-tree', head, folder))
 }
 
 const FAILED = ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE']
@@ -153,9 +153,9 @@ export async function readIn(worktree: string, path: string): Promise<string> {
 }
 
 export async function readDefault(root: string, defaultBranch: string, path: string): Promise<string | null> {
-  await git(root, 'fetch', 'origin', defaultBranch)
-  if (!(await git(root, 'ls-tree', `origin/${defaultBranch}`, path))) return null
-  return git(root, 'show', `origin/${defaultBranch}:${path}`)
+  const main = await fetched(root, defaultBranch)
+  if (!(await git(root, 'ls-tree', main, path))) return null
+  return git(root, 'show', `${main}:${path}`)
 }
 
 export async function commitFile(worktree: string, path: string, content: string, message: string): Promise<void> {
