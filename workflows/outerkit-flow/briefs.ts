@@ -12,7 +12,7 @@ export type PlanReviewInput = Common & { alignmentText: string; planText: string
 export type CodeReviewInput = Common & { pr: string; chunks: readonly Chunk[] }
 export type UiReviewInput = CodeReviewInput & { mockup?: string }
 export type PrHandlerInput = Common & { branch: string } & (
-  | { title: string; chunks?: readonly BuiltChunk[] }
+  | { title: string; chunks?: readonly BuiltChunk[]; issues?: readonly string[] }
   | { pr: string; review: { result: string; crossReviewed: boolean } }
 )
 export type TrackerInput = Common & { setting: { tracker: string; space: string; container: string }; items: readonly object[] }
@@ -72,6 +72,7 @@ const workName = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,150}$/u
 const chunkName = /^\d{2}-[a-z0-9-]+$/u
 const oneWord = /^\S+$/u
 const oneLine = /^[^\r\n]+$/u
+const issueKey = /^#?[A-Za-z0-9][A-Za-z0-9_-]*$/u
 const inside = /^(?!.*(^|\/)\.\.(\/|$))\S+$/u
 
 function need(value: unknown, field: string, shape?: RegExp): string {
@@ -425,7 +426,7 @@ export function prHandlerBrief(input: PrHandlerInput): string {
       inputs: [`Its branch: ${branch}`, 'The result of the review, below.'],
       files: noFiles,
       rules: [
-        "Add the result in the form the repository's pull request template or rules ask for, and keep the rest of the text.",
+        "Add the result in the form the repository's pull request template or rules ask for, and keep the rest of the text: its `Fixes` lines stay at the end.",
         ...mark,
         honest,
         never,
@@ -448,6 +449,10 @@ export function prHandlerBrief(input: PrHandlerInput): string {
     ]
   })
   const planPr = chunks.length === 0
+  if (input.issues !== undefined && (planPr || input.issues.length !== chunks.length)) {
+    throw new Error('brief: issues takes one key per chunk, and the plan pull request has none')
+  }
+  const closing = (input.issues ?? []).map((key) => `Fixes ${need(key, 'issues', issueKey)}`)
   return brief(input, {
     role: 'PR handler',
     goal: `Open the ${planPr ? 'plan pull request' : 'pull request'} of the branch ${branch} as a draft, with the title "${title}".`,
@@ -464,6 +469,8 @@ export function prHandlerBrief(input: PrHandlerInput): string {
       planPr
         ? 'The text says what was agreed, and how many pull requests follow and why. It holds no test results. Building starts only after the person has merged it.'
         : "Write the text from the builders' summaries and tests: what changed and why, how it was tested, and each acceptance criterion with its result.",
+      ...(closing.length ? [`End the text with these lines, each on its own line, so that the merge closes the issues:\n${closing.join('\n')}`] : []),
+      'Write no issue key you were not given.',
       honest,
       never,
     ],
