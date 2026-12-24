@@ -17,6 +17,7 @@ export const GUARDRAILS = Object.freeze([
   guardrail('postgres-quality-commit', 'hook', 'Postgres rules before a commit', 'postgres-quality-bar:commit-hook'),
   guardrail('no-workarounds-edit', 'hook', 'No workarounds after an edit', 'no-workarounds:hook'),
   guardrail('no-workarounds-commit', 'hook', 'No workarounds before a commit', 'no-workarounds:commit-hook'),
+  guardrail('lint-commit', 'hook', 'The project\'s lint before a commit', 'lint-commit-hook:commit-hook'),
   guardrail('ask-evidence', 'hook', 'A question needs its brief first', 'ask-evidence'),
   guardrail('ask-via-tool', 'hook', 'Questions go through the question tool', 'ask-via-tool'),
   guardrail('summary-block', 'hook', 'A long reply ends with a summary', 'summary-block'),
