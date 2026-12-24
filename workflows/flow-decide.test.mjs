@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  MAX_ROUNDS, afterReview, checksLine, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section, withoutConsent,
+  MAX_ROUNDS, afterReview, checksLine, checksNow, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section, withoutConsent,
 } from './outerkit-flow/decide.ts';
 import { readRoles } from './outerkit-flow/roles.ts';
 
@@ -108,7 +108,7 @@ test('only passing checks are called green, and the others say what happened', (
   assert.match(checksLine('conflicting'), /conflicts with its base/);
   assert.equal(checksLine('failing', ['gate', 'lint']), 'checks still fail: gate, lint');
   assert.equal(checksState({ state: 'open', checks: 'passing', mergeability: 'conflicting' }), 'conflicting');
-  assert.match(checksLine('pending'), /still running after 1 hour/);
+  assert.match(checksLine('pending'), /still running/);
   for (const checks of ['failing', 'missing', 'pending', 'conflicting']) {
     assert.ok(resultText({ summary: 'S', open: [], checks, crossReviewed: true }).includes(checksLine(checks)), checks);
   }
@@ -157,4 +157,18 @@ test('without consent a role elsewhere takes a role of Claude Code, and reviewer
   assert.deepEqual(kept.codeReviewer, moved.roles.codeReviewer);
   for (const role of Object.values(moved.roles)) role.instance = 'cursor';
   assert.deepEqual(withoutConsent(moved).missing.slice(0, 2), ['planner', 'taskCreator']);
+});
+
+test('the checks are passing only when every check of the pushed head has finished and passed', () => {
+  const run = (name, more = {}) => ({ name, running: false, failed: false, skipped: false, ...more });
+  const seen = (latest, more = {}) => ({ open: true, conflicting: false, commit: 'a', pushed: 'a', latest, ...more });
+  assert.equal(checksNow(seen([run('x')])).checks, 'passing');
+  assert.equal(checksNow(seen([])).checks, 'missing');
+  assert.equal(checksNow(seen([run('x')], { pushed: 'b' })).checks, 'missing');
+  assert.equal(checksNow(seen([run('x')], { conflicting: true })).checks, 'conflicting');
+  assert.equal(checksNow(seen([run('x')], { open: false })).checks, 'closed');
+  assert.deepEqual(checksNow(seen([run('x', { failed: true }), run('y', { running: true }), run('z', { skipped: true })])), { checks: 'failing', failing: ['x'], skipped: ['z'] });
+  assert.deepEqual(checksNow(seen([run('y', { running: true })])), { checks: 'pending', failing: ['y'], skipped: [] });
+  assert.deepEqual(checksNow(seen([run('x'), run('z', { skipped: true })])), { checks: 'skipped', failing: [], skipped: ['z'] });
+  assert.equal(checksLine('skipped', [], ['z']), 'not every check ran, skipped and not run: z');
 });

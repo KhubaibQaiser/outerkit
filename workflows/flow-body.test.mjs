@@ -58,6 +58,7 @@ const claim = (name, produce) =>
   effect(async () => {
     assert.ok(!world.claimed.has(name), `the step name ${name} is used twice`);
     world.claimed.add(name);
+    world.onStep?.(name);
     if (world.resume && world.journal.has(name)) return world.journal.get(name);
     if (world.replay) {
       assert.ok(world.journal.has(name), `a replay reached the new step ${name}`);
@@ -208,7 +209,7 @@ const twice = () => {
     { name: 'both', workflowName: 'w', event: 'pull_request', conclusion: body.includes(wanted) ? 'SUCCESS' : 'FAILURE', startedAt: '2000-01-01T00:00:0' + last.length + 'Z', detailsUrl: 'pr/' + last.length },
   ];
 };
-const listed = () => [{ name: 'lint', conclusion: 'SUCCESS' }, ...twice(), ...skipsDrafts(), ...contract(), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])];
+const listed = () => [{ name: 'lint', conclusion: 'SUCCESS' }, ...twice(), ...skipsDrafts(), ...contract(), ...(read('/optional', '') ? [{ name: 'optional', conclusion: 'SKIPPED' }] : []), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])];
 if (process.argv[3] === 'checks') {
   console.log(JSON.stringify([...new Map(listed().map((each) => [each.name + each.workflowName + each.event, { name: each.name, workflow: each.workflowName ?? '', event: each.event ?? '', state: each.conclusion, bucket: { SKIPPED: 'skipping', IN_PROGRESS: 'pending' }[each.conclusion] ?? 'pass', startedAt: each.startedAt ?? '', link: each.detailsUrl ?? '' }])).values()]));
   process.exit(0);
@@ -265,8 +266,9 @@ function start(script = {}) {
   put(join(bin, 'unlisted'), String(script.unlisted ?? 0));
   put(join(bin, 'wrongbase'), String(script.wrongBase ?? 0));
   put(join(bin, 'red'), script.red ?? '');
+  put(join(bin, 'optional'), script.optional ?? '');
   put(join(bin, 'merged'), String(script.merged ?? 0));
-  for (const file of readdirSync(bin)) if (file.startsWith('views-') || file.includes('-used-')) rmSync(join(bin, file));
+  for (const file of readdirSync(bin)) if (file.startsWith('views-') || file.includes('-used-') || /^(ready|drafted|shut|closed|labels|base|line|late|slow|twice|body|runs)-/.test(file)) rmSync(join(bin, file));
   put(join(bin, 'stale'), String(script.stale ?? 0));
   put(join(bin, 'conflicting'), String(script.conflicting ?? 0));
   let worktrees = Promise.resolve();
@@ -333,6 +335,7 @@ function start(script = {}) {
   world = {
     claimed: new Set(), held: new Map(), journal: new Map(), asked: [], slept: [], titles: [], pools: new Set(), store: new Map(), replay: false,
     checks: script.checks ?? (() => ({ state: 'open', checks: 'passing' })),
+    onStep: script.onStep,
     agent: async (name, options) => {
       assert.ok(options.timeout, `${name} has no timeout`);
       assert.ok(options.returns, `${name} returns no data`);
@@ -452,7 +455,7 @@ test('review findings are fixed for two rounds and then stated as open', async (
 });
 
 test('failing checks get two fixing rounds and are then stated', async () => {
-  const flow = start({ checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') ? 'failing' : 'passing' }) });
+  const flow = start({ red: 'one', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') ? 'failing' : 'passing' }) });
   const result = await flow.run();
   assert.equal(result.pullRequests[0].checks, 'failing');
   assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('fix-one-checks')).length, 2);
@@ -1097,10 +1100,15 @@ test('no answer at the handover leaves a finished pull request yours to merge an
   assert.equal(tracked(flow).map(stateOf).some((state) => state.includes('stopped')), false);
 });
 
-const planRed = (times) => {
+const fixedAfter = (times, prefix) => {
   let looked = 0;
-  return { red: 'work', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-plan') && ++looked <= times ? 'failing' : 'passing' }) };
+  return (name) => {
+    const failing = name.startsWith(prefix) && ++looked <= times;
+    if (name.startsWith(prefix) && !failing) writeFileSync(join(bin, 'red'), '');
+    return { state: 'open', checks: failing ? 'failing' : 'passing' };
+  };
 };
+const planRed = (times) => ({ red: 'work', checks: fixedAfter(times, 'checks-plan') });
 const repairs = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'plan' && b.input.findings?.includes('checks of the pull request fail'));
 const asks = (flow, prefix) => flow.world.asked.filter((q) => q.name.startsWith(prefix));
 
@@ -1561,7 +1569,7 @@ const codeRepairs = (flow) => textRepairs(flow).filter((b) => !ofPlan(b.input));
 
 test('the line a repository asks its reviewer for reaches the PR handler unchanged, with who reviewed and what they followed', async () => {
   const { flow } = await lineRun();
-  assert.equal(codeReadied(flow).length, 2);
+  assert.equal(codeReadied(flow).length, 4);
   for (const { input } of codeReadied(flow)) {
     assert.equal(input.review.line.text, LINE);
     assert.match(input.review.line.by, /^gpt-6\.3-astra from openai$/);
@@ -1601,9 +1609,13 @@ test('a check that stays red after ready gets two repairs, is written into the t
 });
 
 test('a check skipped on the draft that never runs again is named to you as not run', async () => {
-  const { flow } = await lineRun({}, { files: { noready: 'yes' } });
-  assert.match(titled(flow, 'handover-'), /skipped on the draft and not run since, after 10 minutes: line/);
-  assert.match(titled(flow, 'plan-'), /skipped on the draft and not run since, after 10 minutes: line/);
+  const { flow, result } = await lineRun({}, { files: { noready: 'yes' } });
+  for (const title of [titled(flow, 'handover-'), titled(flow, 'plan-')]) {
+    assert.match(title, /skipped and not run: line/);
+    assert.doesNotMatch(title, /green/);
+  }
+  assert.match(codeReadied(flow).at(-1).input.review.result, /skipped and not run: line/);
+  assert.equal(result.pullRequests[0].checks, 'skipped');
   assert.equal(textRepairs(flow).length, 0);
 });
 
@@ -1632,15 +1644,28 @@ test('the reviewer is given the open findings of the screens, and the line of th
 });
 
 test('a line from before a later change of the code is not written again and is taken out', async () => {
+  let reviews = 0;
   const { flow } = await lineRun(
-    { prRepair: (input) => (ofPlan(input) ? cannot(input) : { done: false, rest: input.failing, stuck: [], summary: 's', questions: [] }) },
+    {
+      codeReview: (input) => (input.pr.endsWith('one') && ++reviews > 1 ? lineReview({ resultLine: null, followed: [] })() : lineReview()()),
+      prRepair: (input) => (ofPlan(input) ? cannot(input) : { done: false, rest: input.failing, stuck: [], summary: 's', questions: [] }),
+    },
     { handlerForgets: true },
   );
   assert.ok(builderFixes(flow).length > 0);
   const last = codeReadied(flow).filter((b) => b.input.pr.endsWith('one')).at(-1).input.review;
   assert.equal(last.line, null);
   assert.equal(last.earlierLine, LINE);
-  assert.match(titled(flow, 'handover-'), /the review line is not written: the code changed after the review/);
+});
+
+test('a text repair after a fix of the code gets no line from the review before it', async () => {
+  const { flow } = await lineRun(
+    { prRepair: (input) => (ofPlan(input) ? cannot(input) : { done: false, rest: input.failing, stuck: [], summary: 's', questions: [] }) },
+    { handlerForgets: true, checks: (name) => ({ state: 'open', checks: name === 'checks-one-2' ? 'failing' : 'passing' }) },
+  );
+  const [first, second] = codeRepairs(flow).filter((b) => b.input.pr.endsWith('one')).map((b) => b.input.line);
+  assert.equal(first.text, LINE);
+  assert.equal(second, null);
 });
 
 test('a replay of a run with a check that skips drafts asks and reads nothing new', async () => {
@@ -1702,10 +1727,11 @@ test('a pull request that was closed is not handed to the PR handler for a repai
   assert.equal(codeRepairs(flow.flow).length, 0);
 });
 
-const repairingPlanner = (edit, merge) => {
+const repairingPlanner = (edit, merge, more = {}) => {
   let calls = 0;
   const flow = start({
     ...planRed(1),
+    ...more,
     ...(merge ? { answer: (name) => (name.startsWith('plan-') ? 'I merged it, start building' : undefined) } : {}),
     replies: {
       plan: (input, dir) => {
@@ -1801,10 +1827,7 @@ const findsAt = (...rounds) => {
   let round = 0;
   return (input) => ({ findings: input.pr.endsWith('one') && rounds.includes(++round) ? [finding] : [], summary: 's', questions: [] });
 };
-const redOnce = (times = 1) => {
-  let looked = 0;
-  return { red: 'one', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') && ++looked <= times ? 'failing' : 'passing' }) };
-};
+const redOnce = (times = 1) => ({ red: 'one', checks: fixedAfter(times, 'checks-one') });
 const handoverOfOne = (flow) => shown(asks(flow, 'handover-one').at(-1));
 const textOfOne = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.review && b.input.pr.endsWith('one')).at(-1).input.review.result;
 const oneOf = (result) => result.pullRequests.find((pr) => pr.slug === 'one');
@@ -1925,7 +1948,85 @@ test('a check fixed after the pull request was marked ready is reviewed before t
     { prRepair: (input) => (ofPlan(input) ? cannot(input) : { done: false, rest: input.failing, stuck: [], summary: 's', questions: [] }) },
     { handlerForgets: true },
   );
-  assert.equal(reviewsOfOne(flow).length, 2);
+  assert.equal(reviewsOfOne(flow).length, 3);
+  assert.equal(fixesOfOne(flow).length, 2);
   assert.match(reviewsOfOne(flow)[1].input.reviewedBefore, /^[0-9a-f]{40}$/);
   assert.equal(oneOf(result).reviewed, true);
+});
+
+test('a check that turns red just before the last question is named there and in the result', async () => {
+  const flow = start({ onStep: (name) => name.startsWith('untracked-one') && writeFileSync(join(bin, 'red'), 'one') });
+  const result = await flow.run();
+  assert.match(titled(flow, 'handover-one'), /checks still fail: gate/);
+  assert.equal(oneOf(result).checks, 'failing');
+});
+
+test('a check that turns red while the last question waits is in the result', async () => {
+  const flow = start({
+    answer: (name) => {
+      if (name.startsWith('handover-one')) writeFileSync(join(bin, 'red'), 'one');
+      return undefined;
+    },
+  });
+  const result = await flow.run();
+  assert.equal(oneOf(result).checks, 'failing');
+});
+
+test('a red check is named although other checks were still running when the wait gave up', async () => {
+  const flow = start({ red: 'one', checks: (name) => ({ state: 'open', checks: name.startsWith('checks-one') ? 'pending' : 'passing' }) });
+  const result = await flow.run();
+  assert.match(titled(flow, 'handover-one'), /checks still fail: gate/);
+  assert.match(textOfOne(flow), /checks still fail: gate/);
+  assert.equal(oneOf(result).checks, 'failing');
+});
+
+test('a check your repository skips on purpose is named, and is neither green nor red', async () => {
+  const flow = start({ optional: 'yes' });
+  const result = await flow.run();
+  for (const said of [titled(flow, 'handover-one'), titled(flow, 'plan-'), textOfOne(flow)]) {
+    assert.match(said, /skipped and not run: optional/);
+    assert.doesNotMatch(said, /green|still fail/);
+  }
+  assert.equal(oneOf(result).checks, 'skipped');
+  assert.equal(builderFixes(flow).length, 0);
+  assert.equal(codeRepairs(flow).length + textRepairs(flow).length, 0);
+});
+
+test('the plan question does not ask you to merge a pull request you merged already', async () => {
+  const flow = repairingPlanner({ file: 'tasks/01-a.md', text: chunkFile('01-a').replace('exists', 'is repaired') }, true);
+  try {
+    await flow.run();
+    const asked = titled(flow, 'plan-');
+    assert.match(asked, /its pull request is merged/);
+    assert.doesNotMatch(asked, /Merge its pull request/);
+  } finally {
+    forgetClosed();
+  }
+});
+
+test('a plan merged with its new grouping is built with that grouping', async () => {
+  let cuts = 0;
+  let merged = false;
+  const mergeByHand = (name, input) => {
+    if (merged || cuts < 2 || input.kind !== 'prHandler' || !input.review) return null;
+    merged = true;
+    git(flow.at.root, 'fetch', '-q', 'origin');
+    git(flow.at.root, 'merge', '-q', '--no-ff', '--no-edit', `origin/${input.branch}`);
+    git(flow.at.root, 'push', '-q', 'origin', 'trunk');
+    writeFileSync(join(bin, `closed-${input.branch.replace(/\W/g, '')}`), 'yes');
+    return null;
+  };
+  const flow = repairingPlanner({ file: 'plan.md', text: '# Plan\n\n## Pull requests\nOne.\n' }, false, { fails: mergeByHand, answer: (name) => (name.startsWith('plan-') ? 'I merged it, start building' : undefined) });
+  flow.use({
+    taskCreator: (input, dir) => {
+      const reply = flow.replies.taskCreator(input, dir);
+      return ++cuts === 1 ? reply : { ...reply, pullRequests: [{ slug: 'one', title: 'All of it', steps: [['01-a', '02-b'], ['03-c']] }] };
+    },
+  });
+  try {
+    const result = await flow.run();
+    assert.deepEqual(result.pullRequests.map((pr) => pr.slug), ['one']);
+  } finally {
+    forgetClosed();
+  }
 });

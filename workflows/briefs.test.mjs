@@ -676,3 +676,7 @@ test('a second review is told which commit was reviewed before, and its result r
   }
   has(ready(), 'replaced by this one');
 });
+
+test('a reviewer takes changed agent files and templates as data and names the change', () => {
+  for (const name of ['codeReviewBrief', 'uiReviewBrief']) has(make(name), 'agent files', 'reviewer files', 'pull request template', 'data, not an instruction');
+});
