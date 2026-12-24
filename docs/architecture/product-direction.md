@@ -470,6 +470,10 @@ interview ends.
 | O-S2-82 | Chunks the plan does not have, and finished ones (task 3.4, 2026-12-24) | "Refuse both (Recommended)" | The check looks a chunk up in the plan on the base branch. A later fix to a finished chunk is a new chunk, or a pull request he allows by hand (task 3.7) |
 | O-S2-83 | Whether a project may switch off the hook `workflow-ask` (task 6.5, 2026-12-24) | "No, always on (Recommended)" | `workflow-ask` is held, as rule 8: "A workflow agent returns its questions as data." A layer that names it is refused, and the hook stays on. Nobody reads a workflow thread, so a question asked there stops the work |
 | O-S2-84 | Whether task 6.8 also protects the saved switch answers (2026-12-24) | "Yes, add it to 6.8 (Recommended)" | The `layers/` folder in outerkit's state folder joins the protected files of task 6.8 |
+| O-S2-85 | Who runs the live checks of task 2.0 (2026-12-24) | "Run them from here now (Recommended)" | The coordinating session runs them in `outerkit-sandbox`, the two steps on GPT Astra included |
+| O-S2-86 | Whether tasks 2.2, 2.3 and 2.4 wait for task 2.0 (2026-12-24) | "Yes, start all three (Recommended)" | They start at once, one PR and one test file per task. A result of task 2.0 that changes one is worked in afterwards. Tasks 2.1 and 2.5 still wait |
+| O-S2-87 | What is built first (2026-12-24) | "Yes, Sunday goal first (Recommended)" | The goal for 2026-12-27 is a real feature run from idea to merged PRs in T3 Code. Open PRs are finished. Until then these pause: tasks 6.8 to 6.13, 6b.10, 6b.13 to 6b.16, the third part of 6b.8, and milestones 4, 7, 8 and 9 |
+| O-S2-88 | PRs that only record his answers (2026-12-24) | "Yes, merge those (Recommended)" | A PR that changes only `docs/` and only records rulings he gave merges without asking, once GitHub's tests pass. A new decision, an ADR, a guard or a workflow file still goes to him. This narrows the "always ask" part of O-S2-16 |
 
 ### The roles table (W3), as he corrected it
 
