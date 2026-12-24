@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { headerProblems } from './check-site.mjs';
+import { addressProblem, headerProblems } from './check-site.mjs';
 
 const script = fileURLToPath(new URL('./check-site.mjs', import.meta.url));
 const CSP = "default-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
@@ -97,6 +97,13 @@ test('it does not judge another site the page redirects to', async (t) => {
   const { code, out } = await check('--url', url);
   assert.equal(code, 1);
   assert.match(out, /redirects to/);
+});
+
+test('a page that leaves this site, or its safe address, is named', () => {
+  assert.match(addressProblem('https://a.example/login', 'http://a.example/login'), /not https/);
+  assert.match(addressProblem('https://a.example/login', 'https://b.example/login'), /redirects to/);
+  assert.equal(addressProblem('http://a.example/login', 'https://a.example/login'), null);
+  assert.equal(addressProblem('https://a.example/', 'https://a.example/login'), null);
 });
 
 test('it passes a good site and sends a change as another site in both ways', async (t) => {

@@ -10,6 +10,7 @@ const REACT_HTML = /(?<![\w$])dangerouslySetInnerHTML\s*[=:]\s*/g;
 const REACT_HTML_VALUE = /^(?:\{\s*)?\{\s*__html\s*:\s*/;
 const REACT_HTML_NONE = /^\{?\s*undefined\b|^\{\s*__html\s*:\s*string\s*;?\s*\}/;
 const HTML_PROPERTY = /\.(?:innerHTML|outerHTML|srcdoc)\s*(?:\+|\|\||&&|\?\?)?=(?![=>])\s*/g;
+const FRAME_HTML = /(?<![\w$.])srcDoc=\{\s*/g;
 const HTML_CALL = /(?:\.(?:setHTMLUnsafe|createContextualFragment)|(?<![\w$])document\.write(?:ln)?)\s*\(\s*/g;
 const HTML_INSERT = /\.insertAdjacentHTML\s*\(\s*/g;
 const STORAGE_CALL = /(?<![\w$])(?:local|session)Storage\s*\??\.\s*setItem\s*\(\s*/g;
@@ -39,7 +40,7 @@ function hitsOf(text) {
     const value = REACT_HTML_VALUE.exec(code.slice(from));
     if (!value || !isFixed(from + value[0].length)) add('html-from-data', m.index);
   }
-  for (const pattern of [HTML_PROPERTY, HTML_CALL]) {
+  for (const pattern of [HTML_PROPERTY, HTML_CALL, FRAME_HTML]) {
     for (const m of code.matchAll(pattern)) if (!isFixed(m.index + m[0].length)) add('html-from-data', m.index);
   }
   for (const m of code.matchAll(HTML_INSERT)) {

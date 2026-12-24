@@ -76,24 +76,6 @@ const UNHELD = {
     },
     ['--commit-hook'],
   ],
-  'web-security-edit': [
-    'skills/web-security/scripts/web-security.mjs',
-    (w) => {
-      const file = join(w.root, 'h.ts');
-      put(file, 'el.innerHTML = note;\n');
-      return base(w, { hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: file }, tool_response: { originalFile: null } });
-    },
-    ['--hook'],
-  ],
-  'web-security-commit': [
-    'skills/web-security/scripts/web-security.mjs',
-    (w) => {
-      put(join(w.root, 'h.ts'), 'el.innerHTML = note;\n');
-      git(w.root, 'add', 'h.ts');
-      return base(w, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
-    },
-    ['--commit-hook'],
-  ],
 };
 
 test('every registry id with a hook is either held or has a switched-off test here', () => {

@@ -55,7 +55,7 @@ does. It reads JavaScript and TypeScript source files and blocks only what the c
   JWT, password or secret.
 - `code-from-text`: `eval(...)` and `new Function(...)`.
 
-There is no waiver. Correct uses exist, such as a theme script in the page head or JSON-LD in a Next.js
+There is no waiver, and no project can switch it off (Khubaib, 2026-12-25: "Lock it on"). Correct uses exist, such as a theme script in the page head or JSON-LD in a Next.js
 page: stop and ask Khubaib, who can commit it.
 
 ```bash
@@ -74,7 +74,8 @@ node check-site.mjs --url http://localhost:3000/login --change /v1/auth/logout
 ```
 
 - It has no dependencies. Copy it into the project's `scripts/` folder, because CI has no plugin.
-- `--report-only` accepts a policy that only reports. Remove the flag when the policy is enforced.
+- `--report-only` judges the policy that only reports, even when another one is enforced. Remove the
+  flag when the full policy is enforced.
 - Run `--change` on a local or preview build, with a path that does no harm: an unprotected server
   carries the request out.
 

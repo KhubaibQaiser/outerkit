@@ -36,6 +36,7 @@ test('HTML built from data is flagged', () => {
     'el.innerHTML ||= note;',
     'el.innerHTML ??= note;',
     'frame.srcdoc = note;',
+    '<iframe srcDoc={note} />',
   ]) assert.deepEqual(rules(`ok();\n${code}`), ['2 html-from-data'], code);
 });
 
@@ -57,6 +58,9 @@ test('fixed HTML, reads, comparisons and lookalikes pass', () => {
     'el.innerHTML =\n  "<hr>";',
     'type P = { dangerouslySetInnerHTML: { __html: string } };',
     'const p = { dangerouslySetInnerHTML: undefined };',
+    '<iframe srcDoc="<hr>" />',
+    "<iframe srcDoc={'<hr>'} />",
+    'const srcDoc = load();',
   ]) assert.deepEqual(rules(code), [], code);
 });
 

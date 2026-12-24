@@ -86,9 +86,17 @@ async function changeProblems(address) {
   return problems;
 }
 
+export function addressProblem(asked, answered) {
+  const from = new URL(asked);
+  const to = new URL(answered);
+  if (to.host !== from.host) return `the page redirects to ${to.origin}: check a page that stays on this site`;
+  return from.protocol === 'https:' && to.protocol !== 'https:' ? `the page redirects to ${to.origin}, which is not https` : null;
+}
+
 async function check({ url, change = [], 'report-only': reportOnly = false }) {
   const page = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (new URL(page.url).host !== new URL(url).host) return [`the page redirects to ${new URL(page.url).origin}: check a page that stays on this site`];
+  const address = addressProblem(url, page.url);
+  if (address) return [address];
   const problems = page.ok ? [] : [`the page answered ${page.status}`];
   problems.push(...headerProblems(page.headers, { https: new URL(page.url).protocol === 'https:', reportOnly }));
   for (const path of change) problems.push(...(await changeProblems(new URL(path, url))));
