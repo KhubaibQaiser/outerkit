@@ -298,6 +298,33 @@ start a new session to be sure.
 
 Outerkit's custom ESLint rules live in [lint-plugin](lint-plugin/README.md). They are not published yet.
 
+## File placement check
+
+`lint-plugin/placement/placement.mjs` reads a whole repository and checks where files sit, from who
+imports them: rules 4, 5, 7 and the lazy-code part of rule 9 of `khubaib:react-practices`, and the
+`components/` folder layout. It says nothing in a repository without React.
+
+To run it in another project's CI, on Node 24, install that project's dependencies first (tsconfig
+`extends` and workspace imports resolve through them), then check out outerkit outside the project
+folder and run:
+
+```bash
+npm ci --prefix "$OUTERKIT/lint-plugin"
+node "$OUTERKIT/lint-plugin/placement/placement.mjs" .
+```
+
+It checks the whole repository that holds the folder you give it. It exits 0 with no findings, 1 with
+findings (one line each: the file, the rule and where the file should go) and 2 when it could not do
+the check, such as a file it cannot parse. To skip the `components/` layout check, put this in the
+repository's `.outerkit/guardrails.json`:
+
+```json
+{ "version": 1, "switches": { "folder-hierarchy": "off" } }
+```
+
+What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
+bundler's config, not in `tsconfig.json` or `jsconfig.json`.
+
 ## Tests
 
 ```bash

@@ -92,3 +92,8 @@ test('GUARDRAILS cannot be changed', () => {
   assert.throws(() => GUARDRAILS.push({}), TypeError);
   for (const entry of GUARDRAILS) assert.throws(() => { entry.held = false; }, TypeError, entry.id);
 });
+
+test('folder-hierarchy is a CI check that is not held', () => {
+  assert.equal(GUARDRAILS.find(({ id }) => id === 'folder-hierarchy')?.kind, 'ci');
+  assert.equal(isHeld('folder-hierarchy'), false);
+});
