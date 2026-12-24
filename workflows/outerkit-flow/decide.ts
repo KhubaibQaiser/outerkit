@@ -1,6 +1,7 @@
 import { posix } from 'node:path'
 import type { Role, Roles } from './roles.ts'
 import type { ReviewResult } from './briefs.ts'
+import type { Facts } from './machine.ts'
 
 export const MAX_ROUNDS = 2
 const SERVICES: Record<string, string> = {
@@ -11,20 +12,54 @@ const VENDORS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenA
 
 export type Grouping = { slug: string; title: string; steps: string[][] }
 export type Findings = ReviewResult['findings']
-export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed'
+export type Checks = 'passing' | 'failing' | 'missing' | 'pending' | 'conflicting' | 'closed' | 'skipped' | 'unrun' | 'uncounted'
 
 export const CHECKS_APPEAR_MINUTES = 10
 export const CHECKS_RUN_MINUTES = 60
+export const SKIPPED_RERUN_MINUTES = 2
 const CHECKS_LINES: Record<Checks, string> = {
   passing: 'checks are green',
   failing: 'checks still fail',
   missing: `no checks ran on the last commit within ${CHECKS_APPEAR_MINUTES} minutes`,
-  pending: 'checks are still running after 1 hour',
+  pending: 'checks are still running',
   conflicting: 'the pull request conflicts with its base',
   closed: '',
+  skipped: 'every check that ran passed',
+  unrun: 'no check ran',
+  uncounted: 'the checks are not counted as passed',
 }
-export const checksLine = (checks: Checks, failing: readonly string[] = []) =>
-  checks === 'failing' && failing.length > 0 ? `${CHECKS_LINES.failing}: ${failing.join(', ')}` : CHECKS_LINES[checks]
+export const checksLine = (checks: Checks, failing: readonly string[] = [], skipped: readonly string[] = []) =>
+  [
+    failing.length > 0 ? `${CHECKS_LINES[checks]}: ${failing.join(', ')}` : CHECKS_LINES[checks],
+    skipped.length > 0 ? `skipped: ${skipped.join(', ')}` : '',
+  ].filter(Boolean).join('; ')
+
+type Run = { name: string; running: boolean; failed: boolean; skipped: boolean }
+
+export function checksNow(seen: { open: boolean; conflicting: boolean; commit: string; pushed: string; latest: readonly Run[] }): { checks: Checks; failing: string[]; skipped: string[] } {
+  const named = (pick: (run: Run) => boolean) => [...new Set(seen.latest.filter(pick).map((run) => run.name))]
+  const skipped = named((run) => run.skipped)
+  const is = (checks: Checks, failing: string[] = []) => ({ checks, failing, skipped })
+  if (!seen.open) return is('closed')
+  if (seen.conflicting) return is('conflicting')
+  if (seen.commit !== seen.pushed || seen.latest.length === 0) return is('missing')
+  const failed = named((run) => run.failed)
+  if (failed.length > 0) return is('failing', failed)
+  const running = named((run) => run.running)
+  if (running.length > 0) return is('pending', running)
+  if (skipped.length === 0) return is('passing')
+  return is(seen.latest.every((run) => run.skipped) ? 'unrun' : 'skipped')
+}
+
+export function altered(before: Facts, after: Facts, readied: boolean): string[] {
+  if (!after.open) return []
+  return [
+    before.base === after.base ? '' : `the base branch is now ${after.base}`,
+    before.commit === after.commit ? '' : 'the head commit changed',
+    JSON.stringify(before.labels) === JSON.stringify(after.labels) ? '' : `the labels are now: ${after.labels.join(', ') || 'none'}`,
+    after.draft === (readied ? false : before.draft) ? '' : after.draft ? 'it is a draft' : 'it was marked ready',
+  ].filter(Boolean)
+}
 
 export function groupingProblem(pullRequests: readonly Grouping[], chunks: readonly string[]): string | null {
   if (pullRequests.length === 0) return 'there is no pull request'
@@ -110,12 +145,14 @@ export function providerChoices(file: Roles, current: Role, consented: boolean):
 export const findingsText = (findings: Findings) =>
   findings.map(({ where, problem, example, fix }) => `- ${where}: ${problem}\n  Example: ${example}\n  Fix: ${fix}`).join('\n')
 
-export function resultText(input: { summary: string; open: Findings; checks: Checks; failing?: readonly string[]; crossReviewed: boolean }): string {
+export function resultText(input: { summary: string; open: Findings; checks: Checks; failing?: readonly string[]; skipped?: readonly string[]; crossReviewed: boolean; commit?: string; unreviewed?: boolean }): string {
   return [
+    input.unreviewed ? 'The last change of the code is not reviewed.' : '',
+    input.commit ? `Reviewed commit: ${input.commit.slice(0, 12)}.` : '',
     input.summary,
     input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
-    input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks, input.failing)}.`,
-    input.crossReviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
+    input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks, input.failing, input.skipped)}.`,
+    input.crossReviewed || input.unreviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
   ].filter(Boolean).join('\n\n') || 'The review found nothing to report.'
 }
 
