@@ -3,9 +3,9 @@ import { basename } from 'node:path'
 const HOOK_FILE = /^use-.*\.ts$/
 const SKIPPED_FILE = /\.(test|spec|config)\.ts$/
 const EFFECTS = new Set(['useEffect', 'useLayoutEffect'])
-const TYPE_ONLY = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion'])
+const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ChainExpression'])
 
-const unwrap = (node) => (TYPE_ONLY.has(node.type) ? unwrap(node.expression) : node)
+const unwrap = (node) => (WRAPPERS.has(node.type) ? unwrap(node.expression) : node)
 
 export default {
   meta: {
@@ -45,7 +45,7 @@ export default {
 
     const isNamed = (node) => {
       if (!node) return false
-      if (TYPE_ONLY.has(node.type)) return isNamed(unwrap(node))
+      if (WRAPPERS.has(node.type)) return isNamed(unwrap(node))
       if (node.type === 'FunctionExpression') return Boolean(node.id)
       const definition = definitionOf(node)
       return Boolean(definition) && definition.type !== 'Parameter'
