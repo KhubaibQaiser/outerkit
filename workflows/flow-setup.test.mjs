@@ -116,7 +116,7 @@ if (extra) {
   fs.writeFileSync('local.settings', 'made\\n');
 }
 fs.writeFileSync('package.json', '{"name":"app","scripts":{"lint":"true","build":"true"}}\\n');
-fs.writeFileSync('package-lock.json', '{}\\n');
+fs.writeFileSync(process.argv.includes('--use-pnpm') ? 'pnpm-lock.yaml' : 'package-lock.json', '{}\\n');
 fs.writeFileSync('README.md', 'from the starter\\n');
 fs.writeFileSync('.gitignore', extra ? 'node_modules\\nlocal.settings\\n' : 'node_modules\\n');
 fs.mkdirSync('app');
@@ -135,6 +135,7 @@ if (verb !== 'view' || spec.endsWith('@0.0.0')) { console.error('no such package
 console.log(JSON.stringify({ maintainers: ['ann <a@example.invalid>', 'bob <b@example.invalid>'], _npmUser: 'release-bot <r@example.invalid>' }));
 `,
 );
+script('pnpm', '#!/bin/sh\necho 10.34.9\n');
 script(
   'gh',
   `#!${process.execPath}
@@ -148,7 +149,9 @@ else if (verb === 'list') console.log(JSON.stringify(gh.open));
 else if (verb === 'checks') console.log(JSON.stringify([{ name: 'checks', workflow: 'ci', event: 'pull_request', state: 'SUCCESS', bucket: 'pass', startedAt: '2026-01-01T00:00:00Z', link: 'https://github.com/o/r/actions/runs/1/job/1' }]));
 else {
   const heads = execFileSync('git', ['-C', gh.origin, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads/setup'], { encoding: 'utf8' }).trim().split(' ');
-  console.log(JSON.stringify({ state: 'OPEN', number: 1, mergeable: 'MERGEABLE', headRefName: heads[1], baseRefName: 'trunk', headRefOid: heads[0], statusCheckRollup: [{ name: 'checks', conclusion: 'SUCCESS' }] }));
+  const own = execFileSync('git', ['-C', gh.origin, 'ls-tree', heads[1], '.github/workflows/ci.yml'], { encoding: 'utf8' }) !== '';
+  const others = { skipped: [{ name: 'release', conclusion: 'SKIPPED' }], none: [] }[gh.runs];
+  console.log(JSON.stringify({ state: 'OPEN', number: 1, mergeable: 'MERGEABLE', headRefName: heads[1], baseRefName: 'trunk', headRefOid: heads[0], statusCheckRollup: !own && others ? others : [{ name: 'checks', conclusion: 'SUCCESS' }] }));
 }
 `,
 );
@@ -718,4 +721,78 @@ test('nothing is written through a folder that is a symbolic link', async () => 
     assert.deepEqual(readdirSync(outside), []);
     assert.ok(!flow.seen.some((s) => s.input.kind === 'setupBuilder' || s.input.kind === 'setupPr'));
   }
+});
+
+const release = { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n', '.github/workflows/release.yml': 'mine\n' };
+const asks = (flow, name) => flow.world.asked.filter((q) => q.name.replace(/-\d+$/, '') === name);
+const handlerTurns = (flow) => flow.seen.filter((s) => s.input.kind === 'setupPr');
+
+test('when no check runs on the setup pull request the checks file is offered then, and its checks are read', async () => {
+  for (const runs of ['none', 'skipped']) {
+    const flow = start({ files: release, gh: { runs } });
+    const result = await flow.run();
+    const [asked, ...more] = asks(flow, 'checks-file');
+    assert.deepEqual(more, []);
+    assert.match(asked.title, /no check ran on the setup pull request within 10 minutes/);
+    assert.match(asked.title, /release\.yml/);
+    assert.match(branchFile(flow, '.github/workflows/ci.yml'), /npm run test/);
+    assert.equal(branchFile(flow, '.github/workflows/release.yml'), 'mine');
+    assert.match(result.checks, /green/);
+    assert.equal(handlerTurns(flow).length, 2, 'the text of the pull request is brought up to date');
+    assert.match(handlerTurns(flow).at(-1).input.result, /ci\.yml/);
+  }
+
+  const without = start({ files: release, gh: { runs: 'none' }, answer: (name) => (name.startsWith('checks-file') ? 'Go on without checks' : undefined) });
+  await without.run();
+  assert.ok(!branchFiles(without).includes('.github/workflows/ci.yml'));
+
+  const app = start({ files: { 'README.md': 'mine\n', '.github/workflows/release.yml': 'mine\n' }, gh: { runs: 'none' } });
+  await app.run();
+  assert.match(branchFile(app, '.github/workflows/ci.yml'), /npm run build/);
+});
+
+test('a restart after any step keeps the late offer of the checks file the same', async () => {
+  const { asked } = await same(() => ({ files: release, gh: { runs: 'none' } }));
+  assert.ok(asked.some((name) => name.startsWith('checks-file')));
+});
+
+test('a new pnpm project gets the version that ran the commands, in a commit of the workflow', async () => {
+  const pnpm = { ...planned, packageManager: 'pnpm', commands: ['npx --yes create-next-app@16.5.3 . --use-pnpm --yes'] };
+  let pinned = '';
+  const flow = start({
+    replies: {
+      setupPlan: () => pnpm,
+      setupBuilder: (input, dir) => {
+        const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+        pinned = manifest.packageManager;
+        put(join(dir, 'package.json'), JSON.stringify({ ...manifest, scripts: { lint: 'x', test: 'x', build: 'x' } }));
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', 'test');
+        return { done: true, summary: 's', tests: [], installs: [], questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(pinned, 'pnpm@10.34.9');
+  const [first, second] = git(flow.at.origin, 'rev-list', '--reverse', 'trunk..setup/outerkit').split('\n');
+  assert.doesNotMatch(git(flow.at.origin, 'show', `${first}:package.json`), /packageManager/);
+  assert.match(git(flow.at.origin, 'show', `${second}:package.json`), /pnpm@10\.34\.9/);
+  assert.doesNotMatch(branchFile(flow, '.github/workflows/ci.yml'), /version: "/);
+});
+
+test('an existing pnpm project that names no version is asked for it, and its files stay', async () => {
+  const files = { 'package.json': '{"scripts":{"test":"x"}}\n', 'pnpm-lock.yaml': 'x\n' };
+  const local = start({ files });
+  await local.run();
+  assert.match(branchFile(local, '.github/workflows/ci.yml'), /version: "10\.34\.9"/);
+  assert.equal(branchFile(local, 'package.json'), '{"scripts":{"test":"x"}}');
+
+  let tries = 0;
+  const typed = start({ files, answer: (name) => (name.startsWith('pnpm-version') ? { choice: 'Another version', reason: ++tries === 1 ? 'latest; x' : '9.15.0' } : undefined) });
+  await typed.run();
+  assert.equal(tries, 2);
+  assert.match(branchFile(typed, '.github/workflows/ci.yml'), /version: "9\.15\.0"/);
+
+  const stops = start({ files, answer: (name) => (name.startsWith('pnpm-version') ? 'Stop' : undefined) });
+  await stopped(stops, /stop/);
 });

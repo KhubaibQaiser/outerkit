@@ -15,8 +15,8 @@ test('the setup planner names every choice for the person and the commands it ma
 
 test('the setup builder starts on the commit of the workflow, installs first and leaves the checks to the workflow', () => {
   const base = { work, commands, scripts: ['lint', 'test', 'build'], defaultBranch: 'main', packageManager: 'npm', answers: [] };
-  assert.match(setupBuilderBrief({ ...base, packageManager: 'pnpm' }), /11 or newer/);
-  assert.doesNotMatch(setupBuilderBrief(base), /11 or newer/);
+  assert.match(setupBuilderBrief({ ...base, packageManager: 'pnpm' }), /keep that field/);
+  assert.doesNotMatch(setupBuilderBrief(base), /keep that field/);
   assert.match(setupBuilderBrief(base), /Nothing under `\.github\/`/);
   const text = rules(setupBuilderBrief(base));
   assert.match(setupBuilderBrief(base), /committed it, as the first commit/);

@@ -28,7 +28,7 @@ export function setupPlanBrief(input: SetupPlanInput): string {
     files: noFiles,
     rules: [
       owner,
-      'The framework, language, test tool and how the app runs, and the package manager (npm, or pnpm 11 or newer), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. Say in the `why` of the package manager question that setup covers npm and pnpm only. `done` stays false until each is answered. When you do not know what the app is for, ask that first.',
+      'The framework, language, test tool and how the app runs, and the package manager (npm or pnpm), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. Say in the `why` of the package manager question that setup covers npm and pnpm only. `done` stays false until each is answered. When you do not know what the app is for, ask that first.',
       asking,
       'At most 4 questions a round, building on the answers so far.',
       facts('your summary'),
@@ -80,7 +80,7 @@ export function setupBuilderBrief(input: SetupBuilderInput): string {
         ? ['The copy overwrote nothing. For each file listed below, keep what the repository\'s own file has, add what the app needs from the one in the output folder, and say so in `summary`.']
         : []),
       install,
-      ...(input.packageManager === 'pnpm' ? ['`package.json` names the pnpm version in `packageManager`, 11 or newer: the checks on GitHub read it.'] : []),
+      ...(input.packageManager === 'pnpm' ? ['`package.json` names the pnpm version in `packageManager`, which the checks on GitHub read: keep that field.'] : []),
       'Add or upgrade no package yourself. When an answer names another package or version, return it in `installs`, `done` false, and stop; once it is installed, commit what the install changed as they are.',
       'Replace the starter\'s demo page with a plain one that follows the rules of the project and of the commit guard, and remove demo pictures nothing uses.',
       'Prove it: run each of the scripts above, then start the app, see it answer and stop it.',

@@ -3,8 +3,7 @@ export type SetupPlan = { packageManager: string; commands: readonly string[]; s
 
 export const MANAGERS: readonly PackageManager[] = ['npm', 'pnpm']
 const CHECKED = ['lint', 'test', 'build']
-const PNPM_MAJOR = 11
-const PNPM_SETUP = 'pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2'
+const PNPM_SETUP = 'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1'
 
 const PLAIN = /^[A-Za-z0-9@._\/=:+,*~ -]+$/u
 const VERSION = '@\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$'
@@ -53,7 +52,7 @@ export function pnpmPinned(packageFile: string): boolean {
   const { packageManager, devEngines } = JSON.parse(packageFile) as Manifest
   const engine = devEngines?.packageManager
   const named = engine?.name === 'pnpm' ? `pnpm@${engine.version ?? ''}` : (packageManager ?? '')
-  return Number(/^pnpm@\D*(\d+)/u.exec(named)?.[1] ?? 0) >= PNPM_MAJOR
+  return /^pnpm@\D*\d/u.test(named)
 }
 
 const scriptName = /^[a-z0-9][a-z0-9:_-]*$/iu
@@ -69,12 +68,19 @@ export function planProblem({ packageManager, commands, scripts }: SetupPlan): s
   return null
 }
 
-export function checksFile({ packageManager, scripts, defaultBranch }: { packageManager: string; scripts: readonly string[]; defaultBranch: string }): string {
+type Checks = { packageManager: string; scripts: readonly string[]; defaultBranch: string; pnpmVersion?: string }
+
+export function checksFile({ packageManager, scripts, defaultBranch, pnpmVersion }: Checks): string {
   const npm = packageManager === 'npm'
-  const setup = npm
-    ? ['      - uses: actions/setup-node@v7', '        with:', "          node-version: 'lts/*'", '          cache: npm']
-    : [`      - uses: ${PNPM_SETUP}`, '        with:', '          runtime: node@24', '          cache: true']
-  const steps = [...(npm ? ['npm ci'] : []), ...scripts.map((name) => `${packageManager} run ${name}`)]
+  const version = pnpmVersion ? ['        with:', `          version: ${JSON.stringify(pnpmVersion)}`] : []
+  const setup = [
+    ...(npm ? [] : [`      - uses: ${PNPM_SETUP}`, ...version]),
+    '      - uses: actions/setup-node@v7',
+    '        with:',
+    "          node-version: 'lts/*'",
+    `          cache: ${packageManager}`,
+  ]
+  const steps = [npm ? 'npm ci' : 'pnpm install --frozen-lockfile', ...scripts.map((name) => `${packageManager} run ${name}`)]
   return [
     'name: ci',
     'on:',
@@ -99,15 +105,14 @@ const PROJECT_FILES =
 
 export const projectFiles = (files: readonly string[]) => files.filter((file) => PROJECT_FILES.test(file)).sort()
 
-export type Checked = { packageManager: PackageManager; scripts: string[]; missing: string[] } | { why: string }
+export type Checked = { packageManager: PackageManager; scripts: string[]; missing: string[]; unpinned: boolean } | { why: string }
 
 export function scriptsOf(packageFile: string | null, files: readonly string[]): Checked {
   if (packageFile === null) return { why: 'the checks file is for JavaScript projects, and there is no package.json' }
   const packageManager = files.includes('package-lock.json') ? 'npm' : files.includes('pnpm-lock.yaml') ? 'pnpm' : null
   if (!packageManager) return { why: `there is no lock file of ${MANAGERS.join(' or ')}` }
-  if (packageManager === 'pnpm' && !pnpmPinned(packageFile)) return { why: `package.json does not pin pnpm ${PNPM_MAJOR} or newer in \`packageManager\`` }
   const declared = (JSON.parse(packageFile) as Manifest).scripts ?? {}
   const scripts = CHECKED.filter((name) => name in declared)
   if (scripts.length === 0) return { why: `package.json has no script called ${CHECKED.join(', ')}` }
-  return { packageManager, scripts, missing: CHECKED.filter((name) => !(name in declared)) }
+  return { packageManager, scripts, missing: CHECKED.filter((name) => !(name in declared)), unpinned: packageManager === 'pnpm' && !pnpmPinned(packageFile) }
 }

@@ -67,9 +67,10 @@ test('the checks file runs the approved scripts with read rights only', () => {
   assert.deepEqual([...file.matchAll(/- run: (.*)/g)].map((m) => m[1]), ['npm ci', 'npm run lint', 'npm run test']);
   assert.match(file, /cache: npm/);
   const other = checksFile({ packageManager: 'pnpm', scripts: ['build'], defaultBranch: 'main' });
-  assert.match(other, /uses: pnpm\/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3\.1\.2\n        with:\n          runtime: node@24\n          cache: true\n/);
-  assert.deepEqual([...other.matchAll(/- run: (.*)/g)].map((m) => m[1]), ['pnpm run build']);
-  assert.doesNotMatch(other, /corepack|setup-node/);
+  assert.match(other, /- uses: pnpm\/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6\.1\.1\n      - uses: actions\/setup-node@v7\n        with:\n          node-version: 'lts\/\*'\n          cache: pnpm\n/);
+  assert.deepEqual([...other.matchAll(/- run: (.*)/g)].map((m) => m[1]), ['pnpm install --frozen-lockfile', 'pnpm run build']);
+  assert.doesNotMatch(other, /corepack|version:(?! 'lts)/);
+  assert.match(checksFile({ packageManager: 'pnpm', scripts: ['build'], defaultBranch: 'main', pnpmVersion: '10.34.9' }), /action-setup@.*\n        with:\n          version: "10\.34\.9"\n      - uses: actions\/setup-node/);
 });
 
 test('a starter option that names a source elsewhere is refused, and an import alias passes', () => {
@@ -86,12 +87,11 @@ test('the project files of a folder are named, and a readme alone is none', () =
 });
 
 test('the scripts for the checks of an existing project come from its package file, and missing ones are named', () => {
-  assert.deepEqual(scriptsOf('{"scripts":{"build":"x","lint":"y","dev":"z"}}', ['package.json', 'package-lock.json']), { packageManager: 'npm', scripts: ['lint', 'build'], missing: ['test'] });
-  assert.deepEqual(scriptsOf('{"packageManager":"pnpm@11.2.0","scripts":{"test":"x"}}', ['package.json', 'pnpm-lock.yaml']), { packageManager: 'pnpm', scripts: ['test'], missing: ['lint', 'build'] });
-  assert.equal(scriptsOf('{"devEngines":{"packageManager":{"name":"pnpm","version":"11.0.0"}},"scripts":{"test":"x"}}', ['package.json', 'pnpm-lock.yaml']).packageManager, 'pnpm');
-  for (const manifest of ['{"scripts":{"test":"x"}}', '{"packageManager":"pnpm@10.4.0","scripts":{"test":"x"}}']) {
-    assert.match(scriptsOf(manifest, ['package.json', 'pnpm-lock.yaml']).why, /pnpm 11/, manifest);
-  }
+  assert.deepEqual(scriptsOf('{"scripts":{"build":"x","lint":"y","dev":"z"}}', ['package.json', 'package-lock.json']), { packageManager: 'npm', scripts: ['lint', 'build'], missing: ['test'], unpinned: false });
+  const pnpm = (manifest) => scriptsOf(manifest, ['package.json', 'pnpm-lock.yaml']);
+  assert.deepEqual(pnpm('{"packageManager":"pnpm@10.4.0","scripts":{"test":"x"}}'), { packageManager: 'pnpm', scripts: ['test'], missing: ['lint', 'build'], unpinned: false });
+  assert.equal(pnpm('{"devEngines":{"packageManager":{"name":"pnpm","version":"11.0.0"}},"scripts":{"test":"x"}}').unpinned, false);
+  assert.equal(pnpm('{"scripts":{"test":"x"}}').unpinned, true);
   assert.match(scriptsOf(null, ['go.mod']).why, /package\.json/);
   assert.match(scriptsOf('{"scripts":{"test":"x"}}', ['package.json']).why, /lock file/);
   assert.match(scriptsOf('{}', ['package.json', 'package-lock.json']).why, /script/);

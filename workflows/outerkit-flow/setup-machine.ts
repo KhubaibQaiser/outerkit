@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { promisify } from 'node:util'
@@ -159,11 +159,29 @@ export async function runApproved(commands: readonly string[], packageManager: s
     await git(worktree, 'add', '-A')
     if (await git(worktree, 'status', '--porcelain')) await git(worktree, 'commit', '-q', '-m', 'Add the app as the approved commands wrote it')
     const ignored = await listed(['-C', worktree, ...IGNORED])
+    if (packageManager === 'pnpm') await pinPnpm(folder, worktree)
     kept = true
     return { ...nothing, head: await git(worktree, 'rev-parse', 'HEAD'), clashes: clashes.sort(), left: [...left, ...ignored].sort() }
   } finally {
     if (!kept) await removePrepared(folder)
   }
+}
+
+export const pnpmVersion = () => run('pnpm', ['--version'])
+
+async function pinPnpm(folder: string, worktree: string): Promise<void> {
+  if (!(await entryAt(join(worktree, 'package.json')))) return
+  const packageFile = await readFile(join(worktree, 'package.json'), 'utf8')
+  if (pnpmPinned(packageFile)) return
+  const { stdout } = await exec('pnpm', ['--version'], { cwd: folder })
+  const manifest = { ...(JSON.parse(packageFile) as object), packageManager: `pnpm@${stdout.trim()}` }
+  await writeFile(join(worktree, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  await git(worktree, 'commit', '-q', '-m', 'Pin the pnpm version that ran the commands', '--', 'package.json')
+}
+
+export async function checksThatRan(url: string): Promise<number> {
+  const { statusCheckRollup } = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'statusCheckRollup'])) as { statusCheckRollup: { conclusion?: string }[] }
+  return statusCheckRollup.filter((check) => check.conclusion !== 'SKIPPED').length
 }
 
 async function runIn(folder: string, commands: readonly string[], packageManager: string): Promise<string> {
@@ -215,7 +233,7 @@ export async function buildProblem(worktree: string, start: string, scripts: rea
   const packages = touched.find((path) => /(^|\/)node_modules\//u.test(path))
   if (packages) return `A commit holds installed packages (${packages}). Take node_modules out of your commits and cover it in .gitignore.`
   const packageFile = await readFile(join(worktree, 'package.json'), 'utf8')
-  if (packageManager === 'pnpm' && !pnpmPinned(packageFile)) return '`package.json` has to name pnpm 11 or newer in `packageManager`, which the checks read.'
+  if (packageManager === 'pnpm' && !pnpmPinned(packageFile)) return '`package.json` has to name the pnpm version in `packageManager`, which the checks read.'
   const declared = (JSON.parse(packageFile) as { scripts?: Record<string, string> }).scripts ?? {}
   const missing = scripts.filter((script) => !(script in declared))
   return missing.length > 0 ? `package.json lacks the script(s) ${missing.join(', ')}, which the checks run.` : null

@@ -16,7 +16,7 @@ import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
 import { setupBuilderBrief, setupPlanBrief, setupPrBrief, setupReviewBrief } from './outerkit-flow/setup-briefs.ts'
 import {
-  CHECKS_PATH, buildProblem, filesOn, freeBranch, ignoresOuterkit, linkProblem, openSetupPullRequest, publishers, removePrepared, runApproved, startCheck, tracked,
+  CHECKS_PATH, buildProblem, checksThatRan, filesOn, freeBranch, ignoresOuterkit, linkProblem, openSetupPullRequest, pnpmVersion, publishers, removePrepared, runApproved, startCheck, tracked,
 } from './outerkit-flow/setup-machine.ts'
 import type { Files, Prepared, Start } from './outerkit-flow/setup-machine.ts'
 import { MANAGERS, checksFile, packagesOf, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
@@ -207,6 +207,27 @@ workflow(
       }
 
       const fence = (language: string, content: string) => `\`\`\`${language}\n${content.replace(/\n$/u, '')}\n\`\`\``
+      function* localPnpm(): Generator<unknown, string, any> {
+        const local: string = yield* io('pnpm-local', text, () => pnpmVersion())
+        const here = `pnpm ${local}, as on this machine`
+        for (;;) {
+          const reply = yield* put('pnpm-version', {
+            title: `${start.name}: package.json names no pnpm version in packageManager. Which one should the checks file install?`,
+            choices: [{ value: here }, { value: 'Another version', requireReason: true }, stopChoice],
+          })
+          const version = reply.choice === here ? local : (reply.reason ?? '').trim()
+          if (/^\d+(\.\d+){0,2}$/u.test(version)) return version
+        }
+      }
+
+      function* ownChecks(): Generator<unknown, { why: string } | (Approved & { file: string; missing: string[] }), any> {
+        const own = scriptsOf(files.packageFile, files.root)
+        if ('why' in own) return own
+        const { packageManager, scripts, missing, unpinned } = own
+        const version = unpinned ? yield* localPnpm() : undefined
+        return { packageManager, scripts, missing, commands: [], file: checksFile({ packageManager, scripts, defaultBranch, pnpmVersion: version }) }
+      }
+
       let approved: Approved = { packageManager: '', commands: [], scripts: [] }
       let checks: string | null = null
       let builder: Ref | null = null
@@ -291,7 +312,7 @@ workflow(
       } else if (files.workflows.length > 0) {
         notes.push(`The checks that are there stay as they are: ${files.workflows.join(', ')}.`)
       } else {
-        const own = scriptsOf(files.packageFile, files.root)
+        const own = yield* ownChecks()
         if ('why' in own) {
           yield* put('no-checks', {
             title: `${start.name}: no checks file can be added, because ${own.why}. Nothing would check the pull requests of this setup.`,
@@ -299,10 +320,9 @@ workflow(
           })
           notes.push(`No checks file is added: ${own.why}.`)
         } else {
-          const file = checksFile({ packageManager: own.packageManager, scripts: own.scripts, defaultBranch })
           const body = [
             own.missing.length > 0 ? `package.json has no script ${own.missing.join(', ')}, so the checks leave that out.` : '',
-            fence('yaml', file),
+            fence('yaml', own.file),
           ].filter(Boolean).join('\n\n')
           const reply = yield* put('checks-file', {
             title: `${start.name}: add this checks file in the setup pull request?`,
@@ -310,8 +330,8 @@ workflow(
             choices: [{ value: ADD }, { value: WITHOUT_CHECKS }, stopChoice],
           })
           if (reply.choice === ADD) {
-            checks = file
-            approved = { packageManager: own.packageManager, commands: [], scripts: own.scripts }
+            checks = own.file
+            approved = own
           } else notes.push('The setup adds no checks, so nothing checks its pull requests.')
         }
       }
@@ -418,29 +438,31 @@ workflow(
       const crossReviewed = role.vendor !== roles.roles.builder.vendor
 
       const handler = yield* openThread('setup-pr', 'prHandler', roles.roles.prHandler, branch)
-      const result = [summary, openFindings.length > 0 ? `Open findings:\n${findingsText(openFindings)}` : '', ...notes, ...said.map((summary) => `The builder said: ${summary}`)]
-        .filter(Boolean)
-        .join('\n\n')
-      let url = ''
-      while (!url) {
-        const opened = (yield* turn(
-          handler,
-          setupPrBrief({ ...common(), branch, title: 'Set up outerkit', commands: approved.commands, result: result || 'The review found nothing to report.', crossReviewed }),
-          RETURNS.handler,
-          TIMEOUT.handler,
-        )) as PrHandlerResult
-        if (opened.questions.length > 0) {
-          answers.push(...(yield* settle('setup-pr', opened.questions)))
-          continue
+      function* publish(): Generator<unknown, string, any> {
+        const result = [summary, openFindings.length > 0 ? `Open findings:\n${findingsText(openFindings)}` : '', ...notes, ...said.map((each) => `The builder said: ${each}`)]
+          .filter(Boolean)
+          .join('\n\n')
+        for (;;) {
+          const opened = (yield* turn(
+            handler,
+            setupPrBrief({ ...common(), branch, title: 'Set up outerkit', commands: approved.commands, result: result || 'The review found nothing to report.', crossReviewed }),
+            RETURNS.handler,
+            TIMEOUT.handler,
+          )) as PrHandlerResult
+          if (opened.questions.length > 0) {
+            answers.push(...(yield* settle('setup-pr', opened.questions)))
+            continue
+          }
+          let problem = opened.summary
+          if (opened.done && /^https:\/\/\S+$/u.test(opened.url)) {
+            const seen: Seen = yield* io('pr-seen', SEEN, () => pullRequestSeen(root, opened.url, branch))
+            if (seen.head === branch && seen.base === defaultBranch) return opened.url
+            problem = `the pull request is from ${seen.head} into ${seen.base}`
+          }
+          yield* put('failed-setup-pr', retryAsk(`${work}: there is no setup pull request: ${problem}`))
         }
-        let problem = opened.summary
-        if (opened.done && /^https:\/\/\S+$/u.test(opened.url)) {
-          const seen: Seen = yield* io('pr-seen', SEEN, () => pullRequestSeen(root, opened.url, branch))
-          if (seen.head === branch && seen.base === defaultBranch) url = opened.url
-          else problem = `the pull request is from ${seen.head} into ${seen.base}`
-        }
-        if (!url) yield* put('failed-setup-pr', retryAsk(`${work}: there is no setup pull request: ${problem}`))
       }
+      const url = yield* publish()
 
       if (scratch) yield* io('remove-folder', Schema.Void, () => removePrepared(scratch))
 
@@ -450,7 +472,7 @@ workflow(
           const seen: Seen = yield* look()
           if (!seen.open) return { state: 'closed', failing: [] }
           if (seen.conflicting) return { state: 'conflicting', failing: [] }
-          if (seen.commit === seen.pushed && seen.checks > 0) break
+          if (seen.commit === seen.pushed && seen.checks > 0 && (yield* io('ran', Schema.Number, () => checksThatRan(url))) > 0) break
           if (minute === CHECKS_APPEAR_MINUTES) return { state: 'missing', failing: [] }
           yield* sleep(name('appear'), '1 minute')
         }
@@ -459,12 +481,51 @@ workflow(
         return { state, failing: state === 'failing' ? (yield* look()).failing : [] }
       }
 
+      function* offerChecks(): Generator<unknown, boolean, any> {
+        const own = creating
+          ? { file: checksFile({ packageManager: approved.packageManager, scripts: approved.scripts, defaultBranch }), missing: [] }
+          : yield* ownChecks()
+        if ('why' in own) {
+          notes.push(`No check ran on the pull request, and no checks file can be added: ${own.why}.`)
+          return false
+        }
+        const tree = (builder ?? writer).worktree
+        if (yield* io('checks-there-late', flag, () => tracked(tree, CHECKS_PATH))) {
+          notes.push(`${CHECKS_PATH} is there already, and no check of it ran on the pull request.`)
+          return false
+        }
+        const reply = yield* put('checks-file', {
+          title: `${start.name}: no check ran on the setup pull request within ${CHECKS_APPEAR_MINUTES} minutes, so the workflows in the repository (${files.workflows.join(', ')}) check no pull request. Add this checks file to the same pull request?`,
+          body: fence('yaml', own.file),
+          choices: [{ value: ADD }, { value: WITHOUT_CHECKS }, stopChoice],
+        })
+        if (reply.choice !== ADD) {
+          notes.push('No check ran on the pull request, and the setup adds none.')
+          return false
+        }
+        const linkedLate: string = yield* io('links-late', text, () => linkProblem(tree, CHECKS_PATH))
+        if (linkedLate) throw new Stopped(linkedLate)
+        yield* io('write-checks-late', Schema.Void, () => commitFile(tree, CHECKS_PATH, own.file, 'Add the checks that run on every pull request'))
+        yield* io('push-checks', text, () => pushHead(tree, branch))
+        notes.push(`No check ran on the pull request, so ${CHECKS_PATH} was added to it.`)
+        return true
+      }
+
       let standing = 'no checks run on it'
       if (checks !== null || files.workflows.length > 0) {
-        for (let fixes = 0; ; fixes++) {
+        let offered = checks !== null
+        for (let fixes = 0; ; ) {
           const { state, failing } = yield* waitChecks()
           standing = checksLine(state, failing) || 'the pull request is closed'
+          if (state === 'missing' && !offered) {
+            offered = true
+            if (yield* offerChecks()) {
+              yield* publish()
+              continue
+            }
+          }
           if (!creating || state !== 'failing' || fixes >= MAX_ROUNDS) break
+          fixes++
           yield* fix(`The checks of the pull request fail: ${failing.join(', ')}. Read them with \`gh pr checks ${url}\` and their logs, and fix the cause.`)
         }
       }
