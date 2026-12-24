@@ -20,8 +20,10 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { findCommits } from '../skills/react-practices/scripts/react-practices.mjs';
+import { GUARDRAILS } from './guardrail-registry.mjs';
 import { emit, fields, read, reply, toolFromArgs, withoutTool } from './host.mjs';
-import { record } from './log.mjs';
+import { hookName, record } from './log.mjs';
+import { answerFor, guardrailOn, switchedOff } from './switches.mjs';
 
 export const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
@@ -207,7 +209,7 @@ async function readStdin() {
 const ruleOf = (guard, violations) => (guard.rules.includes(violations[0].rule) ? violations[0].rule : undefined);
 
 /** The decision of a hook mode (--hook or --commit-hook) for its input. `seen.input` keeps the input for the log. */
-async function hookDecision(guard, mode, tool, seen) {
+async function hookDecision(guard, mode, tool, id, seen) {
   let input;
   try {
     input = read(tool, await readStdin());
@@ -216,6 +218,7 @@ async function hookDecision(guard, mode, tool, seen) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
   }
+  if (id !== undefined && !guardrailOn(id, input)) return switchedOff(id);
   if (mode === '--hook') {
     const violations = checkHookInput(guard, input);
     if (violations.length === 0) return { kind: 'allow' };
@@ -259,7 +262,7 @@ export async function run(guard, metaUrl) {
   // Only a hook run is logged; --files is a command-line run.
   const hookRun = ['--hook', '--commit-hook'].includes(withoutTool(argv).args[0]);
   const answer = (event, decision) => {
-    const out = reply(tool, event, decision);
+    const out = reply(tool, event, answerFor(decision));
     if (hookRun) record({ metaUrl, argv, event, decision, input: seen.input });
     emit(out);
   };
@@ -269,7 +272,7 @@ export async function run(guard, metaUrl) {
       process.exitCode = cli(guard, rest);
       return;
     }
-    answer(rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(guard, rest[0], tool, seen));
+    answer(rest[0] === '--hook' ? 'PostToolUse' : 'PreToolUse', await hookDecision(guard, rest[0], tool, GUARDRAILS.find(({ hook }) => hook === hookName(metaUrl, rest))?.id, seen));
   } catch (error) {
     // The mode is the first argument after --tool; if --tool itself was bad, any --commit-hook counts.
     const gate = rest === argv ? argv.includes('--commit-hook') : rest[0] === '--commit-hook';

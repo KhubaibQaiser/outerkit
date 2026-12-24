@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 
-const MARKER = 'outerkit-work.json';
+export const MARKER = 'outerkit-work.json';
 export const GIT_TIMEOUT_MS = 3000;
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;

@@ -468,6 +468,7 @@ interview ends.
 | O-S2-80 | Whether the check protects its own workflow file (task 3.4, 2026-12-24) | "Yes, protect it (Recommended)" | `.github/workflows/gate.yml` counts as part of the check, as `gate/` does |
 | O-S2-81 | Whose record comment counts (task 3.4, 2026-12-24) | "Yes, ask GitHub (Recommended)" | Only an author with write access to the repository. If the live test shows that the workflow's token may not ask, he decides again |
 | O-S2-82 | Chunks the plan does not have, and finished ones (task 3.4, 2026-12-24) | "Refuse both (Recommended)" | The check looks a chunk up in the plan on the base branch. A later fix to a finished chunk is a new chunk, or a pull request he allows by hand (task 3.7) |
+| O-S2-83 | Whether a project may switch off the hook `workflow-ask` (task 6.5, 2026-12-24) | "No, always on (Recommended)" | `workflow-ask` is held, as rule 8: "A workflow agent returns its questions as data." A layer that names it is refused, and the hook stays on. Nobody reads a workflow thread, so a question asked there stops the work |
 
 ### The roles table (W3), as he corrected it
 

@@ -44,7 +44,7 @@ test('a decision outside the list drops the line; error is in the list, as are t
   const dir = tmp();
   assert.equal(append({ ...full, decision: 'sendback-capped' }, { OUTERKIT_STATE_DIR: dir }), false);
   assert.ok(!existsSync(join(dir, 'events.jsonl')));
-  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error']) assert.ok(DECISIONS.includes(d), d);
+  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error', 'switched-off']) assert.ok(DECISIONS.includes(d), d);
   assert.ok(!DECISIONS.includes('store-set-aside'));
 });
 

@@ -48,8 +48,7 @@ function world({ inv = INV, skills = ['bar', 'extra', 'react-rules', 'more'], ro
   mkdirSync(scripts, { recursive: true });
   for (const f of ['route.mjs', 'inventory.mjs']) cpSync(join(here, f), join(scripts, f));
   // route.mjs reads and replies through the host edge, at its path in the plugin.
-  mkdirSync(join(plugin, 'lib'));
-  for (const f of ['host.mjs', 'log.mjs', 'state.mjs']) cpSync(join(here, '..', '..', '..', 'lib', f), join(plugin, 'lib', f));
+  cpSync(join(here, '..', '..', '..', 'lib'), join(plugin, 'lib'), { recursive: true });
   const invFile = join(plugin, 'skill-inventory.json');
   writeFileSync(invFile, typeof inv === 'string' ? inv : JSON.stringify(inv));
   const skill = (base, name, body = `---\nname: ${name}\ndescription: Does ${name} things\n---\n`) => {

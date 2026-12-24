@@ -12,6 +12,7 @@ import '../../../lib/test-temp.mjs';
 
 // Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
 process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+process.env.XDG_CONFIG_HOME = process.env.OUTERKIT_STATE_DIR;
 
 const script = fileURLToPath(new URL('./ask-via-tool.mjs', import.meta.url));
 const run = (input) => spawnSync(process.execPath, [script], { input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8' });

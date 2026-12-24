@@ -1754,10 +1754,11 @@ store half (`FILE`, `projectRoot`, `resolve(root)`, `planSet`, `writePlan`, `--w
 - `MODES = ['critical', 'standard', 'poc', 'yolo']`; `sprint` is gone everywhere. `--deadline` and
   `--plan-file` are accepted only with `yolo` ("Confirmed 2026-12-17, 'Sprint only, else an error'",
   renamed by W2 and P1).
-- The knob list is the table above (O-call-5-1, O-call-5-2). `HELD` is the seven lines of the
-  delivery mode's "Held in every mode" that remain after O-6-9, which removed "A project's own
-  `AGENTS.md` or `CLAUDE.md` wins where it is stricter" since no script can judge it. One more
-  change: the line "merge needs his word" reads "in every mode except `yolo`" (O-yolo-merge). The
+- The knob list is the table above (O-call-5-1, O-call-5-2). `HELD` is the eight lines of the
+  delivery mode's "Held in every mode": the seven that remain after O-6-9, which removed "A project's
+  own `AGENTS.md` or `CLAUDE.md` wins where it is stricter" since no script can judge it, and the one
+  O-S2-83 added. One more change: the line "merge needs his word" reads "in every mode except `yolo`"
+  (O-yolo-merge). The
   held rules are to be fixed in one place in code (V4): milestone 6's task 6.2 creates that place,
   and `mode.mjs` then imports its list instead of keeping its own. `ADVICE` per mode stays, with `yolo` for `sprint`.
 - One `modes.json` in the repository holds the preset values. It is copied beside the installed
