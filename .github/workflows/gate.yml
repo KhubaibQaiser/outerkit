@@ -1,5 +1,7 @@
 name: gate
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
   workflow_call:
@@ -7,10 +9,12 @@ permissions:
   contents: read
   pull-requests: read
 concurrency:
-  group: outerkit-gate-${{ github.event.pull_request.number }}
+  group: outerkit-gate-${{ github.event.pull_request.number }}${{ github.event_name == 'pull_request' && '-checks' || '' }}
   cancel-in-progress: true
 jobs:
   outerkit-gate:
+    name: ${{ github.event_name != 'pull_request' && 'outerkit-gate' || 'outerkit-gate-not-run' }}
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -40,3 +44,33 @@ jobs:
         run: node "$GITHUB_WORKSPACE/outerkit/gate/input.mjs" "$RUNNER_TEMP/pr.json"
       - name: Check it
         run: node "$GITHUB_WORKSPACE/outerkit/gate/gate.mjs" check --pr "$RUNNER_TEMP/pr.json"
+  outerkit-acceptance:
+    name: ${{ github.event_name == 'pull_request' && 'outerkit-acceptance' || 'outerkit-acceptance-not-run' }}
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require the gate's own repository and commit
+        env:
+          CODE_REPOSITORY: ${{ job.workflow_repository }}
+          CODE_COMMIT: ${{ job.workflow_sha }}
+        run: test -n "$CODE_REPOSITORY" && test -n "$CODE_COMMIT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_repository == github.repository && github.event.pull_request.base.sha || job.workflow_sha }}
+          path: outerkit
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: repository
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Run the acceptance checks
+        working-directory: repository
+        run: node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs"
