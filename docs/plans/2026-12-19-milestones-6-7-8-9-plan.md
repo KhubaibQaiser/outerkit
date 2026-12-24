@@ -335,7 +335,8 @@ pull request"), answer 4 ("every guardrail has a fixed id"), O-6-9 (all six qual
   `merge-needs-his-word`, `no-claim-without-check`, `review-findings-shared` (O-call-C6-2, corrected
   to O-6-9: no `stricter-project-rules-win` id). A switch naming one of these is refused as held, not
   reported as unknown. The six quality ids (the three scripts, on edit and on commit) are held
-  (O-6-9), and so are `no-workarounds-edit` and `no-workarounds-commit` (O-S2-41).
+  (O-6-9), and so are `no-workarounds-edit` and `no-workarounds-commit` (O-S2-41), and `workflow-ask`
+  (O-S2-83).
 
 **Steps:**
 - [ ] **Step 1: failing tests.** `HELD` has one entry for each line of the design's held table, with

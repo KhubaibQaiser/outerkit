@@ -127,6 +127,7 @@ No knob and no override changes these.
 - Merge needs his word, in every mode except `yolo` (O-yolo-merge).
 - No claim without a check. What was not checked is stated.
 - Review findings are shared with him, including the ones not fixed.
+- A workflow agent returns its questions as data (O-S2-83).
 
 ### A mode defers, it does not drop
 
