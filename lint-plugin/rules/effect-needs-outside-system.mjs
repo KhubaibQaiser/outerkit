@@ -2,19 +2,13 @@ import { EFFECTS, isHookFile, namesEffects, reactCalls, unwrap } from './effect-
 
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
 const INERT_GLOBALS = new Set(['undefined', 'NaN', 'Infinity'])
+const STATE_HOOKS = new Set(['useState', 'useReducer'])
 const CONVERSIONS = new Set(['String', 'Number', 'Boolean'])
-const NAMESPACE_CALLS = { Math: () => true, JSON: () => true, Object: (name) => ['keys', 'values', 'entries'].includes(name) }
-const CALLBACK_METHODS = new Set(['map', 'filter', 'reduce', 'find', 'findIndex', 'some', 'every', 'flatMap', 'toSorted'])
-const METHODS = new Set([
-  ...CALLBACK_METHODS,
-  ...['at', 'charAt', 'concat', 'endsWith', 'flat', 'includes', 'indexOf', 'join', 'padEnd', 'padStart', 'slice', 'split'],
-  ...['startsWith', 'substring', 'toFixed', 'toLowerCase', 'toReversed', 'toString', 'toUpperCase', 'trim'],
-])
-const OUTSIDE_PROPERTIES = new Set([
-  ...['current', 'matches', 'readyState'],
-  ...['offsetWidth', 'offsetHeight', 'offsetTop', 'offsetLeft', 'clientWidth', 'clientHeight'],
-  ...['scrollWidth', 'scrollHeight', 'scrollTop', 'scrollLeft', 'naturalWidth', 'naturalHeight'],
-])
+const NAMESPACE_CALLS = {
+  Math: (name) => name !== 'random',
+  JSON: (name) => ['parse', 'stringify'].includes(name),
+  Object: (name) => ['keys', 'values', 'entries'].includes(name),
+}
 
 const propertyName = (node, key) => (node.computed ? key.value : (key.name ?? key.value))
 
@@ -34,8 +28,6 @@ export default {
     let followed
     let setsState
 
-    const isGlobal = (identifier) => !definitionOf(identifier)
-
     const isReassigned = (identifier) => variableOf(identifier).references.some((reference) => reference.isWrite() && !reference.init)
 
     const localFunction = (identifier) => {
@@ -48,30 +40,39 @@ export default {
       return FUNCTIONS.has(value?.type) ? value : undefined
     }
 
-    const isSetter = (identifier) => {
-      const definition = definitionOf(identifier)
-      if (definition?.type !== 'Variable' || isReassigned(identifier)) return false
+    const hookOf = (definition, position) => {
+      if (definition?.type !== 'Variable') return undefined
       const { id, init } = definition.node
-      if (id.type !== 'ArrayPattern' || id.elements[1] !== definition.name) return false
-      return init?.type === 'CallExpression' && calledName(init.callee) === 'useState'
+      if (id.type !== 'ArrayPattern' || id.elements[position] !== definition.name || init?.type !== 'CallExpression') return undefined
+      return calledName(init.callee)
     }
 
-    const isInert = (node) => {
+    const isSetter = (identifier) => hookOf(definitionOf(identifier), 1) === 'useState' && !isReassigned(identifier)
+
+    const isFixed = (node) => {
       if (!node) return false
       if (node.type === 'Literal') return true
       if (node.type === 'TemplateLiteral') return node.expressions.length === 0
-      if (node.type === 'UnaryExpression') return isInert(node.argument)
-      if (node.type === 'ArrayExpression') return node.elements.every(isInert)
-      if (node.type === 'ObjectExpression') return node.properties.every((property) => isInert(property.value))
+      if (node.type === 'UnaryExpression') return isFixed(node.argument)
+      if (node.type === 'ArrayExpression') return node.elements.every(isFixed)
+      if (node.type === 'ObjectExpression') return node.properties.every((property) => isFixed(property.value))
       return false
     }
 
-    const isReadable = (identifier) => {
-      const variable = variableOf(identifier)
-      const definition = variable?.defs[0]
-      if (!definition) return INERT_GLOBALS.has(identifier.name)
-      if (variable.scope.type !== 'module' && variable.scope.type !== 'global') return true
-      return Boolean(localFunction(identifier)) || (definition.parent?.kind === 'const' && isInert(definition.node.init))
+    const bindsWholeOrProperty = (name, owner) => {
+      let node = name
+      if (node.parent.type === 'AssignmentPattern') {
+        if (!isFixed(node.parent.right)) return false
+        node = node.parent
+      }
+      if (node.parent.computed) return false
+      if (node.parent.type === 'RestElement' || node.parent.type === 'Property') node = node.parent
+      if (node.parent.type === 'ObjectPattern') node = node.parent
+      if (node.parent.type === 'AssignmentPattern') {
+        if (!isFixed(node.parent.right)) return false
+        node = node.parent
+      }
+      return node.parent === owner
     }
 
     const isLocal = (identifier) => {
@@ -80,107 +81,111 @@ export default {
       return Boolean(node)
     }
 
-    const isValue = (node) => isPure(node, true)
+    const isProps = (node) => {
+      if (node?.type !== 'Identifier' || node.name !== 'props' || isLocal(node) || isReassigned(node)) return false
+      const definition = definitionOf(node)
+      return definition?.type === 'Parameter' && definition.name.parent === definition.node
+    }
+
+    const isFromProps = (name, { id, init }) => id.type === 'ObjectPattern' && isProps(init) && bindsWholeOrProperty(name, id.parent)
+
+    const isSure = (identifier) => {
+      if (isLocal(identifier)) return !localFunction(identifier)
+      const definition = definitionOf(identifier)
+      if (!definition) return INERT_GLOBALS.has(identifier.name)
+      if (isReassigned(identifier)) return false
+      if (definition.type === 'Parameter') return bindsWholeOrProperty(definition.name, definition.node)
+      if (definition.type !== 'Variable') return false
+      if (definition.node.id === definition.name) return definition.parent.kind === 'const' && isFixed(definition.node.init)
+      return STATE_HOOKS.has(hookOf(definition, 0)) || isFromProps(definition.name, definition.node)
+    }
 
     const isArgument = (node) => {
       const passed = node.type === 'Identifier' ? (localFunction(node) ?? node) : node
-      return FUNCTIONS.has(passed.type) ? follow(passed, true) : isValue(passed)
+      return FUNCTIONS.has(passed.type) ? follow(passed) : isPure(passed)
     }
 
-    const isCallback = (node) => {
-      if (node?.type !== 'Identifier') return FUNCTIONS.has(node?.type) && follow(node, true)
-      if (CONVERSIONS.has(node.name) && isGlobal(node)) return true
-      const local = localFunction(node)
-      return Boolean(local) && follow(local, true)
-    }
-
-    const isPureCall = (node, used) => {
+    const isPureCall = (node) => {
       const callee = unwrap(node.callee)
       if (callee.type === 'Identifier') {
         if (isSetter(callee)) {
           setsState = true
           return node.arguments.every(isArgument)
         }
+        if (!node.arguments.every(isPure)) return false
         const local = localFunction(callee)
-        if (local) return node.arguments.every(isArgument) && follow(local, used)
-        return CONVERSIONS.has(callee.name) && isGlobal(callee) && node.arguments.every(isValue)
+        return local ? follow(local) : CONVERSIONS.has(callee.name) && !definitionOf(callee)
       }
-      if (callee.type !== 'MemberExpression' || callee.computed) return false
       const { object, property } = callee
-      if (object.type === 'Identifier' && Object.hasOwn(NAMESPACE_CALLS, object.name) && isGlobal(object)) {
-        return NAMESPACE_CALLS[object.name](property.name) && node.arguments.every(isValue)
-      }
-      if (!used || !METHODS.has(property.name) || !isValue(object)) return false
-      if (!CALLBACK_METHODS.has(property.name)) return node.arguments.every(isValue)
-      const [callback, ...rest] = node.arguments
-      return isCallback(callback) && rest.every(isValue)
+      if (callee.type !== 'MemberExpression' || callee.computed || !Object.hasOwn(NAMESPACE_CALLS, object.name) || definitionOf(object)) return false
+      return NAMESPACE_CALLS[object.name](property.name) && node.arguments.every(isPure)
     }
 
-    const isPure = (node, used) => {
+    const isPure = (node) => {
       switch (node.type) {
         case 'Literal':
-        case 'ArrowFunctionExpression':
-        case 'FunctionExpression':
           return true
         case 'Identifier':
-          return isReadable(node)
+          return isSure(node)
         case 'TemplateLiteral':
-          return node.expressions.every(isValue)
+          return node.expressions.every(isPure)
         case 'ArrayExpression':
-          return node.elements.every((element) => !element || isValue(element))
+          return node.elements.every((element) => !element || isPure(element))
         case 'SpreadElement':
-          return isValue(node.argument)
+          return isPure(node.argument)
         case 'ObjectExpression':
           return node.properties.every((property) => {
-            if (property.type === 'SpreadElement') return isValue(property.argument)
-            return property.kind === 'init' && (!property.computed || isValue(property.key)) && isValue(property.value)
+            if (property.type === 'SpreadElement') return isPure(property.argument)
+            return property.kind === 'init' && (!property.computed || isPure(property.key)) && isPure(property.value)
           })
         case 'MemberExpression':
-          if (OUTSIDE_PROPERTIES.has(propertyName(node, node.property))) return false
-          if (node.object.name === 'Math' && isGlobal(node.object)) return true
-          return isValue(node.object) && (!node.computed || isValue(node.property))
+          if (node.computed) return false
+          if (node.object.name === 'Math' && !definitionOf(node.object)) return NAMESPACE_CALLS.Math(node.property.name)
+          return isProps(node.object)
         case 'UnaryExpression':
-          return node.operator !== 'delete' && isPure(node.argument, used)
+          return node.operator !== 'delete' && isPure(node.argument)
         case 'BinaryExpression':
-          return isValue(node.left) && isValue(node.right)
         case 'LogicalExpression':
-          return isValue(node.left) && isPure(node.right, used)
+          return isPure(node.left) && isPure(node.right)
         case 'ConditionalExpression':
-          return isValue(node.test) && isPure(node.consequent, used) && isPure(node.alternate, used)
+          return isPure(node.test) && isPure(node.consequent) && isPure(node.alternate)
         case 'AssignmentExpression':
-          return node.left.type === 'Identifier' && isLocal(node.left) && isValue(node.right)
+          return node.left.type === 'Identifier' && isLocal(node.left) && isPure(node.right)
         case 'UpdateExpression':
           return node.argument.type === 'Identifier' && isLocal(node.argument)
         case 'CallExpression':
-          return isPureCall(node, used)
+          return isPureCall(node)
         case 'ChainExpression':
-          return isPure(node.expression, used)
+          return isPure(node.expression)
         default:
-          return unwrap(node) !== node && isPure(unwrap(node), used)
+          return unwrap(node) !== node && isPure(unwrap(node))
       }
     }
 
-    const isPurePattern = (node) => {
-      if (!node || node.type === 'Identifier') return true
-      if (node.type === 'RestElement') return isPurePattern(node.argument)
-      if (node.type === 'AssignmentPattern') return isValue(node.right) && isPurePattern(node.left)
-      if (node.type === 'ArrayPattern') return node.elements.every(isPurePattern)
-      return node.properties.every((property) => {
-        if (property.type === 'RestElement') return isPurePattern(property.argument)
-        return !OUTSIDE_PROPERTIES.has(propertyName(property, property.key)) && isPurePattern(property.value)
-      })
+    const isPlainBinding = (node) => {
+      if (node.type === 'AssignmentPattern') return isFixed(node.right) && node.left.type === 'Identifier'
+      if (node.type === 'RestElement') return node.argument.type === 'Identifier'
+      return node.type === 'Identifier'
+    }
+
+    const isPureDeclaration = ({ id, init }) => {
+      if (id.type !== 'Identifier') {
+        const isPlainProperty = (property) => !property.computed && isPlainBinding(property.type === 'RestElement' ? property : property.value)
+        return id.type === 'ObjectPattern' && isProps(init) && id.properties.every(isPlainProperty)
+      }
+      return !init || FUNCTIONS.has(init.type) || isPure(init)
     }
 
     const isPureStatement = (node, returns) => {
       switch (node.type) {
         case 'ExpressionStatement':
-          return isPure(node.expression, false)
+          return isPure(node.expression)
         case 'BlockStatement':
           return node.body.every((statement) => isPureStatement(statement, returns))
         case 'IfStatement':
-          return isValue(node.test) && isPureStatement(node.consequent, returns) && (!node.alternate || isPureStatement(node.alternate, returns))
+          return isPure(node.test) && isPureStatement(node.consequent, returns) && (!node.alternate || isPureStatement(node.alternate, returns))
         case 'VariableDeclaration':
-          return node.declarations.every(({ id, init }) => isPurePattern(id) && (!init || isValue(init)))
+          return node.declarations.every(isPureDeclaration)
         case 'ReturnStatement':
           return !node.argument || returns(node.argument)
         case 'EmptyStatement':
@@ -191,24 +196,32 @@ export default {
       }
     }
 
-    const follow = (node, used) => {
+    const follow = (node) => {
       if (followed.has(node)) return true
       followed.add(node)
-      if (node.async || node.generator || !node.body || !node.params.every(isPurePattern)) return false
-      if (node.body.type !== 'BlockStatement') return isPure(node.body, used)
-      return isPureStatement(node.body, (returned) => isPure(returned, used))
+      if (node.async || node.generator || !node.body || !node.params.every(isPlainBinding)) return false
+      if (node.body.type !== 'BlockStatement') return isPure(node.body)
+      return isPureStatement(node.body, isPure)
     }
 
     const isSetterStatement = (node) => {
-      if (node.type === 'LogicalExpression') return node.operator === '&&' && isValue(node.left) && isSetterStatement(node.right)
-      return node.type === 'CallExpression' && node.callee.type === 'Identifier' && isSetter(node.callee) && isPureCall(node, false)
+      switch (node.type) {
+        case 'LogicalExpression':
+          return node.operator === '&&' && isPure(node.left) && isSetterStatement(node.right)
+        case 'ConditionalExpression':
+          return isPure(node.test) && isSetterStatement(node.consequent) && isSetterStatement(node.alternate)
+        case 'UnaryExpression':
+          return node.operator === 'void' && isSetterStatement(node.argument)
+        default:
+          return node.type === 'CallExpression' && node.callee.type === 'Identifier' && isSetter(node.callee) && isPureCall(node)
+      }
     }
 
     const onlySetsState = (effect) => {
-      if (effect.async || effect.generator) return false
+      if (effect.async || effect.generator || !effect.params.every(isPlainBinding)) return false
       followed = new Set([effect])
       setsState = false
-      const pure = effect.body.type === 'BlockStatement' ? isPureStatement(effect.body, () => false) : isSetterStatement(effect.body)
+      const pure = effect.body.type === 'BlockStatement' ? isPureStatement(effect.body, isSetterStatement) : isSetterStatement(effect.body)
       return pure && setsState
     }
 

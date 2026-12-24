@@ -515,7 +515,7 @@ through Tasks may change only the work's plan folder. A build may change anythin
 `.outerkit/`, the gate, CI workflows, and other chunks' files (O-3-3), and also dependency
 manifests and lock files, environment and secrets files, and the project's lint and test
 configuration (O-call-3-3b). The commit hook and CI check those paths. A hook on either provider
-knows that a thread belongs to a workflow by a git-ignored marker file at the worktree root,
+knows that a thread belongs to a workflow by a marker file in the worktree's git folder (O-S2-61),
 which the workflow step writes with the plan folder's path and the thread's role (O-R11, O-F5);
 no marker means the thread is not part of a workflow. The marker file is guarded, so agents
 cannot edit it. The marker decides first, and the work's `mode` file, a protected control file,

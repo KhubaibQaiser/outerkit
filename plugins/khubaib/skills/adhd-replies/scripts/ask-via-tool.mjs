@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
-import { workflowThread } from '../../../lib/workflow-ask.mjs';
+import { inWorkflowThread } from '../../../lib/workflow-ask.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -163,7 +163,7 @@ function askedThisTurn(transcriptPath) {
 export function check(input, env = process.env) {
   if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('Stop input is not an object');
   if (typeof input.lastMessage !== 'string') throw new Error(`Stop input has no ${fields[input.tool].lastMessage} string`);
-  if (workflowThread(input.cwd)) return { kind: 'allow' };
+  if (inWorkflowThread(input.cwd)) return { kind: 'allow' };
   const hit = findPlainAsk(input.lastMessage);
   if (!hit) return { kind: 'allow' };
   const matched = `rule "${hit.rule}" matched "${hit.sentence}"`;
