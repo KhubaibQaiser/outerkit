@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import '../../../lib/test-temp.mjs';
 
 // Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
 process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { GUARDRAILS } from './guardrail-registry.mjs';
 import { HELD } from './held.mjs';
 import { LayerError, LAYERS, parseSwitchFile, personalDir, projectDir, resolveSwitches } from './layers.mjs';
+import './test-temp.mjs';
 
 const where = { file: 'guardrails.json', layer: 'project', kind: 'guardrails' };
 const parse = (text, over) => parseSwitchFile(text, { ...where, ...over });

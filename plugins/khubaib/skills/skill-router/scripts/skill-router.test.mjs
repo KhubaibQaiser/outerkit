@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DAY_MS, FAIL_MS, formatVet, loadInventory, validateInventory } from './inventory.mjs';
 import { triggerRegex } from './route.mjs';
+import '../../../lib/test-temp.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const IN_REPO = join('plugins', 'khubaib', 'skill-inventory.json');

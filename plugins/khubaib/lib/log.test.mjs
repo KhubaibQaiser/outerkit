@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { append, DECISIONS, FIELDS, hookName, lastSeen, MAX_BYTES, record } from './log.mjs';
+import './test-temp.mjs';
 
 const tmp = (prefix = 'log-') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 const PLUGIN = fileURLToPath(new URL('..', import.meta.url));
