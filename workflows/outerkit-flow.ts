@@ -187,32 +187,40 @@ workflow(
           return null
         }
         const error: string = threadId ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
-        return yield* within(
+        const chosen: { other: Role | null } | { stopped: string } = yield* within(
           `outerkit-limit-${work}-${role.instance}`,
           { limit: 1 },
           Effect.gen(function* () {
             const last = limited[role.instance]
-            if (last && (last.other || last.count > seen)) return last.other
+            if (last && (last.other || last.count > seen)) return { other: last.other }
             const providers = providerChoices(roles, role, roles.roles.builder.vendor, consented)
             const labels = providers.map((other) => `Continue on ${other.model} (${other.instance})`)
             const wait = 'Wait, then try again'
             limits.push(`${role.instance} (${role.model}): ${error}`)
-            const reply = yield* put(`limit-${role.instance}`, {
-              title: `${work}: ${role.model} (${role.instance}) was cut short: ${error}`,
-              choices: [
-                { value: wait, description: 'Answer when the provider works again' },
-                ...providers.map((other, at) => ({
-                  value: labels[at] as string,
-                  ...(other.instance === 'claudeAgent' ? {} : { description: 'Work there runs without the Claude Code guard hooks, so guardrails may be missing' }),
-                })),
-                stopChoice,
-              ],
-            })
+            let reply: { choice: string }
+            try {
+              reply = yield* put(`limit-${role.instance}`, {
+                title: `${work}: ${role.model} (${role.instance}) was cut short: ${error}`,
+                choices: [
+                  { value: wait, description: 'Answer when the provider works again' },
+                  ...providers.map((other, at) => ({
+                    value: labels[at] as string,
+                    ...(other.instance === 'claudeAgent' ? {} : { description: 'Work there runs without the Claude Code guard hooks, so guardrails may be missing' }),
+                  })),
+                  stopChoice,
+                ],
+              })
+            } catch (error) {
+              if (!(error instanceof Stopped)) throw error
+              return { stopped: error.message }
+            }
             const other = providers[labels.indexOf(reply.choice)] ?? null
             limited[role.instance] = { count: (last?.count ?? 0) + 1, other }
-            return other
+            return { other }
           }),
-        ) as Role | null
+        )
+        if ('stopped' in chosen) throw new Stopped(chosen.stopped)
+        return chosen.other
       }
 
       function* open(base: string, kind: string, role: Role, from: string, branch = from, again?: (reason: string) => Generator<unknown, boolean, any>): Generator<unknown, Ref | null, any> {
@@ -256,7 +264,7 @@ workflow(
         if (options.counted && !cutShort(result.reason)) return { ref, value: null }
         const other = yield* trouble(ref.base, ref.role, result.reason, ref.thread.threadId, seen)
         if (!other) return yield* turn(ref, brief, returns, timeout, options)
-        const handed = handoverBranch(ref.branch, Number(name(`handed-${ref.base}`).split('-').at(-1)))
+        const handed = handoverBranch(`${ref.branch}--${ref.base}`, Number(name(`handed-${ref.base}`).split('-').at(-1)))
         const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, handed, folder))
         untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
         const next = yield* openSure(ref.base, ref.kind, other, handed, ref.branch)

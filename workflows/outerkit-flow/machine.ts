@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
@@ -62,7 +62,7 @@ export async function holds(root: string, branch: string, sha: string): Promise<
 
 export async function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {
   const parent = await mkdtemp(join(tmpdir(), 'outerkit-merge-'))
-  const worktree = join(parent, 'tree')
+  const worktree = join(parent, basename(parent))
   try {
     await git(root, 'worktree', 'add', '--detach', worktree, await fetched(root, branch))
     const conflicts: Commit[] = []

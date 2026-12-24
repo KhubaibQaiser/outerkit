@@ -849,3 +849,33 @@ test('merges into the shared repository take turns, also across pull requests', 
   await flow.run();
   assert.ok([...flow.world.pools].some((pool) => /^outerkit-merge-.* 1$/.test(pool)));
 });
+
+const cutOnce = (chunks) => {
+  const cut = new Set();
+  return (name) => {
+    const chunk = /^build-one-(\d\d)/.exec(name)?.[1];
+    if (!chunks.includes(chunk) || cut.has(chunk)) return null;
+    cut.add(chunk);
+    return "the agent's turn was cut short: failed";
+  };
+};
+
+test('two chunks of one pull request that are both handed over push to their own branches', async () => {
+  const flow = start({
+    fails: cutOnce(['01', '02']),
+    answer: (name, asked) => (name.startsWith('limit-') ? asked.choices.find((c) => c.value.startsWith('Continue on')).value : undefined),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  const handed = git(flow.at.origin, 'branch', '--list', '*handover*').split('\n').map((line) => line.trim());
+  assert.equal(new Set(handed).size, 2);
+});
+
+for (const [said, answer] of [['Stop', 'Stop'], ['nothing', null]]) {
+  test(`saying ${said} to the limit question stops that part only`, async () => {
+    const flow = start({ fails: cutOnce(['01']), answer: (name) => (name.startsWith('limit-') ? answer : undefined) });
+    const result = await flow.run();
+    assert.match(result.pullRequests[0].state, /^stopped: 01-a/);
+    assert.equal(result.pullRequests[1].state, 'yours to merge');
+  });
+}

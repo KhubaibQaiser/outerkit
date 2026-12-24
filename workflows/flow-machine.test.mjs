@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import * as m from './outerkit-flow/machine.ts';
 
@@ -262,4 +262,25 @@ test('reading a branch of origin touches no tracking ref, so work side by side c
   assert.equal(await m.readDefault(root, 'trunk', 'later.txt'), 'later');
   assert.deepEqual(await m.mergeChunks(root, 'work/w', []), { conflicts: [] });
   await m.syncWorktree(elsewhere, 'trunk');
+});
+
+test('every merge works in a worktree folder of its own name', async () => {
+  const { root, worktree } = repo();
+  const dir = worktree('a');
+  await m.pushHead(dir, 'feature/x');
+  const bin = mkdtempSync(join(tmpdir(), 'flow-git-'));
+  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"worktree add"*) echo "$@" >> "${bin}/added" ;; esac\nexec "${real}" "$@"\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    await m.mergeChunks(root, 'feature/x', []);
+    await m.mergeChunks(root, 'feature/x', []);
+  } finally {
+    process.env.PATH = path;
+  }
+  const folders = readFileSync(join(bin, 'added'), 'utf8').trim().split('\n').map((line) => basename(line.split(' ').at(-2)));
+  assert.equal(new Set(folders).size, 2);
+  assert.ok(folders.every((folder) => folder.startsWith('outerkit-merge-')));
 });
