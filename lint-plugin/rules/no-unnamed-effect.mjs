@@ -43,7 +43,8 @@ export default {
       if (!node) return false
       if (TYPE_ONLY.has(node.type)) return isNamed(node.expression)
       if (node.type === 'FunctionExpression') return Boolean(node.id)
-      return Boolean(definitionOf(node))
+      const definition = definitionOf(node)
+      return Boolean(definition) && definition.type !== 'Parameter'
     }
 
     return {

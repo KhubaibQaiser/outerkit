@@ -24,6 +24,20 @@ const recommended = {
   'no-restricted-syntax': ['error', ...recommendedSelectors],
 }
 
+const inHookFiles = {
+  'no-restricted-properties': 'off',
+  'no-restricted-syntax': [
+    'error',
+    ...recommendedSelectors.filter((selector) => selector.startsWith('Export')),
+    `ExportNamedDeclaration[source=null][exportKind!='type'] > ExportSpecifier[exportKind!='type'][local.name=${NAME}]`,
+    `ExportDefaultDeclaration > Identifier.declaration[name=${NAME}]`,
+    `ExportDefaultDeclaration > MemberExpression.declaration[property.name=${NAME}]`,
+    `ExportNamedDeclaration > VariableDeclaration > VariableDeclarator > Identifier.init[name=${NAME}]`,
+    `ExportNamedDeclaration > VariableDeclaration > VariableDeclarator > MemberExpression.init[property.name=${NAME}]`,
+    `ExportNamedDeclaration > VariableDeclaration > VariableDeclarator > ObjectPattern > Property[key.name=${NAME}]`,
+  ],
+}
+
 const bySelectorsAlone = {
   'no-restricted-syntax': [
     'error',
@@ -138,7 +152,7 @@ test('no-restricted-imports also reports a namespace import that uses no effect'
 const together = [
   { files: ['**/*.{ts,tsx}'], ...parser, plugins: { outerkit: { rules: { 'no-unnamed-effect': noUnnamedEffect } } } },
   { files: ['**/*.{ts,tsx}'], rules: { ...recommended, 'outerkit/no-unnamed-effect': 'error' } },
-  { files: ['**/use-*.ts'], rules: { 'no-restricted-syntax': 'off', 'no-restricted-properties': 'off' } },
+  { files: ['**/use-*.ts'], rules: inHookFiles },
 ]
 
 const reports = (code, filename) =>
@@ -156,4 +170,50 @@ test('a named effect passes in a hook file and still fails anywhere else', () =>
   const code = "import { useEffect } from 'react'\nuseEffect(function syncTitle() {})"
   assert.deepEqual(reports(code, 'use-title.ts'), [])
   assert.deepEqual(reports(code, 'title.tsx'), ['1 no-restricted-syntax'])
+})
+
+const imported = "import React, { useEffect, useLayoutEffect } from 'react'\n"
+const handedOn = [
+  "export { useEffect } from 'react'",
+  "export { useLayoutEffect as run } from 'react'",
+  "export * from 'react'",
+  `${imported}export { useEffect }`,
+  `${imported}export { useLayoutEffect as useMount }`,
+  `${imported}export default useEffect`,
+  `${imported}export default React.useLayoutEffect`,
+  `${imported}export const useMount = useEffect`,
+  `${imported}export const useMount = React.useEffect`,
+  `${imported}export const { useEffect: useMount } = React`,
+]
+
+test('a hook file cannot hand the effect hooks on', () => {
+  for (const code of handedOn) assert.deepEqual(reports(code, 'use-mount.ts').map((line) => line.split(' ')[1]), ['no-restricted-syntax'], code)
+})
+
+const hookFiles = [
+  `${imported}export function useTitle(title) { useEffect(function syncTitle() { document.title = title }, [title]) }`,
+  `${imported}export const useTitle = () => { useLayoutEffect(function measure() {}) }`,
+  `${imported}export default function useTitle() { React.useEffect(function syncTitle() {}) }`,
+  `${imported}const useTitle = () => {}\nexport { useTitle }\nexport default useTitle`,
+  "import type { useEffect } from 'react'\nexport type { useEffect }",
+  "import { type useEffect } from 'react'\nexport { type useEffect }",
+  "export { useEffect } from './fake'",
+  'export default Math.max',
+  'export const now = Date.now',
+  "import { useState } from 'react'\nexport const [useMount, value] = [useState, store.useEffects]\nexport const { useState: useValue } = React",
+]
+
+test('a normal hook file passes', () => {
+  for (const code of hookFiles) assert.deepEqual(reports(code, 'use-title.ts'), [], code)
+})
+
+test('what a hook file can still hand on', () => {
+  const missed = [
+    "import { useEffect as run } from 'react'\nexport { run }",
+    "import { useEffect } from 'react'\nconst useMount = useEffect\nexport { useMount }",
+    "import { useEffect } from 'react'\nexport const hooks = { useEffect }",
+    "import { useEffect } from 'react'\nexport default useEffect as typeof useEffect",
+    "export * as R from 'react'",
+  ]
+  for (const code of missed) assert.deepEqual(reports(code, 'use-mount.ts'), [], code)
 })
