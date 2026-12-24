@@ -164,8 +164,8 @@ const setupFiles = 'dependency files and the lint and test configuration that "S
 
 const owner = 'The person takes every design and system design decision: recommend, never decide.'
 const asking = 'A costly one is a question of its own, with pros and cons. The small ones of a round (units, which figures, order, limits, time zone, language, how something is added or removed) are one question without `decision`: `question` lists each with its proposed value, one per line; its only choice and `recommended` are "All fine as listed"; changes come as the typed answer.'
-const look = 'With no look yet (no design documents or components), colours, type, spacing and tone are the person\'s: ask first, with two or three directions.'
-const areas = (file: string) => `Such a decision is each choice a person would see or could want otherwise, costly or not: the outside service or API (limits, cost, terms, keys, what happens when it is down); logic in the browser or server; the shape of the API between them; what is stored, where and for how long; caching and how fresh data must be; errors, retries and time limits; sign-in and permissions; a new package; layout, navigation and interaction on screen; framework, language, test tool and how the app runs (costly ones: never assume them). ${look} What the project's patterns already settle is not asked: state it in ${file}.`
+const look = 'For work with a screen and no look yet (no design documents or components), colours, type, spacing and tone are the person\'s: ask first, with two or three directions.'
+const areas = (file: string) => `Such a decision is each choice a person would see or could want otherwise, costly or not: the outside service or API (limits, cost, terms, keys, what happens when it is down); logic in the browser or server; the shape of the API between them; what is stored, where and for how long; caching and how fresh data must be; errors, retries and time limits; sign-in and permissions; a new or upgraded package; layout, navigation and interaction on screen; framework, language, test tool and how the app runs (costly ones: never assume them). ${look} What the project's patterns already settle is not asked: state it in ${file}.`
 const noKeys = 'Keys never go into code, notes or questions.'
 const facts = (file: string) => `Take facts about an outside service from its official documentation, not from memory, with the link in ${file}. An option whose API needs a key says so. ${noKeys}`
 const record = (file: string) => `${file} has a section "Decisions" (each with the options, what the person chose, and why, in their words where given) and a section "Assumptions". What the person confirms in the list stands under "Decisions". List nothing as decided that the person was not asked.`
@@ -268,7 +268,7 @@ export function planBrief(input: PlanInput): string {
       facts('plan.md'),
       'For an API with a key, name the environment variable in plan.md, that the person sets it and where, and how the app behaves without it.',
       record('plan.md'),
-      'The sections: Brief, Problem, Scope, Functional requirements, Non-functional requirements (by standard engineering principles), Acceptance criteria, Pull requests. Add Mermaid diagrams where they fit: architecture, flow, user journey, class.',
+      'Sections: Brief, Problem, Scope, Functional requirements, Non-functional requirements (by standard engineering principles), Acceptance criteria, Pull requests. Add fitting Mermaid diagrams: architecture, flow, user journey, class.',
       'Pull requests: how many and why, and what each delivers. What can be delivered on its own gets its own; parts that need each other share one, so none waits for another to be merged.',
       'For a new or upgraded dependency, research two or three options and their trade-offs.',
       `decisions/ holds package notes only. Once an answer names a package, write ${folder}/decisions/NN-<package>.md (NN from 01): plain Markdown with no code block, no HTML (no \`<\` before a word) and no angle-bracket link. After a blank line it ends with its only line that starts \`Chosen:\`, in the form \`Chosen: name@exact-version\`.`,
@@ -283,7 +283,7 @@ export function planBrief(input: PlanInput): string {
       commit,
     ],
     returns: ['`done`: true only when plan.md is committed and no decision is open.', '`summary`: what you wrote, briefly.'],
-    stop: 'every section and decision note is written and committed, or each open decision is in `questions`.',
+    stop: 'every section and decision note is committed, or each open decision is in `questions`.',
     data,
   })
 }

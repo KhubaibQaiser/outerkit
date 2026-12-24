@@ -518,7 +518,7 @@ test('Align and Plan name what counts as a decision, and do not ask what the pro
   for (const name of ['alignBrief', 'planBrief']) {
     has(make(name), 'a person would see or could want otherwise', 'costly or not', 'outside service or API', 'limits, cost, terms, keys', 'when it is down', 'browser or server',
       'shape of the API', 'stored, where and for how long', 'caching', 'errors, retries and time limits', 'sign-in and permissions',
-      'a new package', 'layout, navigation and interaction', 'already settle is not asked');
+      'a new or upgraded package', 'layout, navigation and interaction', 'already settle is not asked');
   }
 });
 
@@ -624,7 +624,7 @@ test('an API key is an environment variable the person sets', () => {
 test('with an app, every brief is word for word what it was before a project could start from nothing', () => {
   const all = [...names.map((name) => make(name)), ready(), make('builderBrief', { findings: 'F', branch: 'work/export', mockup: 'a.html' }),
     make('uiReviewBrief', { mockup: 'a.html' })];
-  assert.equal(createHash('sha256').update(all.join('\u0000')).digest('hex'), 'e44ee5baffc60be086916c4f55a6a24a3314bc0a9d4a8ee9bdf900a6321705f9');
+  assert.equal(createHash('sha256').update(all.join('\u0000')).digest('hex'), 'd7884a59f3caff953a5c39d3f260cc9489c563f10db0dae19d8ae3d6ffa3350a');
   for (const name of ['builderBrief', 'codeReviewBrief', 'uiReviewBrief']) assert.equal(make(name, { setup: false }), make(name), name);
 });
 
@@ -689,4 +689,12 @@ test('the briefs for a new project stay short', () => {
     const words = text.split('\n## Data\n')[0].split(/\s+/).length;
     assert.ok(words < 1150, `${words} words: ${text.slice(0, 120)}`);
   }
+});
+
+test('the look is asked about only for work with a screen', () => {
+  for (const name of ['alignBrief', 'planBrief']) has(make(name), 'For work with a screen and no look yet (no design documents or components)');
+});
+
+test('an upgraded package is a decision like a new one', () => {
+  for (const name of ['alignBrief', 'planBrief']) has(make(name), 'a new or upgraded package;');
 });
