@@ -50,10 +50,10 @@ test('checks that never settle are failing and a repository without checks passe
   assert.equal(checksState({ state: 'closed', checks: 'failing' }), 'closed');
 });
 
-test('consent is asked about each other vendor and names the service', () => {
+test('consent is asked about each other vendor and names every company that gets the code', () => {
   assert.deepEqual(otherVendors(roles()), [{ instance: 'cursor', vendor: 'openai' }]);
   const title = consentQuestion(otherVendors(roles()), 'o/r');
-  for (const part of [/o\/r/, /openai/, /cursor/]) assert.match(title, part);
+  for (const part of [/o\/r/, /Anysphere/, /SpaceX/, /Grok Build, formerly Cursor/, /OpenAI/, /"cursor"/]) assert.match(title, part);
   const same = roles();
   for (const role of Object.values(same.roles)) role.vendor = 'anthropic';
   assert.deepEqual(otherVendors(same), []);

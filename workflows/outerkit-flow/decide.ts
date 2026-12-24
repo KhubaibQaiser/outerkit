@@ -3,7 +3,11 @@ import type { Role, Roles } from './roles.ts'
 import type { ReviewResult } from './briefs.ts'
 
 export const MAX_ROUNDS = 2
-const SERVICES: Record<string, string> = { claudeAgent: 'Claude Code', cursor: 'Grok Build' }
+const SERVICES: Record<string, string> = {
+  claudeAgent: 'Anthropic (Claude Code)',
+  cursor: 'Anysphere, part of SpaceX (Grok Build, formerly Cursor)',
+}
+const VENDORS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI' }
 
 export type Grouping = { slug: string; title: string; steps: string[][] }
 export type Findings = ReviewResult['findings']
@@ -63,11 +67,11 @@ export function otherVendors({ roles }: Roles): { instance: string; vendor: stri
   return [...found.values()]
 }
 
-const serviceOf = (instance: string) => `${SERVICES[instance] ?? instance} (provider "${instance}")`
+const receiver = ({ instance, vendor }: { instance: string; vendor: string }) =>
+  `${SERVICES[instance] ?? instance}, provider "${instance}" in T3 Code, and from there to ${VENDORS[vendor] ?? vendor}, whose model reviews`
 
 export function consentQuestion(others: readonly { instance: string; vendor: string }[], repository: string): string {
-  const to = others.map(({ instance, vendor }) => `${vendor} through ${serviceOf(instance)}`).join(' and ')
-  return `May the code of ${repository} go to another vendor for review: ${to}? Asked once per repository.`
+  return `May the code of ${repository} go to other companies for review? It would go to ${others.map(receiver).join('; and to ')}. Asked once per repository.`
 }
 
 export function providerChoices({ roles }: Roles, current: Role, authorVendor: string, consented: boolean): Role[] {
