@@ -1,3 +1,5 @@
+import type { Builder } from './retry.ts';
+
 const REQUIRED = ['planner', 'taskCreator', 'builder', 'codeReviewer', 'uiReviewer', 'designer', 'prHandler', 'tracker'] as const;
 const OPTIONAL = ['builderUp'] as const;
 const LEVELS = ['low', 'mid', 'frontier'] as const;
@@ -53,20 +55,35 @@ export function readRoles(text: string): Roles {
   return file as Roles;
 }
 
-function review({ roles }: Roles, author: 'planner' | 'builder', first: 'codeReviewer' | 'uiReviewer', consented: boolean): Review {
+type Author = 'planner' | Builder;
+
+function review({ roles }: Roles, writers: readonly Author[], first: 'codeReviewer' | 'uiReviewer', consented: boolean): Review {
   const second = first === 'codeReviewer' ? 'uiReviewer' : 'codeReviewer';
   const reviewers = [first, second] as const;
-  const authorVendors = [roles[author].vendor, author === 'builder' ? roles.builderUp?.vendor : undefined];
-  const other = consented ? reviewers.find((name) => !authorVendors.includes(roles[name].vendor)) : undefined;
-  if (other) return { role: other, crossReviewed: true };
-  const same = reviewers.find((name) => roles[name].vendor === roles[author].vendor && roles[name].instance === roles[author].instance);
-  return { role: same ?? author, crossReviewed: false };
+  const authors = writers.map((name) => roles[name] as Role);
+  if (consented) {
+    const other = reviewers.find((name) => authors.every((author) => author.vendor !== roles[name].vendor));
+    return other ? { role: other, crossReviewed: true } : { role: first, crossReviewed: false };
+  }
+  const inside = reviewers.find((name) =>
+    authors.some((author) => author.vendor === roles[name].vendor && author.instance === roles[name].instance),
+  );
+  return { role: inside ?? (writers.includes('builderUp') ? 'builderUp' : writers[0]), crossReviewed: false };
 }
 
-export function reviewPlan(roles: Roles, consented: boolean): { plan: Review; code: Review; ui: Review } {
+function checkWriters({ roles }: Roles, writers: readonly Builder[]): void {
+  const wrote = (name: Builder) => (name === 'builder' || name === 'builderUp') && roles[name] !== undefined;
+  if (!Array.isArray(writers) || writers.length === 0 || !writers.every(wrote)) {
+    throw new Error('reviewPlan: writers must list the builder roles that wrote the chunks');
+  }
+}
+
+export function reviewPlan(roles: Roles, consented: boolean, writers: readonly Builder[]): { plan: Review; code: Review; ui: Review } {
+  if (typeof consented !== 'boolean') throw new Error('reviewPlan: consented must be true or false');
+  checkWriters(roles, writers);
   return {
-    plan: review(roles, 'planner', 'codeReviewer', consented),
-    code: review(roles, 'builder', 'codeReviewer', consented),
-    ui: review(roles, 'builder', 'uiReviewer', consented),
+    plan: review(roles, ['planner'], 'codeReviewer', consented),
+    code: review(roles, writers, 'codeReviewer', consented),
+    ui: review(roles, writers, 'uiReviewer', consented),
   };
 }
