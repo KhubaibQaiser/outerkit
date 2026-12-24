@@ -180,6 +180,7 @@ function createOnce(file, text) {
 }
 
 function readId(file) {
+  if (look(lstatSync, file).value?.isFile() === false) return '';
   const { value, failed } = look((path) => readFileSync(path, 'utf8'), file);
   if (failed !== undefined) throw new Error(`the copy id ${file} cannot be read: ${failed}`);
   return value;

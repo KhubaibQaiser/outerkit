@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 
 import { controlChanges, controlDigests, diffDigests, layerNotes, logLayers } from './layer-notes.mjs';
 import { GUARDRAILS } from './guardrail-registry.mjs';
@@ -653,10 +655,97 @@ test('a folder duplicated from a working copy shares its id and still has its ow
   assert.deepEqual(session(copy).changes, []);
 });
 
-test('an id that can neither be read nor made gives the record named by the path alone, not an error', () => {
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const BY_PATH_ALONE = /^[0-9a-f]{16}-[0-9a-f]{16}\.json$/;
+const aloneInChild = (at) => {
+  const module = new URL('./layer-notes.mjs', import.meta.url).href;
+  const script = `
+    const { controlChanges } = await import(${JSON.stringify(module)});
+    const [root, personal, state] = process.argv.slice(1);
+    const result = controlChanges({ env: { OUTERKIT_STATE_DIR: state }, cwd: root, personalDir: personal, root, projectDirs: [] });
+    result.save();
+    process.stdout.write(result.record);
+  `;
+  return spawnSync(process.execPath, ['--input-type=module', '-e', script, at.root, at.personal, at.state], { encoding: 'utf8', timeout: 20_000 });
+};
+
+const UUID_TEXT = '12345678-1234-1234-1234-123456789012';
+const NOT_PLAIN = {
+  folder: (file) => mkdirSync(file),
+  pipe: (file) => assert.equal(spawnSync('mkfifo', [file]).status, 0),
+  'dangling link': (file) => symlinkSync(join(tmp(), 'nowhere'), file),
+  'link to a file holding an id': (file) => {
+    const target = join(tmp(), 'id');
+    put(target, UUID_TEXT);
+    symlinkSync(target, file);
+  },
+};
+
+test('an id path that is not a plain file is set aside and replaced', () => {
+  for (const [kind, make] of Object.entries(NOT_PLAIN)) {
+    const at = setup();
+    make(idFile(at));
+    const run = aloneInChild(at);
+    assert.deepEqual([run.status, run.stdout], [0, 'none'], `${kind}: ${run.stderr}`);
+    assert.ok(lstatSync(idFile(at)).isFile(), kind);
+    assert.match(readFileSync(idFile(at), 'utf8'), UUID, kind);
+  }
+});
+
+test('an id with anything before or after it is replaced', () => {
+  for (const text of [`../${UUID_TEXT}`, `${UUID_TEXT}/..`]) {
+    const at = setup();
+    put(idFile(at), text);
+    session(at);
+    const made = readFileSync(idFile(at), 'utf8');
+    assert.match(made, UUID, text);
+    assert.ok(readdirSync(records(at)).join().endsWith(`-${made}.json`), text);
+  }
+});
+
+test('an id that cannot be read is thrown, naming the file', () => {
   const at = setup();
-  symlinkSync(join(tmp(), 'nowhere'), idFile(at));
-  assert.equal(session(at).record, 'none');
-  assert.equal(session(at).record, 'read');
-  assert.match(readdirSync(records(at)).join(), /^[0-9a-f]{16}-[0-9a-f]{16}\.json$/);
+  session(at);
+  withModes(idFile(at), 0, () => {
+    assert.throws(() => session(at), /copy id .*outerkit-copy-id cannot be read: EACCES/);
+  });
+});
+
+test('a folder git cannot say the git folder of is thrown', () => {
+  const at = setup();
+  assert.throws(() => session({ ...at, root: tmp(), cwd: at.root, dirs: [] }), /git can't say where the git folder of/);
+});
+
+const whenLinking = (link, run) => {
+  mock.method(fs, 'linkSync', link);
+  syncBuiltinESMExports();
+  try {
+    run();
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+};
+
+test('a write error that does not mean unwritable is thrown as it is', () => {
+  const at = setup();
+  const failure = Object.assign(new Error('input/output error'), { code: 'EIO' });
+  whenLinking(() => {
+    throw failure;
+  }, () => assert.throws(() => session(at), (error) => error === failure));
+});
+
+test('an id another session made first is the one used', () => {
+  const at = setup();
+  whenLinking((from, to) => {
+    writeFileSync(to, UUID_TEXT);
+    throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+  }, () => session(at));
+  assert.ok(readdirSync(records(at)).join().endsWith(`-${UUID_TEXT}.json`));
+});
+
+test('an id that is not one right after making it gives the record named by the path alone', () => {
+  const at = setup();
+  whenLinking((from, to) => writeFileSync(to, 'something else'), () => session(at));
+  assert.match(readdirSync(records(at)).join(), BY_PATH_ALONE);
 });
