@@ -37,6 +37,7 @@ globalThis.Effect = {
 };
 
 class Stop extends Error {}
+class Restart extends Error {}
 let world;
 let body;
 const claim = (name, produce) =>
@@ -47,8 +48,10 @@ const claim = (name, produce) =>
       assert.ok(world.journal.has(name), `a replay reached the new step ${name}`);
       return world.journal.get(name);
     }
+    if (world.restarts && world.journal.has(name)) return world.journal.get(name);
     const value = await produce();
     world.journal.set(name, value);
+    if (world.restarts) throw new Restart();
     return value;
   });
 globalThis.T3 = {
@@ -187,7 +190,7 @@ function start(options = {}) {
   const replies = { ...defaults, ...options.replies };
   world = {
     claimed: new Set(), journal: new Map(), asked: [], opened: [], store: new Map(), replay: false,
-    checks: () => ({ state: 'open', checks: 'passing' }),
+    checks: options.checks ?? (() => ({ state: 'open', checks: 'passing' })),
     agent: async (name, call) => {
       if (!call.thread) {
         const id = `t${++count}`;
@@ -463,4 +466,81 @@ test('a new project that has checks already keeps them and gets no second file',
   assert.equal(branchFile(flow, '.github/workflows/test.yml'), 'mine');
   assert.ok(!branchFiles(flow).includes('.github/workflows/ci.yml'));
   assert.match(flow.world.asked.find((q) => q.name.startsWith('approve-')).data.body, /checks already \(\.github\/workflows\/test\.yml\)/);
+});
+
+async function restartedAfterEachStep(flow) {
+  flow.world.restarts = true;
+  for (let restarts = 0; ; restarts++) {
+    flow.world.claimed = new Set();
+    try {
+      return { result: await flow.run(), restarts };
+    } catch (error) {
+      if (!(error instanceof Restart)) throw error;
+    }
+  }
+}
+
+const outcome = (flow, result) => ({
+  result,
+  asked: flow.world.asked.map((q) => q.name),
+  turns: flow.seen.map((s) => [s.name, { ...s.input, clashes: s.input.clashes?.files }]),
+  commands: flow.ran().length,
+  files: branchFiles(flow),
+  commits: git(flow.at.origin, 'log', '--format=%s', 'setup/outerkit'),
+});
+
+async function same(options) {
+  const clean = start(options());
+  const expected = outcome(clean, await clean.run());
+  const flow = start(options());
+  const { result, restarts } = await restartedAfterEachStep(flow);
+  assert.equal(restarts, flow.world.journal.size);
+  assert.deepEqual(outcome(flow, result), expected);
+  return expected;
+}
+
+test('a restart after any step runs the commands once and asks nothing twice', async () => {
+  const { commands, asked } = await same(() => ({}));
+  assert.equal(commands, 1);
+  assert.equal(new Set(asked).size, asked.length);
+});
+
+test('a restart after any step takes the same turns through every loop of a new project', async () => {
+  const { asked, turns } = await same(() => {
+    let plans = 0;
+    let builds = 0;
+    let reviews = 0;
+    let checks = 0;
+    let approvals = 0;
+    return {
+      answer: (name, call) => {
+        if (name.startsWith('approve-') && ++approvals === 1) return { choice: 'Change something', reason: 'r' };
+        if (name.startsWith('install-')) return 'Installed';
+        return undefined;
+      },
+      replies: {
+        setupPlan: () => {
+          plans++;
+          if (plans === 1) return { ...planned, done: false, commands: [], questions: [framework] };
+          if (plans === 2) return { ...planned, packageManager: 'yarn' };
+          if (plans === 3) return { ...planned, commands: ['rm x'] };
+          return planned;
+        },
+        setupBuilder: (input, dir) => {
+          builds++;
+          if (builds <= 2) return { done: false, summary: 'stuck', tests: [], installs: [], questions: [] };
+          if (builds === 3) return { done: false, summary: 'needs', tests: [], installs: ['x@1.0.0'], questions: [] };
+          put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
+          put(join(dir, 'app/page.test.tsx'), `${builds}\n`);
+          git(dir, 'add', '-A');
+          git(dir, 'commit', '-qm', `build ${builds}`);
+          return { done: true, summary: 's', tests: [], installs: [], questions: [] };
+        },
+        setupReview: () => ({ findings: ++reviews === 1 ? [{ where: 'a', problem: 'p', example: 'e', fix: 'f' }] : [], summary: 's', questions: [] }),
+      },
+      checks: () => ({ state: 'open', checks: ++checks === 1 ? 'failing' : 'passing' }),
+    };
+  });
+  for (const name of ['question-planner', 'not-covered', 'approve', 'install']) assert.ok(asked.some((each) => each.startsWith(name)), name);
+  assert.ok(turns.length > 8);
 });
