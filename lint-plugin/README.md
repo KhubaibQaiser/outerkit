@@ -28,6 +28,6 @@ Not covered:
 - A config file that `ignores` the folder.
 - A file written by a shell command, which the hook never sees.
 - A file of another type, Markdown (`.md`, `.mdx`) included. The hook does not read it, and the shared config lints none.
-- A comment hidden from the hook's text scanner, which reads some quotes and backticks as the start of a string. A quote in the wrong place, such as an apostrophe in JSX text, hides a disable on the same line. A backtick in the wrong place, such as inside a regex, hides every later disable in the file. ESLint still ignores the comment.
+- The hook finds comments with a text scanner, not a parser. After a quote or a backtick that it takes as the start of a string, such as an apostrophe in JSX text (to the end of the line) or a backtick inside a regex (to the end of the file), it reads no comments. ESLint still ignores a disable there.
 
 Test the config with `node --test lint-config/test/*.test.mjs`, after `npm ci --prefix lint-plugin`.
