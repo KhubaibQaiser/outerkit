@@ -45,11 +45,13 @@ OWNER   create the repository on GitHub: name, visibility, "Add a README"       
 OWNER   clone it, add it to T3 Code, start setup:  t3 workflow start outerkit-setup ...
 
 SETUP   1  looks at the folder: no project file  ->  asks "new or existing?"  the owner: new        (D10)
-        2  framework, language, test tool, how the app runs: options with pros and cons, the owner chooses              (O-S2-105)
+        2  the shape first: one app or a monorepo, its parts, how the code is organised        (O-S2-130)
+           then framework, language, test tool, how the app runs: options with pros and cons, the owner chooses (O-S2-105)
         3  tracker: None / Linear / another, once per repository                               (O-S2-14)
         4  shows the exact commands and the checks file in full; the yes is recorded in the app
         5  the workflow runs exactly those commands in a new empty folder outside the repository
-           and copies the result in, never over an existing file
+           and copies the result in, never over an existing file. The owner sees the files
+           of this first commit before it is pushed: push, leave some out, or stop             (O-S2-132)
         6  the workflow writes .github/workflows/ci.yml from the fixed template                (D3)
         7  the setup builder adds the test script and a first test, proves start, test, build
 
@@ -242,7 +244,7 @@ The lock's version is raised only by an update PR that somebody merges, never si
 | 11 | Default branch is not `main` | Works: the name is read from origin (`machine.ts:22`). The checks template takes that name | exists / new |
 | 12 | Repository with no commit | Stop with: "no commit yet. On GitHub: Add a README, commit, start again." (D1) | message |
 | 13 | A Python, Go or other repository without `package.json` | Setup shows what it found and asks; it never creates an app without the owner's "new" (D10) | new |
-| 14 | A stack the checks template does not cover | No checks file; setup says so. The template is for JavaScript projects | limit |
+| 14 | A stack the checks template does not cover | No checks file; setup says so. The template is for JavaScript projects. Setup creates JavaScript and TypeScript projects only: for another language the person creates the project, then starts setup with "Existing project" (O-S2-131) | limit |
 | 15 | Files that clash with the starter (README, .gitignore) | The copy never overwrites; the repository's file stays and the builder gets the list (PR 153, task 2.9) | in PR 153 |
 | 16 | Checks exist but none runs on pull requests | Counts as no checks: none appears on the PR within 10 minutes (`decide.ts:16`), and setup offers the file | follows D3 |
 | 17 | Actions switched off, or no minutes left | The run reports "no checks ran" on each PR and does not call it finished | exists |
