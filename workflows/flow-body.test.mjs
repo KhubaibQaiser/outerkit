@@ -148,7 +148,7 @@ const left = (file) => {
 };
 const red = existsSync(dir + '/red') ? readFileSync(dir + '/red', 'utf8') : '';
 console.log(JSON.stringify({
-  state: 'OPEN', number: 7, mergeable: 'MERGEABLE', headRefName: head[1], headRefOid: head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
+  state: left('/merged') ? 'MERGED' : 'OPEN', number: 7, mergeable: 'MERGEABLE', headRefName: head[1], headRefOid: head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
   statusCheckRollup: left('/unlisted') ? [] : [{ name: 'lint', conclusion: 'SUCCESS' }, ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])],
 }));
 `,
@@ -185,6 +185,7 @@ function start(script = {}) {
   put(join(bin, 'unlisted'), String(script.unlisted ?? 0));
   put(join(bin, 'wrongbase'), String(script.wrongBase ?? 0));
   put(join(bin, 'red'), script.red ?? '');
+  put(join(bin, 'merged'), String(script.merged ?? 0));
   let worktrees = Promise.resolve();
   const seen = { briefs: [], agents: [], merged: false };
   const threadInfo = new Map();
@@ -879,3 +880,20 @@ for (const [said, answer] of [['Stop', 'Stop'], ['nothing', null]]) {
     assert.equal(result.pullRequests[1].state, 'yours to merge');
   });
 }
+
+test('a pull request that is merged already is checked like any other', async () => {
+  const flow = start({ merged: 1, wrongBase: 1 });
+  await flow.run();
+  assert.match(titled(flow, 'failed-plan-pr'), /other/);
+});
+
+test('a fix that is committed and not pushed is not done', async () => {
+  const flow = start({
+    replies: {
+      codeReview: () => ({ findings: [finding], summary: 's', questions: [] }),
+      builder: (input, dir) => (input.findings ? flow.replies.builder({ ...input, branch: undefined }, dir) : flow.replies.builder(input, dir)),
+    },
+  });
+  await flow.run();
+  assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('fix-one-review')).length, 3);
+});

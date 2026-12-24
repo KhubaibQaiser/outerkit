@@ -118,3 +118,7 @@ test('an absolute path counts only when it lies inside the folder of that worktr
   assert.equal(insideFolder('/other/docs/m/a.html', 'docs/m', '/w'), null);
   assert.equal(insideFolder('/w/secret', 'docs/m', '/w'), null);
 });
+
+test('a pull request without a title is refused with the grouping', () => {
+  assert.match(groupingProblem([{ slug: 'one', title: '  ', steps: [['01-a']] }], ['01-a']), /one.*title/);
+});

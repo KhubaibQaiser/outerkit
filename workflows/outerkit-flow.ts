@@ -303,7 +303,7 @@ workflow(
           let problem = value.summary
           if (value.done && /^https:\/\/\S+$/u.test(value.url)) {
             const seen: Seen = yield* io(`pr-seen-${ref.base}`, SEEN, () => pullRequestSeen(repo.root, value.url, branch))
-            problem = seen.open ? wrongWith(value, seen, branch) : ''
+            problem = wrongWith(value, seen, branch)
             if (!problem) return { ref, url: value.url }
           }
           yield* put(`failed-${ref.base}`, retryAsk(`${work}, ${ref.base}: ${problem}`))
@@ -315,7 +315,7 @@ workflow(
           value.number && value.number !== seen.number ? `the pull request is #${seen.number}, not #${value.number}` : '',
           seen.head !== branch || (value.head && value.head !== branch) ? `its branch is ${seen.head} (reported ${value.head}), not ${branch}` : '',
           seen.base !== repo.defaultBranch ? `it goes into ${seen.base}, not ${repo.defaultBranch}` : '',
-          seen.commit !== seen.pushed ? `it does not show the last commit of ${branch}` : '',
+          seen.pushed && seen.commit !== seen.pushed ? `it does not show the last commit of ${branch}` : '',
         ].filter(Boolean).join('; ')
 
       function* waitChecks(base: string, url: string, branch: string): Generator<unknown, Result, any> {
@@ -670,7 +670,9 @@ workflow(
           if (value?.done) {
             const worktree: string = ref.worktree
             const head: string = yield* io(`head-${job.base}`, text, () => headOf(worktree))
-            if (head !== start) return { sha: head, summary: value.summary || 'No summary was given.', tests: value.tests, level: level as Level, vendor: ref.role.vendor }
+            const target = job.target
+            const landed: boolean = head !== start && (!target || (yield* io(`landed-${job.base}`, flag, () => holds(repo.root, target, head))))
+            if (landed) return { sha: head, summary: value.summary || 'No summary was given.', tests: value.tests, level: level as Level, vendor: ref.role.vendor }
           }
           history.push({ outcome: 'failed' })
         }

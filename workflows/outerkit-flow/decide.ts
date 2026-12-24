@@ -25,9 +25,10 @@ export function groupingProblem(pullRequests: readonly Grouping[], chunks: reado
   if (pullRequests.length === 0) return 'there is no pull request'
   const slugs = new Set<string>()
   const placed: string[] = []
-  for (const { slug, steps } of pullRequests) {
+  for (const { slug, title, steps } of pullRequests) {
     if (!/^[a-z0-9-]+$/u.test(slug) || slugs.has(slug)) return `each pull request needs its own slug of a-z, 0-9 and -: slug ${slug}`
     slugs.add(slug)
+    if (title.trim() === '') return `pull request ${slug} has no title`
     if (steps.length === 0 || steps.some((step) => step.length === 0)) return `pull request ${slug} has an empty step`
     placed.push(...steps.flat())
   }
