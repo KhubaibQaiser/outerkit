@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import '../plugins/khubaib/lib/test-temp.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const tmp = () => mkdtempSync(join(tmpdir(), 'gate-input-'))

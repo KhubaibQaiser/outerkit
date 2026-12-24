@@ -11,7 +11,7 @@ It blocks a merge only when branch protection requires it (task 3.9).
 | Rule | When |
 |---|---|
 | `no-record-no-allowance` | the PR has no stage record |
-| `record-invalid` | a record is malformed, or is for another work, chunk, kind or stage |
+| `record-invalid` | a record is malformed, or is for another work, chunk, kind, stage or pull request |
 | `approval-not-from-app` | a record lists an approval that was not answered in the app |
 | `path-outside-stage` | a file is outside what the PR's stage may change |
 | `control-path-touched` | a file of the check itself is changed: `gate/`, what it imports, and `.github/workflows/gate.yml` |
@@ -64,6 +64,8 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
 - A comment from someone with write access whom GitHub does not mark as owner, member or collaborator
   is not counted.
 - Until branch protection requires it, a failing check does not stop a merge.
+- Branch protection picks a check by its name and source app, not by the workflow that made it; not yet
+  tried live.
 - It checks which files change, not what the code in them does.
 - Acceptance checks are not re-run yet (task 3.5). Once they are, a PR can still change what they do
   by editing the tests they run.

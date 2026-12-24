@@ -9,7 +9,7 @@ const designFolder = '^\\.outerkit/design/'
 const manifestName = 'package.json'
 const nodeLocks = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
 const statuses = ['todo', 'building', 'in review', 'done', 'stopped']
-const statusLine = new RegExp(`^Status: (${statuses.join('|')})$`, 'u')
+const statusLine = new RegExp(`^Status: (${statuses.join('|')})(\r?)$`, 'u')
 const dependencySections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
 const exactVersion =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?$/u
@@ -195,7 +195,7 @@ function isOwnStatusRow(entry, chunk) {
 }
 
 export function chunkStatus(text) {
-  const lines = text.split('\n').filter((line) => line.startsWith('Status:'))
+  const lines = text.split(/\r?\n/u).filter((line) => line.startsWith('Status:'))
   return lines.length === 1 ? (statusLine.exec(lines[0])?.[1] ?? null) : null
 }
 
@@ -204,6 +204,11 @@ export function rowStatus(text, chunk) {
   if (!lines.some(isStatusHeader)) return null
   const rows = lines.map(cells).filter((row) => row.length === 4 && row[0] === '' && row[1] === chunk && row[3] === '')
   return rows.length === 1 && statuses.includes(rows[0][2]) ? rows[0][2] : null
+}
+
+const isStatusChange = (before, after) => {
+  const ending = statusLine.exec(before)?.[2]
+  return ending !== undefined && statusLine.exec(after)?.[2] === ending
 }
 
 function isOwnStatusLine(entry) {
@@ -215,7 +220,7 @@ function isOwnStatusLine(entry) {
     hasOneStatus(base) &&
     hasOneStatus(head) &&
     base.length === head.length &&
-    base.every((line, index) => line === head[index] || (statusLine.test(line) && statusLine.test(head[index])))
+    base.every((line, index) => line === head[index] || isStatusChange(line, head[index]))
   )
 }
 

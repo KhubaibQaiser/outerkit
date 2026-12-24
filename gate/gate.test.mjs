@@ -121,9 +121,25 @@ test('a chunk the base plan does not have, or one that is done there, is refused
     'no row': { status: '| Chunk | Status |\n| --- | --- |\n| 02-other | todo |\n' },
     'two rows': { status: `${statusFile('todo')}| 01-login-form | todo |\n` },
     'a row with an unknown status': { status: statusFile('finished') },
+    'a row with a cell too many': { status: '| Chunk | Status |\n| --- | --- |\n| 01-login-form | todo || x |\n' },
   })) {
     assert.deepEqual(rulesOf(onBase(pr, change)), ['chunk-not-open'], label)
   }
+})
+
+test('CRLF line endings are read like any other', () => {
+  const pr = fixture('chunk-pass')
+  const crlf = (text) => text.replaceAll('\n', '\r\n')
+  assert.deepEqual(rulesOf(onBase(pr, { chunk: crlf(chunkText('building')), status: statusFile('building') })), [])
+  assert.deepEqual(rulesOf(onBase(pr, { chunk: chunkText('building'), status: crlf(statusFile('building')) })), [])
+  for (const change of [{ chunk: crlf(chunkText('done')) }, { status: crlf(statusFile('done')) }]) {
+    assert.match(detailsOf(onBase(pr, change)), /already done/u)
+  }
+  const windows = { ...pr, files: pr.files.map((entry) => ({ ...entry, base: crlf(entry.base), head: crlf(entry.head) })) }
+  assert.deepEqual(rulesOf(windows), [])
+  const [code, chunkFile, rows] = windows.files
+  const relined = { ...chunkFile, head: chunkFile.head.replace('done\r', 'done') }
+  assert.deepEqual(rulesOf({ ...windows, files: [code, relined, rows] }), ['path-outside-stage'])
 })
 
 test('a chunk PR needs a valid plan record on the base', () => {
