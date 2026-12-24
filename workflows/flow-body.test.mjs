@@ -143,8 +143,15 @@ const head = heads.trim().split('\\n').map((line) => line.split(' ')).find(([, n
 const dir = ${JSON.stringify(bin)};
 const left = (file) => {
   const n = existsSync(dir + file) ? Number(readFileSync(dir + file, 'utf8')) : 0;
-  if (n > 0) writeFileSync(dir + file, String(n - 1));
-  return n > 0;
+  for (let used = 0; used < n; used++) {
+    try {
+      writeFileSync(dir + file + '-used-' + used, '', { flag: 'wx' });
+      return true;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+  }
+  return false;
 };
 const red = existsSync(dir + '/red') ? readFileSync(dir + '/red', 'utf8') : '';
 const views = () => {
@@ -191,7 +198,7 @@ function start(script = {}) {
   put(join(bin, 'wrongbase'), String(script.wrongBase ?? 0));
   put(join(bin, 'red'), script.red ?? '');
   put(join(bin, 'merged'), String(script.merged ?? 0));
-  for (const file of readdirSync(bin)) if (file.startsWith('views-')) rmSync(join(bin, file));
+  for (const file of readdirSync(bin)) if (file.startsWith('views-') || file.includes('-used-')) rmSync(join(bin, file));
   put(join(bin, 'stale'), String(script.stale ?? 0));
   put(join(bin, 'conflicting'), String(script.conflicting ?? 0));
   let worktrees = Promise.resolve();
