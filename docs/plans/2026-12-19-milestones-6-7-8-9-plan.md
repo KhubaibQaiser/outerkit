@@ -758,6 +758,8 @@ becomes the user" (a ruled rewording).
       repository of his, and his personal parts are removed from outerkit's public repository once
       it works (O-6-8). Removing them is a second PR, after he has used the moved files.
 
+**Added later (O-S2-121):** the plugin is renamed to `outerkit` in the change that moves his personal parts out, before others install. Everybody with the old name installs again. The README gets two parts, "Use outerkit" and "My machines" (O-S2-120).
+
 ### Task 6.13: docs and ADRs
 
 **Files:** create `docs/layers.md`, `docs/adr/<next number>-layers.md` (status `proposed`; ADR
@@ -807,6 +809,8 @@ His rulings O-project-lock (with O-call-C6-4), O-call-C7-6, O-call-C7-8, O-call-
       differs.
 - [ ] **Step 2:** run. Expected: FAIL. **Step 3:** implement. **Step 4:** both suites PASS.
 - [ ] **Step 5:** commit, push, open the PR.
+
+**Added later (O-S2-119, O-S2-117):** an installed version older than the lock stops a run at the start; a newer one goes on and says so; a difference in the patch number only is silent. The lock is raised only by a merged update PR. Nothing a project's files name is installed, downloaded or run without a yes per item, and the first session lists what the project's `.outerkit/` changes (section 9 of `docs/architecture/project-setup-flow.md`).
 
 ### Milestone 6 exit
 
@@ -1099,6 +1103,8 @@ through its own `ask` step (O-workflow-ask).
       channel. Dated note.
 - [ ] **Step 6:** commit, push, open the PR.
 
+**Added later (O-S2-113 to O-S2-125):** the small `outerkit-setup` workflow exists first (stage 2, task 2.9). This task adds to it the interview, the profile, the skill list, the switches, the lock, `.outerkit/README.md`, and the two entries in the project's `.claude/settings.json` with the hook of section 7 of `docs/architecture/project-setup-flow.md`.
+
 ### Task 7.8: the trusted pool
 
 **Files:** create `pool.mjs`, `pool.test.mjs`.
@@ -1255,6 +1261,8 @@ topic left `not-decided` comes back at the next change to the profile.
 - [ ] **Step 2 to 4:** as above. **Step 5: live check** with his yes: install, start a throwaway
       run, uninstall. Dated note.
 - [ ] **Step 6:** commit, push, open the PR.
+
+**Added later (O-S2-120):** the workflows move into the plugin's folder, and a plugin command links them into T3 Code after a yes, so that the plugin is the whole install for others. A plugin command also reports what is missing: tools, T3 Code, `gh`, providers.
 
 ### Task 7.13: a stack's folder layout, asked once
 

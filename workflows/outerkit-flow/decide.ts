@@ -60,32 +60,48 @@ export function checksState(standing: { state: string; checks: string; mergeabil
 }
 
 type Receiver = Pick<Role, 'instance' | 'vendor'>
+export type Company = Receiver & { roles: string[] }
+
+const HOME: Receiver = { instance: 'claudeAgent', vendor: 'anthropic' }
+const REVIEWERS = ['codeReviewer', 'uiReviewer']
 
 export const receiverKey = ({ instance, vendor }: Receiver) => `${instance} ${vendor}`
 
-const elsewhere = ({ builder }: Roles['roles'], { instance, vendor }: Receiver) => instance !== builder.instance || vendor !== builder.vendor
+const elsewhere = ({ instance, vendor }: Receiver) => instance !== HOME.instance || vendor !== HOME.vendor
 
-export function otherVendors({ roles }: Roles): Receiver[] {
-  const found = new Map<string, Receiver>()
-  for (const { instance, vendor } of [roles.codeReviewer, roles.uiReviewer]) {
-    if (elsewhere(roles, { instance, vendor })) found.set(receiverKey({ instance, vendor }), { instance, vendor })
+export function otherVendors({ roles }: Roles): Company[] {
+  const found = new Map<string, Company>()
+  for (const [name, { instance, vendor }] of Object.entries(roles)) {
+    if (!elsewhere({ instance, vendor })) continue
+    const known = found.get(receiverKey({ instance, vendor })) ?? { instance, vendor, roles: [] }
+    found.set(receiverKey(known), { ...known, roles: [...known.roles, name] })
   }
   return [...found.values()]
 }
 
-const receiver = ({ instance, vendor }: Receiver) =>
-  `${SERVICES[instance] ?? instance}, provider "${instance}" in T3 Code, and from there to ${VENDORS[vendor] ?? vendor}, whose model reviews`
+export function withoutConsent(file: Roles): { file: Roles; missing: string[] } {
+  const { builder, builderUp } = file.roles
+  const home = [builder, builderUp, ...Object.values(file.roles)].find((role) => role && !elsewhere(role))
+  const away = Object.entries(file.roles).filter(([name, role]) => !REVIEWERS.includes(name) && elsewhere(role)).map(([name]) => name)
+  if (!home) return { file, missing: away }
+  const moved = Object.fromEntries(away.map((name) => [name, { ...home }]))
+  return { file: { ...file, roles: { ...file.roles, ...moved } }, missing: [] }
+}
 
-export function consentQuestion(others: readonly Receiver[], repository: string): string {
+const receiver = ({ instance, vendor, roles }: Company) => {
+  const work = roles.every((name) => REVIEWERS.includes(name)) ? 'reviews' : `works as the ${roles.join(', ')}`
+  return `${SERVICES[instance] ?? instance}, provider "${instance}" in T3 Code, and from there to ${VENDORS[vendor] ?? vendor}, whose model ${work}`
+}
+
+export function consentQuestion(others: readonly Company[], repository: string): string {
   return `May the code of ${repository} go to other companies for review? It would go to ${others.map(receiver).join('; and to ')}. Asked once per repository and receiver.`
 }
 
 export function providerChoices(file: Roles, current: Role, consented: boolean): Role[] {
-  const named = consented ? otherVendors(file).map(receiverKey) : []
   const found = new Map<string, Role>()
   for (const role of Object.values(file.roles)) {
     if (role.instance === current.instance || found.has(role.instance)) continue
-    if (!elsewhere(file.roles, role) || named.includes(receiverKey(role))) found.set(role.instance, role)
+    if (consented || !elsewhere(role)) found.set(role.instance, role)
   }
   return [...found.values()]
 }
