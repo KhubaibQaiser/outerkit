@@ -1,0 +1,89 @@
+# The merge check (`outerkit-gate`)
+
+A GitHub check that compares each pull request with the stage it belongs to. The workflow is
+`.github/workflows/gate.yml`, the code is in `gate/`. It reads the pull request as data and never
+runs anything from it.
+
+It blocks a merge only when branch protection requires it (task 3.9).
+
+## What it refuses
+
+| Rule | When |
+|---|---|
+| `no-record-no-allowance` | the PR has no stage record |
+| `record-invalid` | a record is malformed, or is for another work, chunk, kind or stage |
+| `approval-not-from-app` | a record lists an approval that was not answered in the app |
+| `path-outside-stage` | a file is outside what the PR's stage may change |
+| `control-path-touched` | a file of the check itself is changed |
+| `mode-changed` | a work's `mode` file is changed outside its plan PR |
+
+The check exits 0 on a pass, 1 on a refusal and 2 when it could not do its job. 1 and 2 both fail
+the check.
+
+## Where it reads from
+
+- The check's own code: the repository and commit the workflow came from, never the PR.
+- The list of files: `git`, from the merge base to the PR's head. A rename is a removed file and an
+  added one.
+- A plan PR's record: `docs/plans/<work>/record.json` in the PR.
+- A chunk PR's record: the one PR comment whose first line is `<!-- outerkit-record -->`, followed by
+  the JSON. Only comments from the owner, members and collaborators count.
+- The plan record and the approved decision notes of a chunk PR: the base branch.
+- Which work and chunk a PR belongs to: the files it changes, and the record when the files name
+  none. The branch name, title and description are not used.
+
+## A chunk PR stays red until the answer
+
+The `merge` approval is part of a chunk PR's record, so the check fails until the answer is recorded.
+The workflow then runs the check again, with no new commit (O-S2-71).
+
+A push while the check runs cancels that run and starts one for the new commit.
+
+## Allowances
+
+A PR made outside a workflow has no record. Allowances are task 3.7: until then such a PR fails.
+
+## What it does not cover
+
+- It cannot prove that an approval came from a person (O-approval-identity).
+- A record names a work and a chunk, not a commit. The check does not know whether commits were added
+  after the answer.
+- Until branch protection requires it, a failing check does not stop a merge.
+- It checks which files change, not what the code in them does.
+- Acceptance checks are not re-run yet (task 3.5). Once they are, a PR can still change what they do
+  by editing the tests they run.
+- A file that is not UTF-8 is seen as changed, but its content is not read.
+- A PR with more than one merge base between the two branches is refused until the branch is
+  updated.
+- It only checks PRs into the default branch.
+
+## Calling it from another repository
+
+The caller's workflow, on its default branch:
+
+```yaml
+name: gate
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  gate:
+    uses: KhubaibQaiser/outerkit/.github/workflows/gate.yml@<full commit hash>
+```
+
+It needs:
+
+- the `pull_request_target` event, so that a PR cannot change the workflow that judges it (O-F3);
+- the outerkit workflow pinned to a full commit hash (O-3-8);
+- both read permissions above;
+- branch protection that requires the check, with GitHub Actions as its source and the branch up to
+  date. For a called workflow the check is named after both jobs, `gate / outerkit-gate` here;
+- github.com. GitHub Enterprise Server does not provide the values the workflow uses to fetch its own
+  code.
+
+## Not yet tried live
+
+The workflow has not run on GitHub. These are task 3.4 step 3 and task 3.10.

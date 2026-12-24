@@ -345,3 +345,59 @@ test('a work id too long for the log is a gate fault', () => {
   const pr = fixture('no-record')
   faulted(runPr({ ...pr, pr: { ...pr.pr, work: `2026-01-02-${'a'.repeat(200)}` } }), 'long work id')
 })
+
+const workflow = readFileSync(join(root, '.github', 'workflows', 'gate.yml'), 'utf8')
+const blockOf = (name, indent = '') => {
+  const lines = workflow.split('\n')
+  const start = lines.indexOf(`${indent}${name}:`)
+  assert.ok(start >= 0, `no ${name} block`)
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex((line) => line !== '' && !line.startsWith(`${indent} `))
+  return rest.slice(0, end < 0 ? rest.length : end).filter((line) => line !== '')
+}
+const keysOf = (lines) => {
+  const depth = lines[0].length - lines[0].trimStart().length
+  return lines.filter((line) => line.length - line.trimStart().length === depth).map((line) => line.trim())
+}
+const valuesOf = (key) => [...workflow.matchAll(new RegExp(`^\\s*(?:- )?${key}: (.+)$`, 'gmu'))].map(([, value]) => value)
+
+test('the workflow starts only from pull_request_target and from a caller', () => {
+  assert.deepEqual(keysOf(blockOf('on')), ['pull_request_target:', 'workflow_call:'])
+  assert.deepEqual(valuesOf('types'), ['[opened, synchronize, reopened, edited]'])
+})
+
+test('the workflow token can only read, and only what is named', () => {
+  assert.deepEqual(keysOf(blockOf('permissions')), ['contents: read', 'pull-requests: read'])
+  assert.doesNotMatch(workflow, /write|secrets/u)
+  assert.equal(workflow.match(/permissions:/gu).length, 1)
+})
+
+test('the one job is outerkit-gate, with a time limit and one run per PR', () => {
+  assert.deepEqual(keysOf(blockOf('jobs')), ['outerkit-gate:'])
+  assert.deepEqual(valuesOf('timeout-minutes'), ['10'])
+  assert.deepEqual(valuesOf('group'), ['outerkit-gate-${{ github.event.pull_request.number }}'])
+  assert.deepEqual(valuesOf('cancel-in-progress'), ['true'])
+  assert.doesNotMatch(workflow, /continue-on-error|\n\s+if:/u)
+})
+
+test('every action is pinned to a full commit', () => {
+  const uses = valuesOf('uses')
+  assert.equal(uses.length, 3)
+  for (const action of uses) assert.match(action, /^actions\/[a-z-]+@[0-9a-f]{40}( #.*)?$/u)
+})
+
+test('only the base and the gate itself are checked out, never the head of the PR', () => {
+  assert.deepEqual(valuesOf('ref'), ['${{ job.workflow_sha }}', '${{ github.event.pull_request.base.sha }}'])
+  assert.deepEqual(valuesOf('repository'), ['${{ job.workflow_repository }}'])
+  assert.deepEqual(valuesOf('path'), ['outerkit', 'repository'])
+  assert.doesNotMatch(workflow, /head\.|head_ref|refs\/pull/u)
+})
+
+test('commands take nothing from expressions and run only the gate', () => {
+  assert.deepEqual(valuesOf('run'), [
+    'test -n "$CODE_REPOSITORY" && test -n "$CODE_COMMIT"',
+    'node "$GITHUB_WORKSPACE/outerkit/gate/input.mjs" "$RUNNER_TEMP/pr.json"',
+    'node "$GITHUB_WORKSPACE/outerkit/gate/gate.mjs" check --pr "$RUNNER_TEMP/pr.json"',
+  ])
+  assert.deepEqual(valuesOf('working-directory'), ['repository'])
+})

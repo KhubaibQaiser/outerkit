@@ -1,0 +1,226 @@
+import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+
+const workShape = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,150}$/u
+const chunkShape = /^\d{2}-[a-z0-9-]+$/u
+const commitId = /^[0-9a-f]{40}$/u
+const workOfPath = /^docs\/plans\/(?:status\/([^/]+)\.md$|([^/]+)\/)/u
+const rawChange = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) [AMDT]$/u
+const marker = '<!-- outerkit-record -->'
+const trusted = ['OWNER', 'MEMBER', 'COLLABORATOR']
+const noFile = '000000'
+const submodule = '160000'
+const pageSize = 100
+const pageLimit = 100
+
+class Fault extends Error {}
+
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+function decode(bytes) {
+  try {
+    return utf8.decode(bytes)
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    return null
+  }
+}
+
+function git(args, input) {
+  const result = spawnSync('git', ['--literal-pathspecs', ...args], { input, maxBuffer: 256 * 1024 * 1024, timeout: 120000 })
+  if (result.error) throw new Fault(`git ${args[0]} did not finish (${result.error.code})`, { cause: result.error })
+  if (result.status !== 0) throw new Fault(`git ${args[0]} failed with status ${result.status}`)
+  return result.stdout
+}
+
+function nulFields(bytes) {
+  if (bytes.length === 0) return []
+  const text = decode(bytes)
+  if (text === null) throw new Fault('a path is not UTF-8')
+  if (!text.endsWith('\0')) throw new Fault('git cut off a list of paths')
+  return text.slice(0, -1).split('\0')
+}
+
+function readEvent(path) {
+  const event = JSON.parse(readFileSync(path, 'utf8'))
+  const pr = event.pull_request
+  if (!Number.isSafeInteger(pr?.number) || pr.number < 1) throw new Fault('the event names no pull request')
+  if (!commitId.test(pr.head?.sha) || !commitId.test(pr.base?.sha)) throw new Fault('the event names no head and base commit')
+  const main = event.repository?.default_branch
+  if (typeof main !== 'string' || pr.base.ref !== main) throw new Fault('the pull request is not into the default branch')
+  return { number: pr.number, head: pr.head.sha, base: pr.base.sha }
+}
+
+function mergeBase(base, head) {
+  const found = git(['merge-base', '--all', base, head]).toString().trim().split('\n')
+  if (found.length !== 1) throw new Fault('the branches have more than one merge base: update the branch')
+  return found[0]
+}
+
+function changesBetween(from, to) {
+  const fields = nulFields(git(['diff-tree', '-r', '-z', '--no-renames', '--ignore-submodules=none', from, to]))
+  if (fields.length === 0) throw new Fault('the pull request changes no file')
+  return Array.from({ length: fields.length / 2 }, (_, index) => {
+    const change = rawChange.exec(fields[2 * index])
+    const path = fields[2 * index + 1]
+    if (!change || path === undefined) throw new Fault('git listed a change that cannot be read')
+    const [, oldMode, newMode, oldId, newId] = change
+    return {
+      path,
+      mode: newMode === noFile ? oldMode : newMode,
+      base: oldMode === noFile ? null : { mode: oldMode, id: oldId },
+      head: newMode === noFile ? null : { mode: newMode, id: newId },
+    }
+  })
+}
+
+function readBlobs(ids) {
+  const texts = new Map()
+  if (ids.length === 0) return texts
+  const output = git(['cat-file', '--batch'], ids.map((id) => `${id}\n`).join(''))
+  let at = 0
+  for (const id of ids) {
+    const end = output.indexOf('\n', at)
+    const [found, type, size] = output.subarray(at, end).toString().split(' ')
+    if (end < 0 || found !== id || type !== 'blob') throw new Fault('git could not read a file of the change')
+    const bytes = output.subarray(end + 1, end + 1 + Number(size))
+    if (bytes.length !== Number(size)) throw new Fault('git cut off a file')
+    texts.set(id, decode(bytes) ?? `not UTF-8: ${id}`)
+    at = end + 2 + bytes.length
+  }
+  return texts
+}
+
+function filesOf(changes) {
+  const blobs = changes.flatMap(({ base, head }) => [base, head]).filter((side) => side && side.mode !== submodule)
+  const texts = readBlobs([...new Set(blobs.map(({ id }) => id))])
+  const textOf = (side) => {
+    if (side === null) return null
+    return side.mode === submodule ? `Subproject commit ${side.id}` : texts.get(side.id)
+  }
+  return changes.map(({ path, mode, base, head }) => ({ path, mode, base: textOf(base), head: textOf(head) }))
+}
+
+function listTree(commit, path) {
+  return nulFields(git(['ls-tree', '-z', commit, '--', path])).map((line) => {
+    const [meta, name] = line.split('\t')
+    const [, type, id] = meta.split(' ')
+    return { type, id, name }
+  })
+}
+
+function textsAt(commit, paths) {
+  const ids = paths.map(({ id }) => id)
+  const texts = readBlobs([...new Set(ids)])
+  return ids.map((id) => texts.get(id))
+}
+
+function planRecordAt(commit, work) {
+  const found = listTree(commit, `docs/plans/${work}/record.json`).filter(({ type }) => type === 'blob')
+  return textsAt(commit, found)[0] ?? null
+}
+
+function notesAt(commit, work) {
+  const folder = `docs/plans/${work}/decisions/`
+  const notes = listTree(commit, folder).filter(
+    ({ type, name }) => type === 'blob' && /^\d{2}-[^/]+\.md$/u.test(name.slice(folder.length)),
+  )
+  return textsAt(commit, notes)
+}
+
+async function commentPage(url, token) {
+  const response = await fetch(url, {
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${token}`,
+      'x-github-api-version': '2022-11-28',
+    },
+    signal: AbortSignal.timeout(30000),
+  })
+  if (!response.ok) throw new Fault(`GitHub answered ${response.status} for the comments`)
+  const page = await response.json()
+  if (!Array.isArray(page) || !page.every((comment) => typeof comment?.body === 'string')) {
+    throw new Fault('GitHub answered with something that is not a list of comments')
+  }
+  return page
+}
+
+async function markedRecord(number, { GITHUB_API_URL: api, GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token }) {
+  const marked = []
+  for (let page = 1; page <= pageLimit; page += 1) {
+    const url = `${api}/repos/${repository}/issues/${number}/comments?per_page=${pageSize}&page=${page}`
+    const comments = await commentPage(url, token)
+    for (const { body, author_association: author } of comments) {
+      const [first, ...rest] = body.split(/\r?\n/u)
+      if (first === marker && trusted.includes(author)) marked.push(rest.join('\n'))
+    }
+    if (comments.length < pageSize) {
+      if (marked.length > 1) throw new Fault('more than one marked comment holds a record')
+      return marked[0] ?? null
+    }
+  }
+  throw new Fault('the pull request has too many comments to read')
+}
+
+function namedBy(record) {
+  if (record === null) return {}
+  let value
+  try {
+    value = JSON.parse(record)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return {}
+  }
+  const text = (shape, part) => (typeof part === 'string' && shape.test(part) ? part : undefined)
+  return { work: text(workShape, value?.work), chunk: text(chunkShape, value?.chunk) }
+}
+
+const pick = (fromFiles, fromRecord) => (fromFiles.includes(fromRecord) ? fromRecord : (fromFiles[0] ?? fromRecord ?? null))
+
+const unique = (values) => [...new Set(values)].sort()
+
+function identify(files, comment, base) {
+  const named = namedBy(comment)
+  const paths = files.map(({ path }) => path)
+  const works = unique(paths.flatMap((path) => workOfPath.exec(path)?.slice(1).filter(Boolean) ?? []))
+  const work = pick(works.filter((name) => workShape.test(name)), named.work)
+  const none = { work: null, chunk: null, record: null, planRecord: null }
+  if (work === null) return none
+
+  const planRecord = planRecordAt(base, work)
+  if (planRecord === null) {
+    const own = files.find(({ path }) => path === `docs/plans/${work}/record.json`)
+    return { work, chunk: null, record: own?.head ?? null, planRecord }
+  }
+  const tasks = `docs/plans/${work}/tasks/`
+  const chunks = paths
+    .filter((path) => path.startsWith(tasks) && path.endsWith('.md'))
+    .map((path) => path.slice(tasks.length, -'.md'.length))
+  const chunk = pick(unique(chunks.filter((name) => chunkShape.test(name))), named.chunk)
+  return chunk === null ? { ...none, record: comment } : { work, chunk, record: comment, planRecord }
+}
+
+async function buildInput(env) {
+  const { number, head, base } = readEvent(env.GITHUB_EVENT_PATH)
+  git(['fetch', '--quiet', '--no-tags', 'origin', head])
+  const files = filesOf(changesBetween(mergeBase(base, head), head))
+  const comment = await markedRecord(number, env)
+  const { work, chunk, record, planRecord } = identify(files, comment, base)
+  return {
+    complete: true,
+    pr: { number, head, work, chunk },
+    files,
+    record,
+    allowance: null,
+    base: { record: planRecord, notes: chunk === null ? [] : notesAt(base, work) },
+  }
+}
+
+try {
+  const [out] = process.argv.slice(2)
+  writeFileSync(out, JSON.stringify(await buildInput(process.env)))
+} catch (error) {
+  const reason = error instanceof Fault ? error.message : `building the input threw ${error.name}`
+  process.stderr.write(`gate fault: ${reason}\n`)
+  process.exitCode = 2
+}

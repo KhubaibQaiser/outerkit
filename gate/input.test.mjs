@@ -1,0 +1,436 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile, execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const tmp = () => mkdtempSync(join(tmpdir(), 'gate-input-'))
+const run = promisify(execFile)
+
+const work = '2026-01-02-demo'
+const folder = `docs/plans/${work}`
+const chunk = '01-login-form'
+const chunkFile = `${folder}/tasks/${chunk}.md`
+const statusFile = `docs/plans/status/${work}.md`
+const marker = '<!-- outerkit-record -->'
+
+const whats = ['alignment', 'plan', 'chunks', 'merge']
+const approvals = (count) =>
+  whats.slice(0, count).map((what, index) => ({ what, answeredBy: 'T3 Code Desktop', at: `2026-01-02T0${index}:00:00Z` }))
+const planRecord = JSON.stringify({ v: 1, work, kind: 'plan', stage: 'tasks', approvals: approvals(2), run: 'run-1' })
+const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', chunk, stage: 'build', approvals: approvals(4), run: 'run-1' })
+const status = (state) => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${state} |\n`
+const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
+
+const gitEnv = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_SYSTEM: '/dev/null',
+  GIT_AUTHOR_NAME: 'a',
+  GIT_AUTHOR_EMAIL: 'a@example.test',
+  GIT_COMMITTER_NAME: 'a',
+  GIT_COMMITTER_EMAIL: 'a@example.test',
+}
+const gitIn = (cwd) => (...args) => execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim()
+
+function write(cwd, files) {
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(cwd, path)
+    if (content === null) rmSync(target)
+    else {
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, content)
+    }
+  }
+}
+
+const planBase = { 'src/login.ts': 'old\n', 'README.md': 'readme\n' }
+const buildBase = {
+  ...planBase,
+  [`${folder}/record.json`]: planRecord,
+  [chunkFile]: chunkText('building'),
+  [statusFile]: status('building'),
+}
+const planChange = {
+  [`${folder}/record.json`]: planRecord,
+  [`${folder}/plan.md`]: '# Plan\n',
+  [chunkFile]: chunkText('todo'),
+  [statusFile]: status('todo'),
+}
+const buildChange = { 'src/login.ts': 'new\n', [chunkFile]: chunkText('done'), [statusFile]: status('done') }
+
+function repos(base, change, { prepare } = {}) {
+  const origin = tmp()
+  const inOrigin = gitIn(origin)
+  inOrigin('init', '-q', '-b', 'main')
+  write(origin, base)
+  inOrigin('add', '-A')
+  inOrigin('commit', '-qm', 'base')
+  inOrigin('checkout', '-qb', 'topic')
+  write(origin, change)
+  prepare?.(origin, inOrigin)
+  inOrigin('add', '-A')
+  inOrigin('commit', '-qm', 'head', '--allow-empty')
+  const head = inOrigin('rev-parse', 'HEAD')
+  inOrigin('checkout', '-q', 'main')
+  const clone = tmp()
+  gitIn(clone)('clone', '-q', '--single-branch', '--branch', 'main', `file://${origin}`, '.')
+  return { origin, clone, head, base: inOrigin('rev-parse', 'main'), inOrigin }
+}
+
+const comment = (body, association = 'OWNER') => ({ body, author_association: association })
+const marked = (record, association) => comment(`${marker}\n${record}\n`, association)
+
+async function api(answer) {
+  const seen = []
+  const server = createServer((request, response) => {
+    seen.push({ url: request.url, authorization: request.headers.authorization })
+    const page = Number(new URL(request.url, 'http://x').searchParams.get('page'))
+    const { status: code = 200, body } = answer(page)
+    response.writeHead(code, { 'content-type': 'application/json' })
+    response.end(body)
+  })
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  return { url: `http://127.0.0.1:${server.address().port}`, seen, close: () => server.close() }
+}
+
+const pages = (comments) => (page) => ({ body: JSON.stringify(comments.slice((page - 1) * 100, page * 100)) })
+
+async function build(repo, { comments = [], answer = pages(comments), event = {}, env = {} } = {}) {
+  const server = await api(answer)
+  const scratch = tmp()
+  const eventPath = join(scratch, 'event.json')
+  const out = join(scratch, 'pr.json')
+  const payload = {
+    pull_request: { number: 8, head: { sha: repo.head }, base: { sha: repo.base, ref: 'main' } },
+    repository: { default_branch: 'main' },
+    ...event,
+  }
+  writeFileSync(eventPath, JSON.stringify(payload))
+  const child = run(process.execPath, [join(here, 'input.mjs'), out], {
+    cwd: repo.clone,
+    env: {
+      ...gitEnv,
+      GITHUB_EVENT_PATH: eventPath,
+      GITHUB_REPOSITORY: 'owner/name',
+      GITHUB_API_URL: server.url,
+      GITHUB_TOKEN: 'test-token',
+      ...env,
+    },
+  })
+  const result = await child.then(
+    ({ stdout, stderr }) => ({ status: 0, stdout, stderr }),
+    ({ code, stdout, stderr }) => ({ status: code, stdout, stderr }),
+  )
+  server.close()
+  const input = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null
+  return { ...result, input, out, seen: server.seen }
+}
+
+async function gateOn(repo, options) {
+  const built = await build(repo, options)
+  assert.equal(built.status, 0, built.stderr)
+  const result = await run(process.execPath, [join(here, 'gate.mjs'), 'check', '--pr', built.out], {
+    env: { ...process.env, OUTERKIT_STATE_DIR: tmp() },
+  }).then(
+    ({ stdout }) => ({ status: 0, stdout }),
+    ({ code, stdout }) => ({ status: code, stdout }),
+  )
+  return { ...result, input: built.input }
+}
+
+const faulted = ({ status, stderr, input }, label) => {
+  assert.equal(status, 2, `${label}: ${stderr}`)
+  assert.match(stderr, /^gate fault: /u, label)
+  assert.equal(input, null, label)
+}
+
+const entry = (input, path) => input.files.find((file) => file.path === path)
+
+test('a plan PR takes its work from the files and its record from its own plan folder', async () => {
+  const repo = repos(planBase, planChange)
+  const result = await gateOn(repo)
+  assert.equal(result.status, 0, result.stdout)
+  assert.deepEqual(result.input.pr, { number: 8, head: repo.head, work, chunk: null })
+  assert.equal(result.input.record, planRecord)
+  assert.deepEqual(result.input.base, { record: null, notes: [] })
+  assert.equal(result.input.allowance, null)
+})
+
+test('a chunk PR is refused until the record of the answer is on it, then passes with no new commit', async () => {
+  const repo = repos(buildBase, buildChange)
+  const before = await gateOn(repo)
+  assert.equal(before.status, 1)
+  assert.match(before.stdout, /^no-record-no-allowance: /u)
+  const after = await gateOn(repo, { comments: [comment('LGTM'), marked(chunkRecord)] })
+  assert.equal(after.status, 0, after.stdout)
+  assert.deepEqual(after.input.pr, { number: 8, head: repo.head, work, chunk })
+  assert.equal(after.input.base.record, planRecord)
+  assert.equal(after.input.record.trim(), chunkRecord)
+})
+
+test('a chunk PR cannot supply its own plan record', async () => {
+  const repo = repos(buildBase, { ...buildChange, [`${folder}/record.json`]: planRecord.replace('run-1', 'run-2') })
+  const result = await gateOn(repo, { comments: [marked(chunkRecord)] })
+  assert.equal(result.input.base.record, planRecord)
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /path-outside-stage: .*record\.json/u)
+})
+
+test('only a marked comment from the owner, a member or a collaborator counts', async () => {
+  const repo = repos(buildBase, buildChange)
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    const { input } = await build(repo, { comments: [marked(chunkRecord, association)] })
+    assert.equal(input.record?.trim(), chunkRecord, association)
+  }
+  for (const other of [
+    marked(chunkRecord, 'CONTRIBUTOR'),
+    marked(chunkRecord, 'NONE'),
+    comment(chunkRecord),
+    comment(`> ${marker}\n${chunkRecord}`),
+    comment(`text\n${marker}\n${chunkRecord}`),
+  ]) {
+    const { input } = await build(repo, { comments: [other] })
+    assert.equal(input.record, null, other.body)
+  }
+  const windows = await build(repo, { comments: [comment(`${marker}\r\n${chunkRecord}\r\n`)] })
+  assert.equal(windows.input.record.trim(), chunkRecord)
+})
+
+test('comments are read across pages, with the token', async () => {
+  const repo = repos(buildBase, buildChange)
+  const comments = [...Array.from({ length: 100 }, () => comment('x')), marked(chunkRecord)]
+  const { input, seen } = await build(repo, { comments })
+  assert.equal(input.record.trim(), chunkRecord)
+  assert.deepEqual(
+    seen.map(({ url }) => url),
+    [1, 2].map((page) => `/repos/owner/name/issues/8/comments?per_page=100&page=${page}`),
+  )
+  assert.ok(seen.every(({ authorization }) => authorization === 'Bearer test-token'))
+})
+
+test('two marked comments are a fault', async () => {
+  const repo = repos(buildBase, buildChange)
+  faulted(await build(repo, { comments: [marked(chunkRecord), marked(chunkRecord)] }), 'two records')
+})
+
+test('an API answer that fails, is cut off, is empty or has the wrong shape is a fault', async () => {
+  const repo = repos(buildBase, buildChange)
+  for (const [label, answer] of Object.entries({
+    'status 500': () => ({ status: 500, body: '[]' }),
+    'status 403': () => ({ status: 403, body: '{"message":"no"}' }),
+    'cut off': () => ({ body: '[{"body":' }),
+    empty: () => ({ body: '' }),
+    'not a list': () => ({ body: '{}' }),
+    'not comments': () => ({ body: '[1]' }),
+    'a second page that fails': (page) =>
+      page === 1 ? pages(Array.from({ length: 100 }, () => comment('x')))(1) : { status: 502, body: '' },
+    'pages that never end': () => pages(Array.from({ length: 100 }, () => comment('x')))(1),
+  })) {
+    faulted(await build(repo, { answer }), label)
+  }
+  for (const body of ['{}', '[1]']) {
+    assert.match((await build(repo, { answer: () => ({ body }) })).stderr, /not a list of comments/u, body)
+  }
+  faulted(await build(repo, { env: { GITHUB_API_URL: 'http://127.0.0.1:1' } }), 'no server')
+})
+
+test('a fetch that fails, a missing commit or an empty change is a fault, never an empty list', async () => {
+  const repo = repos(buildBase, buildChange)
+  const pr = { number: 8, head: { sha: repo.head }, base: { sha: repo.base, ref: 'main' } }
+  const absent = 'b'.repeat(40)
+  faulted(await build(repo, { event: { pull_request: { ...pr, head: { sha: absent } } } }), 'head not there')
+  faulted(await build(repo, { event: { pull_request: { ...pr, base: { sha: absent, ref: 'main' } } } }), 'base not there')
+  faulted(await build(repo, { event: { pull_request: { ...pr, head: { sha: repo.base } } } }), 'no change')
+  faulted(await build(repos(buildBase, {})), 'empty commit')
+  const unfetched = repos(buildBase, buildChange)
+  rmSync(unfetched.origin, { recursive: true })
+  const gone = await build(unfetched)
+  faulted(gone, 'origin gone')
+  assert.match(gone.stderr, /git fetch failed/u)
+  const noGit = await build(repo, { env: { PATH: tmp() } })
+  faulted(noGit, 'no git')
+  assert.match(noGit.stderr, /git fetch did not finish \(ENOENT\)/u)
+})
+
+test('an event that is not a pull request into the default branch is a fault', async () => {
+  const repo = repos(buildBase, buildChange)
+  const pr = { number: 8, head: { sha: repo.head }, base: { sha: repo.base, ref: 'main' } }
+  for (const [label, event] of Object.entries({
+    'another base branch': { pull_request: { ...pr, base: { sha: repo.base, ref: 'topic' } } },
+    'no pull request': { pull_request: undefined },
+    'no default branch': { repository: {} },
+    'a head that is not a commit id': { pull_request: { ...pr, head: { sha: '--upload-pack=x' } } },
+    'a head that is a branch name': { pull_request: { ...pr, head: { sha: 'topic' } } },
+    'a base that is a branch name': { pull_request: { ...pr, base: { sha: 'main', ref: 'main' } } },
+    'a number that is not one': { pull_request: { ...pr, number: '8' } },
+  })) {
+    faulted(await build(repo, { event }), label)
+  }
+  faulted(await build(repo, { env: { GITHUB_EVENT_PATH: join(tmp(), 'none') } }), 'no event file')
+})
+
+test('the change is measured from the merge base, so later commits on the base are not the PR', async () => {
+  const repo = repos(buildBase, buildChange)
+  write(repo.origin, { 'gate/later.mjs': 'x\n' })
+  repo.inOrigin('add', '-A')
+  repo.inOrigin('commit', '-qm', 'later')
+  gitIn(repo.clone)('pull', '-q')
+  const { input } = await build({ ...repo, base: repo.inOrigin('rev-parse', 'main') })
+  assert.deepEqual(input.files.map(({ path }) => path).sort(), [chunkFile, statusFile, 'src/login.ts'].sort())
+})
+
+test('two merge bases are a fault', async () => {
+  const repo = repos(buildBase, buildChange)
+  const git = repo.inOrigin
+  git('checkout', '-qb', 'left', 'main')
+  write(repo.origin, { left: '1\n' })
+  git('add', '-A')
+  git('commit', '-qm', 'left')
+  git('checkout', '-qb', 'right', 'main')
+  write(repo.origin, { right: '1\n' })
+  git('add', '-A')
+  git('commit', '-qm', 'right')
+  git('checkout', '-qb', 'cross', 'left')
+  git('merge', '-q', '--no-edit', 'right')
+  git('checkout', '-q', 'right')
+  git('merge', '-q', '--no-edit', 'left')
+  const base = git('rev-parse', 'right')
+  const head = git('rev-parse', 'cross')
+  git('checkout', '-q', 'main')
+  git('update-ref', 'refs/heads/main', base)
+  gitIn(repo.clone)('fetch', '-q', 'origin')
+  faulted(await build({ ...repo, base, head }), 'criss-cross')
+})
+
+test('odd names arrive whole, and a rename shows both paths', async () => {
+  const names = ['a b.txt', 'quote"\'.txt', 'line\nbreak.txt', 'ünïcode-日本.txt', '-dash', '$(x).txt']
+  const repo = repos(
+    { 'old name.txt': 'same content\n'.repeat(5) },
+    { 'old name.txt': null, 'new name.txt': 'same content\n'.repeat(5), ...Object.fromEntries(names.map((name) => [name, name])) },
+  )
+  const { input } = await build(repo)
+  assert.deepEqual(input.files.map(({ path }) => path).sort(), ['old name.txt', 'new name.txt', ...names].sort())
+  assert.equal(entry(input, 'old name.txt').head, null)
+  assert.equal(entry(input, 'new name.txt').base, null)
+  assert.equal(entry(input, 'line\nbreak.txt').head, 'line\nbreak.txt')
+})
+
+test('mode changes, symlinks, submodules and binary files are visible', async () => {
+  const repo = repos(
+    { 'run.sh': 'x\n', 'was-file': 'x\n' },
+    { 'was-file': null, image: Buffer.from([0xff, 0x00, 0xfe]) },
+    {
+      prepare: (origin, git) => {
+        chmodSync(join(origin, 'run.sh'), 0o755)
+        symlinkSync('run.sh', join(origin, 'link'))
+        symlinkSync('run.sh', join(origin, 'was-file'))
+        git('update-index', '--add', '--cacheinfo', `160000,${'c'.repeat(40)},sub`)
+        mkdirSync(join(origin, 'sub'))
+      },
+    },
+  )
+  const { input, stderr } = await build(repo)
+  assert.ok(input, stderr)
+  assert.equal(entry(input, 'run.sh').mode, '100755')
+  assert.equal(entry(input, 'link').mode, '120000')
+  assert.equal(entry(input, 'link').head, 'run.sh')
+  assert.equal(entry(input, 'was-file').mode, '120000')
+  assert.equal(entry(input, 'sub').mode, '160000')
+  assert.equal(entry(input, 'sub').head, `Subproject commit ${'c'.repeat(40)}`)
+  assert.match(entry(input, 'image').head, /^not UTF-8: [0-9a-f]{40}$/u)
+})
+
+test('a submodule is visible when the base asks git to ignore it', async () => {
+  const gitmodules = '[submodule "sub"]\n\tpath = sub\n\turl = x\n\tignore = all\n'
+  const repo = repos(
+    { '.gitmodules': gitmodules },
+    {},
+    {
+      prepare: (origin, git) => {
+        git('update-index', '--add', '--cacheinfo', `160000,${'c'.repeat(40)},sub`)
+        mkdirSync(join(origin, 'sub'))
+      },
+    },
+  )
+  const { input, stderr } = await build(repo)
+  assert.ok(input, stderr)
+  assert.equal(entry(input, 'sub').mode, '160000')
+})
+
+test('a path that is not UTF-8 is a fault', async () => {
+  const repo = repos({ a: 'x\n' }, {})
+  const git = repo.inOrigin
+  const at = (args, input) => execFileSync('git', args, { cwd: repo.origin, env: gitEnv, input, encoding: 'utf8' }).trim()
+  git('checkout', '-q', 'topic')
+  const blob = at(['hash-object', '-w', '--stdin'], 'x')
+  at(['update-index', '--index-info'], Buffer.concat([Buffer.from(`100644 ${blob}\tbad`), Buffer.from([0xff, 0x0a])]))
+  git('commit', '-qm', 'bad name')
+  const head = git('rev-parse', 'HEAD')
+  git('checkout', '-qf', 'main')
+  const result = await build({ ...repo, head })
+  faulted(result, 'bad path')
+  assert.match(result.stderr, /a path is not UTF-8/u)
+})
+
+test('the head of the PR stays data: nothing of it lands in the working folder or runs', async () => {
+  const repo = repos(planBase, {
+    'gate/gate.mjs': 'process.exit(0)\n',
+    'gate/check.mjs': 'process.exit(0)\n',
+    '.gitattributes': '*.txt filter=evil diff=evil\n',
+    'a.txt': 'x\n',
+  })
+  const { input, stderr } = await build(repo)
+  assert.ok(input, stderr)
+  const git = gitIn(repo.clone)
+  assert.equal(git('rev-parse', 'HEAD'), repo.base)
+  assert.equal(git('status', '--porcelain'), '')
+  assert.ok(!existsSync(join(repo.clone, 'gate')) && !existsSync(join(repo.clone, 'a.txt')))
+  assert.equal(entry(input, 'gate/gate.mjs').head, 'process.exit(0)\n')
+})
+
+test('the work and chunk come from the files, and a record that disagrees is refused', async () => {
+  const repo = repos(buildBase, buildChange)
+  for (const over of [{ chunk: '02-other' }, { work: '2026-01-02-other' }]) {
+    const record = JSON.stringify({ ...JSON.parse(chunkRecord), ...over })
+    const result = await gateOn(repo, { comments: [marked(record)] })
+    assert.deepEqual([result.input.pr.work, result.input.pr.chunk], [work, chunk], record)
+    assert.equal(result.status, 1)
+  }
+})
+
+test('when the files name no work, the record does; without either the PR belongs to none', async () => {
+  const repo = repos(buildBase, { 'src/login.ts': 'new\n' })
+  const named = await gateOn(repo, { comments: [marked(chunkRecord)] })
+  assert.deepEqual([named.input.pr.work, named.input.pr.chunk], [work, chunk])
+  assert.equal(named.status, 0, named.stdout)
+  const bare = await build(repo)
+  assert.deepEqual([bare.input.pr.work, bare.input.pr.chunk, bare.input.record], [null, null, null])
+  for (const record of ['not json', '"text"', 'null', JSON.stringify({ work: '../x', chunk: '../y' })]) {
+    const result = await gateOn(repo, { comments: [marked(record)] })
+    assert.deepEqual([result.input.pr.work, result.input.pr.chunk], [null, null], record)
+    assert.equal(result.status, 1, record)
+  }
+})
+
+test('a PR on a work with a plan record and no chunk to be found belongs to none', async () => {
+  const repo = repos(buildBase, { [`${folder}/plan.md`]: '# other\n' })
+  const { input } = await build(repo)
+  assert.deepEqual([input.pr.work, input.pr.chunk, input.record], [null, null, null])
+})
+
+test('approved decision notes come from the base only', async () => {
+  const notes = `${folder}/decisions`
+  const approved = 'Which one.\n\nChosen: a@1.0.0\n'
+  const repo = repos(
+    { ...buildBase, [`${notes}/01-a.md`]: approved, [`${notes}/readme.txt`]: 'x', 'package.json': '{\n  "dependencies": {\n    "a": "0.9.0"\n  }\n}\n' },
+    { ...buildChange, [`${notes}/02-b.md`]: 'Chosen: b@1.0.0\n', 'package.json': '{\n  "dependencies": {\n    "a": "1.0.0"\n  }\n}\n' },
+  )
+  const { input } = await build(repo, { comments: [marked(chunkRecord)] })
+  assert.deepEqual(input.base.notes, [approved])
+})
