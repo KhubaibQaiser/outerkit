@@ -11,20 +11,35 @@ const MARK = ' (recommended)'
 
 export type Choice = { value: string; description?: string; requireReason?: boolean }
 export type Reply = { choice: string; reason?: string }
-export type Ask = { title: string; choices: Choice[] }
+export type Ask = { title: string; body?: string; choices: Choice[] }
 
 const typed = (value: string, description: string): Choice => ({ value, description, requireReason: true })
 const stop: Choice = { value: STOP, description: 'End this part of the work here' }
 
-export function askOf({ question, why, choices, recommended }: Question): Ask & { answer: (reply: Reply) => string } {
+const listed = (items: readonly string[] | undefined) => (items ?? []).filter((item) => item.trim() !== '')
+
+export const incomplete = ({ decision, choices }: Question) =>
+  decision === true && (choices.length < 2 || choices.some(({ pros, cons }) => listed(pros).length === 0 || listed(cons).length === 0))
+
+export function askOf(asked: Question): Ask & { answer: (reply: Reply) => string } {
+  const { question, why, choices, recommended } = asked
   const unique = choices.filter(({ value }, at) => value !== OTHER && choices.findIndex((c) => c.value === value) === at)
   const first = unique.filter(({ value }) => value === recommended)
   const ordered = [...first, ...unique.filter(({ value }) => value !== recommended)]
   const shown = new Map(ordered.map((c) => [c.value === recommended ? `${c.value}${MARK}` : c.value, c]))
+  const options = [...shown].map(([value, { description, pros, cons }]) =>
+    [`**${value}**: ${description}`, '', ...listed(pros).map((item) => `- For: ${item}`), ...listed(cons).map((item) => `- Against: ${item}`)].join('\n').trim(),
+  )
   return {
-    title: `${question}\nWhy it matters: ${why}`,
+    title: incomplete(asked) ? `${question} (incomplete: it lacks two options with pros and cons)` : question,
+    body: [`Why it matters: ${why}`, ...options].join('\n\n'),
     choices: [...[...shown].map(([value, c]) => ({ value, description: c.description })), typed(OTHER, 'Type your answer')],
-    answer: ({ choice, reason }) => shown.get(choice)?.value ?? reason ?? choice,
+    answer: ({ choice, reason }) => {
+      const value = shown.get(choice)?.value
+      const words = reason?.trim()
+      if (value === undefined) return words || choice
+      return words ? `${value}: ${words}` : value
+    },
   }
 }
 
@@ -41,13 +56,15 @@ export const planMergeAsk = (title: string): Ask => ({
 export function mockupAsk<M extends { name: string; idea: string }>(
   mockups: readonly M[],
   recommended: { name: string; reason: string } | null,
-): { choices: Choice[]; pick: (choice: string) => M } {
+): { body: string; choices: Choice[]; pick: (choice: string) => M } {
   const best = mockups.filter(({ name }) => name === recommended?.name)
   const ordered = [...best, ...mockups.filter(({ name }) => name !== recommended?.name)]
   const shown = new Map(ordered.map((m) => [m.name === recommended?.name ? `${m.name}${MARK}` : m.name, m]))
+  const described = [...shown].map(([value, m]) => ({ value, description: m.name === recommended?.name ? `${m.idea} Recommended because: ${recommended.reason}` : m.idea }))
   return {
+    body: described.map(({ value, description }) => `**${value}**: ${description}`).join('\n\n'),
     choices: [
-      ...[...shown].map(([value, m]) => ({ value, description: m.name === recommended?.name ? `${m.idea} Recommended because: ${recommended.reason}` : m.idea })),
+      ...described,
       typed(CHANGE, 'Type what to change'),
       stop,
     ],

@@ -162,6 +162,7 @@ function start(script = {}) {
   let worktrees = Promise.resolve();
   const seen = { briefs: [], agents: [], merged: false };
   const threadInfo = new Map();
+  const lastInput = new Map();
   const save = (worktree, files, message) => {
     for (const [file, text] of Object.entries(files)) put(join(worktree, file), text);
     git(worktree, 'add', '-A');
@@ -181,7 +182,7 @@ function start(script = {}) {
     return made;
   };
   const work = (input) => `docs/plans/${input.work}`;
-  const replies = {
+  const defaults = {
     align: (input, dir) => {
       if (input.answers.length === 0) {
         return { done: false, ui: true, summary: '', questions: [{ question: 'Which format?', why: 'w', choices: [{ value: 'CSV', description: 'c' }, { value: 'PDF', description: 'p' }], recommended: 'CSV' }] };
@@ -214,8 +215,8 @@ function start(script = {}) {
     uiReview: () => ({ findings: [], summary: 'screens fine', questions: [] }),
     tracker: (input) => ({ items: input.items.map((item) => ({ ...item, key: `KEY-${item.id.split('/')[1]}` })), cannot: [], questions: [] }),
     prHandler: (input) => ({ done: true, url: `https://github.com/o/r/pull/${input.branch.replace(/\W/g, '')}`, summary: 's', questions: [] }),
-    ...script.replies,
   };
+  const replies = { ...defaults, ...script.replies };
 
   world = {
     claimed: new Set(), journal: new Map(), asked: [], slept: [], titles: [], pools: new Set(), store: new Map(), replay: false,
@@ -229,8 +230,10 @@ function start(script = {}) {
       }
       for (const key of ['model', 'workspace', 'project', 'title']) assert.equal(options[key], undefined, `${name} continues a thread with ${key}`);
       const info = threadInfo.get(options.thread.threadId);
-      const input = JSON.parse(options.brief);
-      seen.briefs.push({ name, input, model: info.options.model });
+      const fix = !options.brief.startsWith('{');
+      const input = fix ? { ...lastInput.get(options.thread.threadId), correction: options.brief } : JSON.parse(options.brief);
+      lastInput.set(options.thread.threadId, input);
+      seen.briefs.push({ name, input, model: info.options.model, thread: options.thread.threadId });
       const failure = script.fails?.(name, input, info);
       if (failure) return { outcome: 'failed', reason: failure, thread: options.thread };
       return { outcome: 'done', value: replies[input.kind](input, info.dir, info), thread: options.thread };
@@ -252,9 +255,10 @@ function start(script = {}) {
     },
   };
   const run = () => body({ project: at.root, request: 'Add an export of the list' }).run();
-  return { at, world, seen, run };
+  return { at, world, seen, run, replies: defaults, use: (more) => Object.assign(replies, more) };
 }
 
+const shown = (q) => `${q.title}\n${q.data?.body ?? ''}`;
 const onOrigin = (at, branch, file) => git(at.origin, 'show', `${branch}:${file}`);
 const branchOf = (at, end) => git(at.origin, 'branch', '--list', `*-${end}`).replace(/^[* ]+/, '');
 
@@ -273,7 +277,7 @@ test('one request ends in the plan pull request and then each pull request, none
   assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner', 'tracker-choice']);
   assert.deepEqual([...flow.world.pools], ['outerkit-builders 3']);
   assert.match(readFileSync(join(bin, 'opened'), 'utf8'), /mockups\/tabs\.html/);
-  assert.match(flow.world.asked.find((q) => q.name.startsWith('plan-')).title, /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);
+  assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('plan-'))), /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);
   const builders = flow.seen.briefs.filter((b) => b.input.kind === 'builder');
   assert.equal(builders.length, 3);
   assert.equal(builders[0].input.mockup.endsWith('mockups/tabs.html'), true);
@@ -295,7 +299,7 @@ test('saying the plan is merged when it is not asks again and builds nothing bef
   await flow.run();
   const plan = flow.world.asked.filter((q) => q.name.startsWith('plan-'));
   assert.equal(plan.length, 2);
-  assert.match(plan[1].title, /not merged/);
+  assert.match(shown(plan[1]), /not merged/);
 });
 
 test('a question with no answer stops the run and builds nothing', async () => {
@@ -469,8 +473,8 @@ test('checks that never appear are named after ten minutes and are not called gr
   assert.deepEqual(result.pullRequests.map((pr) => pr.checks), ['missing', 'missing']);
   assert.equal(flow.world.slept.filter((name) => name.startsWith('appear-one-')).length, 10);
   for (const q of flow.world.asked.filter((q) => /^(plan|handover)-/.test(q.name))) {
-    assert.match(q.title, /no check appeared/i);
-    assert.doesNotMatch(q.title, /checks are green/);
+    assert.match(shown(q), /no check appeared/i);
+    assert.doesNotMatch(shown(q), /checks are green/);
   }
   assert.equal(flow.seen.briefs.some((b) => /-checks-/.test(b.name)), false);
 });
@@ -510,4 +514,126 @@ test('a chunk built at another vendor is not counted as cross reviewed by that v
   });
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.crossReviewed), [true, false]);
+});
+
+const option = (value) => ({ value, description: value, pros: ['p'], cons: ['c'] });
+const open = (question, choices = [option('A'), option('B')]) => ({ question, why: 'w', decision: true, choices, recommended: 'A' });
+const firstOnly = (questions, then) => {
+  let calls = 0;
+  return (input, dir) => {
+    const value = then(input, dir);
+    return calls++ === 0 ? { ...value, done: false, questions } : value;
+  };
+};
+const corrections = (flow) => flow.seen.briefs.filter((b) => b.input.correction);
+const questionsAsked = (flow, text) => flow.world.asked.filter((q) => q.title.includes(text));
+
+test('a decision without options or pros and cons goes back once and is then shown as incomplete', async () => {
+  const bare = open('Which store?', [{ value: 'A', description: 'a' }]);
+  const flow = start({ replies: { plan: (input, dir) => (input.answers.some((a) => a.question === 'Which store?') ? flow.replies.plan(input, dir) : { done: false, summary: '', questions: [bare] }) } });
+  await flow.run();
+  assert.equal(corrections(flow).length, 1);
+  assert.match(corrections(flow)[0].input.correction, /pros and cons/);
+  const asked = questionsAsked(flow, 'Which store?');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].title, /incomplete/);
+  assert.ok(flow.seen.briefs.findIndex((b) => b.input.kind === 'planReview') > flow.seen.briefs.findIndex((b) => b.input.kind === 'plan' && b.input.answers.some((a) => a.question === 'Which store?')));
+});
+
+test('a decision completed on the second go is shown complete, and a dropped one is still shown', async () => {
+  for (const [second, mark] of [[[open('Which store?')], false], [[], true]]) {
+    let calls = 0;
+    const flow = start({
+      replies: {
+        codeReview: () => {
+          calls++;
+          const questions = calls === 1 ? [open('Which store?', [{ value: 'A', description: 'a' }])] : calls === 2 ? second : [];
+          return { findings: [], summary: 's', questions };
+        },
+      },
+    });
+    await flow.run();
+    const asked = questionsAsked(flow, 'Which store?');
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].title.includes('incomplete'), mark);
+    assert.match(asked[0].data.body, mark ? /w/ : /For: p[\s\S]*Against: c/);
+  }
+});
+
+test('every stage asks its questions and goes on in the same thread with the answers', async () => {
+  const stages = ['plan', 'taskCreator', 'planReview', 'builder', 'codeReview', 'uiReview', 'prHandler', 'design'];
+  const asks = (kind, then) => firstOnly([open(`About ${kind}?`)], then);
+  const plain = start();
+  await plain.run();
+  const replies = {};
+  const flow = start({ replies });
+  for (const kind of stages) replies[kind] = asks(kind, (input, dir) => flow.replies[kind](input, dir));
+  flow.use(replies);
+  await flow.run();
+  for (const kind of stages) {
+    assert.ok(questionsAsked(flow, `About ${kind}?`).length >= 1, kind);
+    const briefs = flow.seen.briefs.filter((b) => b.input.kind === kind);
+    assert.ok(briefs.some((b, at) => briefs.slice(0, at).some((earlier) => earlier.thread === b.thread) && b.input.answers.some((a) => a.question === `About ${kind}?`)), `${kind} got no answer back in its thread`);
+  }
+});
+
+test('a question while building holds only its own chunk', { timeout: 60000 }, async () => {
+  let built;
+  const others = new Promise((resolve) => (built = resolve));
+  let asked = false;
+  const flow = start({
+    replies: {
+      builder: (input, dir) => {
+        if (input.chunk === '01-a' && !input.answers.some((a) => a.question === 'About 01?')) return { done: false, summary: '', tests: [], installs: [], questions: [open('About 01?')] };
+        const value = flow.replies.builder(input, dir);
+        if (input.chunk === '02-b') built();
+        return value;
+      },
+    },
+    answer: async (name, options) => {
+      if (!options.title.includes('About 01?')) return undefined;
+      await others;
+      asked = true;
+      return options.choices[0].value;
+    },
+  });
+  await flow.run();
+  assert.equal(asked, true);
+});
+
+test('no question is taken as answered when nobody answers it', async () => {
+  for (const prefix of ['consent', 'tracker-choice', 'question-planner', 'alignment', 'mockup', 'plan-']) {
+    const flow = start({ answer: (name) => (name.startsWith(prefix) ? null : undefined) });
+    await assert.rejects(flow.run(), Stop, prefix);
+    assert.equal(flow.seen.briefs.some((b) => b.input.kind === 'builder'), false, prefix);
+  }
+  const flow = start({ answer: (name) => (name.startsWith('handover-one') ? null : undefined) });
+  const result = await flow.run();
+  assert.match(result.pullRequests[0].state, /^stopped: no answer/);
+});
+
+test('the plan review is fixed for two rounds and no more', async () => {
+  const flow = start({ replies: { planReview: () => ({ findings: [finding], summary: 's', questions: [] }) } });
+  await flow.run();
+  assert.equal(flow.seen.briefs.filter((b) => b.input.kind === 'planReview').length, 3);
+});
+
+test('chunk files that stay refused are asked about after two corrections', async () => {
+  const flow = start({
+    replies: { taskCreator: (input, dir) => ({ ...flow.replies.taskCreator(input, dir), pullRequests: [] }) },
+    answer: (name) => (name.startsWith('failed-tasks') ? 'Stop' : undefined),
+  });
+  await assert.rejects(flow.run(), Stop);
+  assert.equal(flow.seen.briefs.filter((b) => b.input.kind === 'taskCreator').length, 3);
+});
+
+test('without consent a builder that is cut short is not offered another vendor', async () => {
+  let cut = 0;
+  const flow = start({
+    fails: (name) => (name.startsWith('build-two') && ++cut === 1 ? "the agent's turn was cut short: failed" : null),
+    answer: (name, options) => (name.startsWith('consent') ? 'No' : name.startsWith('limit-') ? options.choices[0].value : undefined),
+  });
+  await flow.run();
+  const limit = flow.world.asked.find((q) => q.name.startsWith('limit-'));
+  assert.equal(limit.choices.some((c) => c.value.includes('cursor')), false);
 });

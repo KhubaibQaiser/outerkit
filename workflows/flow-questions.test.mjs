@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APPROVE, CHANGE, MERGED, OTHER, STOP, approval, askOf, handover, mockupAsk, planMergeAsk, retryAsk } from './outerkit-flow/questions.ts';
+import { APPROVE, CHANGE, MERGED, OTHER, STOP, approval, askOf, incomplete, handover, mockupAsk, planMergeAsk, retryAsk } from './outerkit-flow/questions.ts';
 
 const question = {
   question: 'Where should the export button be?',
@@ -12,7 +12,7 @@ const question = {
 test('a question shows why, the recommended choice first and marked, and a typed answer', () => {
   const asked = askOf(question);
   assert.match(asked.title, /Where should the export button be\?/);
-  assert.match(asked.title, /It decides which screen changes\./);
+  assert.match(asked.body, /It decides which screen changes\./);
   assert.deepEqual(asked.choices.map((c) => c.value), ['Menu (recommended)', 'Toolbar', OTHER]);
   assert.equal(asked.choices[0].description, 'In the row menu');
   assert.deepEqual(asked.choices.map((c) => c.requireReason === true), [false, false, true]);
@@ -67,4 +67,37 @@ test('the handover question takes the pull request or a typed change', () => {
 
 test('a retry question can go again or stop', () => {
   assert.deepEqual(retryAsk('Failed').choices.map((c) => c.value), ['Try again', STOP]);
+});
+
+const decision = {
+  question: 'Where is it cached?', why: 'freshness', decision: true, recommended: 'Server',
+  choices: [
+    { value: 'Server', description: 'one copy', pros: ['fast'], cons: ['stale'] },
+    { value: 'Browser', description: 'each visitor', pros: ['simple'], cons: ['slow first visit'] },
+  ],
+};
+
+test('pros and cons stand in the text of the question, where they are not cut', () => {
+  const asked = askOf(decision);
+  assert.equal(asked.title, 'Where is it cached?');
+  for (const part of ['freshness', 'Server (recommended)', 'one copy', 'For: fast', 'Against: stale', 'Browser', 'For: simple', 'Against: slow first visit']) {
+    assert.ok(asked.body.includes(part), part);
+  }
+});
+
+test('a decision needs two options that each have pros and cons, and is marked when it lacks them', () => {
+  assert.equal(incomplete(decision), false);
+  assert.equal(incomplete({ ...decision, decision: false, choices: [] }), false);
+  const [first, second] = decision.choices;
+  for (const choices of [[first], [first, { ...second, pros: [] }], [first, { ...second, cons: undefined }], [first, { ...second, cons: [' '] }]]) {
+    assert.equal(incomplete({ ...decision, choices }), true);
+    assert.match(askOf({ ...decision, choices }).title, /incomplete/);
+  }
+  assert.doesNotMatch(askOf(decision).title, /incomplete/);
+});
+
+test('words typed with a choice go back with it', () => {
+  const asked = askOf(decision);
+  assert.equal(asked.answer({ choice: 'Browser', reason: 'no server to run' }), 'Browser: no server to run');
+  assert.equal(asked.answer({ choice: 'Server (recommended)' }), 'Server');
 });

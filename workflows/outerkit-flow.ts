@@ -14,7 +14,7 @@ import {
 } from './outerkit-flow/machine.ts'
 import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
-import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, askOf, handover, mockupAsk, planMergeAsk, retryAsk } from './outerkit-flow/questions.ts'
+import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, askOf, handover, incomplete, mockupAsk, planMergeAsk, retryAsk } from './outerkit-flow/questions.ts'
 import type { Ask } from './outerkit-flow/questions.ts'
 import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
@@ -28,6 +28,8 @@ const { workflow, step, agent, ask, within, title, stop, sleep, store, pullReque
 const POOL = 'outerkit-builders'
 const ASK_TIMEOUT = '7 days'
 const TIMEOUT = { open: '10 minutes', plan: '1 hour', design: '2 hours', build: '2 hours', review: '1 hour', handler: '30 minutes', tracker: '20 minutes', checks: '1 hour' }
+const COMPLETE_BRIEF =
+  'A decision question of your last result lacks two options with pros and cons. Change no file. Return your whole result again, with each decision question completed: at least two choices, each with `pros` and `cons`. Keep every question; decide none yourself.'
 const OPEN_BRIEF = 'This turn only opens the worktree of an outerkit step. Read nothing, change nothing and return `ready` true.'
 const CHECKS_FAIL = (url: string) => `The checks of the pull request fail. Read them with \`gh pr checks ${url}\` and their logs, and fix the cause.`
 
@@ -36,7 +38,8 @@ const flag = Schema.Boolean
 const list = (of: unknown) => Schema.Array(of)
 const record = (fields: Record<string, unknown>) => Schema.Struct(fields)
 
-const questions = list(record({ question: text, why: text, choices: list(record({ value: text, description: text })), recommended: text }))
+const choice = record({ value: text, description: text, pros: Schema.optional(list(text)), cons: Schema.optional(list(text)) })
+const questions = list(record({ question: text, why: text, decision: Schema.optional(flag), choices: list(choice), recommended: text }))
 const done = { done: flag, summary: text, questions }
 const RETURNS = {
   ready: record({ ready: flag }),
@@ -93,8 +96,14 @@ workflow(
         Effect.tryPromise({ try: work, catch: (error: unknown) => (error instanceof Error ? error.message : String(error)) }),
       )
 
+    function* shown(base: string, asked: Ask, links: { label: string; url: string }[] = []) {
+      const [title, ...rest] = asked.title.split('\n')
+      const body = [...rest, asked.body].filter(Boolean).join('\n\n')
+      return yield* ask(name(base), { title, choices: asked.choices, links, data: body ? { body } : undefined, timeout: ASK_TIMEOUT })
+    }
+
     function* put(base: string, asked: Ask, links: { label: string; url: string }[] = []) {
-      const answer = yield* ask(name(base), { title: asked.title, choices: asked.choices, links, timeout: ASK_TIMEOUT })
+      const answer = yield* shown(base, asked, links)
       if (Option.isNone(answer)) throw new Stopped(`no answer to: ${asked.title}`)
       if (answer.value.choice === STOP) throw new Stopped('you chose to stop')
       return answer.value as { choice: string; reason?: string }
@@ -177,9 +186,17 @@ workflow(
       }
 
       function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
-        const attempt = agent.try(name(ref.base), { thread: ref.thread, brief, returns, timeout })
-        const result = yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, attempt) : attempt
-        if (result.outcome === 'done') return { ref, value: result.value }
+        const { thread } = ref
+        function* send(prompt: string) {
+          const attempt = agent.try(name(ref.base), { thread, brief: prompt, returns, timeout })
+          return yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, attempt) : attempt
+        }
+        const result = yield* send(brief)
+        if (result.outcome === 'done') {
+          if (!result.value.questions?.some(incomplete)) return { ref, value: result.value }
+          const again = yield* send(COMPLETE_BRIEF)
+          return { ref, value: again.outcome === 'done' && again.value.questions.length > 0 ? again.value : result.value }
+        }
         if (options.counted && !cutShort(result.reason)) return { ref, value: null }
         const other = yield* trouble(ref.base, ref.role, result.reason, ref.thread.threadId)
         if (!other) return yield* turn(ref, brief, returns, timeout, options)
@@ -192,11 +209,14 @@ workflow(
       function* review(base: string, role: Role, fallback: Role, from: string, authors: string[], brief: (answers: Answer[]) => string) {
         const answers: Answer[] = []
         let reviewer = role
+        let ref: Ref | null = null
         for (;;) {
-          const ref = yield* openSure(base, 'codeReviewer', reviewer, from)
-          const result = yield* turn(ref, brief(answers), RETURNS.review, TIMEOUT.review, { counted: true })
+          ref ??= yield* openSure(base, 'codeReviewer', reviewer, from)
+          const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), RETURNS.review, TIMEOUT.review, { counted: true })
+          ref = result.ref
           const value = result.value as ReviewResult | null
           if (!value) {
+            ref = null
             if (!authors.includes(reviewer.vendor) && reviewer !== fallback) reviewer = fallback
             else yield* put(`failed-${base}`, retryAsk(`${work}, ${base}: the reviewer did not finish`))
             continue
@@ -206,11 +226,15 @@ workflow(
         }
       }
 
-      function* handlerTurn(ref: Ref, brief: string) {
+      function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>) => string) {
+        const own: Answer[] = []
         for (;;) {
-          const result = yield* turn(ref, brief, RETURNS.handler, TIMEOUT.handler)
+          const result: { ref: Ref; value: any } = yield* turn(ref, brief(common([...answers, ...own])), RETURNS.handler, TIMEOUT.handler)
           ref = result.ref
-          yield* settle(ref.base, result.value.questions)
+          if (result.value.questions.length > 0) {
+            own.push(...(yield* settle(ref.base, result.value.questions)))
+            continue
+          }
           if (result.value.done && /^https:\/\/\S+$/u.test(result.value.url)) return { ref, url: result.value.url as string }
           yield* put(`failed-${ref.base}`, retryAsk(`${work}, ${ref.base}: ${result.value.summary}`))
         }
@@ -325,7 +349,7 @@ workflow(
           const links = mockups.flatMap((m: { name: string; screenshots: string[] }) =>
             m.screenshots.flatMap((path) => link(`${m.name}: ${path.split('/').at(-1)}`, designed.sha, path)),
           )
-          const reply = yield* put('mockup', { title: `${short}: which design? The pages are open in your browser.`, choices: asked.choices }, links)
+          const reply = yield* put('mockup', { title: `${short}: which design? The pages are open in your browser.`, body: asked.body, choices: asked.choices }, links)
           if (reply.choice === CHANGE) {
             remarks = reply.reason
             continue
@@ -398,11 +422,11 @@ workflow(
 
         handler ??= yield* openSure('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
         yield* io('sync-plan-pr', Schema.Void, () => syncWorktree((handler as Ref).worktree, planBranch))
-        const opened = yield* handlerTurn(handler, prHandlerBrief({ ...common(), branch: planBranch, title: `Plan: ${short}` }))
+        const opened = yield* handlerTurn(handler, (shared) => prHandlerBrief({ ...shared, branch: planBranch, title: `Plan: ${short}` }))
         handler = opened.ref
         planUrl = opened.url
         const result = resultText({ summary: planReview, open: planOpen, checks: 'passing', crossReviewed: planCrossReviewed })
-        handler = (yield* handlerTurn(handler, prHandlerBrief({ ...common(), branch: planBranch, pr: planUrl, review: { result, crossReviewed: planCrossReviewed } }))).ref
+        handler = (yield* handlerTurn(handler, (shared) => prHandlerBrief({ ...shared, branch: planBranch, pr: planUrl, review: { result, crossReviewed: planCrossReviewed } }))).ref
         const checks = yield* waitChecks('plan', planUrl, planBranch)
         const sha: string = yield* io('plan-head', text, () => headOf((taskCreator as Ref).worktree))
 
@@ -433,7 +457,7 @@ workflow(
 
       function* goOn(tracked: Tracking, label: string, problem: string) {
         const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)
-        const answer = yield* ask(name(`tracker-failed-${label}`), { title: asked.title, choices: asked.choices, timeout: ASK_TIMEOUT })
+        const answer = yield* shown(`tracker-failed-${label}`, asked)
         if (!Option.isNone(answer) && answer.value.choice !== WITHOUT) return true
         const why = Option.isNone(answer) ? 'no answer to the question about it' : 'you chose to go on without it'
         tracked.off = true
@@ -603,7 +627,7 @@ workflow(
         const chunksForReview = built.map(({ name, text }) => ({ name, text }))
         const issues = tracked.off ? undefined : issuesOf(keys, built.map((chunk) => chunk.name))
         let prRef = yield* openSure(`pr-${pr.slug}`, 'prHandler', roles.roles.prHandler, branch)
-        const opened = yield* handlerTurn(prRef, prHandlerBrief({ ...common(), branch, title: heading, chunks: built, ...(issues ? { issues } : {}) }))
+        const opened = yield* handlerTurn(prRef, (shared) => prHandlerBrief({ ...shared, branch, title: heading, chunks: built, ...(issues ? { issues } : {}) }))
         prRef = opened.ref
         const url = opened.url
         report.url = url
@@ -634,7 +658,7 @@ workflow(
 
         function* writeResult(checks: Checks) {
           const result = resultText({ summary, open: openFindings, checks, crossReviewed })
-          prRef = (yield* handlerTurn(prRef, prHandlerBrief({ ...common(), branch, pr: url, review: { result, crossReviewed } }))).ref
+          prRef = (yield* handlerTurn(prRef, (shared) => prHandlerBrief({ ...shared, branch, pr: url, review: { result, crossReviewed } }))).ref
         }
 
         function* greenChecks() {
