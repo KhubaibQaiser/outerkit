@@ -459,6 +459,9 @@ interview ends.
 | O-S2-71 | Whether the merge check runs before or after his "merge" answer (tasks 3.4 and 3.6, 2026-12-24) | "Ask, then check again (Recommended)" | The workflow waits for every check except `outerkit-gate`, asks him, records the answer, runs `outerkit-gate` again with no new commit, waits until it is green and only then merges. The check stays red until he answers. Changes step 5 of the stage 2 workflow |
 | O-S2-74 | Whether his "merge" answer is tied to one commit (tasks 3.2 and 3.4, 2026-12-24) | "No, leave it" | His answer covers the pull request as a whole. The stage record gets no commit field, and `docs/gate.md` states the limit. An allowance (task 3.7) still names its commit. He chose this over the recommendation to tie it |
 | O-S2-75 | When the merge check goes live in outerkit (task 3.4, 2026-12-24) | "Keep it open until then (Recommended)" | The pull request that adds `gate.yml` is reviewed now and stays open until tasks 3.6 and 3.7 are ready. They merge together, so the check is never red on every pull request |
+| O-S2-76 | When the commit lint check is switched on (task 6b.12, 2026-12-24) | "After task 6.5 (Recommended)" | `lint-commit-hook.mjs` is on `main` but not in `hooks.json`. Its wiring PR waits for task 6.5, so that a project can switch the check off |
+| O-S2-77 | Whether a project may switch the commit lint check off (task 6b.12, 2026-12-24) | "Yes, on by default (Recommended)" | The id `lint-commit` joins the guardrail registry and not the held list. The held quality guards stay as they are |
+| O-S2-78 | Partly staged files in the commit lint check (task 6b.12, 2026-12-24) | "Refuse and name the file (Recommended)" | A commit is refused when a file on disk differs from its staged text. The hook never changes files in the working folder |
 
 ### The roles table (W3), as he corrected it
 
