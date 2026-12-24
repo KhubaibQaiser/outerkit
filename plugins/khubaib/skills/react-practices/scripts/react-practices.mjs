@@ -187,7 +187,8 @@ function entryMatches(dir, entry, abs) {
   }
   const candidates = [path, join(path, 'index')];
   if (path.includes('*')) {
-    const pattern = new RegExp(`^${path.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')}$`);
+    const [head, ...tails] = path.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const pattern = new RegExp(`^${head}(.+)${tails.join('(?:\\1)')}$`);
     return pattern.test(target) || pattern.test(join(target, '..'));
   }
   return candidates.includes(target);
@@ -207,6 +208,7 @@ export function isPackageEntry(abs) {
       } catch (error) {
         throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
       }
+      if (pkg === null) throw new Error(`${pkgPath} does not hold an object`);
       const entries = [];
       const collect = (v) => {
         if (typeof v === 'string') entries.push(v);

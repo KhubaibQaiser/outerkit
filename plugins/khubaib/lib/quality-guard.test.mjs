@@ -8,6 +8,7 @@ import { test } from 'node:test';
 
 import { read } from './host.mjs';
 import { checkCommitInput as checkCommit, checkHookInput as checkHook, isWaived, newViolations } from './quality-guard.mjs';
+import './test-temp.mjs';
 
 // The checks take the input as the host edge reads it; these tests build Claude Code's raw input.
 const checkHookInput = (guard, raw) => checkHook(guard, read('claude', JSON.stringify(raw)));
