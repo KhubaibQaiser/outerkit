@@ -83,7 +83,7 @@ globalThis.T3 = {
   within: (pool, options, inner) => inner,
   sleep: (name) => claim(name, async () => {}),
   title: () => effect(async () => {}),
-  stop: (reason) => effect(async () => { throw new Stop(reason); }),
+  stop: (reason) => effect(async () => { world.onStop?.(); throw new Stop(reason); }),
   store: { entry: (key) => ({
     get: effect(async () => (world.store.has(key) ? some(world.store.get(key)) : none)),
     set: (value) => effect(async () => { world.store.set(key, value); }),
@@ -685,6 +685,7 @@ test('the folder of the commands stays through the fixes of red checks and is re
     replies: { setupBuilder: (input) => (folders.push(input.clashes.folder), { done: false, summary: 'no', tests: [], installs: [], questions: [] }) },
     answer: (name) => (name.startsWith('stuck-') ? 'Stop' : undefined),
   });
+  given.world.onStop = () => assert.ok(!existsSync(dirname(folders.at(-1))), 'the folder is gone before the run stops');
   await assert.rejects(given.run, (error) => error instanceof Stop);
   assert.ok(!existsSync(dirname(folders.at(-1))), 'a stopped run leaves no folder');
 
