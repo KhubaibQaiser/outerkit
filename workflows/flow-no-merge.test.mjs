@@ -4,13 +4,14 @@ import { test } from 'node:test';
 
 const files = [
   new URL('./outerkit-flow.ts', import.meta.url),
+  new URL('./outerkit-setup.ts', import.meta.url),
   ...readdirSync(new URL('./outerkit-flow/', import.meta.url)).filter((f) => f.endsWith('.ts') && f !== 'briefs.ts').map((f) => new URL(`./outerkit-flow/${f}`, import.meta.url)),
 ];
 const calls = [
   /pullRequests\s*\.\s*(act|comment)\b/,
   /pullRequests\s*\[/,
   /\bact\s*\}\s*=\s*pullRequests/,
-  /['"`]gh['"`](?!, \['pr', 'view')/,
+  /['"`]gh['"`](?!, \['(pr', 'view|pr', 'list|repo', 'view|auth', 'status)')/,
   /['"`\s]gh['"`,\s]+(pr|api)['"`,\s]+(merge|close|review|-X|graphql)/,
   /['"`]push['"`][^\n]*(--force|-f\b|\+HEAD)/,
   /['"`]push['"`][^\n]*(defaultBranch|\bmain\b)/,

@@ -1,0 +1,401 @@
+import '../plugins/khubaib/lib/test-temp.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const put = (path, text) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+};
+
+const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
+async function drive(generator) {
+  let input;
+  for (;;) {
+    const { value, done } = generator.next(input);
+    if (done) return value;
+    input = await value.run();
+  }
+}
+const some = (value) => ({ some: true, value });
+const none = { some: false };
+const schema = new Proxy(function () {}, { get: () => schema, apply: () => schema });
+globalThis.Schema = schema;
+globalThis.Schedule = schema;
+globalThis.Option = { isNone: (o) => !o.some, getOrNull: (o) => (o.some ? o.value : null) };
+globalThis.Effect = {
+  fn: (generator) => (...args) => effect(() => drive(generator(...args))),
+  gen: (generator) => effect(() => drive(generator())),
+  tryPromise: ({ try: work, catch: wrap }) => effect(() => work().catch((error) => { throw new Error(wrap(error)); })),
+  map: (e, f) => effect(async () => f(await e.run())),
+  asVoid: (e) => effect(async () => { await e.run(); }),
+};
+
+class Stop extends Error {}
+let world;
+let body;
+const claim = (name, produce) =>
+  effect(async () => {
+    assert.ok(!world.claimed.has(name), `the step name ${name} is used twice`);
+    world.claimed.add(name);
+    if (world.replay) {
+      assert.ok(world.journal.has(name), `a replay reached the new step ${name}`);
+      return world.journal.get(name);
+    }
+    const value = await produce();
+    world.journal.set(name, value);
+    return value;
+  });
+globalThis.T3 = {
+  workflow: (name, options, run) => { body = run; },
+  step: (name, options, inner) => claim(name, async () => {
+    const value = await inner.run();
+    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+  }),
+  agent: { try: (name, options) => claim(name, () => world.agent(name, options)) },
+  ask: (name, options) => claim(name, async () => {
+    world.asked.push({ name, ...options });
+    const reply = await world.answer(name, options);
+    if (reply === null) return none;
+    const value = typeof reply === 'string' ? { choice: reply } : reply;
+    const choice = options.choices.find((c) => c.value === value.choice);
+    assert.ok(choice, `${name} has no choice ${value.choice}: ${options.choices.map((c) => c.value)}`);
+    assert.ok(!choice.requireReason || value.reason, `${name}: ${value.choice} needs words`);
+    return some(value);
+  }),
+  within: (pool, options, inner) => inner,
+  sleep: (name) => claim(name, async () => {}),
+  title: () => effect(async () => {}),
+  stop: (reason) => effect(async () => { throw new Stop(reason); }),
+  store: { entry: (key) => ({
+    get: effect(async () => (world.store.has(key) ? some(world.store.get(key)) : none)),
+    set: (value) => effect(async () => { world.store.set(key, value); }),
+  }) },
+  pullRequests: { wait: (name) => claim(name, async () => some(world.checks(name))) },
+};
+
+const BRIEFS = ['setupPlan', 'setupBuilder', 'setupReview', 'setupPr'];
+const copy = mkdtempSync(join(tmpdir(), 'setup-code-'));
+cpSync(new URL('./outerkit-flow', import.meta.url), join(copy, 'outerkit-flow'), { recursive: true });
+cpSync(new URL('./outerkit-setup.ts', import.meta.url), join(copy, 'outerkit-setup.ts'));
+cpSync(new URL('./outerkit-flow/setup-briefs.ts', import.meta.url), join(copy, 'outerkit-flow/setup-briefs-real.ts'));
+put(
+  join(copy, 'outerkit-flow/setup-briefs.ts'),
+  "import * as real from './setup-briefs-real.ts'\n" +
+    BRIEFS.map((kind) => `export const ${kind}Brief = (input: any) => (real.${kind}Brief(input), JSON.stringify({ kind: '${kind}', ...input }))\n`).join(''),
+);
+await import(pathToFileURL(join(copy, 'outerkit-setup.ts')).href);
+
+const bin = mkdtempSync(join(tmpdir(), 'setup-bin-'));
+const threads = join(bin, 'threads');
+mkdirSync(threads);
+const script = (name, text) => {
+  put(join(bin, name), text);
+  chmodSync(join(bin, name), 0o755);
+};
+script('t3', `#!/bin/sh\ncat "${threads}/$3.json"\n`);
+script(
+  'npx',
+  `#!${process.execPath}
+const fs = require('node:fs');
+fs.appendFileSync(${JSON.stringify(join(bin, 'ran'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), found: fs.readdirSync('.') }) + '\\n');
+fs.writeFileSync('package.json', '{"name":"app","scripts":{"lint":"true","build":"true"}}\\n');
+fs.writeFileSync('package-lock.json', '{}\\n');
+fs.writeFileSync('README.md', 'from the starter\\n');
+fs.writeFileSync('.gitignore', 'node_modules\\n');
+fs.mkdirSync('app');
+fs.writeFileSync('app/page.tsx', 'page\\n');
+fs.mkdirSync('node_modules/x', { recursive: true });
+fs.writeFileSync('node_modules/x/index.js', 'x\\n');
+fs.mkdirSync('.git');
+fs.writeFileSync('.git/config', 'other\\n');
+`,
+);
+script(
+  'gh',
+  `#!${process.execPath}
+const { existsSync, readFileSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const [area, verb] = process.argv.slice(2);
+const gh = JSON.parse(readFileSync(${JSON.stringify(join(bin, 'gh.json'))}, 'utf8'));
+if (area === 'auth') process.exit(gh.signedIn ? 0 : 1);
+else if (area === 'repo') console.log(JSON.stringify({ viewerPermission: gh.permission }));
+else if (verb === 'list') console.log(JSON.stringify(gh.open));
+else {
+  const heads = execFileSync('git', ['-C', gh.origin, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads/setup'], { encoding: 'utf8' }).trim().split(' ');
+  console.log(JSON.stringify({ state: 'OPEN', number: 1, mergeable: 'MERGEABLE', headRefName: heads[1], baseRefName: 'trunk', headRefOid: heads[0], statusCheckRollup: [{ name: 'checks', conclusion: 'SUCCESS' }] }));
+}
+`,
+);
+process.env.PATH = `${bin}:${process.env.PATH}`;
+let count = 0;
+
+function repo(files) {
+  const base = mkdtempSync(join(tmpdir(), 'setup-repo-'));
+  const origin = join(base, 'origin.git');
+  const root = join(base, 'root');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'trunk', origin]);
+  execFileSync('git', ['clone', '-q', origin, root], { stdio: 'ignore' });
+  git(root, 'config', 'user.name', 't');
+  git(root, 'config', 'user.email', 't@example.invalid');
+  git(root, 'config', `url.${origin}.insteadOf`, 'https://github.com/o/r.git');
+  git(root, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git');
+  git(root, 'checkout', '-qb', 'trunk');
+  if (files) {
+    for (const [file, text] of Object.entries(files)) put(join(root, file), text);
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'start');
+    git(root, 'push', '-q', 'origin', 'trunk');
+  }
+  return { base, origin, root };
+}
+
+const COMMAND = 'npx --yes create-next-app@16.5.3 . --ts --yes';
+const planned = { done: true, summary: 'Next.js', questions: [], packageManager: 'npm', commands: [COMMAND], scripts: ['lint', 'test', 'build'] };
+const framework = {
+  question: 'Which framework?', why: 'w', decision: true, recommended: 'Next.js',
+  choices: [{ value: 'Next.js', description: 'n', pros: ['a'], cons: ['b'] }, { value: 'Vite', description: 'v', pros: ['c'], cons: ['d'] }],
+};
+
+function start(options = {}) {
+  const at = repo(options.files === undefined ? { 'README.md': 'mine\n' } : options.files);
+  rmSync(join(bin, 'ran'), { force: true });
+  put(join(bin, 'gh.json'), JSON.stringify({ origin: at.origin, signedIn: true, permission: 'ADMIN', open: [], ...options.gh }));
+  const seen = [];
+  const threadInfo = new Map();
+  const commitAll = (dir, message) => {
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-qm', message);
+  };
+  const defaults = {
+    setupPlan: (input) => (input.answers.length === 0 ? { ...planned, done: false, commands: [], questions: [framework] } : planned),
+    setupBuilder: (input, dir) => {
+      if (!input.findings) commitAll(dir, 'Add the app as the starter wrote it');
+      put(join(dir, 'package.json'), '{"name":"app","scripts":{"lint":"true","test":"true","build":"true"}}\n');
+      put(join(dir, 'app/page.test.tsx'), `test ${seen.length}\n`);
+      commitAll(dir, 'Add the test');
+      return { done: true, summary: 'ready', tests: ['npm test: ok'], installs: [], questions: [] };
+    },
+    setupReview: () => ({ findings: [], summary: 'fine', questions: [] }),
+    setupPr: (input) => ({ done: true, url: 'https://github.com/o/r/pull/1', number: 1, head: input.branch, summary: 's', questions: [] }),
+  };
+  const replies = { ...defaults, ...options.replies };
+  world = {
+    claimed: new Set(), journal: new Map(), asked: [], store: new Map(), replay: false,
+    checks: () => ({ state: 'open', checks: 'passing' }),
+    agent: async (name, call) => {
+      if (!call.thread) {
+        const id = `t${++count}`;
+        const dir = join(at.base, id);
+        git(at.root, 'fetch', '-q', 'origin');
+        git(at.root, 'worktree', 'add', '-q', '--detach', dir, call.workspace.baseRef);
+        put(join(threads, `${id}.json`), JSON.stringify({ thread: { worktreePath: dir }, error: null }));
+        threadInfo.set(id, dir);
+        return { outcome: 'done', value: { ready: true }, thread: { threadId: id } };
+      }
+      const input = JSON.parse(call.brief);
+      const dir = threadInfo.get(call.thread.threadId);
+      seen.push({ name, input, dir });
+      return { outcome: 'done', value: replies[input.kind](input, dir), thread: call.thread };
+    },
+    answer: async (name, call) => {
+      const scripted = await options.answer?.(name, call);
+      if (scripted !== undefined) return scripted;
+      if (name.startsWith('kind-')) return options.files && options.files['package.json'] ? 'Existing project' : 'New project';
+      if (name.startsWith('approve-')) return 'Approve';
+      if (name.startsWith('tracker-choice')) return 'None';
+      if (name.startsWith('checks-file')) return 'Add the checks file';
+      if (name.startsWith('consent-')) return 'No';
+      return call.choices[0].value;
+    },
+  };
+  const run = () => body({ project: options.project ?? at.root, request: 'a weather page' }).run();
+  const ran = () => (existsSync(join(bin, 'ran')) ? readFileSync(join(bin, 'ran'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
+  return { at, world, seen, run, ran };
+}
+
+const stopped = async (flow, reason) => {
+  await assert.rejects(flow.run, (error) => error instanceof Stop && reason.test(error.message));
+  assert.deepEqual(flow.ran(), [], 'nothing may run');
+  assert.equal(git(flow.at.origin, 'for-each-ref', 'refs/heads/setup'), '', 'nothing may be pushed');
+};
+const branchFile = (flow, path) => git(flow.at.origin, 'show', `setup/outerkit:${path}`);
+const branchFiles = (flow) => git(flow.at.origin, 'ls-tree', '-r', '--name-only', 'setup/outerkit').split('\n').sort();
+
+test('a new project ends in one setup pull request with the app, the checks and the tracker, and nothing merged', async () => {
+  const flow = start();
+  const trunk = git(flow.at.origin, 'rev-parse', 'trunk');
+  const result = await flow.run();
+  assert.equal(result.pullRequest, 'https://github.com/o/r/pull/1');
+  assert.equal(git(flow.at.origin, 'rev-parse', 'trunk'), trunk);
+  assert.deepEqual(branchFiles(flow), ['.github/workflows/ci.yml', '.gitignore', '.outerkit/tracker.json', 'README.md', 'app/page.test.tsx', 'app/page.tsx', 'package-lock.json', 'package.json']);
+  assert.equal(branchFile(flow, 'README.md'), 'mine');
+  assert.match(branchFile(flow, '.github/workflows/ci.yml'), /contents: read[\s\S]*npm ci[\s\S]*npm run lint[\s\S]*npm run test[\s\S]*npm run build/);
+  assert.equal(JSON.parse(branchFile(flow, '.outerkit/tracker.json')).tracker, 'none');
+  const [command, ...more] = flow.ran();
+  assert.deepEqual(more, []);
+  assert.deepEqual(command.args, COMMAND.split(' ').slice(1));
+  assert.deepEqual(command.found, [], 'the starter runs in an empty folder');
+  assert.ok(!realpathSync(flow.at.base).startsWith(command.cwd) && !command.cwd.startsWith(realpathSync(flow.at.base)));
+  assert.ok(!existsSync(command.cwd), 'the folder of the commands is removed');
+  assert.deepEqual(flow.seen.find((s) => s.input.kind === 'setupBuilder').input.clashes.files, ['README.md']);
+  assert.match(result.next, /github\.com\/o\/r\/settings\/branches/);
+  assert.equal(result.crossReviewed, false);
+  const approval = flow.world.asked.find((q) => q.name.startsWith('approve-'));
+  assert.ok(approval.data.body.includes(COMMAND));
+  assert.ok(approval.data.body.includes(branchFile(flow, '.github/workflows/ci.yml')));
+  assert.deepEqual(flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')), ['kind', 'consent', 'tracker-choice', 'question-planner', 'approve']);
+});
+
+test('without a yes nothing runs', async () => {
+  for (const reply of ['Stop', null]) {
+    const flow = start({ answer: (name) => (name.startsWith('approve-') ? reply : undefined) });
+    await assert.rejects(flow.run, (error) => error instanceof Stop);
+    assert.deepEqual(flow.ran(), []);
+  }
+});
+
+test('a wanted change goes back to the planner, and only the commands approved afterwards run', async () => {
+  let asked = 0;
+  const other = 'npx --yes create-next-app@16.5.2 . --ts --yes';
+  const flow = start({
+    answer: (name) => (name.startsWith('approve-') && ++asked === 1 ? { choice: 'Change something', reason: 'the older one' } : undefined),
+    replies: { setupPlan: (input) => (input.findings ? { ...planned, commands: [other] } : planned) },
+  });
+  await flow.run();
+  assert.deepEqual(flow.ran().map((c) => c.args.join(' ')), [other.slice(4)]);
+});
+
+test('a command that is not a starter or an exact install is never offered or run', async () => {
+  const flow = start({ replies: { setupPlan: () => ({ ...planned, commands: [COMMAND, 'npm run postinstall'] }) }, answer: (name) => (name.startsWith('failed-') ? 'Stop' : undefined) });
+  await stopped(flow, /stop/);
+  assert.ok(!flow.world.asked.some((q) => q.name.startsWith('approve-')));
+});
+
+test('a start that cannot work stops with what is missing', async () => {
+  await stopped(start({ files: null }), /no commit yet/);
+  await stopped(start({ gh: { signedIn: false } }), /gh auth login/);
+  await stopped(start({ gh: { permission: 'READ' } }), /write access/);
+  await stopped(start({ gh: { open: [{ url: 'https://github.com/o/r/pull/4', headRefName: 'setup/outerkit' }] } }), /pull\/4/);
+  await stopped(start({ files: { '.outerkit/tracker.json': '{"tracker":"none"}\n' } }), /already set up/);
+  await stopped(start({ files: { '.gitignore': '.outerkit/\n' } }), /gitignore/);
+  await stopped(start({ project: 'relative/path' }), /full path/);
+});
+
+test('a repository that already holds a package file is not new, and nothing runs', async () => {
+  const flow = start({ files: { 'package.json': '{}\n' }, answer: (name) => (name.startsWith('kind-') ? 'New project' : undefined) });
+  await stopped(flow, /is not new/);
+});
+
+test('an existing project gets the tracker and, on a yes, the checks from its own scripts, and no app', async () => {
+  const flow = start({ files: { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n' } });
+  await flow.run();
+  assert.deepEqual(flow.ran(), []);
+  assert.deepEqual(branchFiles(flow), ['.github/workflows/ci.yml', '.outerkit/tracker.json', 'package-lock.json', 'package.json']);
+  assert.match(branchFile(flow, '.github/workflows/ci.yml'), /npm run test/);
+  assert.doesNotMatch(branchFile(flow, '.github/workflows/ci.yml'), /run lint/);
+  assert.match(flow.world.asked.find((q) => q.name.startsWith('checks-file')).data.body, /lint, build/);
+  assert.ok(!flow.seen.some((s) => s.input.kind === 'setupBuilder' || s.input.kind === 'setupPlan'));
+
+  const without = start({ files: { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n' }, answer: (name) => (name.startsWith('checks-file') ? 'Go on without checks' : undefined) });
+  await without.run();
+  assert.deepEqual(branchFiles(without), ['.outerkit/tracker.json', 'package-lock.json', 'package.json']);
+});
+
+test('checks that are already there stay as they are and are not asked about', async () => {
+  const flow = start({ files: { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n', '.github/workflows/test.yml': 'mine\n' } });
+  await flow.run();
+  assert.equal(branchFile(flow, '.github/workflows/test.yml'), 'mine');
+  assert.ok(!branchFiles(flow).includes('.github/workflows/ci.yml'));
+  assert.ok(!flow.world.asked.some((q) => q.name.startsWith('checks-file')));
+});
+
+test('a builder that changes the checks or commits installed packages is sent back', async () => {
+  for (const [path, reason] of [['.github/workflows/mine.yml', /\.github/], ['node_modules/a/b.js', /node_modules/]]) {
+    let turn = 0;
+    const flow = start({
+      replies: {
+        setupBuilder: (input, dir) => {
+          if (++turn === 1) {
+            put(join(dir, path), 'x\n');
+            git(dir, 'add', '-A', '-f');
+            git(dir, 'commit', '-qm', 'wrong');
+          } else {
+            assert.match(input.findings, reason);
+            git(dir, 'reset', '-q', '--hard', 'origin/trunk');
+            put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
+            git(dir, 'add', 'package.json');
+            git(dir, 'commit', '-qm', 'right');
+          }
+          return { done: true, summary: 's', tests: [], installs: [], questions: [] };
+        },
+      },
+    });
+    await flow.run();
+    assert.equal(turn, 2);
+    assert.ok(!branchFiles(flow).includes(path), path);
+  }
+});
+
+test('a builder that leaves out a script of the checks is sent back', async () => {
+  let turn = 0;
+  const flow = start({
+    replies: {
+      setupBuilder: (input, dir) => {
+        if (++turn === 2) {
+          assert.match(input.findings, /test/);
+          put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
+        }
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', `turn ${turn}`, '--allow-empty');
+        return { done: true, summary: 's', tests: [], installs: [], questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(turn, 2);
+});
+
+test('the builder that takes over finds the files of the commands', async () => {
+  const dirs = [];
+  const flow = start({
+    replies: {
+      setupBuilder: (input, dir) => {
+        dirs.push(dir);
+        assert.ok(existsSync(join(dir, 'app/page.tsx')), 'the files of the commands');
+        if (dirs.length < 3) return { done: false, summary: 'stuck', tests: [], installs: [], questions: [] };
+        put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', 'app');
+        return { done: true, summary: 's', tests: [], installs: [], questions: [] };
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(new Set(dirs).size, 2);
+  assert.ok(branchFiles(flow).includes('app/page.tsx'));
+});
+
+test('findings are fixed and reviewed again', async () => {
+  let reviews = 0;
+  const flow = start({ replies: { setupReview: () => ({ findings: ++reviews === 1 ? [{ where: 'a', problem: 'wrong thing', example: 'e', fix: 'f' }] : [], summary: 's', questions: [] }) } });
+  const result = await flow.run();
+  assert.equal(reviews, 2);
+  assert.equal(result.openFindings, '');
+  assert.match(flow.seen.filter((s) => s.input.kind === 'setupBuilder').at(-1).input.findings, /wrong thing/);
+  assert.equal(git(flow.at.origin, 'log', '-1', '--format=%s', 'setup/outerkit'), 'Add the test');
+});
+
+test('a replay repeats nothing', async () => {
+  const flow = start();
+  const first = await flow.run();
+  const before = [flow.ran().length, flow.seen.length, git(flow.at.origin, 'for-each-ref')];
+  Object.assign(flow.world, { claimed: new Set(), replay: true });
+  assert.deepEqual(await flow.run(), first);
+  assert.deepEqual([flow.ran().length, flow.seen.length, git(flow.at.origin, 'for-each-ref')], before);
+});
