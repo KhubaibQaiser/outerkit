@@ -16,10 +16,10 @@ import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
 import { setupBuilderBrief, setupPlanBrief, setupPrBrief, setupReviewBrief } from './outerkit-flow/setup-briefs.ts'
 import {
-  CHECKS_PATH, buildProblem, commitsSince, fileInWorktree, filesOn, freeBranch, ignoresOuterkit, openSetupPullRequest, removePrepared, runApproved, startCheck,
+  CHECKS_PATH, buildProblem, filesOn, freeBranch, ignoresOuterkit, linkProblem, openSetupPullRequest, publishers, removePrepared, runApproved, startCheck, tracked,
 } from './outerkit-flow/setup-machine.ts'
 import type { Files, Prepared, Start } from './outerkit-flow/setup-machine.ts'
-import { MANAGERS, checksFile, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
+import { MANAGERS, checksFile, packagesOf, planProblem, projectFiles, scriptsOf } from './outerkit-flow/setup-plan.ts'
 import { isSetUp } from './outerkit-flow/setup-state.ts'
 import { LINEAR, NONE, TRACKER_FILE, nameAsk, settingFile, trackerAsk } from './outerkit-flow/tracker.ts'
 import type { Setting } from './outerkit-flow/tracker.ts'
@@ -55,7 +55,8 @@ const RETURNS = {
 
 const START = record({ problem: text, root: text, remote: text, name: text, defaultBranch: text })
 const FILES = record({ root: list(text), workflows: list(text), packageFile: Schema.NullOr(text) })
-const PREPARED = record({ folder: text, clashes: list(text) })
+const PREPARED = record({ folder: text, head: text, clashes: list(text), left: list(text), failed: text, refused: text })
+const PUBLISHED = record({ lines: list(text), problem: text })
 const SEEN = record({ open: flag, number: Schema.Number, conflicting: flag, head: text, base: text, commit: text, pushed: text, checks: Schema.Number, failing: list(text) })
 
 type Level = 'builder' | 'builderUp'
@@ -74,8 +75,10 @@ workflow(
       step(
         name(base),
         { returns, retry: { times: 2, schedule: Schedule.spaced('10 seconds') } },
-        Effect.tryPromise({ try: work, catch: (error: unknown) => (error instanceof Error ? error.message : String(error)) }),
+        attempt(work),
       )
+    const attempt = (work: () => Promise<unknown>) => Effect.tryPromise({ try: work, catch: (error: unknown) => (error instanceof Error ? error.message : String(error)) })
+    let scratch = ''
 
     function* put(base: string, asked: Ask, links: { label: string; url: string }[] = []) {
       const [heading, ...rest] = asked.title.split('\n')
@@ -206,6 +209,13 @@ workflow(
       const fence = (language: string, content: string) => `\`\`\`${language}\n${content.replace(/\n$/u, '')}\n\`\`\``
       let approved: Approved = { packageManager: '', commands: [], scripts: [] }
       let checks: string | null = null
+      let builder: Ref | null = null
+      let level: Level | null = null
+      let prepared: Prepared | null = null
+      let base = ''
+      function* branchOnce() {
+        if (!base) base = yield* io('create-branch', text, () => createBranch(root, branch, defaultBranch))
+      }
 
       if (creating) {
         yield* title('Setup: choosing')
@@ -227,7 +237,13 @@ workflow(
             findings = `Setup covers ${MANAGERS.join(' or ')} only, not ${manager}. Ask the person which of the two, and give the commands for it.`
             continue
           }
-          const problem = plan.done ? planProblem(plan) : `it is not done: ${plan.summary}`
+          let problem = plan.done ? planProblem(plan) : `it is not done: ${plan.summary}`
+          let published: string[] = []
+          if (!problem) {
+            const found: { lines: string[]; problem: string } = yield* io('publishers', PUBLISHED, () => publishers(packagesOf(plan.commands)))
+            published = found.lines
+            problem = found.problem || null
+          }
           if (problem) {
             findings = `The commands were refused. ${problem}`
             if (++refused > MAX_ROUNDS) {
@@ -242,6 +258,7 @@ workflow(
             plan.summary,
             'These commands run exactly as written, in a new, empty folder:',
             fence('sh', commands.join('\n')),
+            `Who publishes what they fetch from npm:\n\n${published.join('\n')}`,
             file === null ? `The repository has checks already (${files.workflows.join(', ')}). They stay as they are.` : `The checks file ${CHECKS_PATH}:`,
             file === null ? '' : fence('yaml', file),
           ].filter(Boolean).join('\n\n')
@@ -252,6 +269,23 @@ workflow(
           }
           approved = { packageManager, commands, scripts }
           checks = file
+          yield* branchOnce()
+          if (!builder) {
+            builder = yield* openThread('builder', 'builder', roles.roles.builder as Role, branch)
+            level = 'builder'
+          }
+          const worktree: string = builder.worktree
+          const run: Prepared = yield* step(name('run-commands'), { returns: PREPARED }, attempt(() => runApproved(commands, packageManager, start.name, worktree, root, base)))
+          if (run.refused) throw new Stopped(run.refused)
+          if (run.failed) {
+            findings = `The approved commands failed, and nothing of them was kept. Correct them.\n${run.failed}`
+            continue
+          }
+          yield* io('push-first', text, () => pushHead(worktree, branch))
+          prepared = run
+          scratch = run.folder
+          if (run.clashes.length > 0) notes.push(`The repository's own files stay, so the commands' versions of these are not in the setup: ${run.clashes.join(', ')}.`)
+          if (run.left.length > 0) notes.push(`Left out of the first commit: ${run.left.join(', ')}.`)
           break
         }
       } else if (files.workflows.length > 0) {
@@ -282,17 +316,14 @@ workflow(
         }
       }
 
-      let builder: Ref | null = null
-      let level: Level | null = null
-      const made: { commands?: Prepared } = {}
       let history: Attempt[] = []
-      let leftOut = ''
+      const said: string[] = []
 
       function* build(problem: string | undefined): Generator<unknown, Ref, any> {
         let findings = problem
         let last = 'It gave no summary.'
         const open: Ref | null = builder
-        const since: string = problem === undefined || !open ? `origin/${defaultBranch}` : yield* io('since', text, () => headOf(open.worktree))
+        const since: string = problem === undefined || !open ? (prepared as Prepared).head : yield* io('since', text, () => headOf(open.worktree))
         for (;;) {
           const next = nextAttempt(history, roles.roles, 'builder') as Level | 'ask'
           if (next === 'ask') {
@@ -303,11 +334,6 @@ workflow(
           if (!builder || level !== next) {
             builder = yield* openThread('builder', 'builder', roles.roles[next] as Role, branch)
             level = next
-            const worktree: string = builder.worktree
-            const ahead: number = yield* io('ahead', Schema.Number, () => commitsSince(worktree, `origin/${defaultBranch}`))
-            const earlier = made.commands?.folder
-            if (ahead === 0 && earlier) yield* io('remove-folder', Schema.Void, () => removePrepared(earlier))
-            if (ahead === 0) made.commands = yield* io('run-commands', PREPARED, () => runApproved(approved.commands, approved.packageManager, start.name, worktree, root))
           }
           const worktree: string = builder.worktree
           const brief = setupBuilderBrief({
@@ -316,7 +342,8 @@ workflow(
             scripts: approved.scripts,
             defaultBranch,
             findings,
-            ...(made.commands && made.commands.clashes.length > 0 ? { clashes: { folder: made.commands.folder, files: made.commands.clashes } } : {}),
+            packageManager: approved.packageManager,
+            ...(prepared && prepared.clashes.length > 0 ? { clashes: { folder: prepared.folder, files: prepared.clashes } } : {}),
           })
           const value = (yield* turn(builder, brief, RETURNS.build, TIMEOUT.build, true)) as BuilderResult | null
           if (value && value.questions.length > 0) {
@@ -330,9 +357,9 @@ workflow(
           }
           if (value) last = value.summary || last
           if (value?.done) {
-            const wrong: string | null = yield* io('built', Schema.NullOr(text), () => buildProblem(worktree, since, approved.scripts))
+            const wrong: string | null = yield* io('built', Schema.NullOr(text), () => buildProblem(worktree, since, approved.scripts, approved.packageManager))
             if (!wrong) {
-              leftOut = value.summary
+              said.push(value.summary)
               return builder
             }
             findings = wrong
@@ -342,20 +369,20 @@ workflow(
         }
       }
 
-      yield* io('create-branch', text, () => createBranch(root, branch, defaultBranch))
+      yield* branchOnce()
       let writer: Ref
       if (creating) {
         yield* title('Setup: building')
         writer = yield* build(undefined)
-        const folder = made.commands?.folder
-        if (folder) yield* io('remove-folder', Schema.Void, () => removePrepared(folder))
       } else writer = yield* openThread('writer', 'prHandler', roles.roles.prHandler, branch)
 
       const worktree = writer.worktree
+      const linked: string = yield* io('links', text, async () => (await linkProblem(worktree, TRACKER_FILE)) || (checks === null ? '' : await linkProblem(worktree, CHECKS_PATH)))
+      if (linked) throw new Stopped(linked)
       yield* io('write-tracker', Schema.Void, () => commitFile(worktree, TRACKER_FILE, settingFile(setting), 'Record the tracker of this repository'))
       if (checks !== null) {
         const content = checks
-        const taken: boolean = yield* io('checks-there', flag, () => fileInWorktree(worktree, CHECKS_PATH))
+        const taken: boolean = yield* io('checks-there', flag, () => tracked(worktree, CHECKS_PATH))
         if (taken) notes.push(`${CHECKS_PATH} is there already and stays as it is.`)
         else yield* io('write-checks', Schema.Void, () => commitFile(worktree, CHECKS_PATH, content, 'Add the checks that run on every pull request'))
       }
@@ -391,7 +418,7 @@ workflow(
       const crossReviewed = role.vendor !== roles.roles.builder.vendor
 
       const handler = yield* openThread('setup-pr', 'prHandler', roles.roles.prHandler, branch)
-      const result = [summary, openFindings.length > 0 ? `Open findings:\n${findingsText(openFindings)}` : '', ...notes, leftOut ? `The builder said: ${leftOut}` : '']
+      const result = [summary, openFindings.length > 0 ? `Open findings:\n${findingsText(openFindings)}` : '', ...notes, ...said.map((summary) => `The builder said: ${summary}`)]
         .filter(Boolean)
         .join('\n\n')
       let url = ''
@@ -414,6 +441,8 @@ workflow(
         }
         if (!url) yield* put('failed-setup-pr', retryAsk(`${work}: there is no setup pull request: ${problem}`))
       }
+
+      if (scratch) yield* io('remove-folder', Schema.Void, () => removePrepared(scratch))
 
       function* waitChecks(): Generator<unknown, { state: Checks; failing: string[] }, any> {
         const look = () => io('listed', SEEN, () => pullRequestSeen(root, url, branch))
@@ -456,6 +485,7 @@ workflow(
       return yield* flow()
     } catch (error) {
       if (!(error instanceof Stopped)) throw error
+      if (scratch) yield* io('remove-folder', Schema.Void, () => removePrepared(scratch))
       return yield* stop(error.message)
     }
   }),

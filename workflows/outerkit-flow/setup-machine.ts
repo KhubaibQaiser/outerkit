@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import { repository } from './machine.ts'
-import { commandProblem } from './setup-plan.ts'
+import { commandProblem, pnpmPinned } from './setup-plan.ts'
 import { TRACKER_FILE } from './tracker.ts'
 
 const exec = promisify(execFile)
@@ -78,76 +79,146 @@ export async function filesOn(root: string, defaultBranch: string): Promise<File
   }
 }
 
-export type Prepared = { folder: string; clashes: string[] }
+export type Prepared = { folder: string; head: string; clashes: string[]; left: string[]; failed: string; refused: string }
 
-const present = async (path: string) => {
+const entryAt = async (path: string) => {
   try {
-    await lstat(path)
-    return true
+    return await lstat(path)
   } catch (error) {
-    if ((error as { code?: string }).code === 'ENOENT') return false
+    if (['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')) return null
     throw error
   }
 }
 
-async function copyInto(from: string, to: string, at = ''): Promise<string[]> {
-  const clashes: string[] = []
+const linked = (path: string) => `${path} in the repository is a symbolic link: setup writes nothing through it. Make it a real file or folder, then start again.`
+
+export async function linkProblem(worktree: string, path: string): Promise<string> {
+  const parts = path.split('/')
+  for (let n = 1; n <= parts.length; n++) {
+    const part = parts.slice(0, n).join('/')
+    if ((await entryAt(join(worktree, part)))?.isSymbolicLink()) return linked(part)
+  }
+  return ''
+}
+
+const WRITTEN_BY_THE_WORKFLOW = ['.github', '.outerkit']
+
+type Copied = { clashes: string[]; left: string[]; refused: string }
+
+async function filesIn(from: string, path: string): Promise<string[]> {
+  const inside = await readdir(join(from, path), { recursive: true, withFileTypes: true })
+  return inside.filter((file) => !file.isDirectory()).map((file) => relative(from, join(file.parentPath, file.name)))
+}
+
+async function copyInto(from: string, to: string, skipped: ReadonlySet<string>, copied: Copied, at = ''): Promise<Copied> {
   for (const entry of await readdir(join(from, at), { withFileTypes: true })) {
     const path = at ? `${at}/${entry.name}` : entry.name
     if (entry.name === '.git' || entry.name === 'node_modules') continue
-    if (entry.isDirectory()) clashes.push(...(await copyInto(from, to, path)))
-    else if (!entry.isFile()) throw new Error(`the commands made ${path}, which is not a plain file`)
-    else if (await present(join(to, path))) clashes.push(path)
+    if (skipped.has(entry.isDirectory() ? `${path}/` : path)) copied.left.push(path)
+    else if (WRITTEN_BY_THE_WORKFLOW.includes(path)) copied.left.push(...(entry.isDirectory() ? await filesIn(from, path) : [path]))
+    else if (entry.isDirectory()) {
+      if ((await entryAt(join(to, path)))?.isSymbolicLink()) copied.refused = linked(path)
+      else await copyInto(from, to, skipped, copied, path)
+    } else if (!entry.isFile()) throw new Error(`the commands made ${path}, which is not a plain file`)
+    else if (await entryAt(join(to, path))) copied.clashes.push(path)
     else {
       await mkdir(dirname(join(to, path)), { recursive: true })
       await copyFile(join(from, path), join(to, path))
     }
   }
-  return clashes.sort()
+  return copied
 }
 
-export async function runApproved(commands: readonly string[], packageManager: string, name: string, worktree: string, root: string): Promise<Prepared> {
+const listed = async (args: string[]) => (await run('git', args)).split('\n').filter(Boolean)
+
+const IGNORED = ['ls-files', '--others', '--ignored', '--exclude-standard']
+
+async function ignoredByTheStarter(folder: string): Promise<Set<string>> {
+  const bare = join(dirname(folder), 'ignore.git')
+  await run('git', ['init', '-q', '--bare', bare])
+  return new Set(await listed(['-C', folder, `--git-dir=${bare}`, `--work-tree=${folder}`, ...IGNORED, '--directory']))
+}
+
+export async function runApproved(commands: readonly string[], packageManager: string, name: string, worktree: string, root: string, base: string): Promise<Prepared> {
   if ((await realpath(worktree)) === (await realpath(root))) throw new Error('the commands are never copied into your own checkout')
   const app = basename(name).toLowerCase().replace(/[^a-z0-9._-]/gu, '-').replace(/^[._]+/u, '') || 'app'
-  const folder = join(await mkdtemp(join(tmpdir(), 'outerkit-setup-')), app)
+  const parent = join(tmpdir(), `outerkit-setup-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`)
+  const folder = join(parent, app)
+  await removePrepared(folder)
+  await mkdir(parent, { mode: 0o700 })
   await mkdir(folder)
-  let copied: Prepared | null = null
+  const nothing: Prepared = { folder, head: base, clashes: [], left: [], failed: '', refused: '' }
+  let kept = false
   try {
-    copied = await runIn(folder, commands, packageManager, worktree)
-    return copied
+    const failed = await runIn(folder, commands, packageManager)
+    if (failed) return { ...nothing, failed }
+    await git(worktree, 'reset', '-q', '--hard', base)
+    await git(worktree, 'clean', '-qfdx')
+    const { clashes, left, refused } = await copyInto(folder, worktree, await ignoredByTheStarter(folder), { clashes: [], left: [], refused: '' })
+    if (refused) return { ...nothing, refused }
+    await git(worktree, 'add', '-A')
+    if (await git(worktree, 'status', '--porcelain')) await git(worktree, 'commit', '-q', '-m', 'Add the app as the approved commands wrote it')
+    const ignored = await listed(['-C', worktree, ...IGNORED])
+    kept = true
+    return { ...nothing, head: await git(worktree, 'rev-parse', 'HEAD'), clashes: clashes.sort(), left: [...left, ...ignored].sort() }
   } finally {
-    if (!copied) await removePrepared(folder)
+    if (!kept) await removePrepared(folder)
   }
 }
 
-async function runIn(folder: string, commands: readonly string[], packageManager: string, worktree: string): Promise<Prepared> {
+async function runIn(folder: string, commands: readonly string[], packageManager: string): Promise<string> {
   for (const command of commands) {
     const problem = commandProblem(command, packageManager)
     if (problem) throw new Error(`\`${command}\`: ${problem}`)
     const [program, ...args] = command.trim().split(/ +/u) as [string, ...string[]]
     const running = exec(program, args, { cwd: folder, env: { ...process.env, CI: '1' }, maxBuffer: BUFFER, timeout: COMMAND_TIMEOUT })
     running.child.stdin?.end()
-    await running
+    try {
+      await running
+    } catch (error) {
+      const { message, stdout = '', stderr = '' } = error as Error & { stdout?: string; stderr?: string }
+      return `\`${command}\` failed. ${message.split('\n')[0]}\n${`${stdout}\n${stderr}`.trim().slice(-4000)}`
+    }
   }
-  await git(worktree, 'reset', '-q', '--hard', 'HEAD')
-  await git(worktree, 'clean', '-qfd')
-  return { folder, clashes: await copyInto(folder, worktree) }
+  return ''
 }
 
 export const removePrepared = (folder: string) => rm(dirname(folder), { recursive: true, force: true })
 
+export async function publishers(specs: readonly string[]): Promise<{ lines: string[]; problem: string }> {
+  const lines: string[] = []
+  const person = (value: string | { name: string }) => (typeof value === 'string' ? value.replace(/ *<.*$/u, '') : value.name)
+  for (const spec of specs) {
+    const at = spec.lastIndexOf('@')
+    const [name, version] = [spec.slice(0, at), spec.slice(at + 1)]
+    let found: string
+    try {
+      found = await run('npm', ['view', spec, 'maintainers', '_npmUser', '--json'])
+    } catch (error) {
+      if (typeof (error as { code?: unknown }).code !== 'number') throw error
+      return { lines, problem: `npm does not show ${spec}: ${(error as Error).message.slice(-500)}` }
+    }
+    if (!found) return { lines, problem: `npm does not show ${spec}` }
+    const { maintainers = [], _npmUser } = JSON.parse(found) as { maintainers?: (string | { name: string })[]; _npmUser?: string | { name: string } }
+    lines.push(`- ${name} ${version}: published by ${_npmUser ? person(_npmUser) : 'an unnamed account'}; maintainers ${maintainers.map(person).join(', ')}. https://www.npmjs.com/package/${name}/v/${version}`)
+  }
+  return { lines, problem: '' }
+}
+
 export const commitsSince = async (worktree: string, start: string) => Number(await git(worktree, 'rev-list', '--count', `${start}..HEAD`))
 
-export async function buildProblem(worktree: string, start: string, scripts: readonly string[]): Promise<string | null> {
+export async function buildProblem(worktree: string, start: string, scripts: readonly string[], packageManager: string): Promise<string | null> {
   if ((await commitsSince(worktree, start)) === 0) return 'Nothing is committed.'
   const touched = (await git(worktree, 'log', '--format=', '--name-only', `${start}..HEAD`)).split('\n').filter(Boolean)
   const own = touched.find((path) => /^(\.github|\.outerkit)\//u.test(path))
   if (own) return `A commit changes ${own}. The workflow writes .github/ and .outerkit/: take that change out of your commits.`
   const packages = touched.find((path) => /(^|\/)node_modules\//u.test(path))
   if (packages) return `A commit holds installed packages (${packages}). Take node_modules out of your commits and cover it in .gitignore.`
-  const declared = (JSON.parse(await readFile(join(worktree, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}
+  const packageFile = await readFile(join(worktree, 'package.json'), 'utf8')
+  if (packageManager === 'pnpm' && !pnpmPinned(packageFile)) return '`package.json` has to name pnpm 11 or newer in `packageManager`, which the checks read.'
+  const declared = (JSON.parse(packageFile) as { scripts?: Record<string, string> }).scripts ?? {}
   const missing = scripts.filter((script) => !(script in declared))
   return missing.length > 0 ? `package.json lacks the script(s) ${missing.join(', ')}, which the checks run.` : null
 }
 
-export const fileInWorktree = (worktree: string, path: string) => present(join(worktree, path))
+export const tracked = (worktree: string, path: string) => succeeds('git', ['-C', worktree, 'ls-files', '--error-unmatch', '--', path])

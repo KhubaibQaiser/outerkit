@@ -13,11 +13,14 @@ test('the setup planner names every choice for the person and the commands it ma
   assert.match(setupPlanBrief({ work, files: [], answers: [], findings: 'use pnpm' }), /use pnpm/);
 });
 
-test('the setup builder keeps the untouched output apart, installs first and leaves the checks to the workflow', () => {
-  const base = { work, commands, scripts: ['lint', 'test', 'build'], defaultBranch: 'main', answers: [] };
+test('the setup builder starts on the commit of the workflow, installs first and leaves the checks to the workflow', () => {
+  const base = { work, commands, scripts: ['lint', 'test', 'build'], defaultBranch: 'main', packageManager: 'npm', answers: [] };
+  assert.match(setupBuilderBrief({ ...base, packageManager: 'pnpm' }), /11 or newer/);
+  assert.doesNotMatch(setupBuilderBrief(base), /11 or newer/);
   assert.match(setupBuilderBrief(base), /Nothing under `\.github\/`/);
   const text = rules(setupBuilderBrief(base));
-  const order = [/\.gitignore` covers `node_modules`/, /lock file/, /commit of its own/].map((part) => text.search(part));
+  assert.match(setupBuilderBrief(base), /committed it, as the first commit/);
+  const order = [/lock file/, /\.gitignore` covers `node_modules`/, /before your first commit/].map((part) => text.search(part));
   assert.ok(order.every((at) => at >= 0) && order[0] < order[1] && order[1] < order[2], String(order));
   assert.match(text, /named in `summary`/);
   assert.match(text, /run none of them again/);
@@ -27,7 +30,7 @@ test('the setup builder keeps the untouched output apart, installs first and lea
   assert.match(clashed, /\/tmp\/x y\/app/);
   assert.match(rules(clashed), /overwrote nothing/);
   const fixing = setupBuilderBrief({ ...base, findings: 'broken' });
-  assert.doesNotMatch(rules(fixing), /commit of its own/);
+  assert.doesNotMatch(rules(fixing), /before your first commit/);
   assert.match(fixing, /broken/);
 });
 

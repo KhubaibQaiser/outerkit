@@ -7,6 +7,7 @@ export type SetupBuilderInput = Setup & {
   commands: readonly string[]
   scripts: readonly string[]
   defaultBranch: string
+  packageManager: string
   findings?: string
   clashes?: { folder: string; files: readonly string[] }
 }
@@ -27,7 +28,7 @@ export function setupPlanBrief(input: SetupPlanInput): string {
     files: noFiles,
     rules: [
       owner,
-      'The framework, language, test tool and how the app runs, and the package manager (npm or pnpm), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. Say in the `why` of the package manager question that setup covers npm and pnpm only. `done` stays false until each is answered. When you do not know what the app is for, ask that first.',
+      'The framework, language, test tool and how the app runs, and the package manager (npm, or pnpm 11 or newer), are the person\'s choices: ask them, each with `decision` true, two or more options with pros and cons and your recommendation. Say in the `why` of the package manager question that setup covers npm and pnpm only. `done` stays false until each is answered. When you do not know what the app is for, ask that first.',
       asking,
       'At most 4 questions a round, building on the answers so far.',
       facts('your summary'),
@@ -58,7 +59,7 @@ export function setupBuilderBrief(input: SetupBuilderInput): string {
     inPlan: false,
     goal: 'Finish the setup of the app until it starts, tests and builds.',
     inputs: [
-      'The commands the person approved, below. The workflow ran them and copied the result into your worktree.',
+      'The commands the person approved, below. The workflow ran them, copied the result into your worktree and committed it, as the first commit of the branch.',
       `The checks on GitHub will run these package scripts, so each must exist and pass: ${input.scripts.join(', ')}.`,
       ...(input.findings ? ['What to fix, below: fix each point, or say in `summary` why it is wrong.'] : []),
     ],
@@ -73,12 +74,13 @@ export function setupBuilderBrief(input: SetupBuilderInput): string {
       ...(input.findings
         ? []
         : [
-            'In this order: see that `.gitignore` covers `node_modules`; install what the lock file lists, frozen; then commit what the commands created, unchanged, in a commit of its own, before any change of yours. A file the commit guard refuses stays out of that commit: never bypass the guard, and each file left out is named in `summary`.',
+            'First install what the lock file lists, frozen, and see that `.gitignore` covers `node_modules` before your first commit. Never bypass the commit guard: a file it refuses stays out, and is named in `summary`.',
           ]),
       ...(clashes
         ? ['The copy overwrote nothing. For each file listed below, keep what the repository\'s own file has, add what the app needs from the one in the output folder, and say so in `summary`.']
         : []),
       install,
+      ...(input.packageManager === 'pnpm' ? ['`package.json` names the pnpm version in `packageManager`, 11 or newer: the checks on GitHub read it.'] : []),
       'Add or upgrade no package yourself. When an answer names another package or version, return it in `installs`, `done` false, and stop; once it is installed, commit what the install changed as they are.',
       'Replace the starter\'s demo page with a plain one that follows the rules of the project and of the commit guard, and remove demo pictures nothing uses.',
       'Prove it: run each of the scripts above, then start the app, see it answer and stop it.',
@@ -92,7 +94,7 @@ export function setupBuilderBrief(input: SetupBuilderInput): string {
     ],
     returns: [
       '`done`: true only when the app starts, each script passes and the work is committed.',
-      '`summary`: what you added, and every file left out of the first commit.',
+      '`summary`: what you added, and every file you left out.',
       '`tests`: one string per command you ran: the command and its real result.',
       '`installs`: each package an answer chose that is not installed yet, as `name@version`; an empty list if none.',
     ],
@@ -120,7 +122,7 @@ export function setupReviewBrief(input: SetupReviewInput): string {
     files: noFiles,
     rules: [
       `Run \`git fetch origin\` and read \`git log --reverse ${range}\`. You may run the tests and the app.`,
-      'The first commit that adds the app holds the output of the approved commands: read it for anything that is not approved, such as another package, another source or a script that runs on install. Read every later commit in full.',
+      'The workflow committed the output of the approved commands as the first commit of the branch: read it for anything that is not approved, such as another package, another source or a script that runs on install. Read every later commit in full.',
       ...reviewRules('a defect: anything beyond setting up the app, a dependency no approved command brings, a check or lint rule set weaker than the starter\'s own, a script that does not pass, a secret, a workaround or a lint disable.'),
       'Replacing the starter\'s demo page with a plain one and removing unused demo pictures is setup. What the approved starter writes as it is, is no decision. `.outerkit/tracker.json` and `.github/workflows/ci.yml` are written by the workflow from what the person approved.',
       `Do not comment on, approve or merge anything. ${person}`,

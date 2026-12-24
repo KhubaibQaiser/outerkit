@@ -1,7 +1,7 @@
 import '../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -48,8 +48,9 @@ const claim = (name, produce) =>
       assert.ok(world.journal.has(name), `a replay reached the new step ${name}`);
       return world.journal.get(name);
     }
-    if (world.restarts && world.journal.has(name)) return world.journal.get(name);
+    if ((world.restarts || world.resume) && world.journal.has(name)) return world.journal.get(name);
     const value = await produce();
+    if (world.lose?.(name)) throw new Restart();
     world.journal.set(name, value);
     if (world.restarts) throw new Restart();
     return value;
@@ -107,16 +108,31 @@ script(
   `#!${process.execPath}
 const fs = require('node:fs');
 fs.appendFileSync(${JSON.stringify(join(bin, 'ran'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), found: fs.readdirSync('.') }) + '\\n');
+if (process.argv[3].endsWith('@16.5.0')) { console.error('the starter broke on purpose'); process.exit(1); }
+const extra = process.argv.includes('--with-workflow');
+if (extra) {
+  fs.mkdirSync('.github/workflows', { recursive: true });
+  fs.writeFileSync('.github/workflows/ci.yml', 'from the starter\\n');
+  fs.writeFileSync('local.settings', 'made\\n');
+}
 fs.writeFileSync('package.json', '{"name":"app","scripts":{"lint":"true","build":"true"}}\\n');
 fs.writeFileSync('package-lock.json', '{}\\n');
 fs.writeFileSync('README.md', 'from the starter\\n');
-fs.writeFileSync('.gitignore', 'node_modules\\n');
+fs.writeFileSync('.gitignore', extra ? 'node_modules\\nlocal.settings\\n' : 'node_modules\\n');
 fs.mkdirSync('app');
 fs.writeFileSync('app/page.tsx', 'page\\n');
 fs.mkdirSync('node_modules/x', { recursive: true });
 fs.writeFileSync('node_modules/x/index.js', 'x\\n');
 fs.mkdirSync('.git');
 fs.writeFileSync('.git/config', 'other\\n');
+`,
+);
+script(
+  'npm',
+  `#!${process.execPath}
+const [verb, spec] = process.argv.slice(2);
+if (verb !== 'view' || spec.endsWith('@0.0.0')) { console.error('no such package ' + spec); process.exit(1); }
+console.log(JSON.stringify({ maintainers: ['ann <a@example.invalid>', 'bob <b@example.invalid>'], _npmUser: 'release-bot <r@example.invalid>' }));
 `,
 );
 script(
@@ -138,7 +154,7 @@ else {
 process.env.PATH = `${bin}:${process.env.PATH}`;
 let count = 0;
 
-function repo(files) {
+function repo(files, links = {}) {
   const base = mkdtempSync(join(tmpdir(), 'setup-repo-'));
   const origin = join(base, 'origin.git');
   const root = join(base, 'root');
@@ -151,6 +167,7 @@ function repo(files) {
   git(root, 'checkout', '-qb', 'trunk');
   if (files) {
     for (const [file, text] of Object.entries(files)) put(join(root, file), text);
+    for (const [file, target] of Object.entries(links)) symlinkSync(target, join(root, file));
     git(root, 'add', '-A');
     git(root, 'commit', '-qm', 'start');
     git(root, 'push', '-q', 'origin', 'trunk');
@@ -166,7 +183,7 @@ const framework = {
 };
 
 function start(options = {}) {
-  const at = repo(options.files === undefined ? { 'README.md': 'mine\n' } : options.files);
+  const at = repo(options.files === undefined ? { 'README.md': 'mine\n' } : options.files, options.links);
   rmSync(join(bin, 'ran'), { force: true });
   put(join(bin, 'gh.json'), JSON.stringify({ origin: at.origin, signedIn: true, permission: 'ADMIN', open: [], ...options.gh }));
   const seen = [];
@@ -178,7 +195,6 @@ function start(options = {}) {
   const defaults = {
     setupPlan: (input) => (input.answers.length === 0 ? { ...planned, done: false, commands: [], questions: [framework] } : planned),
     setupBuilder: (input, dir) => {
-      if (!input.findings) commitAll(dir, 'Add the app as the starter wrote it');
       put(join(dir, 'package.json'), '{"name":"app","scripts":{"lint":"true","test":"true","build":"true"}}\n');
       put(join(dir, 'app/page.test.tsx'), `test ${seen.length}\n`);
       commitAll(dir, 'Add the test');
@@ -220,7 +236,7 @@ function start(options = {}) {
   };
   const run = () => body({ project: options.project ?? at.root, request: 'a weather page' }).run();
   const ran = () => (existsSync(join(bin, 'ran')) ? readFileSync(join(bin, 'ran'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
-  return { at, world, seen, run, ran };
+  return { at, world, seen, run, ran, threadDirs: threadInfo };
 }
 
 const stopped = async (flow, reason) => {
@@ -331,7 +347,7 @@ test('a builder that changes the checks or commits installed packages is sent ba
             git(dir, 'commit', '-qm', 'wrong');
           } else {
             assert.match(input.findings, reason);
-            git(dir, 'reset', '-q', '--hard', 'origin/trunk');
+            git(dir, 'reset', '-q', '--hard', 'HEAD~1');
             put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
             git(dir, 'add', 'package.json');
             git(dir, 'commit', '-qm', 'right');
@@ -383,6 +399,7 @@ test('the builder that takes over finds the files of the commands', async () => 
   });
   await flow.run();
   assert.equal(new Set(dirs).size, 2);
+  assert.equal(flow.ran().length, 1, 'the commands run once per approval');
   assert.ok(branchFiles(flow).includes('app/page.tsx'));
 });
 
@@ -543,4 +560,161 @@ test('a restart after any step takes the same turns through every loop of a new 
   });
   for (const name of ['question-planner', 'not-covered', 'approve', 'install']) assert.ok(asked.some((each) => each.startsWith(name)), name);
   assert.ok(turns.length > 8);
+});
+
+const WORKFLOW = 'npx --yes create-next-app@16.5.3 . --with-workflow --yes';
+const onBranch = (flow) => git(flow.at.origin, 'log', '--reverse', '--format=%H', 'trunk..setup/outerkit').split('\n');
+const prText = (flow) => flow.seen.filter((s) => s.input.kind === 'setupPr').at(-1).input.result;
+const scripts = '{"scripts":{"lint":"x","test":"x","build":"x"}}\n';
+const builds = (dir, note) => {
+  put(join(dir, 'package.json'), scripts);
+  put(join(dir, 'note.txt'), `${note}\n`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', `build ${note}`);
+};
+const built = (summary) => ({ done: true, summary, tests: [], installs: [], questions: [] });
+const oneFinding = () => {
+  let reviews = 0;
+  return () => ({ findings: ++reviews === 1 ? [{ where: 'a', problem: 'p', example: 'e', fix: 'f' }] : [], summary: 's', questions: [] });
+};
+
+test('the workflow commits what the commands wrote before the builder starts', async () => {
+  let first = null;
+  const flow = start({
+    replies: {
+      setupBuilder: (input, dir) => {
+        first = git(dir, 'rev-parse', 'HEAD');
+        assert.equal(git(dir, 'status', '--porcelain'), '', 'the builder starts on committed files');
+        assert.equal(git(flow.at.origin, 'rev-parse', 'setup/outerkit'), first, 'the first commit is pushed');
+        builds(dir, 1);
+        return built('s');
+      },
+    },
+  });
+  await flow.run();
+  assert.equal(onBranch(flow)[0], first);
+  assert.equal(git(flow.at.origin, 'show', `${first}:package.json`), '{"name":"app","scripts":{"lint":"true","build":"true"}}');
+  assert.deepEqual(git(flow.at.origin, 'diff', '--name-only', 'trunk', first).split('\n'), ['.gitignore', 'app/page.tsx', 'package-lock.json', 'package.json']);
+});
+
+test('the checks file is written although the starter has its own, and every file left out is in the pull request text', async () => {
+  let turn = 0;
+  const flow = start({
+    files: { 'README.md': 'mine\n', '.gitignore': 'dist\nnode_modules\n' },
+    replies: {
+      setupPlan: () => ({ ...planned, commands: [WORKFLOW] }),
+      setupBuilder: (input, dir) => {
+        builds(dir, ++turn);
+        return built(`turn ${turn} left out thing ${turn}`);
+      },
+      setupReview: oneFinding(),
+    },
+  });
+  await flow.run();
+  assert.match(branchFile(flow, '.github/workflows/ci.yml'), /contents: read/);
+  assert.ok(!branchFiles(flow).includes('local.settings'), 'what the starter ignores is not committed');
+  for (const part of [/thing 1/, /thing 2/, /README\.md/, /\.gitignore/, /\.github\/workflows\/ci\.yml/, /local\.settings/]) assert.match(prText(flow), part);
+});
+
+test('a failing command runs once, and its output goes to the planner for commands that are approved again', async () => {
+  const broken = 'npx --yes create-next-app@16.5.0 . --yes';
+  const flow = start({ replies: { setupPlan: (input) => (input.findings ? planned : { ...planned, commands: [broken] }) } });
+  await flow.run();
+  assert.deepEqual(flow.ran().map((c) => c.args[1]), ['create-next-app@16.5.0', 'create-next-app@16.5.3']);
+  assert.match(flow.seen.filter((s) => s.input.kind === 'setupPlan').at(-1).input.findings, /the starter broke on purpose/);
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('approve-')).length, 2);
+
+  const stays = start({ replies: { setupPlan: () => ({ ...planned, commands: [broken] }) }, answer: (name) => (name.startsWith('approve-') && stays.ran().length === 1 ? 'Stop' : undefined) });
+  await assert.rejects(stays.run, (error) => error instanceof Stop);
+  assert.equal(stays.ran().length, 1);
+});
+
+test('the approval names who publishes each starter and package on npm, with the link', async () => {
+  const flow = start({ replies: { setupPlan: () => ({ ...planned, commands: [COMMAND, 'npm install --save-dev vitest@3.2.4'] }) }, answer: (name) => (name.startsWith('approve-') ? 'Stop' : undefined) });
+  await assert.rejects(flow.run, (error) => error instanceof Stop);
+  const { body } = flow.world.asked.find((q) => q.name.startsWith('approve-')).data;
+  for (const [name, version] of [['create-next-app', '16.5.3'], ['vitest', '3.2.4']]) {
+    const line = body.split('\n').find((each) => each.includes(`https://www.npmjs.com/package/${name}/v/${version}`));
+    assert.match(line, /release-bot.*ann, bob/, name);
+  }
+  assert.doesNotMatch(body, /example\.invalid/);
+
+  const unknown = start({ replies: { setupPlan: () => ({ ...planned, commands: ['npx --yes create-next-app@0.0.0 .'] }) }, answer: (name) => (name.startsWith('failed-') ? 'Stop' : undefined) });
+  await stopped(unknown, /stop/);
+  assert.ok(!unknown.world.asked.some((q) => q.name.startsWith('approve-')));
+});
+
+test('the folder of the commands stays for every turn of the builder and is removed with the run', async () => {
+  const folders = [];
+  const flow = start({
+    replies: {
+      setupBuilder: (input, dir) => {
+        assert.ok(existsSync(join(input.clashes.folder, 'README.md')), 'the folder named in the brief exists');
+        folders.push(input.clashes.folder);
+        builds(dir, folders.length);
+        return built('s');
+      },
+      setupReview: oneFinding(),
+    },
+  });
+  await flow.run();
+  assert.equal(folders.length, 2);
+  assert.ok(!existsSync(folders[0]));
+
+  const given = start({
+    replies: { setupBuilder: (input) => (folders.push(input.clashes.folder), { done: false, summary: 'no', tests: [], installs: [], questions: [] }) },
+    answer: (name) => (name.startsWith('question-stuck') || name.startsWith('stuck-') ? 'Stop' : undefined),
+  });
+  await assert.rejects(given.run, (error) => error instanceof Stop);
+  assert.ok(!existsSync(folders.at(-1)), 'a stopped run leaves no folder');
+});
+
+test('a restart in the middle of the commands and the copy starts both again from nothing', async () => {
+  const halves = [
+    (worktree) => put(join(worktree, 'app/half'), 'x\n'),
+    (worktree) => (put(join(worktree, '.gitignore'), 'cache\n'), put(join(worktree, 'cache/half'), 'x\n')),
+  ];
+  for (const half of halves) {
+    const flow = start();
+    let worktree = '';
+    let scratch = '';
+    flow.world.lose = (name) => {
+      if (!name.startsWith('run-commands')) return false;
+      flow.world.lose = null;
+      scratch = flow.ran()[0].cwd;
+      worktree = [...flow.threadDirs.values()].at(-1);
+      put(join(scratch, 'left'), 'x\n');
+      half(worktree);
+      return true;
+    };
+    await assert.rejects(flow.run, (error) => error instanceof Restart);
+    flow.world.resume = true;
+    flow.world.claimed = new Set();
+    await flow.run();
+    assert.equal(flow.ran().length, 2);
+    assert.equal(flow.ran()[1].cwd, scratch, 'the same folder, emptied');
+    assert.deepEqual(flow.ran()[1].found, []);
+    assert.ok(!branchFiles(flow).some((file) => file.endsWith('half')));
+    assert.ok(!existsSync(join(worktree, 'cache/half')) && !existsSync(join(worktree, 'app/half')));
+    assert.ok(!existsSync(scratch));
+    assert.equal(onBranch(flow).length, 4);
+  }
+});
+
+test('a restart after any step of an existing project changes nothing', async () => {
+  const files = { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n' };
+  const { asked, commands } = await same(() => ({ files }));
+  assert.equal(commands, 0);
+  assert.ok(asked.some((name) => name.startsWith('checks-file')));
+});
+
+test('nothing is written through a folder that is a symbolic link', async () => {
+  const existing = { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n' };
+  for (const [link, files] of [['app', undefined], ['.github', existing]]) {
+    const outside = mkdtempSync(join(tmpdir(), 'setup-outside-'));
+    const flow = start({ files, links: { [link]: outside } });
+    await assert.rejects(flow.run, (error) => error instanceof Stop && error.message.includes('symbolic link') && error.message.includes(link));
+    assert.deepEqual(readdirSync(outside), []);
+    assert.ok(!flow.seen.some((s) => s.input.kind === 'setupBuilder' || s.input.kind === 'setupPr'));
+  }
 });

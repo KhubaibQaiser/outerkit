@@ -67,8 +67,17 @@ test('the checks file runs the approved scripts with read rights only', () => {
   assert.deepEqual([...file.matchAll(/- run: (.*)/g)].map((m) => m[1]), ['npm ci', 'npm run lint', 'npm run test']);
   assert.match(file, /cache: npm/);
   const other = checksFile({ packageManager: 'pnpm', scripts: ['build'], defaultBranch: 'main' });
-  assert.deepEqual([...other.matchAll(/- run: (.*)/g)].map((m) => m[1]), ['corepack enable', 'pnpm install --frozen-lockfile', 'pnpm run build']);
-  assert.doesNotMatch(other, /cache:/);
+  assert.match(other, /uses: pnpm\/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3\.1\.2\n        with:\n          runtime: node@24\n          cache: true\n/);
+  assert.deepEqual([...other.matchAll(/- run: (.*)/g)].map((m) => m[1]), ['pnpm run build']);
+  assert.doesNotMatch(other, /corepack|setup-node/);
+});
+
+test('a starter option that names a source elsewhere is refused, and an import alias passes', () => {
+  const starter = 'npx --yes create-next-app@16.5.3 . ';
+  for (const option of ['--template someuser/somerepo', '--template=someuser/somerepo', '--template someuser/somerepo/sub', '--template @scope/name', '--template=@scope/name', '--preset a/b/c']) {
+    assert.match(commandProblem(starter + option, 'npm'), /source/, option);
+  }
+  for (const option of ['--import-alias=@/*', '--import-alias ~/*', '--import-alias=@app/*']) assert.equal(commandProblem(starter + option, 'npm'), null, option);
 });
 
 test('the project files of a folder are named, and a readme alone is none', () => {
@@ -78,7 +87,11 @@ test('the project files of a folder are named, and a readme alone is none', () =
 
 test('the scripts for the checks of an existing project come from its package file, and missing ones are named', () => {
   assert.deepEqual(scriptsOf('{"scripts":{"build":"x","lint":"y","dev":"z"}}', ['package.json', 'package-lock.json']), { packageManager: 'npm', scripts: ['lint', 'build'], missing: ['test'] });
-  assert.deepEqual(scriptsOf('{"scripts":{"test":"x"}}', ['package.json', 'pnpm-lock.yaml']), { packageManager: 'pnpm', scripts: ['test'], missing: ['lint', 'build'] });
+  assert.deepEqual(scriptsOf('{"packageManager":"pnpm@11.2.0","scripts":{"test":"x"}}', ['package.json', 'pnpm-lock.yaml']), { packageManager: 'pnpm', scripts: ['test'], missing: ['lint', 'build'] });
+  assert.equal(scriptsOf('{"devEngines":{"packageManager":{"name":"pnpm","version":"11.0.0"}},"scripts":{"test":"x"}}', ['package.json', 'pnpm-lock.yaml']).packageManager, 'pnpm');
+  for (const manifest of ['{"scripts":{"test":"x"}}', '{"packageManager":"pnpm@10.4.0","scripts":{"test":"x"}}']) {
+    assert.match(scriptsOf(manifest, ['package.json', 'pnpm-lock.yaml']).why, /pnpm 11/, manifest);
+  }
   assert.match(scriptsOf(null, ['go.mod']).why, /package\.json/);
   assert.match(scriptsOf('{"scripts":{"test":"x"}}', ['package.json']).why, /lock file/);
   assert.match(scriptsOf('{}', ['package.json', 'package-lock.json']).why, /script/);
