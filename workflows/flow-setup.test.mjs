@@ -369,6 +369,7 @@ test('the builder that takes over finds the files of the commands', async () => 
       setupBuilder: (input, dir) => {
         dirs.push(dir);
         assert.ok(existsSync(join(dir, 'app/page.tsx')), 'the files of the commands');
+        assert.ok(!existsSync(join(dir, 'node_modules')), 'installed packages are not copied');
         if (dirs.length < 3) return { done: false, summary: 'stuck', tests: [], installs: [], questions: [] };
         put(join(dir, 'package.json'), '{"scripts":{"lint":"x","test":"x","build":"x"}}\n');
         git(dir, 'add', '-A');
@@ -454,4 +455,12 @@ test('without consent no thread of setup runs at another company', async () => {
   } finally {
     put(path, real);
   }
+});
+
+test('a new project that has checks already keeps them and gets no second file', async () => {
+  const flow = start({ files: { 'README.md': 'mine\n', '.github/workflows/test.yml': 'mine\n' } });
+  await flow.run();
+  assert.equal(branchFile(flow, '.github/workflows/test.yml'), 'mine');
+  assert.ok(!branchFiles(flow).includes('.github/workflows/ci.yml'));
+  assert.match(flow.world.asked.find((q) => q.name.startsWith('approve-')).data.body, /checks already \(\.github\/workflows\/test\.yml\)/);
 });
