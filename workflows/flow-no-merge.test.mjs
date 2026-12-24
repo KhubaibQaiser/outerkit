@@ -10,7 +10,7 @@ const calls = [
   /pullRequests\s*\.\s*(act|comment)\b/,
   /pullRequests\s*\[/,
   /\bact\s*\}\s*=\s*pullRequests/,
-  /['"`]gh['"`](?!, \['pr', 'view')/,
+  /['"`]gh['"`](?!, \['pr', '(?:view|checks)')/,
   /['"`\s]gh['"`,\s]+(pr|api)['"`,\s]+(merge|close|review|-X|graphql)/,
   /['"`]push['"`][^\n]*(--force|-f\b|\+HEAD)/,
   /['"`]push['"`][^\n]*(defaultBranch|\bmain\b)/,

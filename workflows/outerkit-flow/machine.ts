@@ -58,6 +58,10 @@ export async function syncWorktree(worktree: string, branch: string): Promise<vo
   await git(worktree, 'merge', '--ff-only', await fetched(worktree, branch))
 }
 
+export async function checkoutLatest(worktree: string, branch: string): Promise<void> {
+  await git(worktree, 'checkout', '--detach', await fetched(worktree, branch))
+}
+
 export async function holds(root: string, branch: string, sha: string): Promise<boolean> {
   const head = await fetched(root, branch)
   return Number(await git(root, 'rev-list', '--count', `${head}..${sha}`)) === 0

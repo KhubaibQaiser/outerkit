@@ -178,7 +178,7 @@ if (process.argv[3] === 'checks') {
   process.exit(0);
 }
 console.log(JSON.stringify({
-  state: left('/merged') ? 'MERGED' : 'OPEN', number: 7, mergeable: left('/conflicting') ? 'CONFLICTING' : 'MERGEABLE', headRefName: head[1], headRefOid: views() > 1 && left('/stale') ? 'the commit before' : head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
+  state: left('/merged') || existsSync(dir + '/closed-' + key) ? 'MERGED' : 'OPEN', number: 7, mergeable: left('/conflicting') ? 'CONFLICTING' : 'MERGEABLE', headRefName: head[1], headRefOid: views() > 1 && left('/stale') ? 'the commit before' : head[0], baseRefName: left('/wrongbase') ? 'other' : 'trunk',
   statusCheckRollup: left('/unlisted') ? [] : listed(),
 }));
 `,
@@ -1171,13 +1171,17 @@ test('a provider you continue on keeps that role to the end, and another role is
 test('a chunk that was still waiting for an agent place when the answer came is asked about again', async () => {
   const answered = gate();
   const turns = [];
+  const chunks = new Set();
   let held = 0;
   const flow = start({
     hold: (name) => (name.startsWith('build-') && ++held === 2 ? answered.passed : undefined),
     fails: (name) => {
       if (!name.startsWith('build-')) return null;
       turns.push(name);
-      return turns.length === 1 || turns.length === 3 ? "the agent's turn was cut short: failed" : null;
+      const chunk = name.replace(/-\d+$/, '');
+      const first = !chunks.has(chunk);
+      chunks.add(chunk);
+      return turns.length === 1 || (first && chunks.size === 3) ? "the agent's turn was cut short: failed" : null;
     },
     answer: (name) => {
       if (!name.startsWith('limit-')) return undefined;
@@ -1186,7 +1190,7 @@ test('a chunk that was still waiting for an agent place when the answer came is 
     },
   });
   await withRoles((_roles, file) => (file.agentsAtOnce = 1), () => flow.run());
-  assert.notEqual(turns[2].slice(0, 'build-one-01'.length), turns[0].slice(0, 'build-one-01'.length));
+  assert.equal(chunks.size, 3);
   assert.equal(limitsAsked(flow).length, 2);
 });
 
@@ -1281,3 +1285,167 @@ test('a red text check and a red code check are repaired in the same round, each
     assert.doesNotMatch(fix.input.findings, /contract/);
   }
 });
+
+const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const firstTurns = /^build-(one-01|one-02|two-03)-[a-z]-1$/;
+for (const [said, pick] of [['wait', () => 'Wait, then try again'], ['continue', (options) => options.choices.find((c) => c.value.startsWith('Continue on')).value]]) {
+  for (const delays of [[0, 900, 1800], [1800, 900, 0], [900, 0, 1800]]) {
+    test(`a replay that runs the parts in another order asks nothing new: ${said}, delays ${delays.join(' ')}`, async () => {
+      const cut = new Set();
+      const flow = start({
+        hold: (name) => (firstTurns.test(name) ? later(delays[['one-01', 'one-02', 'two-03'].indexOf(firstTurns.exec(name)[1])]) : undefined),
+        fails: (name) => {
+          if (!firstTurns.test(name) || cut.has(name)) return null;
+          cut.add(name);
+          return "the agent's turn was cut short: failed";
+        },
+        answer: (name, options) => (name.startsWith('limit-') ? pick(options) : undefined),
+      });
+      const first = await flow.run();
+      const asked = flow.world.asked.length;
+      flow.world.claimed = new Set();
+      flow.world.replay = true;
+      const again = await flow.run();
+      assert.equal(flow.world.asked.length, asked);
+      assert.deepEqual(again.pullRequests, first.pullRequests);
+      assert.equal(flow.world.claimed.size, flow.world.journal.size);
+    });
+  }
+}
+
+for (const [said, pick] of [['wait', () => 'Wait, then try again'], ['continue', (options) => options.choices.find((c) => c.value.startsWith('Continue on')).value]]) {
+  for (const slow of ['one-01', 'one-02', 'two-03']) {
+    test(`a replay asks nothing new when ${slow} started after the answer in the first run: ${said}`, async () => {
+      const cut = new Set();
+      const answered = gate();
+      const flow = start({
+        hold: (name) => (name.startsWith(`open-build-${slow}`) ? answered.passed.then(() => later(1500)) : undefined),
+        fails: (name) => {
+          if (!firstTurns.test(name) || cut.has(name)) return null;
+          cut.add(name);
+          return "the agent's turn was cut short: failed";
+        },
+        answer: (name, options) => {
+          if (!name.startsWith('limit-')) return undefined;
+          answered.open();
+          return pick(options);
+        },
+      });
+      const first = await flow.run();
+      const asked = flow.world.asked.length;
+      flow.world.claimed = new Set();
+      flow.world.replay = true;
+      const again = await flow.run();
+      assert.equal(flow.world.asked.length, asked);
+      assert.deepEqual(again.pullRequests, first.pullRequests);
+      assert.equal(flow.world.claimed.size, flow.world.journal.size);
+    });
+  }
+}
+
+const planCut = () => {
+  let done = false;
+  return (name) => {
+    if (done || !/^planner-/.test(name)) return null;
+    done = true;
+    return "the agent's turn was cut short: failed";
+  };
+};
+const continueOn = (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined);
+
+test('a plan written at the company of its reviewer is not called cross-reviewed', async () => {
+  const flow = start({ fails: planCut(), answer: continueOn });
+  await flow.run();
+  assert.equal(flow.seen.briefs.filter((b) => b.input.kind === 'plan').at(-1).model.instanceId, 'cursor');
+  assert.equal(flow.seen.briefs.find((b) => b.input.kind === 'planReview').model.instanceId, 'cursor');
+  assert.match(titled(flow, 'plan-'), /plan was not cross-reviewed/);
+});
+
+const repairReplies = (flow, repair) => {
+  let calls = 0;
+  return (input, dir) => (++calls === 1 ? flow.replies.plan(input, dir) : repair(input, dir, calls - 1));
+};
+const repaired = (input, dir, text) => {
+  put(join(dir, `docs/plans/${input.work}/plan.md`), `# Plan\n\n## Pull requests\nTwo.\n${text}\n`);
+  git(dir, 'commit', '-qam', text);
+  return { done: true, summary: 'repaired', questions: [] };
+};
+
+test('what you answer during a repair of the plan is kept for every later step', async () => {
+  const flow = start({
+    ...planRed(2),
+    replies: {
+      plan: (input, dir) => replies(input, dir),
+    },
+  });
+  const replies = repairReplies(flow, (input, dir, call) =>
+    call === 1 ? { done: false, summary: '', questions: [open('About the repair?')] } : repaired(input, dir, `repair ${call}`),
+  );
+  await flow.run();
+  assert.equal(questionsAsked(flow, 'About the repair?').length, 1);
+  const answered = (kind) => flow.seen.briefs.filter((b) => b.input.kind === kind).at(-1).input.answers.some((a) => a.question === 'About the repair?');
+  assert.ok(answered('plan'));
+  assert.ok(answered('builder'));
+  assert.ok(answered('codeReview'));
+});
+
+test('a repair that changes the plan has the chunk files written again, and both are in one question', async () => {
+  let cuts = 0;
+  const flow = start({
+    ...planRed(1),
+    replies: {
+      plan: (input, dir) => replies(input, dir),
+      taskCreator: (input, dir) => {
+        const value = flow.replies.taskCreator(input, dir);
+        if (++cuts === 1) return value;
+        put(join(dir, `docs/plans/${input.work}/tasks/01-a.md`), chunkFile('01-a').replace('exists', 'follows the repaired plan'));
+        git(dir, 'commit', '-qam', 'tasks again');
+        return value;
+      },
+    },
+  });
+  const replies = repairReplies(flow, (input, dir) => repaired(input, dir, 'repaired plan'));
+  await flow.run();
+  assert.equal(cuts, 2);
+  assert.match(flow.seen.briefs.filter((b) => b.input.kind === 'taskCreator').at(-1).input.planText, /repaired plan/);
+  assert.equal(asks(flow, 'repair-').length, 1);
+  assert.match(titled(flow, 'repair-'), /plan\.md/);
+  assert.match(titled(flow, 'repair-'), /tasks\/01-a\.md/);
+  assert.match(flow.seen.briefs.find((b) => b.input.kind === 'builder' && b.input.chunk === '01-a').input.chunkText, /follows the repaired plan/);
+});
+
+test('a plan pull request you merge during a repair is built as you merged it', async () => {
+  const flow = start({
+    ...planRed(1),
+    answer: (name) => (name.startsWith('plan-') ? 'I merged it, start building' : undefined),
+    replies: {
+      plan: (input, dir) => replies(input, dir),
+    },
+  });
+  const replies = repairReplies(flow, (input, dir) => {
+    const branch = git(flow.at.origin, 'branch', '--list', 'work/*', '--format=%(refname:short)').split('\n')[0];
+    git(flow.at.root, 'fetch', '-q', 'origin');
+    git(flow.at.root, 'merge', '-q', '--no-ff', '--no-edit', `origin/${branch}`);
+    git(flow.at.root, 'push', '-q', 'origin', 'trunk');
+    writeFileSync(join(bin, `closed-${branch.replace(/\W/g, '')}`), 'yes');
+    return repaired(input, dir, 'late repair');
+  });
+  try {
+    const result = await flow.run();
+    assert.equal(asks(flow, 'repair-').length, 0);
+    assert.equal(asks(flow, 'failed-plan-pr').length, 0);
+    assert.equal(asks(flow, 'plan-').length, 1);
+    assert.match(titled(flow, 'plan-'), /is not in what you merged/);
+    assert.doesNotMatch(flow.seen.briefs.find((b) => b.input.kind === 'builder').input.chunkText, /late repair/);
+    assert.equal(result.pullRequests.length, 2);
+  } finally {
+    for (const file of readdirSync(bin).filter((name) => name.startsWith('closed-'))) rmSync(join(bin, file));
+  }
+});
+
+for (const [said, answer] of [['Stop', 'Stop'], ['nothing', null]]) {
+  test(`saying ${said} about a repair names it as still on the pull request`, async () => {
+    const flow = start({ ...planRed(1), answer: (name) => (name.startsWith('repair-') ? answer : undefined) });
+    await assert.rejects(flow.run(), /repair you did not approve[\s\S]*plan\.md[\s\S]*pull[/]/);
+  });
+}

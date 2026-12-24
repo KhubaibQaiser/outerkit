@@ -10,7 +10,7 @@ import {
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Seen } from './outerkit-flow/machine.ts'
 import {
-  commitFile, createBranch, handOver, changedFiles, headOf, holds, mergeChunks, openPages, planMerged, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
+  checkoutLatest, commitFile, createBranch, handOver, changedFiles, headOf, holds, mergeChunks, openPages, planMerged, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
   threadWorktree, unsaved, writeMarker,
 } from './outerkit-flow/machine.ts'
 import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
@@ -27,6 +27,7 @@ import type { Setting } from './outerkit-flow/tracker.ts'
 const { workflow, step, agent, ask, within, title, stop, sleep, store, pullRequests } = T3
 
 const POOL = 'outerkit-builders'
+const sameModel = (one: Role, other: Role) => one.instance === other.instance && one.model === other.model
 const named = (checks: readonly string[]) => (checks.length > 0 ? ` Failing: ${checks.join(', ')}` : '')
 const ASK_TIMEOUT = '7 days'
 const TIMEOUT = { open: '10 minutes', plan: '1 hour', design: '2 hours', build: '2 hours', review: '1 hour', handler: '30 minutes', tracker: '20 minutes', checks: '1 hour' }
@@ -85,6 +86,8 @@ type Work = { sha: string; summary: string; tests: string[]; level: Level; vendo
 type Status = 'todo' | 'building' | 'in review' | 'stopped'
 type Tracking = { off: boolean; note: string | null; ref: Ref | null }
 type Heard = { answers: Answer[]; decisions: Decision[] }
+type Kept = { count: number; other: Role | null }
+const KEPT = record({ count: Schema.Number, other: Schema.NullOr(record({ instance: text, model: text, vendor: text, level: text })) })
 type Result = { checks: Checks; failing: string[]; latest?: Seen['latest']; note?: string }
 type Mockup = { name: string; idea: string; page: string; screenshots: string[]; pros: string[]; cons: string[] }
 type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; tracker: string | null }
@@ -132,6 +135,7 @@ workflow(
       return yield* stop('`project` takes the folder of the repository, as a full path. A T3 Code project id is not accepted.')
     }
 
+    let unapproved = ''
     const request = oneLine(input.request)
     const short = request.length > 60 ? `${request.slice(0, 60)}…` : request
 
@@ -146,7 +150,16 @@ workflow(
 
       const limits: string[] = []
       const untracked: string[] = []
-      const kept = new Map<Role, { count: number; other: Role | null }>()
+      const kept = new Map<Role, Kept>()
+      const keptFor = (label: string, seat: Role) =>
+        step(name(label), { returns: Schema.NullOr(KEPT) }, Effect.gen(function* () {
+          return kept.get(seat) ?? null
+        })) as Generator<unknown, Kept | null, any>
+
+      function* repairedFiles(from: string, to: string): Generator<unknown, string, any> {
+        const files: string[] = yield* io('repair-files', list(text), () => changedFiles(repo.root, from, to, folder))
+        return files.length > 0 ? `\nA repair you did not approve is still on the plan pull request: ${files.join(', ')}, ${planUrl}` : ''
+      }
 
       function* patient(base: string, asked: Ask): Generator<unknown, { choice: string; reason?: string }, any> {
         for (;;) {
@@ -200,8 +213,8 @@ workflow(
           `outerkit-limit-${work}-${role.instance}`,
           { limit: 1 },
           Effect.gen(function* () {
-            const last = kept.get(seat)
-            if (last && ((last.other && last.other !== role) || last.count > seen)) return { other: last.other }
+            const last: Kept | null = yield* keptFor(`kept-limit-${base}`, seat)
+            if (last && ((last.other && !sameModel(last.other, role)) || last.count > seen)) return { other: last.other }
             const providers = providerChoices(roles, role, consented)
             const labels = providers.map((other) => `Continue on ${other.model} (${other.instance})`)
             const wait = 'Wait, then try again'
@@ -209,7 +222,7 @@ workflow(
             const holder = Object.entries(roles.roles).find(([, each]) => each === seat)?.[0]
             let reply: { choice: string }
             try {
-              reply = yield* put(`limit-${role.instance}`, {
+              reply = yield* put(`limit-${role.instance}-${base}`, {
                 title: `${work}: the ${holder} on ${role.model} (${role.instance}) was cut short: ${error}`,
                 body: 'A provider you continue on keeps this role until the run ends.',
                 choices: [
@@ -226,7 +239,8 @@ workflow(
               return { stopped: error.message }
             }
             const other = providers[labels.indexOf(reply.choice)] ?? last?.other ?? null
-            kept.set(seat, { count: (last?.count ?? 0) + 1, other })
+            const count = (last?.count ?? 0) + 1
+            if (count > (kept.get(seat)?.count ?? 0)) kept.set(seat, { count, other })
             return { other }
           }),
         )
@@ -235,8 +249,9 @@ workflow(
       }
 
       function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string) => Generator<unknown, boolean, any>): Generator<unknown, Ref | null, any> {
-        const seen = kept.get(seat)?.count ?? 0
-        const role = kept.get(seat)?.other ?? seat
+        const last: Kept | null = yield* keptFor(`kept-open-${base}`, seat)
+        const seen = last?.count ?? 0
+        const role = last?.other ?? seat
         const opened = yield* agent.try(name(`open-${base}`), {
           project: repo.root,
           model: { instanceId: role.instance, model: role.model },
@@ -265,7 +280,7 @@ workflow(
         function* send(prompt: string) {
           const attempt = agent.try(name(ref.base), { thread, brief: prompt, returns, timeout })
           const started = Effect.gen(function* () {
-            seen = kept.get(ref.seat)?.count ?? 0
+            seen = (yield* keptFor(`kept-turn-${ref.base}`, ref.seat))?.count ?? 0
             return yield* attempt
           })
           return yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, started) : started
@@ -280,7 +295,7 @@ workflow(
         }
         if (options.counted && !cutShort(result.reason)) return { ref, value: null }
         const next = yield* trouble(ref.base, ref.seat, ref.role, result.reason, ref.thread.threadId, seen)
-        if (next === ref.role) return yield* turn(ref, brief, returns, timeout, options)
+        if (sameModel(next, ref.role)) return yield* turn(ref, brief, returns, timeout, options)
         const handed = handoverBranch(`${ref.branch}--${ref.base}`, Number(name(`handed-${ref.base}`).split('-').at(-1)))
         const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, handed, folder))
         untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
@@ -332,7 +347,7 @@ workflow(
           value.number && value.number !== seen.number ? `the pull request is #${seen.number}, not #${value.number}` : '',
           seen.head !== branch || (value.head && value.head !== branch) ? `its branch is ${seen.head} (reported ${value.head}), not ${branch}` : '',
           seen.base !== repo.defaultBranch ? `it goes into ${seen.base}, not ${repo.defaultBranch}` : '',
-          seen.pushed && seen.commit !== seen.pushed ? `it does not show the last commit of ${branch}` : '',
+          seen.open && seen.pushed && seen.commit !== seen.pushed ? `it does not show the last commit of ${branch}` : '',
         ].filter(Boolean).join('; ')
 
       function* waitChecks(base: string, url: string, branch: string): Generator<unknown, Result, any> {
@@ -548,6 +563,7 @@ workflow(
       let taskCreator: Ref | null = null
       let handler: Ref | null = null
       let findings: string | undefined
+      const planAuthors = new Set<string>()
       let chunks: Chunk[] = []
       let grouping: Grouping[] = []
       let planUrl = ''
@@ -557,13 +573,15 @@ workflow(
         let planCrossReviewed = false
         let planReview = ''
         for (let fixes = 0; ; fixes++) {
+          const writer: string = (planner as Ref).role.vendor
           const planned = yield* agreed(
             planner, (lost) => planBrief({ ...common([...answers, ...lost]), alignmentText: alignment, mockup, findings }), RETURNS.plan, TIMEOUT.plan, [`${folder}/plan.md`],
           )
           planner = planned.ref
+          planAuthors.add(writer).add(planner.role.vendor)
           planText = yield* read(planner, `${folder}/plan.md`)
           const reviewed = yield* review(
-            'plan-reviewer', roleOf(reviewsFor(['builder']).chosen.plan), roleOf(reviewsFor(['builder']).inside.plan), planBranch, [roles.roles.planner.vendor],
+            'plan-reviewer', roleOf(reviewsFor(['builder']).chosen.plan), roleOf(reviewsFor(['builder']).inside.plan), planBranch, [...planAuthors],
             (own) => planReviewBrief({ ...common([...answers, ...own]), alignmentText: alignment, planText, mockup }),
           )
           planOpen = reviewed.findings
@@ -573,23 +591,26 @@ workflow(
           findings = findingsText(planOpen)
         }
 
-        taskCreator ??= yield* openSure('task-creator', 'taskCreator', roles.roles.taskCreator, planBranch)
-        const refused: Answer[] = []
-        for (;;) {
-          const tasked = yield* agreed<{ done: boolean; summary: string; questions: Question[]; pullRequests: Grouping[] }>(
-            taskCreator, (lost) => taskCreatorBrief({ ...common([...answers, ...refused, ...lost]), planText, tracker: false }), RETURNS.tasks, TIMEOUT.plan, [],
-          )
-          taskCreator = tasked.ref
-          const found = yield* readTasks(tasked.ref.worktree)
-          const problem = found.problem ?? groupingProblem(tasked.value.pullRequests, found.chunks.map((c) => c.name))
-          if (!problem) {
-            chunks = found.chunks
-            grouping = tasked.value.pullRequests
-            break
+        function* cutChunks(refused: Answer[]): Generator<unknown, string, any> {
+          for (;;) {
+            const tasked = yield* agreed<{ done: boolean; summary: string; questions: Question[]; pullRequests: Grouping[] }>(
+              taskCreator as Ref, (lost) => taskCreatorBrief({ ...common([...answers, ...refused, ...lost]), planText, tracker: false }), RETURNS.tasks, TIMEOUT.plan, [],
+            )
+            taskCreator = tasked.ref
+            const found = yield* readTasks(tasked.ref.worktree)
+            const problem = found.problem ?? groupingProblem(tasked.value.pullRequests, found.chunks.map((c) => c.name))
+            if (!problem) {
+              chunks = found.chunks
+              grouping = tasked.value.pullRequests
+              return tasked.sha
+            }
+            refused.push({ question: 'The chunk files or the pull requests you returned were refused. Fix them.', answer: problem })
+            if (refused.length > MAX_ROUNDS) yield* put('failed-tasks', retryAsk(`${work}: the chunk files are still refused: ${problem}`))
           }
-          refused.push({ question: 'The chunk files or the pull requests you returned were refused. Fix them.', answer: problem })
-          if (refused.length > MAX_ROUNDS) yield* put('failed-tasks', retryAsk(`${work}: the chunk files are still refused: ${problem}`))
         }
+
+        taskCreator ??= yield* openSure('task-creator', 'taskCreator', roles.roles.taskCreator, planBranch)
+        yield* cutChunks([])
 
         handler ??= yield* openSure('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
         yield* io('sync-plan-pr', Schema.Void, () => syncWorktree((handler as Ref).worktree, planBranch))
@@ -609,26 +630,51 @@ workflow(
           moved: (ref) => (handler = ref),
           code: function* (rest) {
             const wrong = `${CHECKS_FAIL(planUrl)}${named(rest)}`
-            const asked: Answer[] = []
             for (;;) {
               const repaired: { ref: Ref; value: any; sha: string } = yield* planTurn(
-                planner as Ref, (lost) => planBrief({ ...common([...answers, ...asked, ...lost]), alignmentText: alignment, mockup, findings: wrong, chunkFiles: true }), RETURNS.plan, TIMEOUT.plan, () => [],
+                planner as Ref, (lost) => planBrief({ ...common([...answers, ...lost]), alignmentText: alignment, mockup, findings: wrong, chunkFiles: true }), RETURNS.plan, TIMEOUT.plan, () => [],
               )
               planner = repaired.ref
               sha = repaired.sha
+              if (sha !== before) unapproved = yield* repairedFiles(before, sha)
               if (repaired.value.questions.length === 0) return true
-              asked.push(...(yield* settle('repair', repaired.value.questions)))
+              answers.push(...(yield* settle('repair', repaired.value.questions)))
             }
           },
         })
-        const { checks, failing } = planState
+        const agreedGrouping = grouping
+        let state: Result = planState
+        const stillOpen = () => io('plan-open', flag, async () => (await pullRequestSeen(repo.root, planUrl, planBranch)).open)
+        let open = state.checks !== 'closed' && (yield* stillOpen())
+        if (open && sha !== before && (yield* io('repair-touched', list(text), () => changedFiles(repo.root, before, sha, folder))).includes(`${folder}/plan.md`)) {
+          planText = yield* read(planner, `${folder}/plan.md`)
+          sha = yield* cutChunks([{ question: 'plan.md changed to repair a check on its pull request. Bring the chunk files and the pull requests in line with it.', answer: 'Yes' }])
+          yield* io('sync-recut', Schema.Void, () => syncWorktree((planner as Ref).worktree, planBranch))
+          unapproved = yield* repairedFiles(before, sha)
+          state = { ...(yield* waitChecks('plan', planUrl, planBranch)), note: state.note }
+          open = state.checks !== 'closed' && (yield* stillOpen())
+        }
+        const { checks, failing } = state
         const changed: string[] = sha === before ? [] : yield* io('repair-changed', list(text), () => changedFiles(repo.root, before, sha, folder))
-        const repairNote = changed.length > 0 ? `After the review, the planner changed ${changed.join(', ')} to repair the checks. No review saw that change.` : ''
-        const result = [resultText({ summary: [planReview, repairNote].filter(Boolean).join('\n'), open: planOpen, checks, failing, crossReviewed: planCrossReviewed }), planState.note].filter(Boolean).join('\n\n')
-        handler = (
-          yield* handlerTurn(handler, (shared) => prHandlerBrief({ ...shared, branch: planBranch, pr: planUrl, review: { result, crossReviewed: planCrossReviewed } }), heard, planBranch)
-        ).ref
-        if (changed.length > 0) {
+        const missing = !open && changed.length > 0 && !(yield* io('repair-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder)))
+        if (!open) unapproved = ''
+        if (open) {
+          const repairNote = changed.length > 0 ? `After the review, ${changed.join(', ')} changed to repair the checks. No review saw that change.` : ''
+          const result = [resultText({ summary: [planReview, repairNote].filter(Boolean).join('\n'), open: planOpen, checks, failing, crossReviewed: planCrossReviewed }), state.note].filter(Boolean).join('\n\n')
+          handler = (
+            yield* handlerTurn(handler, (shared) => prHandlerBrief({ ...shared, branch: planBranch, pr: planUrl, review: { result, crossReviewed: planCrossReviewed } }), heard, planBranch)
+          ).ref
+        }
+        answers.push(...heard.answers)
+        if (missing) {
+          yield* io('merged-plan', Schema.Void, () => checkoutLatest((planner as Ref).worktree, repo.defaultBranch))
+          const found = yield* readTasks(planner.worktree)
+          const fits = [agreedGrouping, grouping].find((each) => !groupingProblem(each, found.chunks.map((c) => c.name)))
+          if (found.problem || !fits) throw new Stopped(`${work}: the plan pull request is closed and ${repo.defaultBranch} does not hold a plan that can be built: ${found.problem ?? 'its chunk files do not match the pull requests'}`)
+          chunks = found.chunks
+          grouping = fits
+          planText = yield* read(planner, `${folder}/plan.md`)
+        } else if (open && changed.length > 0) {
           const found = yield* readTasks(planner.worktree)
           const problem = found.problem ?? groupingProblem(grouping, found.chunks.map((c) => c.name))
           if (problem) {
@@ -639,11 +685,12 @@ workflow(
           chunks = found.chunks
           planText = yield* read(planner, `${folder}/plan.md`)
           const links = changed.flatMap((path) => link(path, sha, path))
-          const verdict = yield* put('repair', approval(`${short}: approve the repair of the plan?\n${repairNote}`), links)
+          const verdict = yield* put('repair', approval(`${short}: approve the repair of the plan?\nChanged to repair the checks, and seen by no review: ${changed.join(', ')}`), links)
           if (verdict.choice === CHANGE) {
             findings = `The person wants this changed: ${verdict.reason ?? ''}`
             continue
           }
+          unapproved = ''
         }
 
         const facts = [
@@ -653,7 +700,8 @@ workflow(
           planOpen.length > 0 ? `${planOpen.length} review finding(s) are still open, see the pull request.` : '',
           planCrossReviewed ? '' : 'The plan was not cross-reviewed.',
           checks === 'passing' || checks === 'closed' ? '' : `On its pull request, ${checksLine(checks, failing)}.`,
-          planState.note ?? '',
+          state.note ?? '',
+          missing ? `The repair made after that (${changed.join(', ')}) is not in what you merged; building uses what you merged.` : '',
         ].filter(Boolean).join('\n')
 
         let note = ''
@@ -661,11 +709,14 @@ workflow(
         for (;;) {
           reply = yield* put('plan', planMergeAsk(`${facts}${note}`), [{ label: 'Plan pull request', url: planUrl }])
           if (reply.choice !== MERGED) break
-          const merged: boolean = yield* io('plan-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder))
+          const merged: boolean = missing || (yield* io('plan-merged', flag, () => planMerged(repo.root, repo.defaultBranch, planBranch, sha, folder)))
           if (merged) break
           note = `\n${repo.defaultBranch} does not hold this plan yet: it is not merged.`
         }
-        if (reply.choice === MERGED) break
+        if (reply.choice === MERGED) {
+          unapproved = ''
+          break
+        }
         findings = `The person wants this changed: ${reply.reason ?? ''}`
       }
 
@@ -822,11 +873,12 @@ workflow(
         function* buildSteps() {
           yield* io(`branch-${pr.slug}`, text, () => createBranch(repo.root, branch, repo.defaultBranch))
           for (const chunksOfStep of pr.steps) {
+            const asked: Heard[] = chunksOfStep.map(() => ({ answers: [], decisions: [] }))
             const results: ((Work & { name: string }) | { stopped: string })[] = yield* Effect.all(
-              chunksOfStep.map((chunkName) =>
+              chunksOfStep.map((chunkName, at) =>
                 Effect.gen(function* () {
                   try {
-                    return { name: chunkName, ...((yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName), heard })) as Work) }
+                    return { name: chunkName, ...((yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName), heard: asked[at] as Heard })) as Work) }
                   } catch (error) {
                     if (!(error instanceof Stopped)) throw error
                     return { stopped: `${chunkName}: ${error.message}` }
@@ -835,6 +887,8 @@ workflow(
               ),
               { concurrency: 'unbounded' },
             )
+            heard.answers.push(...asked.flatMap((each) => each.answers))
+            heard.decisions.push(...asked.flatMap((each) => each.decisions))
             const commits: { chunk: string; sha: string }[] = []
             for (const result of results) {
               if ('stopped' in result) throw new Stopped(result.stopped)
@@ -926,12 +980,15 @@ workflow(
         Object.assign(report, { checks, openFindings: openFindings.length, crossReviewed })
 
         while (checks !== 'closed') {
+          const left: string[] = yield* step(name(`untracked-${pr.slug}`), { returns: list(text) }, Effect.gen(function* () {
+            return [...untracked].sort()
+          }))
           const state = [
             checksLine(checks, failing),
             note,
             unfixed,
             openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
-            untracked.length > 0 ? `not committed, still in their worktrees: ${untracked.join(' ')}` : '',
+            left.length > 0 ? `not committed, still in their worktrees: ${left.join(' ')}` : '',
             crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',
             tracked.note,
           ].filter(Boolean).join(', ')
@@ -966,14 +1023,14 @@ workflow(
         { concurrency: 'unbounded' },
       )
       yield* title(`${short}: done`)
-      return { work, planPullRequest: planUrl, pullRequests: reports, limits, untracked }
+      return { work, planPullRequest: planUrl, pullRequests: reports, limits: [...limits].sort(), untracked: [...untracked].sort() }
     }
 
     try {
       return yield* flow()
     } catch (error) {
       if (!(error instanceof Stopped)) throw error
-      return yield* stop(error.message)
+      return yield* stop(`${error.message}${unapproved}`)
     }
   }),
 )
