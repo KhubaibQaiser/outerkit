@@ -8,7 +8,6 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { launcher, toolVersion, withoutTool } from './host.mjs';
-import { LAYERS } from './layers.mjs';
 import { stateDir, statePath } from './state.mjs';
 
 export const FIELDS = ['ts', 'tool', 'event', 'hook', 'decision', 'rule', 'sessionId', 'promptId', 'agentId', 'model', 'attended', 'attendedSource', 'launcher', 'toolVersion', 'layer'];
@@ -18,12 +17,13 @@ export const MAX_BYTES = 5 * 1024 * 1024; // O10: 5 MB, then one older file
 const FILE = 'events.jsonl';
 const OLD = 'events.1.jsonl';
 const NAME = /^[a-z0-9-]+$/;
+export const LOG_LAYERS = ['baseline', 'personal', 'project'];
 const MAX_VALUE = 200; // keeps each line one short write
 
 /** The line to write, or null when the decision is not one of DECISIONS. */
 function clean(entry) {
   if (!DECISIONS.includes(entry?.decision)) return null;
-  if (entry.layer !== undefined && !LAYERS.includes(entry.layer)) return null;
+  if (entry.layer !== undefined && !LOG_LAYERS.includes(entry.layer)) return null;
   const line = {};
   for (const key of FIELDS) if (typeof entry[key] === 'string' && entry[key].length <= MAX_VALUE) line[key] = entry[key];
   if (line.rule !== undefined && /[/\s]/.test(line.rule)) delete line.rule; // guard descriptions hold file:line

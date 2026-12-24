@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { append, DECISIONS, FIELDS, hookName, lastSeen, MAX_BYTES, record } from './log.mjs';
+import { LAYERS } from './layers.mjs';
+import { append, DECISIONS, FIELDS, hookName, lastSeen, LOG_LAYERS, MAX_BYTES, record } from './log.mjs';
 import './test-temp.mjs';
 
 const tmp = (prefix = 'log-') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -276,4 +277,8 @@ test('a line with a layer outside the three is dropped', () => {
   const dir = tmp();
   for (const layer of ['team', 'Project', '', 3]) assert.equal(append({ ...full, layer }, { OUTERKIT_STATE_DIR: dir }), false, String(layer));
   assert.ok(!existsSync(join(dir, 'events.jsonl')));
+});
+
+test('the log knows the same layers as the resolver', () => {
+  assert.deepEqual(LOG_LAYERS, LAYERS);
 });
