@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkPr, GATE_IMPORTS } from './gate.mjs'
+import { checkPr, GATE_IMPORTS } from './check.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = dirname(here)
@@ -115,6 +115,7 @@ test('a record that is not JSON, or repeats a key, is invalid', () => {
     pr.record.replace('{', '{"v":2,'),
     pr.record.replace('{', '{"\\u0076":1,'),
     pr.record.replace('"what":"merge"', '"what":"plan","what":"merge"'),
+    `${'['.repeat(100000)}${']'.repeat(100000)}`,
   ]) {
     assert.deepEqual(rulesOf({ ...pr, record }), ['record-invalid'], record)
   }
@@ -140,6 +141,7 @@ test('mode may be added only by the plan PR, and never changed or removed', () =
   }
   assert.ok(rulesOf(only(file('docs/plans/2026-01-01-old/mode', null, 'x'))).includes('mode-changed'))
   assert.ok(rulesOf(only(file(`docs/plans/${work}/MODE`, 'a', 'b'))).includes('mode-changed'))
+  assert.ok(rulesOf(only(file(`docs/plans/${work}/\uff4dode`, 'a', 'b'))).includes('mode-changed'))
 })
 
 test('a rename is checked on both sides', () => {
@@ -154,7 +156,7 @@ test('a rename is checked on both sides', () => {
 
 test('the gate, what it imports and the folders that hold them are control paths', () => {
   const pr = fixture('chunk-pass')
-  for (const path of ['gate/new.mjs', 'gate/fixtures/a.json', 'GATE/gate.mjs', 'plugins/khubaib/lib/log.mjs', 'plugins/khubaib/lib', ...GATE_IMPORTS]) {
+  for (const path of ['gate', 'gate/new.mjs', 'gate/fixtures/a.json', 'GATE/gate.mjs', '\uff47ate/x.mjs', 'plugins/khubaib/lib/log.mjs', 'plugins/khubaib/lib', ...GATE_IMPORTS]) {
     assert.ok(rulesOf(withFiles(pr, file(path))).includes('control-path-touched'), path)
   }
   assert.ok(!rulesOf(withFiles(pr, file('plugins/khubaib/lib/mode.mjs'))).includes('control-path-touched'))
@@ -232,7 +234,15 @@ const faulted = ({ status, stdout, stderr }, label) => {
 }
 
 test('the command exits 2 for wrong arguments', () => {
-  for (const args of [[], ['check'], ['check', '--pr'], ['other', '--pr', 'x'], ['check', '--pr', 'x', 'y']]) {
+  const passing = join(here, 'fixtures', 'chunk-pass.json')
+  for (const args of [
+    [],
+    ['check'],
+    ['check', '--pr'],
+    ['other', '--pr', passing],
+    ['check', '--file', passing],
+    ['check', '--pr', passing, 'extra'],
+  ]) {
     faulted(run(args), args.join(' '))
   }
 })
@@ -272,6 +282,7 @@ test('the command exits 2 for incomplete or malformed input, never a pass', () =
     'chunk name': { ...pr, pr: { ...pr.pr, chunk: '../x' } },
     'chunk without work': { ...pr, pr: { ...pr.pr, work: null } },
     'record not text': { ...pr, record: {} },
+    'allowance not text': { ...pr, allowance: {} },
     'base record not text': { ...pr, base: { ...pr.base, record: {} } },
     'notes not texts': { ...pr, base: { ...pr.base, notes: [1] } },
   })) {
@@ -291,6 +302,32 @@ test('the command exits 2 when a check throws, and prints no content', () => {
   faulted(runPr(withFiles(pr, { mode: '100644', base: 'SECRET', head: 'SECRET' })), 'entry without a path')
   faulted(runPr({ ...pr, base: { ...pr.base, notes: ['Chosen: SECRET'] } }), 'bad note')
   faulted(runPr(withFiles({ ...pr, base: { ...pr.base, notes: ['Chosen: a@1.0.0'] } }, file('package.json', 'SECRET{', '{}'))), 'bad manifest')
+})
+
+function copyOfTheGate() {
+  const copy = tmp()
+  mkdirSync(join(copy, 'plugins', 'khubaib', 'lib'), { recursive: true })
+  cpSync(here, join(copy, 'gate'), { recursive: true })
+  for (const path of GATE_IMPORTS) cpSync(join(root, path), join(copy, path))
+  return copy
+}
+
+const runCopy = (copy) =>
+  spawnSync(process.execPath, [join(copy, 'gate', 'gate.mjs'), 'check', '--pr', join(here, 'fixtures', 'chunk-pass.json')], {
+    encoding: 'utf8',
+    env: { ...process.env, OUTERKIT_STATE_DIR: tmp() },
+  })
+
+test('the command exits 2 when the gate or a module it imports cannot load', () => {
+  assert.equal(runCopy(copyOfTheGate()).status, 0)
+  for (const path of ['gate/check.mjs', 'gate/paths.mjs', 'gate/record.mjs', ...GATE_IMPORTS]) {
+    const broken = copyOfTheGate()
+    writeFileSync(join(broken, path), 'const SECRET = (\n')
+    faulted(runCopy(broken), `syntax error in ${path}`)
+    const gone = copyOfTheGate()
+    rmSync(join(gone, path))
+    faulted(runCopy(gone), `${path} missing`)
+  }
 })
 
 test('the fixtures are all used', () => {
