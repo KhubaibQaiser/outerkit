@@ -116,7 +116,7 @@ describe('an edit that adds a disable comment', () => {
   it('passes in a file no linter reads', () => {
     allows(write('/* eslint-disable */\n<!-- eslint-disable -->\n', null, 'a.txt'));
     allows(write('# eslint-disable\n', null, 'a.sh'));
-    for (const name of ['notjs', 'a.mjson', 'amd', 'vue']) allows(write('/* eslint-disable */\n<!-- eslint-disable -->\n', null, name));
+    for (const name of ['notjs', 'a.mjson', 'amd', 'vue', 'a.md', 'a.mdx']) allows(write('/* eslint-disable */\n<!-- eslint-disable -->\n', null, name));
   });
 
   it('is denied as a JSX comment', () => {
@@ -134,71 +134,25 @@ describe('an edit that adds a disable comment', () => {
     allows(write('<template><p>eslint-disable // eslint-disable</p></template>\n<script>\nconst s = "<b>";\n</script>\n', null, 'a.vue'));
   });
 
-  it('is denied in markdown, as a comment or inside a code block', () => {
-    for (const text of [
-      '<!-- eslint-disable -->\n\n```js\nx();\n```\n',
-      '<!-- eslint-skip -->\n```js\nx();\n```\n',
-      '<!-- eslint no-x: off -->\n```js\nx();\n```\n',
-      '<!-- global x -->\n```js\nx();\n```\n',
-      '- item\n\n      ~~~~ts title\n      // eslint-disable-line\n      ~~~~\n',
-      '```jsx\n// eslint-disable-next-line\nx();\n```\n',
-      '```javascript\n/* eslint-disable */\n',
-      '```vue\n<!-- eslint-disable -->\n```\n',
-      '<!-- eslint-disable\n',
-      'text\n```typescript\nx(); // eslint-disable-line\n```\n',
-    ]) {
-      reasonOf(write(text, null, 'a.md'));
-    }
+  it('lists the comments of a .vue file in the order of the file, with their lines', () => {
+    assert.match(reasonOf(write('<script>\n// eslint-disable-line\n</script>\n<template>\n<!-- eslint-disable -->\n</template>\n', null, 'a.vue')), /a\.vue:2 [^\n]*\n[^\n]*a\.vue:5 /);
+    assert.match(reasonOf(write('<template>\n<p />\n</template>\n<SCRIPT>\n// eslint-disable-line\n</SCRIPT>\n', null, 'A.VUE')), /A\.VUE:5 /);
   });
 
-  it('passes markdown that only writes about disables', () => {
-    for (const text of [
-      'Never write `<!-- eslint-disable -->` or // eslint-disable in code.\n',
-      '/* eslint-disable */\n',
-      '```sh\ngrep "// eslint-disable" .\n```\n',
-      '```\n<!-- eslint-disable -->\n```\n',
-      '```html\n<!-- eslint-disable -->\n```\n',
-      '```text\n// eslint-disable\n```\n',
-      '```jsonl\n// eslint-disable\n```\n',
-    ]) {
-      allows(write(text, null, 'a.md'));
-    }
-  });
-
-  it('lists the comments in the order of the file', () => {
-    assert.match(reasonOf(write('```js\n// eslint-disable-line\n```\n\n<!-- eslint-disable -->\n', null, 'a.md')), /a\.md:2 [^\n]*\n[^\n]*a\.md:5 /);
-  });
-
-  it('counts markdown lines past a code block', () => {
-    assert.match(reasonOf(write('```js\nx();\n```\n\n<!-- eslint-disable -->\n', null, 'a.md')), /a\.md:5 /);
-    assert.match(reasonOf(write('# t\n\n```js\nx();\n// eslint-disable-line\n```\n', null, 'a.md')), /a\.md:5 /);
+  it('cuts a long comment to 80 characters', () => {
+    assert.match(reasonOf(write(`// eslint-disable-line ${'n'.repeat(200)}\n`)), /a\.ts:1 \/\/ eslint-disable-line n{57}\n?$/);
   });
 });
 
-describe('ordinary HTML comments', () => {
-  const ordinary = ['<!-- global nav -->', '<!-- exported from Figma -->', '<!-- eslint config is at the root -->', '<!-- global settings -->', '<!-- eslint-env -->', '<!-- eslint-skip -->'];
+describe('HTML comments in a .vue file', () => {
+  const page = (comment) => write(`<template>\n  ${comment}\n  <p />\n</template>\n`, null, 'a.vue');
 
-  it('pass in a .vue file', () => {
-    for (const comment of ordinary) allows(write(`<template>\n  ${comment}\n  <p />\n</template>\n`, null, 'a.vue'));
+  it('pass when they are not a disable or an enable', () => {
+    for (const comment of ['<!-- global nav -->', '<!-- exported from Figma -->', '<!-- eslint config is at the root -->', '<!-- global settings -->', '<!-- eslint-env -->', '<!-- eslint-skip -->', '<!-- eslint-disabled rules are listed below -->', '<!-- eslint-disable-comments plugin -->', '<!-- eslint-enabled -->', '<!-- never use eslint-disable -->', '<!-- @ts-ignore -->']) allows(page(comment));
   });
 
-  it('pass in markdown unless a fence follows', () => {
-    for (const comment of ordinary) allows(write(`${comment}\n\n# Title\n\n\`\`\`js\nx();\n\`\`\`\n`, null, 'a.md'));
-    for (const comment of ordinary) allows(write(`text\n\n${comment}\n`, null, 'a.md'));
-  });
-
-  it('are denied directly before a fence, through blank lines and other comments', () => {
-    for (const comment of ['<!-- global x -->', '<!-- eslint no-x: off -->', '<!-- eslint-skip -->']) {
-      reasonOf(write(`${comment}\n\n<!-- note -->\n\n\`\`\`js\nx();\n\`\`\`\n`, null, 'a.md'));
-      reasonOf(write(`- item\n\n  ${comment}\n  \`\`\`js\n  x();\n  \`\`\`\n`, null, 'a.md'));
-    }
-  });
-
-  it('are denied for a disable or an enable anywhere', () => {
-    for (const name of ['a.md', 'a.vue']) {
-      reasonOf(write('<!-- eslint-enable -->\n\ntext\n', null, name));
-      reasonOf(write('<!-- eslint-disable -->\n\ntext\n', null, name));
-    }
+  it('are denied for a disable or an enable', () => {
+    for (const comment of ['<!-- eslint-enable -->', '<!-- eslint-disable -->', '<!--eslint-disable-->', '<!-- eslint-disable-line -->', '<!-- eslint-disable-next-line\n  vue/x -->', '<!-- eslint-disable']) reasonOf(page(comment));
   });
 
   it('are not read inside a vue script string', () => {
@@ -206,73 +160,28 @@ describe('ordinary HTML comments', () => {
   });
 });
 
-describe('markdown code', () => {
-  const passes = (text) => allows(write(text, null, 'a.md'));
-  const denied = (text) => reasonOf(write(text, null, 'a.md'));
-
-  it('in a span of any length is not a comment', () => {
-    passes('Write ``<!-- eslint-disable -->`` never.\n');
-    passes('Write ``a ` <!-- eslint-disable -->`` never.\n');
-    passes('a ` span\nover lines <!-- eslint-disable --> ` end\n');
+describe('a changed disable comment', () => {
+  it('is denied when one comment becomes several', () => {
+    reasonOf(write('x(); // eslint-disable-line a\ny(); // eslint-disable-line b\n', 'x(); // eslint-disable-line a, b\ny();\n'));
+    reasonOf(write('// eslint-disable-next-line a\nx();\n// eslint-disable-next-line b\ny();\n// eslint-disable-next-line c\nz();\n', '// eslint-disable-next-line a, b, c\nx();\ny();\nz();\n'));
   });
 
-  it('in a block indented by four spaces is not a comment', () => {
-    passes('text\n\n    <!-- eslint-disable -->\n\n    <!-- eslint-disable -->\n');
-    passes('\t<!-- eslint-disable -->\n');
-    passes('text\n\n    ```js\n    // eslint-disable\n    ```\n');
-    passes('```sh\nls\n```\n    <!-- eslint-disable -->\n');
-  });
-
-  it('in an indented block ends where the block does', () => {
-    passes('text\n```sh\nls\n```\n    <!-- eslint-disable -->\n');
-    passes('text\n\n    x\n    <!-- eslint-disable -->\n');
-    passes('- item\n\ntext\n\n    <!-- eslint-disable -->\n');
-    passes('a\n\nb\n\n``<!-- eslint-disable -->``\n');
-    denied('- item\nlazy\n\n    <!-- eslint-disable -->\n');
-    denied('    x\ntext\n    <!-- eslint-disable -->\n');
-    denied('a ` stray\r\n\r\ntext <!-- eslint-disable --> ` b\r\n');
-  });
-
-  it('does not hide a real comment', () => {
-    denied('a ` stray\n\n<!-- eslint-disable -->\n\n` b\n');
-    denied('a ` stray\n<!-- eslint-disable -->\n` b\n');
-    denied('a \\` escaped <!-- eslint-disable --> ` b\n');
-    denied('a `` b ` <!-- eslint-disable -->\n');
-    denied('<!-- ` --> <!-- eslint-disable --> `\n');
-    denied('- item\n\n    <!-- eslint-disable -->\n');
-    denied('text\n    <!-- eslint-disable -->\n');
-    denied('- item\n\ntext\n    continued <!-- eslint-disable -->\n');
-    denied('```js\nf(() => {\n\n    // eslint-disable-line\n});\n```\n');
-    denied('```x``` <!-- eslint-disable -->\n');
-    denied('```js\r\nx();\r\n```\r\n\r\n<!-- eslint-disable -->\r\n');
-  });
-
-  it('is read in time on a line of 100,000 backticks', () => {
-    for (const line of ['`'.repeat(100000), '` '.repeat(100000), `${'`'.repeat(100000)}x\``]) {
-      const start = Date.now();
-      assert.deepEqual(analyze(line, 'a.md'), []);
-      assert.ok(Date.now() - start < 3000, `${Date.now() - start} ms`);
-    }
-  });
-});
-
-describe('a disable with fewer rules than before', () => {
-  it('passes', () => {
-    allows(write('/* eslint-disable no-a */\n', '/* eslint-disable no-a, no-b */\n'));
-    allows(write('/* eslint-disable no-a -- new */\n', '/* eslint-disable no-a -- old */\n'));
-    allows(write('/* eslint-disable -- new */\n', '/* eslint-disable -- old */\n'));
-    allows(write('x(); // eslint-disable-line no-b -- why\n', 'x(); // eslint-disable-line no-a, no-b -- why\n'));
-  });
-
-  it('is denied when a rule is new, or every rule is', () => {
+  it('is denied when its rules or its reason change', () => {
+    reasonOf(write('/* eslint-disable no-a */\n', '/* eslint-disable no-a, no-b */\n'));
     reasonOf(write('/* eslint-disable no-a, no-c */\n', '/* eslint-disable no-a, no-b */\n'));
     reasonOf(write('/* eslint-disable */\n', '/* eslint-disable no-a */\n'));
-    reasonOf(write('/* eslint-disable -- why */\n', '/* eslint-disable no-a */\n'));
+    reasonOf(write('/* eslint-disable -- new */\n', '/* eslint-disable -- old */\n'));
     reasonOf(write('// eslint-disable-line no-a\n', '// eslint-disable-next-line no-a\n'));
   });
 
-  it('names a new comment once however many rules it lists', () => {
-    assert.equal(reasonOf(write('/* eslint-disable no-a, no-b */\n')).match(/a\.ts:1 /g).length, 1);
+  it('is denied when a configuration comment changes what it sets', () => {
+    reasonOf(write('/* eslint b: off */\n', '/* eslint a: off */\n'));
+    reasonOf(write('/* global b */\n', '/* global a */\n'));
+  });
+
+  it('passes when only its spacing changes', () => {
+    allows(write('/* eslint-disable   no-a */\n', '/* eslint-disable no-a */\n'));
+    allows(write('/* eslint-disable no-a*/\n', '/* eslint-disable no-a */\n'));
   });
 });
 
