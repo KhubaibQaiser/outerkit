@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
+import { answerFor, guardrailOn, switchedOff } from './switches.mjs';
 
-const MARKER = 'outerkit-work.json';
+export const MARKER = 'outerkit-work.json';
 export const GIT_TIMEOUT_MS = 3000;
 const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
@@ -87,11 +88,11 @@ function main() {
   try {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
     input = read(tool, readFileSync(0, 'utf8'));
-    decision = check(input);
+    decision = guardrailOn('workflow-ask', input) ? check(input) : switchedOff('workflow-ask');
   } catch (error) {
     decision = { kind: 'fault', how: 'warn', text: `workflow-ask hook failed: ${error.message}` };
   }
-  const out = reply(tool, input?.event, decision);
+  const out = reply(tool, input?.event, answerFor(decision));
   record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event: input?.event, decision, input });
   emit(out);
 }

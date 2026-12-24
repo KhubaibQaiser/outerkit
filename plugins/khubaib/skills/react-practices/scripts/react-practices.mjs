@@ -24,6 +24,7 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, fields, read, reply, toolFromArgs, withoutTool } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
+import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
 
 // Every rule id this check reports: the fixed set the decision log takes.
 export const RULES = ['one-component-per-file', 'logic-hook-in-component', 'barrel-index', 'tailwind-arbitrary', 'reanimated-on-web'];
@@ -932,6 +933,8 @@ async function hookDecision(mode, tool, seen) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
   }
+  const id = mode === '--hook' ? 'react-practices-edit' : 'react-practices-commit';
+  if (!guardrailOn(id, input)) return switchedOff(id);
   if (mode === '--hook') {
     const result = checkHookInput(input);
     if (result.violations.length === 0) return { kind: 'allow' };
@@ -974,7 +977,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   // Only a hook run is logged; --files and --all are command-line runs.
   const hookRun = ['--hook', '--commit-hook'].includes(withoutTool(argv).args[0]);
   const answer = (event, decision) => {
-    const out = reply(tool, event, decision);
+    const out = reply(tool, event, answerFor(decision));
     if (hookRun) record({ metaUrl: import.meta.url, argv, event, decision, input: seen.input });
     emit(out);
   };

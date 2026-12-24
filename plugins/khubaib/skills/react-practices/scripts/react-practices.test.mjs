@@ -1,7 +1,7 @@
 // Tests for the React practices guard. Run: node --test plugins/khubaib/skills/react-practices/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -332,10 +332,9 @@ test('the hook runs from a plain copy of the script, as in the plugin cache', ()
   // The plugin cache copies the whole plugin, so the copy keeps the host edge at its relative path.
   const dir = mkdtempSync(join(tmpdir(), 'rp-copy-'));
   mkdirSync(join(dir, 'skills', 'react-practices', 'scripts'), { recursive: true });
-  mkdirSync(join(dir, 'lib'));
   const copy = join(dir, 'skills', 'react-practices', 'scripts', 'react-practices.mjs');
   copyFileSync(script, copy);
-  for (const f of ['host.mjs', 'log.mjs', 'state.mjs']) copyFileSync(fileURLToPath(new URL(`../../../lib/${f}`, import.meta.url)), join(dir, 'lib', f));
+  cpSync(fileURLToPath(new URL('../../../lib/', import.meta.url)), join(dir, 'lib'), { recursive: true });
   const run = spawnSync(process.execPath, [copy, '--hook'], {
     input: JSON.stringify(writeCall(root, 'a.tsx', text, null)),
     encoding: 'utf8',

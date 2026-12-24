@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { GIT_TIMEOUT_MS } from './workflow-ask.mjs';
 
 process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+process.env.XDG_CONFIG_HOME = process.env.OUTERKIT_STATE_DIR;
 
 const HOOK = fileURLToPath(new URL('./workflow-ask.mjs', import.meta.url));
 const REPLY_HOOKS = new URL('../skills/adhd-replies/scripts/', import.meta.url);

@@ -12,7 +12,7 @@ import { stateDir, statePath } from './state.mjs';
 
 export const FIELDS = ['ts', 'tool', 'event', 'hook', 'decision', 'rule', 'sessionId', 'promptId', 'agentId', 'model', 'attended', 'attendedSource', 'launcher', 'toolVersion'];
 // The host edge's decision kinds, plus `error` for a fault path. A later stage adds the values it first writes (O-C12).
-export const DECISIONS = ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error'];
+export const DECISIONS = ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error', 'switched-off'];
 export const MAX_BYTES = 5 * 1024 * 1024; // O10: 5 MB, then one older file
 const FILE = 'events.jsonl';
 const OLD = 'events.1.jsonl';
