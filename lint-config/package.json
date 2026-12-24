@@ -11,5 +11,11 @@
     "type": "git",
     "url": "git+https://github.com/KhubaibQaiser/outerkit.git",
     "directory": "lint-config"
+  },
+  "dependencies": {
+    "eslint-plugin-import-x": "4.20.4"
+  },
+  "peerDependencies": {
+    "eslint": "10.17.0"
   }
 }
