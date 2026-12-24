@@ -1,12 +1,15 @@
-# The merge check (`outerkit-gate`)
+# The merge checks (`outerkit-gate` and `outerkit-acceptance`)
 
-A GitHub check that compares each pull request with the stage it belongs to. The workflow is
-`.github/workflows/gate.yml`, the code is in `gate/`. It reads the pull request as data and never
-runs anything from it.
+Two GitHub checks in `.github/workflows/gate.yml`, with their code in `gate/`.
 
-It blocks a merge only when branch protection requires it (task 3.9).
+- `outerkit-gate` compares each pull request with the stage it belongs to. It reads the pull request
+  as data and never runs anything from it.
+- `outerkit-acceptance` runs the pull request's code: the project's tests, its lint and the acceptance
+  commands of its chunk. See "Acceptance checks".
 
-## What it refuses
+Each blocks a merge only when branch protection requires it (task 3.9).
+
+## What `outerkit-gate` refuses
 
 | Rule | When |
 |---|---|
@@ -64,15 +67,70 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
 - A comment from someone with write access whom GitHub does not mark as owner, member or collaborator
   is not counted.
 - Until branch protection requires it, a failing check does not stop a merge.
-- Branch protection picks a check by its name and source app, not by the workflow that made it; not yet
-  tried live.
+- Branch protection picks a check by its name and source app, not by the workflow that made it. Each
+  job takes its check name only for its own event, so that a skipped job does not report under a
+  required name; the names of skipped jobs are not yet tried live.
 - It checks which files change, not what the code in them does.
-- Acceptance checks are not re-run yet (task 3.5). Once they are, a PR can still change what they do
-  by editing the tests they run.
+- A PR can still change what the acceptance checks do, by editing the tests or the `package.json`
+  scripts they run. The job runs the PR's code, so its result is only as good as that code.
+- A chunk PR that changes neither its chunk file nor its status row has none of its `check:` commands
+  run.
+- The workflow file of a `pull_request` run is the PR's own. In outerkit's repository `outerkit-gate`
+  refuses a change to it.
+- The acceptance job has Node 24 and what the GitHub runner holds, and no secrets or services.
+- A PR with a merge conflict starts no `pull_request` run, so the acceptance check stays missing.
 - A file that is not UTF-8 is seen as changed, but its content is not read.
 - A PR with more than one merge base between the two branches is refused until the branch is
   updated.
 - It only checks PRs into the default branch.
+
+## Acceptance checks
+
+The job runs on `pull_request`, with `contents: read` only, no secrets and no token left in the
+checkout. It runs on the merge of the PR into its base. Its own code comes from the pinned outerkit
+commit, and in outerkit's own repository from the PR's base.
+
+### Writing a check
+
+A criterion of a chunk file may hold one or more commands, each on its own line:
+
+```markdown
+## Acceptance criteria
+
+- The form refuses an empty password
+  check: npm test -- login
+- The page looks right on a phone
+```
+
+The line is `check:`, a space and the command, under a list item of `## Acceptance criteria`. The
+command is everything after `check:`, without backticks, on one line. An empty command, a `check:`
+line anywhere else, a line that nearly reads as one (`- check:`, `Check:`) and a chunk file with no
+criteria each fail the check, naming the file. A criterion without a command is listed as not re-run.
+
+### What runs
+
+The chunk file is read from the base, never from the PR. A chunk is one whose file, or whose row in
+the work's status file, the PR changes. Then, in the repository's root folder:
+
+1. `npm ci`, when there is a `package-lock.json` or an `npm-shrinkwrap.json`.
+2. The full test suite: `npm test`, the `test` script of the root `package.json`.
+3. The lint command: the `lint` script of the same file, run with `npm run lint --`.
+4. Each `check:` command, with `bash` and `-eo pipefail`, in the order of the file.
+
+A missing `test` or `lint` script fails the check; the other commands still run. A project that
+declares dependencies or workspaces with no npm lock file, or holds a Yarn, pnpm or Bun lock file
+instead, is refused before anything runs. A monorepo is run from its root: a command for one package
+changes into its folder itself.
+
+A PR with no chunk on the base, such as a plan PR, has the suite and lint run and no `check:` command.
+A chunk file that is missing on the base of a planned work fails the check. In a repository with a
+tracker the commands are read the same way.
+
+Each command has 10 minutes and the job 60. A command gets no input. Processes it leaves behind are
+stopped. Files it writes stay for the commands after it. The log holds the last 64 KiB of each
+command's output, and ends with every criterion as re-run, with its result, or not re-run.
+
+The job exits 0 on a pass, 1 on a failure and 2 when it could not do its job.
 
 ## Calling it from another repository
 
@@ -81,6 +139,8 @@ The caller's workflow, on its default branch:
 ```yaml
 name: gate
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
 permissions:
@@ -94,14 +154,16 @@ jobs:
 It needs:
 
 - the `pull_request_target` event, so that a PR cannot change the workflow that judges it (O-F3);
+- the `pull_request` event, for the acceptance checks;
 - the outerkit workflow pinned to a full commit hash (O-3-8);
 - both read permissions above (GitHub also gives every workflow token read access to metadata);
-- branch protection that requires the check, with GitHub Actions as its source and the branch up to
-  date. For a called workflow the check is named after both jobs, `gate / outerkit-gate` here;
+- branch protection that requires both checks, with GitHub Actions as their source and the branch up
+  to date. For a called workflow a check is named after both jobs, `gate / outerkit-gate` and
+  `gate / outerkit-acceptance` here;
 - github.com. GitHub Enterprise Server does not provide the values the workflow uses to fetch its own
   code.
 
 ## Not yet tried live
 
-The workflow has not run on GitHub. That includes whether its token may list PR comments and ask for an
+The workflow has not run on GitHub, neither job of it. That includes whether its token may list PR comments and ask for an
 author's permission with the two read permissions above. These are task 3.4 step 3 and task 3.10.

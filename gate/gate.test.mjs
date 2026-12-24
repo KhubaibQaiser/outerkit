@@ -415,47 +415,90 @@ const keysOf = (lines) => {
   const depth = lines[0].length - lines[0].trimStart().length
   return lines.filter((line) => line.length - line.trimStart().length === depth).map((line) => line.trim())
 }
-const valuesOf = (key) => [...workflow.matchAll(new RegExp(`^\\s*(?:- )?${key}: (.+)$`, 'gmu'))].map(([, value]) => value)
+const valuesOf = (key, text = workflow) =>
+  [...text.matchAll(new RegExp(`^\\s*(?:- )?${key}: (.+)$`, 'gmu'))].map(([, value]) => value)
+const jobOf = (name) => blockOf(name, '  ').join('\n')
+const gateJob = jobOf('outerkit-gate')
+const checksJob = jobOf('outerkit-acceptance')
 
-test('the workflow starts only from pull_request_target and from a caller', () => {
-  assert.deepEqual(keysOf(blockOf('on')), ['pull_request_target:', 'workflow_call:'])
-  assert.deepEqual(valuesOf('types'), ['[opened, synchronize, reopened, edited]'])
+test('the workflow starts only from a pull request and from a caller', () => {
+  assert.deepEqual(keysOf(blockOf('on')), ['pull_request:', 'pull_request_target:', 'workflow_call:'])
+  assert.deepEqual(valuesOf('types'), Array(2).fill('[opened, synchronize, reopened, edited]'))
+})
+
+test('the gate job never runs for pull_request, and the checks job runs for nothing else', () => {
+  assert.deepEqual(valuesOf('if', gateJob), ["github.event_name != 'pull_request'"])
+  assert.deepEqual(valuesOf('if', checksJob), ["github.event_name == 'pull_request'"])
+})
+
+test('each job has its check name only when it runs, so a skipped one never stands in for it', () => {
+  assert.deepEqual(valuesOf('name', gateJob)[0], "${{ github.event_name != 'pull_request' && 'outerkit-gate' || 'outerkit-gate-not-run' }}")
+  assert.deepEqual(
+    valuesOf('name', checksJob)[0],
+    "${{ github.event_name == 'pull_request' && 'outerkit-acceptance' || 'outerkit-acceptance-not-run' }}",
+  )
 })
 
 test('the workflow token can only read, and only what is named', () => {
   assert.deepEqual(keysOf(blockOf('permissions')), ['contents: read', 'pull-requests: read'])
+  assert.deepEqual(keysOf(blockOf('permissions', '    ')), ['contents: read'])
+  assert.match(checksJob, /^ {4}permissions:\n {6}contents: read\n {4}\S/mu)
   assert.doesNotMatch(workflow, /write|secrets/u)
-  assert.equal(workflow.match(/permissions:/gu).length, 1)
+  assert.equal(workflow.match(/permissions:/gu).length, 2)
 })
 
-test('the one job is outerkit-gate, with a time limit and one run per PR', () => {
-  assert.deepEqual(keysOf(blockOf('jobs')), ['outerkit-gate:'])
-  assert.deepEqual(valuesOf('timeout-minutes'), ['10'])
-  assert.deepEqual(valuesOf('group'), ['outerkit-gate-${{ github.event.pull_request.number }}'])
+test('there are two jobs, each with a time limit, and one run per PR and event', () => {
+  assert.deepEqual(keysOf(blockOf('jobs')), ['outerkit-gate:', 'outerkit-acceptance:'])
+  assert.deepEqual(valuesOf('timeout-minutes', gateJob), ['10'])
+  assert.deepEqual(valuesOf('timeout-minutes', checksJob), ['60'])
+  assert.deepEqual(valuesOf('group'), [
+    "outerkit-gate-${{ github.event.pull_request.number }}${{ github.event_name == 'pull_request' && '-checks' || '' }}",
+  ])
   assert.deepEqual(valuesOf('cancel-in-progress'), ['true'])
-  assert.doesNotMatch(workflow, /continue-on-error|\n\s+if:/u)
+  assert.doesNotMatch(workflow, /continue-on-error/u)
+})
+
+test('nothing the checks job produces can reach the gate job', () => {
+  assert.doesNotMatch(workflow, /needs:|outputs:|artifact|actions\/cache|cache:/u)
 })
 
 test('every action is pinned to a full commit', () => {
   const uses = valuesOf('uses')
-  assert.equal(uses.length, 3)
+  assert.equal(uses.length, 6)
   for (const action of uses) assert.match(action, /^actions\/[a-z-]+@[0-9a-f]{40}( #.*)?$/u)
 })
 
-test('only the base and the gate itself are checked out, never the head of the PR', () => {
-  assert.deepEqual(valuesOf('ref'), ['${{ job.workflow_sha }}', '${{ github.event.pull_request.base.sha }}'])
-  assert.deepEqual(valuesOf('repository'), ['${{ job.workflow_repository }}'])
-  assert.deepEqual(valuesOf('path'), ['outerkit', 'repository'])
+test('the gate job checks out only the base and the gate itself, never the head of the PR', () => {
+  assert.deepEqual(valuesOf('ref', gateJob), ['${{ job.workflow_sha }}', '${{ github.event.pull_request.base.sha }}'])
+  assert.deepEqual(valuesOf('repository', gateJob), ['${{ job.workflow_repository }}'])
+  assert.deepEqual(valuesOf('path', gateJob), ['outerkit', 'repository'])
   assert.doesNotMatch(workflow, /head\.|head_ref|refs\/pull/u)
 })
 
-test('commands take nothing from expressions and run only the gate', () => {
-  assert.deepEqual(valuesOf('run'), [
+test('the checks job takes its own code from the base or the pinned commit, never from the PR', () => {
+  assert.deepEqual(valuesOf('repository', checksJob), ['${{ job.workflow_repository }}'])
+  assert.deepEqual(valuesOf('ref', checksJob), [
+    '${{ job.workflow_repository == github.repository && github.event.pull_request.base.sha || job.workflow_sha }}',
+  ])
+  assert.deepEqual(valuesOf('path', checksJob), ['outerkit', 'repository'])
+})
+
+test('the gate job runs only the gate', () => {
+  assert.deepEqual(valuesOf('run', gateJob), [
     'test -n "$CODE_REPOSITORY" && test -n "$CODE_COMMIT"',
     'node "$GITHUB_WORKSPACE/outerkit/gate/input.mjs" "$RUNNER_TEMP/pr.json"',
     'node "$GITHUB_WORKSPACE/outerkit/gate/gate.mjs" check --pr "$RUNNER_TEMP/pr.json"',
   ])
-  assert.deepEqual(valuesOf('working-directory'), ['repository'])
+  assert.deepEqual(valuesOf('working-directory', gateJob), ['repository'])
+})
+
+test('the checks job runs the runner in the PR checkout, as its last step', () => {
+  assert.deepEqual(valuesOf('run', checksJob), [
+    'test -n "$CODE_REPOSITORY" && test -n "$CODE_COMMIT"',
+    'node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs"',
+  ])
+  assert.deepEqual(valuesOf('working-directory', checksJob), ['repository'])
+  assert.ok(checksJob.endsWith('run: node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs"'))
 })
 
 const envEntries = () =>
@@ -468,10 +511,11 @@ const envEntries = () =>
     return rest.slice(0, end < 0 ? rest.length : end).filter((next) => next !== '').map((next) => next.trim())
   })
 
-test('the job runs on a GitHub-hosted runner with the whole base history and no stored credentials for the gate', () => {
-  assert.deepEqual(valuesOf('runs-on'), ['ubuntu-latest'])
-  assert.deepEqual(valuesOf('fetch-depth'), ['0'])
-  assert.deepEqual(valuesOf('persist-credentials'), ['false'])
+test('both jobs run on a GitHub-hosted runner with the whole history and no stored credentials', () => {
+  assert.deepEqual(valuesOf('runs-on'), ['ubuntu-latest', 'ubuntu-latest'])
+  assert.deepEqual(valuesOf('fetch-depth'), ['0', '0'])
+  assert.deepEqual(valuesOf('persist-credentials', gateJob), ['false'])
+  assert.deepEqual(valuesOf('persist-credentials', checksJob), ['false', 'false'])
 })
 
 test('a job or a step is given these values and no others', () => {
@@ -479,5 +523,7 @@ test('a job or a step is given these values and no others', () => {
     'CODE_REPOSITORY: ${{ job.workflow_repository }}',
     'CODE_COMMIT: ${{ job.workflow_sha }}',
     'GITHUB_TOKEN: ${{ github.token }}',
+    'CODE_REPOSITORY: ${{ job.workflow_repository }}',
+    'CODE_COMMIT: ${{ job.workflow_sha }}',
   ])
 })
