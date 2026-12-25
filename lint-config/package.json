@@ -5,7 +5,8 @@
   "type": "module",
   "exports": "./index.mjs",
   "files": [
-    "index.mjs"
+    "index.mjs",
+    "imports.mjs"
   ],
   "repository": {
     "type": "git",
@@ -13,9 +14,10 @@
     "directory": "lint-config"
   },
   "dependencies": {
+    "eslint-import-resolver-typescript": "4.4.6",
     "eslint-plugin-import-x": "4.20.4"
   },
   "peerDependencies": {
-    "eslint": "10.17.0"
+    "eslint": "^9.15.0 || ^10.0.0"
   }
 }

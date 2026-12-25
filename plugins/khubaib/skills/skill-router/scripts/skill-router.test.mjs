@@ -317,13 +317,14 @@ test('the shipped inventory is valid, has the 19 tags, and names each skill once
   assert.deepEqual(inv.skills.find((s) => s.name === 'archladder').tags, ['system-design']);
   assert.deepEqual(triggers('system-design'), ['system design', 'architect*', 'adr', 'scal*']);
   for (const t of triggers('system-design')) assert.ok(!triggers('planning').includes(t), `${t} left planning`);
-  assert.equal(inv.skills.length, 28);
+  assert.equal(inv.skills.length, 29);
   // The coding tag holds the test-first skill. Its triggers are the broad set the owner chose.
   assert.deepEqual(inv.skills.find((s) => s.name === 'superpowers:test-driven-development').tags, ['coding']);
   assert.deepEqual(inv.skills.find((s) => s.name === 'superpowers:verification-before-completion').tags, ['coding']);
   assert.deepEqual(triggers('coding'), ['implement*', 'refactor*', 'feature*', 'tdd', 'add tests', 'write tests', 'add a test', 'write a test', 'fix*', 'build', 'code', 'test', 'tests']);
   assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:no-workarounds').tags, ['coding']);
   assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:postgres-quality-bar').tags, ['database']);
+  assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:web-security').tags, ['ui', 'react', 'api-auth']);
   assert.deepEqual(inv.skills.find((s) => s.name === 'khubaib:backend-quality-bar').tags, ['backend']);
   for (const t of inv.tags) assert.ok(inv.skills.some((s) => s.tags.includes(t.tag)), `${t.tag} has a skill`);
   assert.equal(readFileSync(new URL('../../../skill-inventory.json', import.meta.url), 'utf8'), `${JSON.stringify(inv, null, 2)}\n`); // the form the commands write
@@ -1029,10 +1030,10 @@ test('security-review is listed built-in under api-auth, whose triggers fire on 
   const inv = loadInventory();
   assert.deepEqual(inv.skills.find((s) => s.name === 'security-review'), { name: 'security-review', tags: ['api-auth'], builtin: true });
   const triggers = inv.tags.find((t) => t.tag === 'api-auth').triggers;
-  assert.deepEqual(triggers, ['auth', 'authenticat*', 'authoriz*', 'sign-in', 'sign in', 'signin', 'jwt', 'oauth', 'csrf', 'xss', 'cors', 'api route*', 'endpoint*', 'password*', 'authoris*', 'authn', 'authz', 'rbac', 'sso', 'saml', 'sql injection', 'api key*', 'rate limit*', 'webhook*', 'api-route*']);
+  assert.deepEqual(triggers, ['auth', 'authenticat*', 'authoriz*', 'sign-in', 'sign in', 'signin', 'jwt', 'oauth', 'csrf', 'xss', 'csp', 'captcha*', 'security header*', 'cors', 'api route*', 'endpoint*', 'password*', 'authoris*', 'authn', 'authz', 'rbac', 'sso', 'saml', 'sql injection', 'api key*', 'rate limit*', 'webhook*', 'api-route*']);
   assert.equal(inv.skills[0].name, 'security-review', 'first in priority, so the 5-skill cap never drops it');
   const fires = (text) => triggers.some((g) => triggerRegex(g).test(text));
-  for (const yes of ['Add the sign-in route and its authorization checks', 'review the API route for CSRF', 'implement JWT auth for the mobile app', "the new endpoint returns another coach's data", 'Reset password flow needs a rate limit', 'the authorisation check is missing', 'rotate the API key', 'add rate limiting to the API', 'add a webhook handler', 'RBAC for admins', 'check SSO with Okta', 'sql injection in search', 'the api-route handler returns 500']) assert.ok(fires(yes), yes);
+  for (const yes of ['Add the sign-in route and its authorization checks', 'review the API route for CSRF', 'implement JWT auth for the mobile app', "the new endpoint returns another coach's data", 'Reset password flow needs a rate limit', 'the authorisation check is missing', 'rotate the API key', 'add rate limiting to the API', 'add a webhook handler', 'RBAC for admins', 'check SSO with Okta', 'sql injection in search', 'the api-route handler returns 500', 'add a CSP', 'put a captcha on the form', 'the security headers are missing']) assert.ok(fires(yes), yes);
   // Words that mean something else in this owner's prompts: Claude sessions, design and npm tokens, permissions, an author, a plain UI task.
   for (const no of ['Restyle the settings screen and fix the dark mode toggle', 'update the design tokens for spacing', 'this session is slow after the restart', 'the npm publish token expired', 'ask for permission before running it', 'who is the author of this component', 'change the login screen button copy']) assert.ok(!fires(no), no);
 });

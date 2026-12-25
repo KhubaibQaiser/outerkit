@@ -10,18 +10,18 @@ import { pathToFileURL } from 'node:url'
 const require = createRequire(new URL('../../lint-plugin/package.json', import.meta.url))
 const cli = join(dirname(require.resolve('eslint/package.json')), 'bin', 'eslint.js')
 const parser = pathToFileURL(require.resolve('typescript-eslint')).href
-const shared = new URL('../index.mjs', import.meta.url).href
+const config = new URL('../imports.mjs', import.meta.url).href
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'imports-')))
 after(() => rmSync(root, { recursive: true, force: true }))
 
 let projects = 0
-function project(files, chain, extra = []) {
-  const folder = join(root, String(projects++))
+function project(files, chain, name = '') {
+  const folder = join(root, String(projects++), name)
   const all = {
     'eslint.config.mjs': `import tseslint from '${parser}'
-import shared, { aliases, layering } from '${shared}'
-export default [{ files: ['**/*.{ts,tsx,js,jsx}'], languageOptions: { parser: tseslint.parser } }, ...shared${[chain && `, layering(${JSON.stringify(chain)})`, ...extra.map((block) => `, ${block}`)].filter(Boolean).join('')}]
+import { imports } from '${config}'
+export default [{ files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'], languageOptions: { parser: tseslint.parser } }, ...imports(${chain ? JSON.stringify(chain) : ''})]
 `,
     ...files,
   }
@@ -86,6 +86,23 @@ describe('import cycles', () => {
     assert.deepEqual(lint(folder).found, ['lib/one.ts import-x/no-self-import'])
   })
 
+  for (const [name, extension, code] of [
+    ['require() in a .js file', 'js', "const { b } = require('./two')\nexports.a = () => b\n"],
+    ['require() in a .cjs file', 'cjs', "const { b } = require('./two.mjs')\nexports.a = () => b\n"],
+    ['import x = require()', 'ts', "import two = require('./two')\nexport const a = () => two.b\n"],
+  ]) {
+    it(`reports the ${name} side of a cycle that returns through import`, () => {
+      const other = extension === 'cjs' ? 'mjs' : extension
+      const folder = project({ [`lib/one.${extension}`]: code, [`lib/two.${other}`]: `import { a } from './one.${extension}'\nexport const b = () => a\n` })
+      assert.ok(lint(folder).found.includes(cycle(`lib/one.${extension}`)))
+    })
+  }
+
+  it('reports a file that requires itself', () => {
+    const folder = project({ 'lib/one.js': "exports.a = require('./one')\n" })
+    assert.deepEqual(lint(folder).found, ['lib/one.js import-x/no-self-import'])
+  })
+
   it('reports a cycle through a path alias', () => {
     const folder = project({
       'tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }),
@@ -95,20 +112,65 @@ describe('import cycles', () => {
     assert.deepEqual(lint(folder).found, [cycle('src/lib/one.ts'), cycle('src/lib/two.ts')])
   })
 
-  it('reports a cycle written with .js names for .ts files', () => {
-    const folder = project({ 'lib/one.ts': uses('./two.js'), 'lib/two.ts': "import { a } from './one.js'\nexport const b = () => a\n" })
-    assert.deepEqual(lint(folder).found, [cycle('lib/one.ts'), cycle('lib/two.ts')])
-  })
+  for (const [written, real] of [['js', 'ts'], ['js', 'tsx'], ['jsx', 'tsx'], ['mjs', 'mts'], ['cjs', 'cts']]) {
+    it(`reports a cycle written with .${written} names for .${real} files`, () => {
+      const folder = project({ [`lib/one.${real}`]: uses(`./two.${written}`), [`lib/two.${real}`]: `import { a } from './one.${written}'\nexport const b = () => a\n` })
+      assert.deepEqual(lint(folder).found, [cycle(`lib/one.${real}`), cycle(`lib/two.${real}`)])
+    })
+  }
+
+  for (const extension of ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs']) {
+    it(`reads the imports of a .${extension} file`, () => {
+      const folder = project({ [`lib/one.${extension}`]: uses(`./two.${extension}`), [`lib/two.${extension}`]: `import { a } from './one.${extension}'\nexport const b = () => a\n` })
+      assert.deepEqual(lint(folder).found, [cycle(`lib/one.${extension}`), cycle(`lib/two.${extension}`)])
+    })
+  }
+
+  for (const [name, extension, one, two] of [
+    ['import()', 'ts', "export const a = () => import('./two')\n", "export const b = () => import('./one')\n"],
+    ['export * from', 'ts', "export * from './two'\nexport const a = 1\n", "export * from './one'\nexport const b = 1\n"],
+  ]) {
+    it(`reports a cycle written with ${name}`, () => {
+      const folder = project({ [`lib/one.${extension}`]: one, [`lib/two.${extension}`]: two })
+      assert.deepEqual(lint(folder).found, [cycle(`lib/one.${extension}`), cycle(`lib/two.${extension}`)])
+    })
+  }
+
+  for (const [kind, extension] of [['tsconfig.json', 'ts'], ['jsconfig.json', 'js']]) {
+    const paths = JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } })
+    const files = (base) => ({
+      [`${base}${kind}`]: paths,
+      [`${base}src/lib/one.${extension}`]: uses('@/lib/two'),
+      [`${base}src/lib/two.${extension}`]: "import { a } from '@/lib/one'\nexport const b = () => a\n",
+    })
+
+    it(`reads a path alias of ${kind}`, () => {
+      assert.deepEqual(lint(project(files(''))).found, [cycle(`src/lib/one.${extension}`), cycle(`src/lib/two.${extension}`)])
+    })
+
+    it(`reads a path alias of the ${kind} of each package, run from the root`, () => {
+      const folder = project({ ...files('packages/web/'), ...files('apps/admin/') })
+      const found = ['apps/admin', 'packages/web'].flatMap((base) => [cycle(`${base}/src/lib/one.${extension}`), cycle(`${base}/src/lib/two.${extension}`)])
+      assert.deepEqual(lint(folder).found, found)
+    })
+  }
+
+  for (const base of ['', 'packages/web/']) {
+    it(`reads a path alias of a tsconfig.json that only references another one, under "${base}"`, () => {
+      const folder = project({
+        [`${base}tsconfig.json`]: JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
+        [`${base}tsconfig.app.json`]: JSON.stringify({ compilerOptions: { composite: true, paths: { '@/*': ['./src/*'] } }, include: ['src'] }),
+        [`${base}src/lib/one.ts`]: uses('@/features/two'),
+        [`${base}src/features/two.ts`]: value,
+        'packages/other/tsconfig.json': '{}',
+      })
+      assert.deepEqual(lint(folder).found, [upward(`${base}src/lib/one.ts`)])
+    })
+  }
 })
 
 const chain = ['app', 'features', 'components', 'hooks', 'lib', 'utils']
 const steps = chain.slice(1).map((lower, index) => [chain[index], lower])
-
-const monorepo = {
-  'packages/web/tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }),
-  'packages/web/src/lib/one.ts': uses('@/features/two'),
-  'packages/web/src/features/two.ts': value,
-}
 
 describe('imports run downhill', () => {
   for (const base of ['', 'src/', 'packages/web/', 'packages/web/src/', 'packages/@acme/web/src/']) {
@@ -132,11 +194,6 @@ describe('imports run downhill', () => {
     assert.deepEqual(lint(folder).found, [upward('utils/later.ts'), upward('utils/one.ts'), upward('utils/type.ts')])
   })
 
-  it('lets one feature import another, since both sit in one layer', () => {
-    const folder = project({ 'features/cart/one.ts': uses('../user/two'), 'features/user/two.ts': value })
-    assert.deepEqual(lint(folder).found, [])
-  })
-
   it('takes the layer from the outermost layer folder', () => {
     const folder = project({
       'src/features/cart/components/one.tsx': uses('../cart-total'),
@@ -158,36 +215,77 @@ describe('imports run downhill', () => {
   })
 
   it('reads the path alias of a monorepo package run from the package', () => {
-    const folder = project(monorepo)
+    const folder = project({
+      'packages/web/tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }),
+      'packages/web/src/lib/one.ts': uses('@/features/two'),
+      'packages/web/src/features/two.ts': value,
+    })
     assert.deepEqual(lint(folder, join(folder, 'packages/web')).found, [upward('src/lib/one.ts')])
   })
 
-  it('reads the path alias of each monorepo package a project names, run from the root', () => {
-    const folder = project(
-      {
-        ...monorepo,
-        'packages/admin/tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./code/*'] } } }),
-        'packages/admin/code/lib/one.ts': uses('@/app/two'),
-        'packages/admin/code/app/two.ts': value,
-      },
-      undefined,
-      ['web', 'admin'].map((name) => `{ files: ['packages/${name}/**'], ...aliases(import.meta.dirname + '/packages/${name}/tsconfig.json') }`),
-    )
-    assert.deepEqual(lint(folder).found, [upward('packages/admin/code/lib/one.ts'), upward('packages/web/src/lib/one.ts')])
-  })
-
-  for (const [name, files, extra, file] of [
-    ['a named tsconfig file does not exist', {}, ["aliases('missing.json')"], 'missing.json'],
-    ['the tsconfig file is not valid JSON', { 'tsconfig.json': '{ broken' }, [], 'tsconfig.json'],
-    ['the tsconfig file extends a missing one', { 'tsconfig.json': '{ "extends": "./missing.json" }' }, [], 'tsconfig.json'],
+  for (const [name, files, file] of [
+    ['is not valid JSON', { 'tsconfig.json': '{ broken' }, 'tsconfig.json'],
+    ['extends a missing file', { 'tsconfig.json': '{ "extends": "./missing.json" }' }, 'tsconfig.json'],
+    ['of a package is not valid JSON', { 'tsconfig.json': '{}', 'packages/web/tsconfig.json': '{ broken' }, 'packages/web/tsconfig.json'],
   ]) {
-    it(`stops the run when ${name}`, () => {
-      const folder = project({ 'lib/one.ts': value, ...files }, undefined, extra)
+    it(`stops the run when a tsconfig.json ${name}`, () => {
+      const folder = project({ 'lib/one.ts': value, ...files })
       const { status, stderr } = spawnSync(process.execPath, [cli, '.'], { cwd: folder, encoding: 'utf8' })
       assert.equal(status, 2, stderr)
       assert.ok(stderr.includes(`cannot read ${join(folder, file)}`), stderr)
     })
   }
+
+  it('does not read a tsconfig.json of an installed package or of a dot folder', () => {
+    const folder = project({ 'lib/one.ts': value, 'node_modules/dependency/tsconfig.json': '{ broken', '.build/tsconfig.json': '{ broken' })
+    assert.deepEqual(lint(folder), { status: 0, found: [] })
+  })
+
+  for (const extension of ['json', 'node']) {
+    it(`resolves an import of a .${extension} file written without the extension`, () => {
+      const folder = project({ 'lib/one.ts': uses('../app/data'), [`app/data.${extension}`]: '{}' })
+      assert.deepEqual(lint(folder).found, [upward('lib/one.ts')])
+    })
+  }
+
+  it('reports require() and import x = require() of an upper layer', () => {
+    const folder = project({
+      'lib/one.js': "exports.a = require('../app/two')\n",
+      'lib/two.ts': "import two = require('../app/two')\nexport const a = two.b\n",
+      'app/two.ts': value,
+    })
+    assert.deepEqual(lint(folder).found, [upward('lib/one.js'), upward('lib/two.ts')])
+  })
+
+  for (const path of ['lib/tests/render.ts', 'lib/test/render.ts', 'lib/__tests__/render.ts', 'lib/e2e/render.ts', 'lib/scripts/render.ts', 'tests/utils/render.tsx', 'lib/one.test.ts', 'lib/one.spec.tsx']) {
+    it(`leaves the direction of ${path} alone, and still reports its cycle`, () => {
+      const up = `${'../'.repeat(path.split('/').length - 1)}app/two`
+      assert.deepEqual(lint(project({ [path]: uses(up), 'app/two.ts': value })).found, [])
+      const folder = project({ [path]: uses(up), 'app/two.ts': `import { a } from '../${path}'\nexport const b = () => a\n` })
+      assert.deepEqual(lint(folder).found, [cycle('app/two.ts'), cycle(path)].sort())
+    })
+  }
+
+  it('checks nothing for direction inside a package named after a layer, and still reports cycles there', () => {
+    const files = { 'packages/app/src/lib/one.ts': uses('../features/two'), 'packages/app/src/features/two.ts': value }
+    assert.deepEqual(lint(project(files)).found, [])
+    const folder = project({ ...files, 'packages/app/src/features/two.ts': "import { a } from '../lib/one'\nexport const b = () => a\n" })
+    assert.deepEqual(lint(folder).found, [cycle('packages/app/src/features/two.ts'), cycle('packages/app/src/lib/one.ts')])
+  })
+
+  for (const name of ['shop [new]', 'shop {a,b}', 'shop *', 'shop ?', 'shop @(a)', 'shop +(a)', 'shop !(a)']) {
+    it(`stops the run when the project folder is named "${name}"`, () => {
+      const folder = project({ 'lib/one.ts': value }, undefined, name)
+      const { status, stderr } = spawnSync(process.execPath, [cli, '.'], { cwd: folder, encoding: 'utf8' })
+      assert.equal(status, 2, stderr)
+      assert.ok(stderr.includes(`cannot check import direction in ${folder}: rename`), stderr)
+    })
+  }
+
+  it('checks a project whose folder name holds characters a glob reads as text', () => {
+    const folder = project({ 'lib/one.ts': uses('../app/two'), 'app/two.ts': value }, undefined, '.shop (copy) + @ ! #1')
+    assert.deepEqual(lint(folder).found, [upward('lib/one.ts')])
+  })
 
   it('does not read an installed package as a layer of the project', () => {
     const folder = project({
@@ -207,5 +305,53 @@ describe('imports run downhill', () => {
     }
     assert.deepEqual(lint(project(files, ['ui', 'domain'])).found, [upward('domain/one.ts')])
     assert.deepEqual(lint(project(files)).found, [upward('hooks/one.ts')])
+  })
+})
+
+describe('features do not import each other', () => {
+  for (const base of ['', 'src/', 'packages/web/src/', 'packages/@acme/web/src/']) {
+    it(`reports one feature importing another, under "${base}"`, () => {
+      const folder = project({ [`${base}features/clients/one.ts`]: uses('../plans/two'), [`${base}features/plans/two.ts`]: value })
+      assert.deepEqual(lint(folder), { status: 1, found: [upward(`${base}features/clients/one.ts`)] })
+    })
+  }
+
+  it('passes imports inside one feature, from app, and of a file that belongs to no feature', () => {
+    const folder = project({
+      'features/clients/ui/one.ts': uses('../model/two'),
+      'features/clients/model/two.ts': value,
+      'features/clients/three.ts': uses('../shared'),
+      'features/shared.ts': value,
+      'app/page.ts': uses('../features/clients/three'),
+      'features/plans/four.ts': value,
+    })
+    assert.deepEqual(lint(folder).found, [])
+  })
+
+  it('reports a type import and an aliased import of another feature', () => {
+    const folder = project({
+      'tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }),
+      'src/features/clients/one.ts': uses('@/features/plans/two'),
+      'src/features/clients/type.ts': "import type { b } from '../plans/two'\nexport type A = typeof b\n",
+      'src/features/plans/two.ts': value,
+    })
+    assert.deepEqual(lint(folder).found, [upward('src/features/clients/one.ts'), upward('src/features/clients/type.ts')])
+  })
+
+  it('reports a feature of one package importing a feature of another', () => {
+    const folder = project({ 'packages/web/features/clients/one.ts': uses('../../../admin/features/clients/two'), 'packages/admin/features/clients/two.ts': value })
+    assert.deepEqual(lint(folder).found, [upward('packages/web/features/clients/one.ts')])
+  })
+
+  it('leaves a feature test file alone', () => {
+    const folder = project({ 'features/clients/one.test.ts': uses('../plans/two'), 'features/plans/two.ts': value })
+    assert.deepEqual(lint(folder).found, [])
+  })
+
+  it('stops the run when a feature folder name is read as a glob', () => {
+    const folder = project({ 'features/[id]/one.ts': value })
+    const { status, stderr } = spawnSync(process.execPath, [cli, '.'], { cwd: folder, encoding: 'utf8' })
+    assert.equal(status, 2, stderr)
+    assert.ok(stderr.includes(`cannot check import direction in ${join(folder, 'features/[id]')}: rename`), stderr)
   })
 })

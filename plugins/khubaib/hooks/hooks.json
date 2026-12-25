@@ -31,6 +31,20 @@
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs\" --tool claude --commit-hook",
             "timeout": 60,
             "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/web-security/scripts/web-security.mjs\" --tool claude --commit-hook",
+            "timeout": 60,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/lint-commit-hook.mjs\" --tool claude --commit-hook",
+            "timeout": 300,
+            "onFailure": "block"
           }
         ]
       },
@@ -83,6 +97,11 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/no-workarounds/scripts/no-workarounds.mjs\" --tool claude --hook",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/web-security/scripts/web-security.mjs\" --tool claude --hook",
             "timeout": 10
           }
         ]

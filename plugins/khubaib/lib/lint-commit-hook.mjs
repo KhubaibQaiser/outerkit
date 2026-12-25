@@ -6,6 +6,7 @@ import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 import { findLint, runLint } from './project-lint.mjs';
 import { commitHolds, commitsOf, git } from './quality-guard.mjs';
+import { answerFor, guardrailOn, switchedOff } from './switches.mjs';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const OUTPUT_BUDGET = 8000;
@@ -112,6 +113,7 @@ const deny = (rule, text) => ({ kind: 'deny', rule, text });
 
 function decide(input) {
   const commits = commitsOf(input);
+  if (commits.length > 0 && !guardrailOn('lint-commit', input)) return switchedOff('lint-commit');
   const groups = byPackage(filesOf(commits));
   const marked = [...new Set(groups.flatMap((group) => group.marked))];
   if (marked.length > 0) return deny('ignored-change', markedReason(marked));
@@ -134,7 +136,7 @@ async function main(argv) {
   let tool = 'claude';
   let input;
   const answer = (decision) => {
-    const out = reply(tool, 'PreToolUse', decision);
+    const out = reply(tool, 'PreToolUse', answerFor(decision));
     record({ metaUrl: import.meta.url, argv, event: 'PreToolUse', decision, input });
     emit(out);
   };

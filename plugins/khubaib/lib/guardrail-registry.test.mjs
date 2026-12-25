@@ -22,6 +22,9 @@ const PLUGIN_COMMANDS = {
   'postgres-quality-commit': skill('postgres-quality-bar', ' --commit-hook'),
   'no-workarounds-edit': skill('no-workarounds', ' --hook'),
   'no-workarounds-commit': skill('no-workarounds', ' --commit-hook'),
+  'web-security-edit': skill('web-security', ' --hook'),
+  'web-security-commit': skill('web-security', ' --commit-hook'),
+  'lint-commit': script('lib/lint-commit-hook', ' --commit-hook'),
   'ask-evidence': script('skills/adhd-replies/scripts/ask-evidence'),
   'ask-via-tool': script('skills/adhd-replies/scripts/ask-via-tool'),
   'summary-block': script('skills/adhd-replies/scripts/summary-block'),
@@ -91,4 +94,9 @@ test('every hook command in the home settings is the safety guard, which has its
 test('GUARDRAILS cannot be changed', () => {
   assert.throws(() => GUARDRAILS.push({}), TypeError);
   for (const entry of GUARDRAILS) assert.throws(() => { entry.held = false; }, TypeError, entry.id);
+});
+
+test('folder-hierarchy is a CI check that is not held', () => {
+  assert.equal(GUARDRAILS.find(({ id }) => id === 'folder-hierarchy')?.kind, 'ci');
+  assert.equal(isHeld('folder-hierarchy'), false);
 });
