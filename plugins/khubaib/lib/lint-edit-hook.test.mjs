@@ -43,14 +43,14 @@ if (bad.length > 0) {
 }
 `;
 
-function project({ lint = 'eslint', files = {}, installed = true, env = {} } = {}) {
+function project({ lint = 'eslint', scripts = {}, files = {}, installed = true, env = {} } = {}) {
   const root = temp();
   const runs = join(temp(), 'runs');
   const write = (name, text) => {
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), text);
   };
-  write('package.json', JSON.stringify({ name: 'fixture', ...(lint === null ? {} : { scripts: { lint } }), devDependencies: { eslint: '9' } }));
+  write('package.json', JSON.stringify({ name: 'fixture', ...(lint === null ? {} : { scripts: { lint, ...scripts } }), devDependencies: { eslint: '9' } }));
   if (installed) {
     write('node_modules/.bin/eslint', ESLINT);
     chmodSync(join(root, 'node_modules/.bin/eslint'), 0o755);
@@ -109,6 +109,8 @@ for (const lint of [
   'eslint --config eslint.ci.mjs',
   'eslint -c eslint.ci.mjs -f stylish --quiet',
   'eslint --ext .ts,.tsx --report-unused-disable-directives',
+  "eslint --ignore-pattern 'scripts/*'",
+  'eslint --ignore-pattern="scripts/*" --no-cache',
 ]) {
   test(`a script that names no path gets feedback: ${lint}`, () => {
     reported(hook(project({ lint, ...BAD })));
@@ -125,6 +127,13 @@ for (const lint of [
   'eslint --output-file report.txt',
   'eslint --unknown-option value',
   "eslint --rule 'no-console: error'",
+  'eslint --cache=src',
+  'eslint --ignore-pattern scripts/*',
+  'eslint --ignore-pattern=scripts/*',
+  'eslint --config eslint.?js',
+  'eslint --ignore-pattern [ab].js',
+  'eslint --ext {ts,tsx}',
+  'eslint --config $CONFIG',
   'eslint && tsc',
   'eslint; true',
   'eslint --',
@@ -136,6 +145,14 @@ for (const lint of [
 ]) {
   test(`any other script is quiet and runs no lint: ${lint}`, () => {
     const p = project({ lint, ...BAD });
+    quiet(hook(p));
+    assert.deepEqual(p.ran(), []);
+  });
+}
+
+for (const name of ['prelint', 'postlint']) {
+  test(`a project with a ${name} script is quiet, since npm would run it on every edit`, () => {
+    const p = project({ scripts: { [name]: 'exit 1' }, ...BAD });
     quiet(hook(p));
     assert.deepEqual(p.ran(), []);
   });

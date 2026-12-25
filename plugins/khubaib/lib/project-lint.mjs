@@ -11,7 +11,7 @@ const ESLINT_CALL = /^[ \t]*eslint(?![^ \t])/;
 const ARGUMENTS_GO_ELSEWHERE = /[;&|<>#`\n\r]|\$\(|[ \t]--(?![^ \t])/;
 const NO_IGNORED_WARNING = '--no-warn-ignored';
 const FLAGS = new Set([
-  '--cache', '--color', '--exit-on-fatal-error', '--no-color', '--no-config-lookup', '--no-error-on-unmatched-pattern', '--no-eslintrc', '--no-ignore',
+  '--cache', '--color', '--exit-on-fatal-error', '--no-cache', '--no-color', '--no-config-lookup', '--no-error-on-unmatched-pattern', '--no-eslintrc', '--no-ignore',
   '--no-inline-config', '--no-warn-ignored', '--pass-on-no-patterns', '--quiet', '--report-unused-disable-directives', '--stats',
 ]);
 const OPTIONS_WITH_VALUE = new Set([
@@ -50,7 +50,8 @@ function locate(cwd) {
     if (manifest === null) continue;
     const lint = manifest.scripts?.lint;
     if (lint !== undefined && typeof lint !== 'string') throw new Error(`the lint script in ${join(root, 'package.json')} is not a string`);
-    return lint ? { root, lint, folders } : null;
+    const wrapped = manifest.scripts?.prelint !== undefined || manifest.scripts?.postlint !== undefined;
+    return lint ? { root, lint, wrapped, folders } : null;
   }
   return null;
 }
@@ -88,6 +89,11 @@ function insideProject(base, root, file) {
   return named;
 }
 
+const SHELL_REWRITES = /[*?[{$]/;
+const QUOTED_WHOLE = /^(['"])[^'"]*\1$/;
+
+const shellKeeps = (value) => !SHELL_REWRITES.test(value) || QUOTED_WHOLE.test(value);
+
 const oneEslintCommand = (lint) => ESLINT_CALL.test(lint) && !ARGUMENTS_GO_ELSEWHERE.test(lint);
 
 function namesNoPath(lint) {
@@ -97,7 +103,8 @@ function namesNoPath(lint) {
     const [name, ...value] = words[i].split('=');
     if (FLAGS.has(name) && value.length === 0) continue;
     if (!OPTIONS_WITH_VALUE.has(name)) return false;
-    if (value.length === 0 && words[++i] === undefined) return false;
+    const given = value.length > 0 ? value.join('=') : words[++i];
+    if (given === undefined || !shellKeeps(given)) return false;
   }
   return true;
 }
@@ -128,8 +135,8 @@ export function findLint(cwd) {
 export function runLint(cwd, files = [], { onlyNamedFiles = false } = {}) {
   const found = locate(cwd);
   if (found === null) throw new Error(`no lint command for ${cwd}`);
-  const { root, lint, folders } = found;
-  if (onlyNamedFiles && !namesNoPath(lint)) return null;
+  const { root, lint, wrapped, folders } = found;
+  if (onlyNamedFiles && (wrapped || !namesNoPath(lint))) return null;
   requireInstalled(folders);
   const paths = files.map((file) => insideProject(folders[0], root, file));
   const options = ignoredWarningOption(found, onlyNamedFiles);
