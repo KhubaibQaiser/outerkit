@@ -84,7 +84,7 @@ const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
 workflow(
   'outerkit-flow',
-  { version: 1, payload: record({ project: text, request: text }) },
+  { version: 2, payload: record({ project: text, request: text }) },
   Effect.fn(function* (input: { project: string; request: string }) {
     const name = namer()
     const { io, shown, put, settle } = basics(name)
@@ -110,7 +110,7 @@ workflow(
         const payload = JSON.stringify({ project: repo.root }).replaceAll("'", "'\\''")
         throw new Stopped(`This repository is not set up: ${repo.defaultBranch} holds no .outerkit/. Start the setup command, merge its pull request, then start this run again:\nt3 workflow start ${SETUP_COMMAND} --input '${payload}' --key setup-${work}`)
       }
-      const saved: string | null = yield* io('tracker-setting', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
+      const saved: string | null = yield* io('tracker-read', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
       if (saved === null) {
         throw new Stopped(`${TRACKER_FILE} is missing on ${repo.defaultBranch}, so this run cannot know whether the repository uses a tracker. Commit that file there: { "tracker": "none" } for no tracker, or { "tracker": "Linear", "space": "<team>", "container": "<project>" } to use one. Then start this run again.`)
       }

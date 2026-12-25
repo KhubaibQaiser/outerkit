@@ -54,6 +54,7 @@ globalThis.Effect = {
 class Stop extends Error {}
 let world;
 let body;
+let defined;
 const claim = (name, produce) =>
   effect(async () => {
     assert.ok(!world.claimed.has(name), `the step name ${name} is used twice`);
@@ -69,7 +70,7 @@ const claim = (name, produce) =>
     return value;
   });
 globalThis.T3 = {
-  workflow: (name, options, run) => { body = run; },
+  workflow: (name, options, run) => { body = run; defined = { name, ...options }; },
   step: (name, options, inner) => claim(name, async () => {
     for (let tries = options.retry?.times ?? 0; ; tries--) {
       try {
@@ -986,25 +987,8 @@ test('a set-up repository without a stored tracker answer stops and names the fi
   assert.deepEqual(flow.seen.briefs, []);
 });
 
-test('a run that recorded no tracker file before it arrived reads it again and completes', async () => {
-  const flow = start({ setting: LINEAR_SETTING });
-  flow.world.journal.set('tracker-read-1', null);
-  const result = await flow.resume();
-  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
-  assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
-});
-
-test('a run recorded under the old tracker step goes on unchanged and asks nothing twice', async () => {
-  const flow = start({ setting: LINEAR_SETTING });
-  const before = await flow.run();
-  const asked = flow.world.asked.length;
-  const briefs = flow.seen.briefs.length;
-  flow.world.journal.delete('set-up-1');
-  flow.world.journal.delete('tracker-setting-1');
-  flow.world.journal.set('tracker-read-1', `${JSON.stringify(LINEAR_SETTING)}\n`);
-  assert.deepEqual(await flow.resume(), before);
-  assert.equal(flow.world.asked.length, asked);
-  assert.equal(flow.seen.briefs.length, briefs);
+test('the feature run is defined as version 2, so a run of an earlier version never reaches this code', () => {
+  assert.deepEqual([defined.name, defined.version], ['outerkit-flow', 2]);
 });
 
 test('merges into the shared repository take turns, also across pull requests', async () => {
