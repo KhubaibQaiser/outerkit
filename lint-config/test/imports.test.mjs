@@ -21,7 +21,7 @@ function project(files, chain, name = '') {
   const all = {
     'eslint.config.mjs': `import tseslint from '${parser}'
 import { imports } from '${config}'
-export default [{ files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'], languageOptions: { parser: tseslint.parser } }, ...imports(${chain ? JSON.stringify(chain) : ''})]
+export default [{ files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'], languageOptions: { parser: tseslint.parser } }, ...imports({ root: import.meta.dirname, chain: ${JSON.stringify(chain)} })]
 `,
     ...files,
   }
@@ -233,6 +233,7 @@ describe('imports run downhill', () => {
       const { status, stderr } = spawnSync(process.execPath, [cli, '.'], { cwd: folder, encoding: 'utf8' })
       assert.equal(status, 2, stderr)
       assert.ok(stderr.includes(`cannot read ${join(folder, file)}`), stderr)
+      assert.match(stderr, /Fix the file, or/)
     })
   }
 
@@ -354,4 +355,149 @@ describe('features do not import each other', () => {
     assert.equal(status, 2, stderr)
     assert.ok(stderr.includes(`cannot check import direction in ${join(folder, 'features/[id]')}: rename`), stderr)
   })
+})
+
+function stops(folder, message, cwd = folder) {
+  const { status, stderr } = spawnSync(process.execPath, [cli, '--config', join(folder, 'eslint.config.mjs'), '.'], { cwd, encoding: 'utf8' })
+  assert.equal(status, 2, stderr)
+  assert.ok(stderr.includes(`eslint-config-outerkit: ${message}`), stderr)
+}
+
+describe('a setup that would check nothing stops the run', () => {
+  const files = { 'app/two.ts': value, 'libs/one.ts': uses('../app/two') }
+
+  it('names each stated layer that no folder has', () => {
+    stops(project(files, ['app', 'lib', 'util']), 'no folder is named lib, util')
+  })
+
+  it('stops when no folder has a layer of the default chain', () => {
+    stops(project({ 'source/one.ts': value }), 'no folder is named app, features, components, hooks, lib, utils')
+  })
+
+  it('lets a stated layer be missing from one package', () => {
+    const folder = project({ 'packages/web/ui/one.ts': value, 'packages/web/domain/two.ts': value, 'packages/api/domain/one.ts': uses('../../web/ui/one') }, ['ui', 'domain'])
+    assert.deepEqual(lint(folder).found, [upward('packages/api/domain/one.ts')])
+  })
+
+  for (const chain of [[], ['app'], 'app', ['app', 'shared/lib'], ['app', ''], ['app', 'app'], ['app', 1]]) {
+    it(`says what a chain looks like when given ${JSON.stringify(chain)}`, () => {
+      stops(project(files, chain), 'chain must list two or more different folder names, highest layer first')
+    })
+  }
+
+  it('asks for the folder of the config file when it is not given', () => {
+    const folder = project({ 'lib/one.ts': value, 'eslint.config.mjs': `import { imports } from '${config}'\nexport default imports()\n` })
+    stops(folder, 'pass root: import.meta.dirname')
+  })
+})
+
+describe('direction does not depend on depth or on the folder lint runs from', () => {
+  it('checks a layer folder many folders deep', () => {
+    const base = 'apps/web/src/modules/billing/deep/deeper'
+    const folder = project({ [`${base}/lib/one.ts`]: uses('../app/two'), [`${base}/app/two.ts`]: value })
+    assert.deepEqual(lint(folder).found, [upward(`${base}/lib/one.ts`)])
+  })
+
+  for (const from of ['lib', 'lib/date', 'features/clients']) {
+    it(`checks the same when lint runs from ${from}`, () => {
+      const folder = project({ [`${from}/one.ts`]: uses(`${'../'.repeat(from.split('/').length)}app/two`), 'app/two.ts': value, 'features/plans/two.ts': value })
+      assert.deepEqual(lint(folder, join(folder, from)).found, [upward('one.ts')])
+    })
+  }
+})
+
+describe('folder names', () => {
+  for (const name of ['(a|b)', '(?:a)']) {
+    it(`stops the run for a feature folder named ${name}`, () => {
+      const folder = project({ [`features/${name}/one.ts`]: value, 'features/plans/two.ts': value })
+      stops(folder, `cannot check import direction in ${join(folder, 'features', name)}: rename`)
+    })
+  }
+
+  it('stops the run for a layer folder below a folder read as a pattern', () => {
+    const folder = project({ 'sites/[id]/lib/one.ts': value })
+    stops(folder, `cannot check import direction in ${join(folder, 'sites/[id]/lib')}: rename`)
+  })
+
+  it('checks features and layers named as Next.js route groups', () => {
+    const folder = project({
+      'features/(shop)/one.ts': uses('../(account)/two'),
+      'features/(account)/two.ts': value,
+      '(site)/lib/one.ts': uses('../../features/(account)/two'),
+    })
+    assert.deepEqual(lint(folder).found, [upward('(site)/lib/one.ts'), upward('features/(shop)/one.ts')])
+  })
+})
+
+describe('features folders below another layer', () => {
+  for (const base of ['src/app/', 'src/components/', 'apps/web/src/app/']) {
+    it(`keeps the features of ${base}features apart`, () => {
+      const folder = project({ [`${base}features/clients/one.ts`]: uses('../plans/two'), [`${base}features/plans/two.ts`]: value })
+      assert.deepEqual(lint(folder).found, [upward(`${base}features/clients/one.ts`)])
+    })
+  }
+
+  it('leaves the features of a package named after a layer alone', () => {
+    const folder = project({
+      'packages/app/package.json': '{ "name": "app" }',
+      'packages/app/src/features/clients/one.ts': uses('../plans/two'),
+      'packages/app/src/features/plans/two.ts': value,
+    })
+    assert.deepEqual(lint(folder).found, [])
+  })
+
+  it('does not read the folders of a package named features as features', () => {
+    const folder = project({
+      'packages/features/package.json': '{ "name": "features" }',
+      'packages/features/src/one.ts': uses('../config/two'),
+      'packages/features/config/two.ts': value,
+    })
+    assert.deepEqual(lint(folder).found, [])
+  })
+
+  it('does not read the Cucumber folders as two features', () => {
+    const folder = project({
+      'features/login.feature': 'Feature: login\n',
+      'features/step_definitions/one.ts': uses('../support/two'),
+      'features/support/two.ts': value,
+      'lib/one.ts': value,
+    })
+    assert.deepEqual(lint(folder).found, [])
+  })
+
+  it('keeps a feature named support apart where there are no step definitions', () => {
+    const folder = project({ 'features/support/one.ts': uses('../plans/two'), 'features/plans/two.ts': value })
+    assert.deepEqual(lint(folder).found, [upward('features/support/one.ts')])
+  })
+})
+
+describe('platform files', () => {
+  for (const platform of ['native', 'web', 'ios', 'android']) {
+    it(`follows a module that exists only as a .${platform} file`, () => {
+      const folder = project({
+        'lib/one.ts': uses('./two'),
+        [`lib/two.${platform}.tsx`]: "import { a } from './one'\nexport const b = () => a\n",
+        'lib/up.ts': uses('../app/data'),
+        [`app/data.${platform}.ts`]: value,
+      })
+      assert.deepEqual(lint(folder).found, [cycle('lib/one.ts'), cycle(`lib/two.${platform}.tsx`), upward('lib/up.ts')])
+    })
+  }
+
+  it('does not follow a .native file when the plain file exists', () => {
+    const folder = project({ 'lib/one.ts': uses('./two'), 'lib/two.ts': value, 'lib/two.native.ts': "import { a } from './one'\nexport const b = () => a\n" })
+    assert.deepEqual(lint(folder).found, [])
+  })
+})
+
+describe('documented gaps', () => {
+  for (const [name, files] of [
+    ['require() between the files of a longer cycle', { 'lib/a.js': "exports.a = require('./b')\n", 'lib/b.js': "exports.b = require('./c')\n", 'lib/c.js': "import { a } from './a'\nexport const c = () => a\n" }],
+    ['a template literal import', { 'lib/a.js': 'export const a = () => import(`../app/b`)\n', 'app/b.js': value }],
+    ['a type written as import()', { 'lib/a.ts': "export type A = import('../app/b').B\n", 'app/b.ts': 'export type B = 1\n' }],
+  ]) {
+    it(`does not report ${name}, as the README says`, () => {
+      assert.deepEqual(lint(project(files)).found, [])
+    })
+  }
 })
