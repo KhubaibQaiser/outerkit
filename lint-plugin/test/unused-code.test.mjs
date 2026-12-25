@@ -59,8 +59,8 @@ test('a clean project lists nothing', (t) => {
 
 test("a Next.js page's default export is not listed", (t) => {
   const result = run(t, {
-    'package.json': { name: 'site', private: true, scripts: { build: 'next build' }, dependencies: { next: '16.0.0' } },
-    'app/page.jsx': "import { used } from '../lib'\nexport default function Page() {\n  return used()\n}\n",
+    'package.json': { name: 'site', private: true, dependencies: { next: '16.0.0' } },
+    'app/page.jsx': "import { notFound } from 'next/navigation'\nimport { used } from '../lib'\nexport default function Page() {\n  return used() ?? notFound()\n}\n",
     'lib.js': lib,
   })
   assert.deepEqual(listed(result), ['dead'])
