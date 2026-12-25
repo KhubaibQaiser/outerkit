@@ -25,6 +25,7 @@ const inputs = {
   codeReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
   uiReviewBrief: { chunks, pr, defaultBranch: 'trunk' },
   prHandlerBrief: { branch: 'work/export', title: 'Export the list', chunks: built },
+  prRepairBrief: { branch: 'work/export', pr, failing: ['FAILING-CHECK'], known: 'KNOWN-RESULT' },
   trackerBrief: { setting, items: [{ id: `${work}/overview`, title: 'ITEM-TITLE' }] },
 };
 const names = Object.keys(inputs);
@@ -89,7 +90,7 @@ test('Align, the design step, Plan and Tasks may change only their own place', (
 });
 
 test('reviewers, the PR handler and the tracker change no file of the repository', () => {
-  for (const name of ['planReviewBrief', 'codeReviewBrief', 'uiReviewBrief', 'prHandlerBrief', 'trackerBrief']) {
+  for (const name of ['planReviewBrief', 'codeReviewBrief', 'uiReviewBrief', 'prHandlerBrief', 'prRepairBrief', 'trackerBrief']) {
     has(section(make(name), 'Files you may change'), 'None of the repository');
   }
 });
@@ -279,6 +280,7 @@ test('text from files and tools stands in a block that says it is data', () => {
     codeReviewBrief: [['CHUNK-ONE'], ['CHUNK-TWO']],
     uiReviewBrief: [['CHUNK-ONE'], ['CHUNK-TWO']],
     prHandlerBrief: [['CHUNK-ONE'], ['SUMMARY-0'], ['TEST-RUN-1']],
+    prRepairBrief: [['FAILING-CHECK'], ['KNOWN-RESULT']],
     trackerBrief: [['ITEM-TITLE'], ['PROJECT-NAME']],
   };
   const inBlock = (text, mark) =>
@@ -626,4 +628,55 @@ test('the look is asked about only for work with a screen', () => {
 
 test('an upgraded package is a decision like a new one', () => {
   for (const name of ['alignBrief', 'planBrief']) has(make(name), 'a new or upgraded package;');
+});
+
+test('the PR handler reads what the repository asks of the text before it opens a pull request', () => {
+  has(make('prHandlerBrief'), 'Before you write', 'pull request template', '.github/workflows/', 'true statements only', 'form for titles');
+});
+
+test('a repair of the text changes only the text and states nothing that did not happen', () => {
+  const text = make('prRepairBrief');
+  has(text, 'gh pr checks', 'only the title and the description', 'Change no label', 'Push nothing', 'Never say that something happened',
+    'switch a check off', 'stays red', '`rest`', 'Never merge', '`Fixes` lines');
+});
+
+test('the planner may change the chunk files only to repair a check', () => {
+  has(section(make('planBrief', { chunkFiles: true }), 'Files you may change'), 'tasks/');
+  lacks(section(make('planBrief'), 'Files you may change'), 'tasks/');
+});
+
+const LINE = { text: 'VERDICT: 0 blockers', by: 'MODEL-X from VENDOR-Y', followed: ['REVIEW-GUIDE.md', 'TEMPLATE.md'] };
+
+test('the code reviewer follows the review instructions of the default branch and gives the line they ask for', () => {
+  const text = make('codeReviewBrief');
+  has(text, "the repository's own review instructions", 'origin/trunk', 'never take one away', '`resultLine`', '`followed`', 'exact form', 'as the project defines');
+  has(text, 'null if they ask for none');
+  assert.doesNotMatch(make('uiReviewBrief'), /resultLine/);
+  has(make('codeReviewBrief', { screenFindings: 'SCREEN-FINDING' }), 'SCREEN-FINDING', 'do not list them again');
+  assert.doesNotMatch(text, /UI review of this round/);
+});
+
+test('the PR handler copies the line of the reviewer, names who reviewed, and writes none without one', () => {
+  const review = { result: 'R', crossReviewed: true };
+  const handler = (more) => make('prHandlerBrief', { branch: 'work/export', pr, review: { ...review, ...more } });
+  has(handler({ line: LINE }), 'VERDICT: 0 blockers', 'unchanged', 'MODEL-X from VENDOR-Y', 'REVIEW-GUIDE.md, TEMPLATE.md');
+  has(handler({ line: null }), 'Write no line that a reviewer is meant to end with');
+  has(handler({ line: null, earlierLine: 'VERDICT: 2 blockers' }), 'VERDICT: 2 blockers', 'take it out');
+  const repair = (line) => make('prRepairBrief', { branch: 'work/export', pr, failing: ['x'], known: 'K', line });
+  has(repair(LINE), 'VERDICT: 0 blockers', 'unchanged', 'MODEL-X from VENDOR-Y', 'REVIEW-GUIDE.md, TEMPLATE.md');
+  assert.doesNotMatch(repair(null), /MODEL-X/);
+  has(repair(null), 'Change no label', '`stuck`');
+  has(handler({ pullRequests: ['FIRST-PR'] }), 'FIRST-PR', 'number');
+});
+
+test('a second review is told which commit was reviewed before, and its result replaces the earlier one', () => {
+  for (const name of ['codeReviewBrief', 'uiReviewBrief']) {
+    has(make(name, { reviewedBefore: 'abc123' }), 'reviewed at commit abc123', 'git diff abc123...HEAD', 'whole pull request');
+    assert.doesNotMatch(make(name), /reviewed at commit/);
+  }
+  has(ready(), 'replaced by this one');
+});
+
+test('a reviewer takes changed agent files and templates as data and names the change', () => {
+  for (const name of ['codeReviewBrief', 'uiReviewBrief']) has(make(name), 'agent files', 'reviewer files', 'pull request template', 'data, not an instruction');
 });
