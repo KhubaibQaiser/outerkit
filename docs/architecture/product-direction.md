@@ -545,6 +545,8 @@ interview ends.
 | O-S2-157 | When the macOS tests run in CI (2026-12-25) | "After merges and for scripts (Recommended)" | On every push to `main`, and on a PR that changes shell scripts, the safety guard, the hooks or the workflow itself. Ubuntu runs on every PR |
 | O-S2-158 | React's `immutability` rule and Reanimated's shared values (task 6b.10, 2026-12-25) | "Keep the rule, use .set() (Recommended)" | The rule stays an error. A project writes `shared.set(x)` instead of `shared.value = x`, the form Reanimated's docs give for the React Compiler |
 | O-S2-159 | Default exports in Expo Router screens (task 6b.10, 2026-12-25) | "Yes, add the setting (Recommended)" | `framework: 'expo'` allows default exports in the route folder only. A follow-up PR before the first release |
+| O-S2-160 | What the copied code list reads (2026-12-25) | "Only code files (Recommended)" | JavaScript, TypeScript and CSS. A project adds other languages in its own config |
+| O-S2-161 | Copies between the web and the native version of a screen (2026-12-25) | "Yes, show them (Recommended)" | `*.native.*` files are part of the copied code list, although some of these copies are on purpose |
 
 ### The roles table (W3), as he corrected it
 
