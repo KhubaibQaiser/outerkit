@@ -99,17 +99,14 @@ workflow(
 
     function* flow() {
       yield* title(`${short}: starting`)
-      const repo = yield* io('repository', record({ root: text, remote: text, defaultBranch: text, setUp: Schema.optional(flag) }), async () => {
-        const found = await repository(input.project)
-        return { ...found, setUp: await isSetUp(found.root, found.defaultBranch) }
-      })
+      const repo = yield* io('repository', record({ root: text, remote: text, defaultBranch: text }), () => repository(input.project))
       const rolesText = yield* io('roles', text, async () => readFileSync(new URL('./outerkit-flow/roles.json', import.meta.url), 'utf8'))
       const configured = readRoles(rolesText)
       const work: string = yield* io('work', text, async () => workName(today(), slugOf(input.request), await takenSlugs(repo.root)))
       const folder = planFolder(work)
       const planBranch = workBranch(work)
 
-      if (repo.setUp === false) {
+      if (!(yield* io('set-up', flag, () => isSetUp(repo.root, repo.defaultBranch)))) {
         const payload = JSON.stringify({ project: repo.root }).replaceAll("'", "'\\''")
         throw new Stopped(`This repository is not set up: ${repo.defaultBranch} holds no .outerkit/. Start the setup command, merge its pull request, then start this run again:\nt3 workflow start ${SETUP_COMMAND} --input '${payload}' --key setup-${work}`)
       }
