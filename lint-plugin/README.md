@@ -36,4 +36,4 @@ Test the config with `node --test lint-config/test/*.test.mjs`, after `npm ci --
 
 ## Unused code
 
-A project's CI can list its unused exports and packages with [knip](docs/unused-code.md).
+A project's CI can list its unused files, exports and packages with [knip](docs/unused-code.md).

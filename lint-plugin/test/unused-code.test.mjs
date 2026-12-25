@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -14,18 +16,23 @@ const blocks = (lang) => [...doc.matchAll(new RegExp(`\`\`\`${lang}\\n([\\s\\S]*
 const command = blocks('sh').find((line) => line.startsWith('npm exec '))
 const config = (key) => blocks('json').find((block) => block.includes(`"${key}"`))
 
-const run = (t, files, links = {}) => {
+const project = (t, files, links = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'outerkit-knip-'))
   t.after(() => rmSync(dir, { recursive: true }))
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true })
     writeFileSync(join(dir, path), typeof content === 'string' ? content : JSON.stringify(content))
   }
-  for (const [path, target] of Object.entries({ 'node_modules/.bin/knip': knipBin, ...links })) {
+  for (const [path, target] of Object.entries(links)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true })
     symlinkSync(target.startsWith('/') ? target : join(dir, target), join(dir, path))
   }
-  return spawnSync(command, { cwd: dir, shell: true, encoding: 'utf8' })
+  return dir
+}
+
+const run = (t, files, links = {}) => {
+  const cwd = project(t, files, { 'node_modules/.bin/knip': knipBin, ...links })
+  return spawnSync(command, { cwd, shell: true, encoding: 'utf8' })
 }
 
 const app = (files) => ({ 'package.json': { name: 'app', private: true, type: 'module' }, ...files })
@@ -40,6 +47,7 @@ const listed = ({ status, stdout, stderr }) => {
 test('the doc installs the version this package tests', () => {
   const { knip } = JSON.parse(read('../package.json')).devDependencies
   assert.ok(doc.includes(`npm install --save-dev --save-exact knip@${knip}`))
+  assert.ok(doc.includes(`pnpm add -D -E knip@${knip}`))
 })
 
 test('the documented command never fails on findings and the doc shows no fixing flag', () => {
@@ -49,6 +57,39 @@ test('the documented command never fails on findings and the doc shows no fixing
 
 test('a dead export is listed and the exit code is 0', (t) => {
   assert.deepEqual(listed(run(t, app({ 'index.js': usesLib, 'lib.js': lib }))), ['dead'])
+})
+
+test('an exported type nobody imports is listed', (t) => {
+  const files = app({
+    'index.ts': "import { used } from './lib.ts'\nused()\n",
+    'lib.ts': 'export const used = () => {}\nexport type Shape = { side: number }\n',
+  })
+  assert.deepEqual(listed(run(t, files)), ['Shape'])
+})
+
+test('the documented command downloads nothing when knip is not installed', async (t) => {
+  const registry = createServer((request, response) => {
+    const tarball = `http://127.0.0.1:${registry.address().port}/knip.tgz`
+    const version = { name: 'knip', version: '0.0.0', bin: { knip: 'knip.js' }, dist: { tarball } }
+    response.end(JSON.stringify({ name: 'knip', 'dist-tags': { latest: '0.0.0' }, versions: { '0.0.0': version } }))
+  })
+  await once(registry.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => registry.close())
+
+  const cwd = project(t, app({ 'index.js': '' }))
+  const env = {
+    ...process.env,
+    npm_config_registry: `http://127.0.0.1:${registry.address().port}/`,
+    npm_config_cache: join(cwd, '.npm-cache'),
+    npm_config_prefix: join(cwd, '.npm-prefix'),
+  }
+  const child = spawn(command, { cwd, env, shell: true, stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderr = ''
+  child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk))
+  const [status] = await once(child, 'close')
+
+  assert.notEqual(status, 0)
+  assert.match(stderr, /canceled due to missing packages/)
 })
 
 test('a file nobody imports is listed and the exit code is 0', (t) => {
@@ -122,6 +163,18 @@ test('the documented config keeps a package that no file imports out of the list
   const dependencies = { 'expo-haptics': '1.0.0', 'left-over': '1.0.0' }
   const files = { 'knip.json': config('ignoreDependencies') }
   assert.deepEqual(listed(run(t, withPackages(dependencies, '', files))), ['left-over'])
+})
+
+test('the documented config keeps the default entry files of every extension', (t) => {
+  const files = app({
+    'src/main.tsx': "import 'used'\nimport { used } from '../lib.js'\nused()\n",
+    'src/index.mjs': "import { used } from '../lib.js'\nused()\n",
+    'cli.cjs': '',
+    'lib.js': lib,
+    'knip.json': config('entry'),
+  })
+  files['package.json'] = { ...files['package.json'], dependencies: { used: '1.0.0' } }
+  assert.deepEqual(listed(run(t, files)), ['dead'])
 })
 
 for (const [name, broken] of [
