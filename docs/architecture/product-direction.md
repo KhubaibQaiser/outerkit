@@ -549,6 +549,9 @@ interview ends.
 | O-S2-161 | Copies between the web and the native version of a screen (2026-12-25) | "Yes, show them (Recommended)" | `*.native.*` files are part of the copied code list, although some of these copies are on purpose |
 | O-S2-162 | Which files get lint feedback after an edit (task 6b.13, 2026-12-25) | "Only the session's project (Recommended)" | Files of the Git repository the session started in, worktrees included. The hook is quiet for every other file |
 | O-S2-163 | The lint check before a commit (2026-12-25) | "Keep it, warn in the README (Recommended)" | It stays as it is. The README says that outerkit runs the project's own lint setup, so use it only in projects you trust, or switch it off |
+| O-S2-164 | A folder of the standard import order that a project doesn't have (task 6b.8, 2026-12-25) | "It depends if a utils folder is needed or not so it shouldnt be hard rule" | The lint checks the folders that exist and never stops for a missing one. A name in a project's own order that exists nowhere still stops it |
+| O-S2-165 | A broken `tsconfig.json` in a folder nobody lints (task 6b.8, 2026-12-25) | "Keep stopping (Recommended)" | The lint stops and names the file. No list of folders to skip until a project needs one |
+| O-S2-166 | What the message about a broken `tsconfig.json` says (task 6b.8, 2026-12-25) | "Yes, show the mistake (Recommended)" | File, line and mistake, read with TypeScript's public API |
 
 ### The roles table (W3), as he corrected it
 
