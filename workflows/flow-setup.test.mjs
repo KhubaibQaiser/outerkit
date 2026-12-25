@@ -170,13 +170,14 @@ const gh = JSON.parse(readFileSync(${JSON.stringify(join(bin, 'gh.json'))}, 'utf
 if (area === 'auth') process.exit(gh.signedIn ? 0 : 1);
 else if (area === 'repo') console.log(JSON.stringify({ viewerPermission: gh.permission }));
 else if (verb === 'list') console.log(JSON.stringify(gh.open));
-else if (verb === 'checks') console.log(JSON.stringify([{ name: 'checks', workflow: 'ci', event: 'pull_request', state: 'SUCCESS', bucket: 'pass', startedAt: '2026-01-01T00:00:00Z', link: 'https://github.com/o/r/actions/runs/1/job/1' }]));
 else if (gh.runs === 'error') { console.error('gh is down'); process.exit(1); }
 else {
-  const heads = execFileSync('git', ['-C', gh.origin, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads/setup'], { encoding: 'utf8' }).trim().split(' ');
+  const heads = execFileSync('git', ['-C', gh.origin, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads/setup/outerkit'], { encoding: 'utf8' }).trim().split(' ');
   const own = execFileSync('git', ['-C', gh.origin, 'ls-tree', heads[1], '.github/workflows/ci.yml'], { encoding: 'utf8' }) !== '';
-  const others = { skipped: [{ name: 'release', conclusion: 'SKIPPED' }], none: [] }[gh.runs];
-  console.log(JSON.stringify({ state: 'OPEN', number: 1, mergeable: 'MERGEABLE', headRefName: heads[1], baseRefName: 'trunk', headRefOid: heads[0], statusCheckRollup: !own && others ? others : [{ name: 'checks', conclusion: 'SUCCESS' }] }));
+  const others = { skipped: [['release', 'SKIPPED', 'skipping']], none: [] }[gh.runs];
+  const checks = !own && others ? others : (gh.checks ?? [['checks', 'SUCCESS', 'pass']]);
+  if (verb === 'checks') console.log(JSON.stringify(checks.map(([name, state, bucket]) => ({ name, workflow: 'ci', event: 'pull_request', state, bucket, startedAt: '2026-01-01T00:00:00Z', link: 'https://github.com/o/r/actions/runs/1/job/' + name }))));
+  else console.log(JSON.stringify({ state: 'OPEN', number: 1, mergeable: 'MERGEABLE', headRefName: heads[1], baseRefName: 'trunk', headRefOid: heads[0], statusCheckRollup: checks.map(([name, state]) => ({ name, conclusion: state })) }));
 }
 `,
 );
@@ -250,7 +251,9 @@ function start(options = {}) {
       const input = JSON.parse(call.brief);
       const dir = threadInfo.get(call.thread.threadId);
       seen.push({ name, input, dir });
-      return { outcome: 'done', value: replies[input.kind](input, dir), thread: call.thread };
+      const value = replies[input.kind](input, dir);
+      const reason = options.fails?.(name, input, dir);
+      return reason ? { outcome: 'failed', reason, thread: call.thread } : { outcome: 'done', value, thread: call.thread };
     },
     answer: async (name, call) => {
       const scripted = await options.answer?.(name, call);
@@ -530,7 +533,7 @@ async function restartedAfterEachStep(flow) {
 const outcome = (flow, result) => ({
   result,
   asked: flow.world.asked.map((q) => q.name),
-  turns: flow.seen.map((s) => [s.name, { ...s.input, clashes: s.input.clashes?.files }]),
+  turns: JSON.parse(JSON.stringify(flow.seen.map((s) => [s.name, { ...s.input, clashes: s.input.clashes?.files }])).replace(/\b[0-9a-f]{12,40}\b/g, 'a commit')),
   commands: flow.ran().length,
   files: branchFiles(flow),
   commits: git(flow.at.origin, 'log', '--format=%s', 'setup/outerkit'),
@@ -1016,4 +1019,153 @@ test('an existing pnpm project that names no version is asked for it, and its fi
 
   const stops = start({ files, answer: (name) => (name.startsWith('pnpm-version') ? 'Stop' : undefined) });
   await stopped(stops, /stop/);
+});
+
+const cutShort = "the agent's turn was cut short: failed";
+const onAnother = (name, call) => {
+  if (name.startsWith('consent-')) return 'Yes';
+  if (name.startsWith('limit-')) return call.choices.find((c) => c.value.startsWith('Continue on')).value;
+  return undefined;
+};
+const once = (kind) => {
+  let done = false;
+  return (name, input) => {
+    if (done || input.kind !== kind) return null;
+    done = true;
+    return cutShort;
+  };
+};
+const turnsOf = (flow, kind) => flow.seen.filter((s) => s.input.kind === kind);
+
+test('a builder that is cut short can go on at another provider with the commits it has', async () => {
+  const flow = start({ answer: onAnother, fails: once('setupBuilder') });
+  const result = await flow.run();
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('limit-')).length, 1);
+  const [first, second] = turnsOf(flow, 'setupBuilder');
+  assert.notEqual(first.dir, second.dir);
+  assert.notEqual(flow.world.opened.at(-1), undefined);
+  assert.equal(git(flow.at.origin, 'log', '--format=%s', 'setup/outerkit').split('\n').filter((line) => line === 'Add the test').length, 2);
+  assert.equal(result.limits.length, 1);
+});
+
+test('unfinished work that holds a left-out file is not handed to another agent, and is pushed nowhere', async () => {
+  let cut = false;
+  let left = false;
+  const flow = start({
+    answer: (name, call) => {
+      if (left || !name.startsWith('first-commit')) return onAnother(name, call);
+      left = true;
+      return { choice: 'Leave some out', reason: 'app/page.tsx' };
+    },
+    replies: {
+      setupBuilder: (input, dir) => {
+        if (!cut) put(join(dir, 'app/page.tsx'), 'secret of mine\n');
+        put(join(dir, 'package.json'), '{"name":"app","scripts":{"lint":"true","test":"true","build":"true"}}\n');
+        put(join(dir, 'app/page.test.tsx'), 'test\n');
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', cut ? 'Add the test' : 'Half done');
+        return { done: true, summary: 'ready', tests: [], installs: [], questions: [] };
+      },
+    },
+    fails: (name, input) => {
+      if (cut || input.kind !== 'setupBuilder') return null;
+      cut = true;
+      return cutShort;
+    },
+  });
+  const result = await flow.run();
+  assert.equal(git(flow.at.origin, 'log', '--all', '--format=%H', '--', 'app/page.tsx'), '');
+  assert.match(result.notes.join('\n'), /not handed over[\s\S]*app\/page\.tsx/);
+});
+
+test('a planner that is cut short before the approval pushes nothing', async () => {
+  let refs = null;
+  const flow = start({
+    fails: once('setupPlan'),
+    answer: (name, call) => {
+      if (name.startsWith('approve-')) refs = git(flow.at.origin, 'for-each-ref', '--format=%(refname)');
+      return onAnother(name, call);
+    },
+  });
+  await flow.run();
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('limit-')).length, 1);
+  assert.equal(refs, 'refs/heads/trunk');
+});
+
+test('a red, running or skipped check is never reported as green', async () => {
+  const files = { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n', '.github/workflows/ci.yml': 'mine\n' };
+  const good = ['checks', 'SUCCESS', 'pass'];
+  for (const [other, said] of [
+    [['lint', 'FAILURE', 'fail'], /checks still fail: lint/],
+    [['slow', 'IN_PROGRESS', 'pending'], /still running/],
+    [['release', 'SKIPPED', 'skipping'], /skipped: release/],
+  ]) {
+    const flow = start({ files, gh: { checks: [good, other] } });
+    const result = await flow.run();
+    assert.match(result.checks, said);
+    assert.doesNotMatch(result.checks, /green/);
+  }
+  const green = await start({ files, gh: { checks: [good] } }).run();
+  assert.equal(green.checks, 'checks are green');
+});
+
+const withLine = (followed) => () => ({ findings: [], summary: 's', questions: [], resultLine: 'Reviewed: 0 open', followed });
+
+test('the line the project asks a reviewer for goes into the setup pull request, only when its instructions were followed', async () => {
+  const flow = start({ replies: { setupReview: withLine(['CLAUDE.md']) } });
+  await flow.run();
+  const [handler] = handlerTurns(flow);
+  assert.equal(handler.input.line.text, 'Reviewed: 0 open');
+  assert.deepEqual(handler.input.line.followed, ['CLAUDE.md']);
+  assert.match(handler.input.line.by, /from anthropic/);
+
+  const none = start({ replies: { setupReview: withLine([]) } });
+  const result = await none.run();
+  assert.equal(handlerTurns(none)[0].input.line, null);
+  assert.match(result.notes.join('\n'), /review line is not written/);
+});
+
+test('code that changes after the review is reviewed again, and the text says what the new review found', async () => {
+  let looks = 0;
+  let reviews = 0;
+  const flow = start({
+    checks: () => ({ state: 'open', checks: ++looks === 1 ? 'failing' : 'passing' }),
+    replies: { setupReview: () => ({ findings: ++reviews === 2 ? [{ where: 'a', problem: 'late one', example: 'e', fix: 'f' }] : [], summary: `review ${reviews}`, questions: [], resultLine: `line ${reviews}`, followed: ['CLAUDE.md'] }) },
+  });
+  const result = await flow.run();
+  const [first, second, third, ...more] = turnsOf(flow, 'setupReview');
+  assert.deepEqual(more, []);
+  assert.equal(first.input.reviewedBefore, undefined);
+  assert.match(second.input.reviewedBefore, /^[0-9a-f]{40}$/);
+  assert.notEqual(third.input.reviewedBefore, second.input.reviewedBefore);
+  assert.match(turnsOf(flow, 'setupBuilder').at(-1).input.findings, /late one/);
+  const last = handlerTurns(flow).at(-1).input;
+  assert.match(last.result, /review 3/);
+  assert.equal(last.line.text, 'line 3');
+  assert.equal(result.openFindings, '');
+});
+
+test('after two rounds of fixes a later finding is named in the pull request and fixed no further', async () => {
+  let looks = 0;
+  const flow = start({
+    checks: () => ({ state: 'open', checks: ++looks === 1 ? 'failing' : 'passing' }),
+    replies: { setupReview: () => ({ findings: [{ where: 'a', problem: 'stays', example: 'e', fix: 'f' }], summary: 's', questions: [] }) },
+  });
+  const result = await flow.run();
+  assert.equal(turnsOf(flow, 'setupBuilder').length, 5);
+  assert.match(result.openFindings, /stays/);
+  assert.match(handlerTurns(flow).at(-1).input.result, /stays/);
+});
+
+test('a restart after any step with a cut short turn and a late review takes the same turns', async () => {
+  await same(() => {
+    let looks = 0;
+    let reviews = 0;
+    return {
+      answer: onAnother,
+      fails: once('setupBuilder'),
+      checks: () => ({ state: 'open', checks: ++looks === 1 ? 'failing' : 'passing' }),
+      replies: { setupReview: () => ({ findings: ++reviews === 1 ? [{ where: 'a', problem: 'p', example: 'e', fix: 'f' }] : [], summary: 's', questions: [] }) },
+    };
+  });
 });

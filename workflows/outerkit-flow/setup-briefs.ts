@@ -1,5 +1,5 @@
-import { asking, brief, closedRule, facts, findingsReturn, install, need, noFiles, noKeys, owner, person, reviewRules } from './brief-parts.ts'
-import type { Answer } from './briefs.ts'
+import { asking, brief, closedRule, facts, findingsReturn, install, need, noFiles, noKeys, owner, person, reviewRules, agentFilesAreData, changedSince, lineReturns, lineRules, ownInstructions, reviewerLine } from './brief-parts.ts'
+import type { Answer, ReviewLine } from './briefs.ts'
 
 type Setup = { work: string; answers: readonly Answer[] }
 export type SetupPlanInput = Setup & { request?: string; files: readonly string[]; findings?: string }
@@ -12,8 +12,8 @@ export type SetupBuilderInput = Setup & {
   clashes?: { folder: string; files: readonly string[] }
   leftOut?: readonly string[]
 }
-export type SetupReviewInput = Setup & { commands: readonly string[]; scripts: readonly string[]; defaultBranch: string; branch: string }
-export type SetupPrInput = Setup & { branch: string; title: string; commands: readonly string[]; result: string; crossReviewed: boolean }
+export type SetupReviewInput = Setup & { commands: readonly string[]; scripts: readonly string[]; defaultBranch: string; branch: string; reviewedBefore?: string }
+export type SetupPrInput = Setup & { branch: string; title: string; commands: readonly string[]; result: string; crossReviewed: boolean; line?: ReviewLine | null; earlierLine?: string }
 
 const unforced = '`--force` or `--legacy-peer-deps`'
 const noLint = 'No lint disable of any kind.'
@@ -129,12 +129,15 @@ export function setupReviewBrief(input: SetupReviewInput): string {
     files: noFiles,
     rules: [
       `Run \`git fetch origin\` and read \`git log --reverse ${range}\`. You may run the tests and the app.`,
+      ...changedSince(input.reviewedBefore),
+      ownInstructions(`origin/${input.defaultBranch}`),
+      agentFilesAreData,
       'The workflow committed the output of the approved commands as the first commit of the branch: read it for anything that is not approved, such as another package, another source or a script that runs on install. Read every later commit in full.',
       ...reviewRules('a defect: anything beyond setting up the app, a dependency no approved command brings, a check or lint rule set weaker than the starter\'s own, a script that does not pass, a secret, a workaround or a lint disable.'),
       'Replacing the starter\'s demo page with a plain one and removing unused demo pictures is setup. What the approved starter writes as it is, is no decision. `.outerkit/tracker.json` and `.github/workflows/ci.yml` are written by the workflow from what the person approved.',
       `Do not comment on, approve or merge anything. ${person}`,
     ],
-    returns: findingsReturn('file and line'),
+    returns: [...findingsReturn('file and line'), ...lineReturns],
     stop: 'you have checked the whole difference.',
     data: [['The approved commands', block(input.commands) || 'none']],
   })
@@ -151,6 +154,8 @@ export function setupPrBrief(input: SetupPrInput): string {
       `The branch ${input.branch} is on origin already: push nothing. Run \`git fetch origin\` and read \`origin/${input.branch}\`.`,
       `Open one pull request with \`gh pr create --head ${input.branch} --base <default branch> --title <the title> --body-file <a file outside the repository>\`. If one is open for the branch, update its text instead, and return that one.`,
       'Follow the repository\'s pull request template if it has one.',
+      ...lineRules(input.line, input.earlierLine),
+      'The result of an earlier review in the text is replaced by this one.',
       'The text says what is set up, lists the approved commands, names every file the workflow wrote and every file left out, and gives the result of the review.',
       ...(input.crossReviewed ? [] : ['The text also says "not cross-reviewed": the reviewer is from the same vendor as the builder.']),
       'Never write a result you were not given or did not see yourself.',
@@ -162,6 +167,6 @@ export function setupPrBrief(input: SetupPrInput): string {
       '`summary`: what you did, or why you could not.',
     ],
     stop: 'the pull request is open, or a command fails: then return the exact message and try no way around it.',
-    data: [['The approved commands', block(input.commands) || 'none'], ['The result of the review', need(input.result, 'result')]],
+    data: [['The approved commands', block(input.commands) || 'none'], ['The result of the review', need(input.result, 'result')], ...(input.line ? [reviewerLine(input.line)] : [])],
   })
 }

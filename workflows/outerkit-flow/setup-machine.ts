@@ -239,11 +239,6 @@ async function pinPnpm(worktree: string): Promise<void> {
   await git(worktree, 'commit', '-q', '-m', 'Pin the pnpm version that ran the commands', '--', 'package.json')
 }
 
-export async function checksThatRan(url: string): Promise<number> {
-  const { statusCheckRollup } = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'statusCheckRollup'])) as { statusCheckRollup: { conclusion?: string }[] }
-  return statusCheckRollup.filter((check) => check.conclusion !== 'SKIPPED').length
-}
-
 async function runIn(folder: string, commands: readonly string[], packageManager: string): Promise<string> {
   for (const command of commands) {
     const problem = commandProblem(command, packageManager)
@@ -285,16 +280,22 @@ export async function publishers(specs: readonly string[]): Promise<{ lines: str
 
 export const commitsSince = async (worktree: string, start: string) => Number(await git(worktree, 'rev-list', '--count', `${start}..HEAD`))
 
-export async function buildProblem(worktree: string, start: string, scripts: readonly string[], packageManager: string, pushed = start, leftOut: readonly string[] = []): Promise<string | null> {
-  if ((await commitsSince(worktree, start)) === 0) return 'Nothing is committed.'
+export async function unpushable(worktree: string, start: string, leftOutSince: string, leftOut: readonly string[], uncommitted = false): Promise<string | null> {
   const touchedSince = (from: string) => names(['-C', worktree, 'log', '-z', '-m', '--format=', '--name-only', '--no-renames', `${from}..HEAD`])
-  const back = (await touchedSince(pushed)).find((path) => leftOut.includes(path))
+  const unsaved = uncommitted ? await names(['-C', worktree, 'diff', '-z', '--name-only', '--no-renames', 'HEAD']) : []
+  const back = [...(await touchedSince(leftOutSince)), ...unsaved].find((path) => leftOut.includes(path))
   if (back) return `A commit holds ${shownName(back)}, which the person left out of the setup. Take it out of every commit of yours, not only of the last one.`
-  const touched = await touchedSince(start)
+  const touched = [...(await touchedSince(start)), ...unsaved]
   const own = touched.find((path) => /^(\.github|\.outerkit)\//u.test(path))
   if (own) return `A commit changes ${own}. The workflow writes .github/ and .outerkit/: take that change out of your commits.`
   const packages = touched.find((path) => /(^|\/)node_modules\//u.test(path))
-  if (packages) return `A commit holds installed packages (${packages}). Take node_modules out of your commits and cover it in .gitignore.`
+  return packages ? `A commit holds installed packages (${packages}). Take node_modules out of your commits and cover it in .gitignore.` : null
+}
+
+export async function buildProblem(worktree: string, start: string, scripts: readonly string[], packageManager: string, pushed = start, leftOut: readonly string[] = []): Promise<string | null> {
+  if ((await commitsSince(worktree, start)) === 0) return 'Nothing is committed.'
+  const refused = await unpushable(worktree, start, pushed, leftOut)
+  if (refused) return refused
   const packageFile = await readFile(join(worktree, 'package.json'), 'utf8')
   if (packageManager === 'pnpm' && !pnpmPinned(packageFile)) return '`package.json` has to name the pnpm version in `packageManager`, which the checks read.'
   const declared = (JSON.parse(packageFile) as { scripts?: Record<string, string> }).scripts ?? {}

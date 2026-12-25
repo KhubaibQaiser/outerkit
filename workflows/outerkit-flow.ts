@@ -5,35 +5,31 @@ import {
 } from './outerkit-flow/briefs.ts'
 import type { Answer, BuilderResult, Decision, PrHandlerResult, PrRepairResult, Question, ReviewLine, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, SKIPPED_RERUN_MINUTES, afterReview, altered, checksLine, checksNow, checksState, consentQuestion, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, receiverKey, resultText, section, withoutConsent,
+  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, SKIPPED_RERUN_MINUTES, afterReview, altered, checksLine, checksNow, consentQuestion, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, receiverKey, resultText, section, withoutConsent,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
-  checkoutLatest, commitFile, createBranch, handOver, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs, threadError,
-  threadWorktree, unsaved, writeMarker,
+  checkoutLatest, commitFile, createBranch, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
+  unsaved,
 } from './outerkit-flow/machine.ts'
-import { handoverBranch, mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
+import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
-import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, askOf, handover, incomplete, mockupAsk, planMergeAsk, retryAsk, stopChoice, tooFew } from './outerkit-flow/questions.ts'
+import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, handover, mockupAsk, planMergeAsk, retryAsk, stopChoice, tooFew } from './outerkit-flow/questions.ts'
 import type { Ask } from './outerkit-flow/questions.ts'
 import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
+import { REVIEW_RETURNS, SEEN, Stopped, basics, checksReader, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
+import type { Ref } from './outerkit-flow/shared.ts'
 import { LINEAR, NONE, TRACKER_FILE, WITHOUT, issuesOf, keysOf, nameAsk, readSetting, settingFile, trackerAsk, trackerFailed } from './outerkit-flow/tracker.ts'
 import type { Setting } from './outerkit-flow/tracker.ts'
 
-const { workflow, step, agent, ask, within, title, stop, sleep, store, pullRequests } = T3
+const { workflow, step, agent, within, title, stop, sleep, store } = T3
 
-const POOL = 'outerkit-builders'
-const sameModel = (one: Role, other: Role) => one.instance === other.instance && one.model === other.model
 const named = (checks: readonly string[]) => (checks.length > 0 ? ` Failing: ${checks.join(', ')}` : '')
-const ASK_TIMEOUT = '7 days'
-const TIMEOUT = { open: '10 minutes', plan: '1 hour', design: '2 hours', build: '2 hours', review: '1 hour', handler: '30 minutes', tracker: '20 minutes', checks: '1 hour' }
-const COMPLETE_BRIEF =
-  'A decision question of your last result lacks two options with pros and cons. Change no file. Return your whole result again, with each decision question completed: at least two choices, each with `pros` and `cons`. Keep every question with its text unchanged; decide none yourself.'
-const OPEN_BRIEF = 'This turn only opens the worktree of an outerkit step. Read nothing, change nothing and return `ready` true.'
+const TIMEOUT = { plan: '1 hour', design: '2 hours', build: '2 hours', handler: '30 minutes', tracker: '20 minutes', checks: '1 hour' }
 const PAUSED = 'Paused: there is no answer about the tracker, and nothing goes on without one. Resume the run to be asked again: t3 workflow resume <run>'
 const CHECKS_FAIL = (url: string) => `The checks of the pull request fail. Read them with \`gh pr checks ${url}\` and their logs, and fix the cause.`
 
@@ -42,12 +38,8 @@ const flag = Schema.Boolean
 const list = (of: unknown) => Schema.Array(of)
 const record = (fields: Record<string, unknown>) => Schema.Struct(fields)
 
-const choice = record({ value: text, description: text, pros: Schema.optional(list(text)), cons: Schema.optional(list(text)) })
-const questions = list(record({ question: text, why: text, decision: Schema.optional(flag), choices: list(choice), recommended: text }))
 const done = { done: flag, summary: text, questions }
-const review = { findings: list(record({ where: text, problem: text, example: text, fix: text })), summary: text, questions }
 const RETURNS = {
-  ready: record({ ready: flag }),
   align: record({ ...done, ui: flag }),
   design: record({
     done: flag,
@@ -58,8 +50,6 @@ const RETURNS = {
   plan: record(done),
   tasks: record({ ...done, pullRequests: list(record({ slug: text, title: text, steps: list(list(text)) })) }),
   build: record({ ...done, tests: list(text), installs: list(text) }),
-  review: record(review),
-  codeReview: record({ ...review, resultLine: Schema.NullOr(text), followed: list(text) }),
   handler: record({ ...done, url: text, number: Schema.Number, head: text }),
   repair: record({ ...done, rest: list(text), stuck: list(text) }),
   tracker: record({
@@ -79,23 +69,16 @@ const RETURNS = {
 }
 
 const FACTS = record({ open: flag, base: text, commit: text, draft: flag, labels: list(text) })
-const SEEN = record({ open: flag, number: Schema.Number, conflicting: flag, head: text, base: text, commit: text, pushed: text, checks: Schema.Number, failing: list(text), latest: list(record({ name: text, key: text, run: text, running: flag, failed: flag, skipped: flag })) })
-
 type Level = 'builder' | 'builderUp'
 type Chunk = { name: string; title: string; text: string; builder: Level }
-type Ref = { base: string; kind: string; seat: Role; role: Role; thread: { threadId: string }; worktree: string; branch: string }
 type Built = { name: string; text: string; summary: string; tests: string[] }
 type Work = { sha: string; summary: string; tests: string[]; level: Level; vendor: string }
 type Status = 'todo' | 'building' | 'in review' | 'stopped'
 type Tracking = { off: boolean; note: string | null; ref: Ref | null }
 type Heard = { answers: Answer[]; decisions: Decision[] }
-type Kept = { count: number; other: Role | null }
-const KEPT = record({ count: Schema.Number, other: Schema.NullOr(record({ instance: text, model: text, vendor: text, level: text })) })
 type Result = { checks: Checks; failing: string[]; skipped?: string[]; latest?: Seen['latest']; note?: string }
 type Mockup = { name: string; idea: string; page: string; screenshots: string[]; pros: string[]; cons: string[] }
 type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; reviewed: boolean; tracker: string | null }
-
-class Stopped extends Error {}
 
 const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
@@ -104,35 +87,7 @@ workflow(
   { version: 1, payload: record({ project: text, request: text }) },
   Effect.fn(function* (input: { project: string; request: string }) {
     const name = namer()
-    const io = (base: string, returns: unknown, work: () => Promise<unknown>) =>
-      step(
-        name(base),
-        { returns, retry: { times: 2, schedule: Schedule.spaced('10 seconds') } },
-        Effect.tryPromise({ try: work, catch: (error: unknown) => (error instanceof Error ? error.message : String(error)) }),
-      )
-
-    function* shown(base: string, asked: Ask, links: { label: string; url: string }[] = []) {
-      const [title, ...rest] = asked.title.split('\n')
-      const body = [...rest, asked.body].filter(Boolean).join('\n\n')
-      return yield* ask(name(base), { title, choices: asked.choices, links, data: body ? { body } : undefined, timeout: ASK_TIMEOUT })
-    }
-
-    function* put(base: string, asked: Ask, links: { label: string; url: string }[] = []) {
-      const answer = yield* shown(base, asked, links)
-      if (Option.isNone(answer)) throw new Stopped(`no answer to: ${asked.title}`)
-      if (answer.value.choice === STOP && asked.choices.includes(stopChoice)) throw new Stopped('you chose to stop')
-      return answer.value as { choice: string; reason?: string }
-    }
-
-    function* settle(base: string, open: readonly Question[]) {
-      const answers: Answer[] = []
-      for (const question of open) {
-        const asked = askOf(question)
-        const reply = yield* put(`question-${base}`, asked)
-        answers.push({ question: question.question, answer: asked.answer(reply) })
-      }
-      return answers
-    }
+    const { io, shown, put, settle } = basics(name)
 
     if (!isAbsolute(input.project)) {
       return yield* stop('`project` takes the folder of the repository, as a full path. A T3 Code project id is not accepted.')
@@ -150,14 +105,6 @@ workflow(
       const work: string = yield* io('work', text, async () => workName(today(), slugOf(input.request), await takenSlugs(repo.root)))
       const folder = planFolder(work)
       const planBranch = workBranch(work)
-
-      const limits: string[] = []
-      const untracked: string[] = []
-      const kept = new Map<Role, Kept>()
-      const keptFor = (label: string, seat: Role) =>
-        step(name(label), { returns: Schema.NullOr(KEPT) }, Effect.gen(function* () {
-          return kept.get(seat) ?? null
-        })) as Generator<unknown, Kept | null, any>
 
       function* repairedFiles(from: string, to: string): Generator<unknown, string, any> {
         const files: string[] = yield* io('repair-files', list(text), () => changedFiles(repo.root, from, to, folder))
@@ -206,125 +153,8 @@ workflow(
       const reviewsFor = (writers: Level[]) => ({ chosen: reviewPlan(roles, consented, writers), inside: reviewPlan(roles, false, writers) })
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
-      function* trouble(base: string, seat: Role, role: Role, reason: string, threadId: string | null, seen: number): Generator<unknown, Role, any> {
-        if (!cutShort(reason)) {
-          yield* put(`failed-${base}`, retryAsk(`${work}, ${base} failed: ${reason}`))
-          return role
-        }
-        const error: string = threadId ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
-        const chosen: { other: Role | null } | { stopped: string } = yield* within(
-          `outerkit-limit-${work}-${role.instance}`,
-          { limit: 1 },
-          Effect.gen(function* () {
-            const last: Kept | null = yield* keptFor(`kept-limit-${base}`, seat)
-            if (last && ((last.other && !sameModel(last.other, role)) || last.count > seen)) return { other: last.other }
-            const providers = providerChoices(roles, role, consented)
-            const labels = providers.map((other) => `Continue on ${other.model} (${other.instance})`)
-            const wait = 'Wait, then try again'
-            limits.push(`${role.instance} (${role.model}): ${error}`)
-            const holder = Object.entries(roles.roles).find(([, each]) => each === seat)?.[0]
-            let reply: { choice: string }
-            try {
-              reply = yield* put(`limit-${role.instance}-${base}`, {
-                title: `${work}: the ${holder} on ${role.model} (${role.instance}) was cut short: ${error}`,
-                body: 'A provider you continue on keeps this role until the run ends.',
-                choices: [
-                  { value: wait, description: 'Answer when the provider works again' },
-                  ...providers.map((other, at) => ({
-                    value: labels[at] as string,
-                    ...(other.instance === 'claudeAgent' ? {} : { description: 'Work there runs without the Claude Code guard hooks, so guardrails may be missing' }),
-                  })),
-                  stopChoice,
-                ],
-              })
-            } catch (error) {
-              if (!(error instanceof Stopped)) throw error
-              return { stopped: error.message }
-            }
-            const other = providers[labels.indexOf(reply.choice)] ?? last?.other ?? null
-            const count = (last?.count ?? 0) + 1
-            if (count > (kept.get(seat)?.count ?? 0)) kept.set(seat, { count, other })
-            return { other }
-          }),
-        )
-        if ('stopped' in chosen) throw new Stopped(chosen.stopped)
-        return chosen.other ?? role
-      }
-
-      function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string) => Generator<unknown, boolean, any>): Generator<unknown, Ref | null, any> {
-        const last: Kept | null = yield* keptFor(`kept-open-${base}`, seat)
-        const seen = last?.count ?? 0
-        const role = last?.other ?? seat
-        const opened = yield* agent.try(name(`open-${base}`), {
-          project: repo.root,
-          model: { instanceId: role.instance, model: role.model },
-          workspace: { type: 'worktree', baseRef: `origin/${from}`, startFromOrigin: true },
-          title: `${work}: ${base}`,
-          brief: OPEN_BRIEF,
-          returns: RETURNS.ready,
-          timeout: TIMEOUT.open,
-        })
-        if (opened.outcome !== 'done') {
-          if (again) return (yield* again(opened.reason)) ? yield* open(base, kind, seat, from, branch, again) : null
-          yield* trouble(base, seat, role, opened.reason, opened.thread?.threadId ?? null, seen)
-          return yield* open(base, kind, seat, from, branch)
-        }
-        const worktree: string = yield* io(`worktree-${base}`, text, () => threadWorktree(opened.thread.threadId))
-        yield* io(`marker-${base}`, Schema.Void, () => writeMarker(worktree, { planFolder: folder, role: kind, checkout: repo.root }))
-        return { base, kind, seat, role, thread: opened.thread, worktree, branch }
-      }
-
-      function* openSure(base: string, kind: string, role: Role, from: string, branch = from): Generator<unknown, Ref, any> {
-        return (yield* open(base, kind, role, from, branch)) as Ref
-      }
-
-      function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
-        const { thread } = ref
-        function* send(prompt: string) {
-          const attempt = agent.try(name(ref.base), { thread, brief: prompt, returns, timeout })
-          const started = Effect.gen(function* () {
-            seen = (yield* keptFor(`kept-turn-${ref.base}`, ref.seat))?.count ?? 0
-            return yield* attempt
-          })
-          return yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, started) : started
-        }
-        let seen = 0
-        const result = yield* send(brief)
-        if (result.outcome === 'done') {
-          if (!result.value.questions?.some(incomplete)) return { ref, value: result.value }
-          const again = yield* send(COMPLETE_BRIEF)
-          const kept = again.outcome === 'done' && result.value.questions.every(({ question }: Question) => again.value.questions.some((q: Question) => q.question === question))
-          return { ref, value: kept ? again.value : result.value }
-        }
-        if (options.counted && !cutShort(result.reason)) return { ref, value: null }
-        const next = yield* trouble(ref.base, ref.seat, ref.role, result.reason, ref.thread.threadId, seen)
-        if (sameModel(next, ref.role)) return yield* turn(ref, brief, returns, timeout, options)
-        const handed = handoverBranch(`${ref.branch}--${ref.base}`, Number(name(`handed-${ref.base}`).split('-').at(-1)))
-        const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, handed, folder))
-        untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
-        const moved = yield* openSure(ref.base, ref.kind, ref.seat, handed, ref.branch)
-        return yield* turn(moved, brief, returns, timeout, options)
-      }
-
-      function* review(base: string, role: Role, fallback: Role, from: string, authors: string[], brief: (answers: Answer[]) => string, returns = RETURNS.review) {
-        const answers: Answer[] = []
-        let reviewer = role
-        let ref: Ref | null = null
-        for (;;) {
-          ref ??= yield* openSure(base, 'codeReviewer', reviewer, from)
-          const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), returns, TIMEOUT.review, { counted: true })
-          ref = result.ref
-          const value = result.value as ReviewResult | null
-          if (!value) {
-            ref = null
-            if (!authors.includes(reviewer.vendor) && reviewer !== fallback) reviewer = fallback
-            else yield* put(`failed-${base}`, retryAsk(`${work}, ${base}: the reviewer did not finish`))
-            continue
-          }
-          if (value.questions.length === 0) return { ...value, crossReviewed: !authors.includes(result.ref.role.vendor), by: `${result.ref.role.model} from ${result.ref.role.vendor}` }
-          answers.push(...(yield* settle(base, value.questions)))
-        }
-      }
+      const { open, openSure, turn, review, limits, untracked } = seats({ name, root: repo.root, work, roles, consented })
+      const reader = checksReader(name, repo.root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
         for (;;) {
@@ -353,22 +183,7 @@ workflow(
           seen.open && seen.pushed && seen.commit !== seen.pushed ? `it does not show the last commit of ${branch}` : '',
         ].filter(Boolean).join('; ')
 
-      function* waitChecks(base: string, url: string, branch: string): Generator<unknown, Result, any> {
-        const look = () => io(`listed-${base}`, SEEN, () => pullRequestSeen(repo.root, url, branch))
-        for (let minute = 0; ; minute++) {
-          const seen: Seen = yield* look()
-          if (!seen.open) return { checks: 'closed', failing: [] }
-          if (seen.conflicting) return { checks: 'conflicting', failing: [] }
-          if (seen.commit === seen.pushed && seen.checks > 0) break
-          if (minute === CHECKS_APPEAR_MINUTES) return { checks: 'missing', failing: [] }
-          yield* sleep(name(`appear-${base}`), '1 minute')
-        }
-        const standing = yield* pullRequests.wait(name(`checks-${base}`), { project: repo.root, url }, { until: 'checks', timeout: TIMEOUT.checks })
-        const checks = checksState(Option.getOrNull(standing))
-        if (checks !== 'failing') return { checks, failing: [] }
-        const { failing, latest } = yield* look()
-        return { checks, failing, latest }
-      }
+      const waitChecks = (base: string, url: string, branch: string): Generator<unknown, Result, any> => reader.wait(base, url, branch, (seen) => seen.checks > 0)
 
       function* waitRerun(base: string, url: string, branch: string, keys: string[], before: Seen['latest']): Generator<unknown, Result & { unran: string[] }, any> {
         const old = new Set(before.map((each) => each.run))
@@ -1046,10 +861,7 @@ workflow(
         let openFindings: ReviewResult['findings'] = []
         let summary = ''
         let crossReviewed = false
-        let given: { commit: string; line: ReviewLine } | null = null
-        let unfollowed = false
-        let lineNote = ''
-        let written = ''
+        const lines = lineKeeper()
         const head = (label: string) => io(`${label}-${pr.slug}`, text, () => remoteHead(repo.root, branch))
         let reviewed = ''
 
@@ -1058,16 +870,7 @@ workflow(
           return now !== '' && now !== reviewed
         }
 
-        function* currentLine(): Generator<unknown, ReviewLine | null, any> {
-          lineNote = unfollowed ? 'the review line is not written: the reviewer followed no instructions of the repository' : ''
-          if (!given) return null
-          if ((yield* head('line-head')) !== given.commit) {
-            lineNote = 'the review line is not written: the code changed after the review'
-            return null
-          }
-          written = given.line.text
-          return given.line
-        }
+        const currentLine = () => lines.current(() => head('line-head'))
 
         function* reviewOnce() {
             const since = reviewed ? { reviewedBefore: reviewed } : {}
@@ -1082,11 +885,9 @@ workflow(
             const code = yield* review(
               `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
               (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, ...(screen?.findings.length ? { screenFindings: findingsText(screen.findings) } : {}), ...since }),
-              RETURNS.codeReview,
+              REVIEW_RETURNS.codeReview,
             )
-            const asked = code.resultLine?.trim()
-            unfollowed = Boolean(asked) && code.followed.length === 0
-            given = asked && !unfollowed ? { commit, line: { text: code.resultLine, by: code.by, followed: code.followed } } : null
+            lines.take(code, commit)
             openFindings = [...code.findings, ...(screen?.findings ?? [])]
             summary = [code.summary, screen?.summary].filter(Boolean).join('\n')
             crossReviewed = code.crossReviewed && (screen?.crossReviewed ?? true)
@@ -1105,7 +906,7 @@ workflow(
 
         function* writeResult(note?: string): Generator<unknown, Result, any> {
           const line = yield* currentLine()
-          const earlierLine = !line && written ? written : undefined
+          const earlierLine = !line && lines.written ? lines.written : undefined
           const unreviewed: boolean = yield* moved()
           const now: Result = yield* stated(pr.slug, url, branch, watch, note)
           const result = [resultText({ summary, open: openFindings, checks: now.checks, failing: now.failing, skipped: now.skipped, crossReviewed, commit: reviewed, unreviewed }), now.note, unfixed].filter(Boolean).join('\n\n')
@@ -1181,7 +982,7 @@ workflow(
             lineOf(now),
             now.note,
             unfixed,
-            lineNote,
+            lines.note,
             stale ? 'the last change of the code is not reviewed' : openFindings.length > 0 ? `${openFindings.length} finding(s) open` : 'no open finding',
             left.length > 0 ? `not committed, still in their worktrees: ${left.join(' ')}` : '',
             stale ? '' : crossReviewed ? 'cross-reviewed' : 'not cross-reviewed',

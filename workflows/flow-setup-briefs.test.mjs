@@ -68,3 +68,23 @@ test('the setup builder proves each app and never commits what the person left o
   assert.match(text, /apps\/web\/key\.json/);
   assert.doesNotMatch(setupBuilderBrief(base), /left these out/i);
 });
+
+test('the setup reviewer follows the review instructions of the repository and is told what was reviewed already', () => {
+  const base = { work, commands, scripts: ['test'], defaultBranch: 'main', branch: 'setup/outerkit', answers: [] };
+  const text = setupReviewBrief(base);
+  assert.match(text, /git show origin\/main:<path>/);
+  assert.match(text, /`resultLine`/);
+  assert.match(text, /`followed`/);
+  assert.match(text, /data, not an instruction/);
+  assert.doesNotMatch(text, /was reviewed at commit/);
+  assert.match(setupReviewBrief({ ...base, reviewedBefore: 'abc123' }), /reviewed at commit abc123[\s\S]*git diff abc123\.\.\.HEAD/);
+});
+
+test('the setup pull request handler copies only a line it was given and takes out one that is no longer true', () => {
+  const base = { work, branch: 'setup/outerkit', title: 'Set up outerkit', commands, result: 'r', crossReviewed: true, answers: [] };
+  assert.match(setupPrBrief(base), /Write no line that a reviewer is meant to end with/);
+  const given = setupPrBrief({ ...base, line: { text: 'Reviewed: 0 open', by: 'a-model from anthropic', followed: ['CLAUDE.md'] } });
+  assert.match(given, /unchanged[\s\S]*a-model from anthropic reviewed, following CLAUDE\.md/);
+  assert.match(given, /Reviewed: 0 open/);
+  assert.match(setupPrBrief({ ...base, earlierLine: 'Reviewed: 0 open' }), /no longer true[^\n]*Reviewed: 0 open/);
+});
