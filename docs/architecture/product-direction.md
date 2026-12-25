@@ -526,6 +526,13 @@ interview ends.
 | O-S2-138 | ESLint versions the lint packages accept (task 6b.10, 2026-12-25) | "Versions 9 and 10" | Both packages accept ESLint 9 and 10, tested on the oldest and the newest version accepted. He chose this over the recommendation (every version 10) |
 | O-S2-139 | The Tailwind rules in a project without Tailwind (task 6b.10, 2026-12-25) | "Each project must say it (Recommended)" | The config takes `tailwind: true` or `tailwind: false`. When it is missing, the lint stops with a clear message |
 | O-S2-140 | The licence of the lint packages (task 6b.10, 2026-12-25) | "No licence for now" | Neither package gets a licence yet, so nobody else is allowed to use a published version. Each release still needs his go (O-6b-2). He chose this over the recommendation (MIT for the two packages) |
+| O-S2-141 | How many agents work on the lint tasks (2026-12-25) | "Spawn as many agents you want. Dont stop til 95%" | Lifts the limits of O-S2-15 and O-S2-31 for the lint work. One writer per shared file and one full test run at a time stay. The weekly limit question comes at 95% |
+| O-S2-142 | One feature importing another (task 6b.8, rule 11, 2026-12-25) | "No, report it" | A feature may not import from another feature. Shared parts move down the chain. He chose this over the recommendation (allowed) |
+| O-S2-143 | A package folder named after a layer (task 6b.8, rule 11, 2026-12-25) | "No, keep it simple" | Such a package, for example `packages/app`, counts as one layer, so import direction inside it is not checked. Import cycles are. He chose this over the recommendation (check inside) |
+| O-S2-144 | Tests and scripts in the import direction check (task 6b.8, rule 11, 2026-12-25) | "Yes, leave them out (Recommended)" | Files in test, end-to-end and script folders may import from any layer. Import cycles are still reported there |
+| O-S2-145 | Packages for the import rules (task 6b.8, 2026-12-25) | "Yes, add it (Recommended)" and "No, stop with a message" | `eslint-import-resolver-typescript` 4.4.6 resolves path aliases. `minimatch` does not become a direct dependency: in a project folder whose name reads as a search pattern, the lint stops and says why |
+| O-S2-146 | The dead export report (task 6b.8, rule 12, 2026-12-25) | "Yes, build it now (Recommended)" | Built now with `knip` 6.58.0. Changes O-S2-87 for this part |
+| O-S2-147 | Lint feedback after an edit (task 6b.13, 2026-12-25) | "for the Sunday demo, I use an older version that doesn't cause much friction" | Built and released now. Changes O-S2-87 for task 6b.13. An installed plugin stays on its version until it is updated, so the demo runs on the version installed before this one |
 
 ### The roles table (W3), as he corrected it
 

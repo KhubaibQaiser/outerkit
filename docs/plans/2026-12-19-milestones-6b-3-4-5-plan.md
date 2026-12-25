@@ -584,6 +584,9 @@ add the `knip` step to CI.
   chain `app -> features -> components -> hooks -> lib -> utils`, nothing imports upward; an option
   states the repo's own chain, which wins) come from a maintained import plugin as configured
   existing rules (O-6b-1, O-lint-shape). The config test runs a fixture of each.
+  A feature importing another feature is reported too; a package folder named after a layer counts
+  as one layer; test, end-to-end and script files are left out of the direction check (O-S2-142 to
+  O-S2-144).
 - Rule 12 (dead exports): `knip` runs in CI and reports dead exports without failing the build
   (O-call-6b-10: every ESLint rule fails the build; knip only reports).
 
