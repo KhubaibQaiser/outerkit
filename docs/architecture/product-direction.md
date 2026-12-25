@@ -533,6 +533,8 @@ interview ends.
 | O-S2-145 | Packages for the import rules (task 6b.8, 2026-12-25) | "Yes, add it (Recommended)" and "No, stop with a message" | `eslint-import-resolver-typescript` 4.4.6 resolves path aliases. `minimatch` does not become a direct dependency: in a project folder whose name reads as a search pattern, the lint stops and says why |
 | O-S2-146 | The dead export report (task 6b.8, rule 12, 2026-12-25) | "Yes, build it now (Recommended)" | Built now with `knip` 6.58.0. Changes O-S2-87 for this part |
 | O-S2-147 | Lint feedback after an edit (task 6b.13, 2026-12-25) | "for the Sunday demo, I use an older version that doesn't cause much friction" | Built and released now. Changes O-S2-87 for task 6b.13. An installed plugin stays on its version until it is updated, so the demo runs on the version installed before this one |
+| O-S2-148 | Which of React's hooks rules the shared config turns on (task 6b.10, 2026-12-25) | "All except those two (Recommended)" | The recommended set of `eslint-plugin-react-hooks`, all at `error`, without `refs` and `set-state-in-effect`. On real code `refs` reported whole objects because one field was a ref, and `outerkit/effect-needs-outside-system` covers needless effects. Narrows O-S2-137 |
+| O-S2-149 | How the lint packages are released (O-6b-2, 2026-12-25) | "GitHub prepares, you approve (Recommended)" | He publishes the first version by hand under the tag `next`, since npm sets up trusted publishing only for a package that exists. After that a GitHub workflow stages each release, and he approves it on npmjs.com with two-factor. No token is stored |
 
 ### The roles table (W3), as he corrected it
 
