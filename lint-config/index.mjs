@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
 
 import eslintReact from '@eslint-react/eslint-plugin'
 import importX from 'eslint-plugin-import-x'
@@ -60,6 +62,22 @@ function check(options) {
   }
 }
 
+const installedFrom = (folder, name) =>
+  existsSync(join(folder, 'node_modules', name, 'package.json')) || (dirname(folder) !== folder && installedFrom(dirname(folder), name))
+
+const tailwindInstalled = {
+  create({ cwd, settings }) {
+    const chosen = settings['eslint-plugin-better-tailwindcss'] ?? settings['better-tailwindcss']
+    const folder = resolve(cwd, chosen?.cwd ?? '.')
+    if (!installedFrom(folder, 'tailwindcss')) {
+      throw new Error(
+        `outerkit: tailwind: true, but tailwindcss is not installed in ${folder} or above it, so no Tailwind class would be checked. Install it, set settings['better-tailwindcss'].cwd to the folder that has it, or use tailwind: false`,
+      )
+    }
+    return {}
+  },
+}
+
 export default function outerkit(options = {}) {
   check(options)
   const { files, tailwind, framework } = options
@@ -102,8 +120,12 @@ export default function outerkit(options = {}) {
     config.push({
       name: 'outerkit/tailwind',
       files: within(SOURCE),
-      plugins: { 'better-tailwindcss': require('eslint-plugin-better-tailwindcss') },
+      plugins: {
+        'better-tailwindcss': require('eslint-plugin-better-tailwindcss'),
+        'outerkit-config': { rules: { 'tailwind-installed': tailwindInstalled } },
+      },
       rules: {
+        'outerkit-config/tailwind-installed': 'error',
         'outerkit/use-tw-merge': 'error',
         'better-tailwindcss/no-restricted-classes': ['error', { restrict: [ARBITRARY_CLASS] }],
       },

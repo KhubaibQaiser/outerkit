@@ -42,7 +42,7 @@ For every release:
 
 1. In one PR, set the new version in `lint-plugin/package.json` and `lint-config/package.json`, set `eslint-plugin-outerkit` in the config's `dependencies` to it, and run `npm install --package-lock-only --prefix lint-plugin`.
 2. The `lint-plugin` workflow passes.
-3. In each package folder, `npm pack --dry-run` lists only `package.json`, the entry file and, for the plugin, its rules.
+3. In each package folder, `npm pack --dry-run` lists only `package.json`, `README.md`, the entry file and, for the plugin, its rules.
 
 The first release, `0.1.0-next.0`, is published by hand by the owner, because [a trusted publisher can only be set up for a package that exists](https://docs.npmjs.com/cli/v11/commands/npm-trust/). After the merge, in `lint-plugin/` and then in `lint-config/`:
 

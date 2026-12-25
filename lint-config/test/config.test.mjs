@@ -43,7 +43,7 @@ describe('the rules the config switches on', () => {
 
   it('has a case for every one, apart from the two that only judge compiler options', () => {
     const covered = [...cases, ...tailwindCases].map(([rule]) => rule)
-    assert.deepEqual(configured(all), [...new Set([...covered, ...compilerOptionRules])].sort())
+    assert.deepEqual(configured(all), [...new Set([...covered, ...compilerOptionRules, 'outerkit-config/tailwind-installed'])].sort())
   })
 
   it('names only rules that exist', () => {
@@ -205,6 +205,34 @@ describe('Tailwind', () => {
 })
 
 describe('beside a project of its own', () => {
+  const described = '// @ts-expect-error a description long enough for the strict preset\nexport const a: number = 1\n'
+  const banComment = '@typescript-eslint/ban-ts-comment'
+
+  it('keeps the outerkit options when the presets come first', async () => {
+    const config = [...tseslint.configs.strictTypeChecked, ...outerkit({ tailwind: false })]
+    assert.ok((await ruleIds(config, 'a.ts', described)).includes(banComment))
+  })
+
+  it('loses them to a preset that comes after', async () => {
+    const config = [...outerkit({ tailwind: false }), ...tseslint.configs.strictTypeChecked]
+    assert.ok(!(await ruleIds(config, 'a.ts', described)).includes(banComment))
+  })
+
+  it('replaces the options a project set before it, for the two rules the doc names', async () => {
+    const own = {
+      files: ['**/*.ts', '**/*.tsx'],
+      languageOptions: { parser: tseslint.parser },
+      plugins: { '@typescript-eslint': tseslint.plugin, 'better-tailwindcss': all.find((entry) => entry.plugins?.['better-tailwindcss']).plugins['better-tailwindcss'] },
+      rules: {
+        '@typescript-eslint/ban-ts-comment': ['error', { 'ts-expect-error': false }],
+        'better-tailwindcss/no-restricted-classes': ['error', { restrict: ['^mine$'] }],
+      },
+    }
+    const code = `${described}export const A = () => <p className="mine" />\n`
+    assert.deepEqual((await ruleIds([own, ...all], 'a.tsx', code)).sort(), [banComment])
+    assert.deepEqual((await ruleIds([...all, own], 'a.tsx', code)).sort(), ['better-tailwindcss/no-restricted-classes'])
+  })
+
   it('shares each plugin with typescript-eslint strictTypeChecked', async () => {
     const own = tseslint.configs.strictTypeChecked
     const found = await ruleIds([...own, ...outerkit({ tailwind: false })], 'a.ts', "declare const text: string\nexport const a = text as 'x'\nexport const b = a!\n")
