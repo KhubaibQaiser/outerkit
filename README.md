@@ -327,6 +327,65 @@ start a new session to be sure.
 
 Outerkit's custom ESLint rules live in [lint-plugin](lint-plugin/README.md). They are not published yet.
 
+## File placement check
+
+`lint-plugin/placement/placement.mjs` reads a whole repository and checks where files sit, from who
+imports them: rules 4, 5, 7 and the lazy-code part of rule 9 of `khubaib:react-practices`, and the
+`components/` folder layout. It says nothing in a repository without React.
+
+To run it in another project's CI, on Node 24, install that project's dependencies first (tsconfig
+`extends` and workspace imports resolve through them), then check out outerkit outside the project
+folder and run:
+
+```bash
+npm ci --prefix "$OUTERKIT/lint-plugin"
+node "$OUTERKIT/lint-plugin/placement/placement.mjs" .
+```
+
+What it leaves out:
+
+- Tool files (`*.config.*`, `*.setup.*`, dot folders such as `.storybook/`, and a package's `scripts/`)
+  are neither judged nor counted as users.
+- Code in `__tests__/`, `__mocks__/`, or a package's own `test/`, `tests/` or `e2e/` folder is test code. A
+  mock may stay in its `__mocks__/` folder.
+- A file in `lib/`, `components/ui/` or `components/form/` may have one user.
+- App entries are not judged, and what they import is not moved into them: framework route files;
+  `main`, `index`, `App` or `app` at a package root or in `src/`; and any file that builds routes,
+  meaning it imports `Route`, `useRoutes` or a `create…Router`, `create…Route` or `create…Navigator`
+  function from a package with `router`, `navigation` or `wouter` in its name.
+
+It checks the whole repository that holds the folder you give it. Each finding is one line that ends in
+`move <file> to <path>, ...`: every file that moves, each with its full destination, so a unit moves
+whole. Apply all lines, then update the imports of the moved files. Moves that follow from another
+move are in the same run.
+
+It says `not judged`, and names no move, where a move is not safe:
+
+- the move would take a public or app entry, a file another package imports, or a file that a config,
+  manifest, HTML file, stylesheet, `/// <reference path>` in a `.d.ts`, `.mdx` import or path string names;
+- the file is a re-export file (nothing but imports and exports of other files, or an `index` file that
+  passes on what other files export), or is reached only through one;
+- the unit imports, by a relative path, a stylesheet, image or data file that would stay behind. Only
+  files with the unit's own name move with it, so loose assets and variants such as `icon@2x.png` keep
+  their unit in place;
+- the destination is behind a symbolic link;
+- the destination is taken or ignored by git, two moves would take one path, or the rules would move a file back and
+  forth;
+- an import that looks local does not resolve (an alias only a bundler knows, or a missing file). Then
+  no file in that package is judged by who imports it, so install the dependencies first.
+
+It exits 0 with nothing to do (lines about entries, other packages and named files may still print), 1
+with findings, an unsafe destination or an import that does not resolve, and 2 when it could not do the
+check, such as a file it cannot parse. To skip the `components/` layout check, put this in the
+repository's `.outerkit/guardrails.json`:
+
+```json
+{ "version": 1, "switches": { "folder-hierarchy": "off" } }
+```
+
+What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
+bundler's config, not in `tsconfig.json` or `jsconfig.json`.
+
 ## Workflow roles
 
 [workflows/outerkit-flow/roles.json](workflows/outerkit-flow/roles.json) says which model each role

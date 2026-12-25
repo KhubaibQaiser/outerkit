@@ -25,6 +25,7 @@ export const GUARDRAILS = Object.freeze([
   guardrail('summary-block', 'hook', 'A long reply ends with a summary', 'summary-block'),
   guardrail('skill-router', 'hook', 'Suggests the skills to load', 'route'),
   guardrail('workflow-ask', 'hook', 'A workflow agent returns questions as data', 'workflow-ask'),
+  guardrail('folder-hierarchy', 'ci', 'Subcomponents sit in components/ under their component'),
   guardrail('security-findings-private', 'text', 'Security findings stay private'),
   guardrail('tests-and-ci-green-before-merge', 'branch', 'Tests and CI pass before a merge'),
   guardrail('merge-needs-his-word', 'text', 'A merge waits for the owner outside yolo'),
