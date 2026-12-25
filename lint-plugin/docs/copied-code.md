@@ -51,10 +51,10 @@ Save as `.jscpd.json` in the project root. In a monorepo, keep one config there 
 ## CI step
 
 ```sh
-npx --no -- jscpd --config .jscpd.json .
+node_modules/.bin/jscpd --config .jscpd.json .
 ```
 
-[`--no`](https://docs.npmjs.com/cli/v11/commands/npm-exec) stops `npx` from downloading a missing jscpd, which it otherwise does in CI. It still runs a copy that npx cached earlier, even in a project that lacks jscpd.
+It fails when jscpd is not installed, and never downloads it. In Windows `cmd`, write the path as `node_modules\.bin\jscpd`.
 
 ## Exit codes
 
@@ -62,13 +62,14 @@ These exit 1, or 2 for an unknown flag:
 
 - The `--config` file is missing, is not valid JSON, is a top-level number or string, or has a value of the wrong type.
 - A scan path does not exist, or `format` names an unsupported language.
-- No file was read (`failOnEmpty`): everything was left out, or every file is under 50 tokens. In a new project that small, remove `failOnEmpty` until it has code.
+- No file was read (`failOnEmpty`): everything was left out, or every file is under 50 tokens. In a new project that small, remove `failOnEmpty` until one file has more than 50 tokens.
 
 **These exit 0, so read the step's log after changing the config:**
 
 - A misspelled key prints `unknown field`, and that setting is not applied.
 - A wrong `mode` or an invalid `ignorePattern` prints a warning.
-- An invalid `ignore` glob prints nothing.
+- A misspelled reporter, such as `"reporters": ["consol"]`, prints a warning and no list.
+- An invalid `ignore` glob prints nothing. An invalid `pattern` glob prints nothing either and is not applied, so every file is read.
 - A config that is a top-level `[]` prints nothing and applies no setting.
 
 Name the file with `--config`: without it, jscpd passes over a broken `.jscpd.json` for another config it finds.

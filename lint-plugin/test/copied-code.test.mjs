@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -218,6 +217,8 @@ test('runs that cannot work exit as the doc says', async (t) => {
     ['mode is wrong', 0, /invalid value for 'mode'/, { configText: withConfig({ mode: 'nope' }) }],
     ['ignorePattern is not a regex', 0, /invalid regex/, { configText: withConfig({ ignorePattern: ['('] }) }],
     ['ignore glob is broken', 0, /Clone found/, { configText: withConfig({ ignore: ['[['] }) }],
+    ['reporter is misspelled', 0, /unknown reporter 'consol'/, { configText: withConfig({ reporters: ['consol'] }) }],
+    ['pattern glob is broken', 0, /^(?![\s\S]*[Ww]arning)[\s\S]*Clone found/, { configText: withConfig({ pattern: '[[' }) }],
     ['config is an empty list', 0, /Clone found/, { configText: '[]' }],
     ['threshold is not exceeded', 0, /Clone found/, { configText: withConfig({ threshold: 50 }) }],
     ['threshold is exceeded', 1, /over threshold/, { configText: withConfig({ threshold: 49 }) }],
@@ -245,32 +246,8 @@ test('a run that reads no file fails', async (t) => {
   }
 })
 
-test('the step downloads nothing when jscpd is not installed', async (t) => {
-  const requests = []
-  const server = createServer((request, response) => {
-    requests.push(request.url)
-    if (request.url !== '/jscpd') return response.writeHead(404).end()
-    const tarball = `http://127.0.0.1:${server.address().port}/jscpd.tgz`
-    const version = { name: 'jscpd', version: '1.0.0', bin: { jscpd: 'a.js' }, dist: { tarball } }
-    response.setHeader('content-type', 'application/json')
-    response.end(JSON.stringify({ name: 'jscpd', 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': version } }))
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => server.close())
-  const root = project(t, { '.jscpd.json': config })
-  const child = spawn(command, {
-    cwd: root,
-    shell: true,
-    env: {
-      ...process.env,
-      npm_config_cache: join(root, 'cache'),
-      npm_config_registry: `http://127.0.0.1:${server.address().port}/`,
-    },
-  })
-  let output = ''
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk))
-  const status = await new Promise((resolve) => child.on('close', resolve))
-  assert.notEqual(status, 0, output)
-  assert.match(output, /canceled due to missing packages/)
-  assert.ok(!requests.includes('/jscpd.tgz'), requests.join())
+test('the step fails when jscpd is not installed', (t) => {
+  const root = project(t, { '.jscpd.json': config, ...twice(block) })
+  const { status, stderr } = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8' })
+  assert.equal(status, 127, stderr)
 })
