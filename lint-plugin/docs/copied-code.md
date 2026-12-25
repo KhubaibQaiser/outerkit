@@ -1,8 +1,8 @@
 # Copied code report
 
-A project's CI lists blocks of code that exist twice. A fix made in one copy misses the other. The list never fails the check; a run that cannot work does.
+A project's CI lists blocks of JavaScript, TypeScript and CSS that exist twice. A fix made in one copy misses the other. The list does not fail the check.
 
-The list comes from [jscpd](https://jscpd.dev) ([options](https://github.com/kucherenko/jscpd/blob/v5.4.4/docs/rust.md)). It is not an ESLint rule.
+The list comes from [jscpd](https://jscpd.dev) ([options](https://github.com/kucherenko/jscpd/blob/v5.4.4/docs/rust.md)). It is not an ESLint rule. A copy is listed from 50 tokens and 5 lines, the defaults of `minTokens` and `minLines`.
 
 ## Install
 
@@ -10,13 +10,20 @@ The list comes from [jscpd](https://jscpd.dev) ([options](https://github.com/kuc
 npm install --save-dev --save-exact jscpd@5.4.4
 ```
 
+With pnpm, add [`--workspace-root`](https://pnpm.io/cli/add) in a monorepo:
+
+```sh
+pnpm add --save-dev --save-exact jscpd@5.4.4
+```
+
 ## Config
 
-Save as `.jscpd.json` in the project root. jscpd also leaves out what `.gitignore` lists.
+Save as `.jscpd.json` in the project root. In a monorepo, keep one config there and run the step from the root.
 
 ```json
 {
   "failOnEmpty": true,
+  "format": ["javascript", "jsx", "typescript", "tsx", "css"],
   "ignore": [
     "**/node_modules/**",
     "**/*.generated.*",
@@ -26,19 +33,20 @@ Save as `.jscpd.json` in the project root. jscpd also leaves out what `.gitignor
     "**/*.d.ts",
     "**/package-lock.json",
     "**/pnpm-lock.yaml",
-    "**/*.lock",
-    "**/*.snap",
     "**/__snapshots__/**",
     "**/*.test.*",
     "**/*.spec.*",
     "**/test/**",
     "**/tests/**",
     "**/__tests__/**",
-    "**/e2e/**",
-    "**/*.native.*"
+    "**/e2e/**"
   ]
 }
 ```
+
+- To add a language, add its name to `format`, such as `vue`. `jscpd --list` prints the names. The lock file lines matter once you add `json` or `yaml`.
+- Inside a git repository, jscpd also leaves out what `.gitignore` lists.
+- A file over 1 MB is skipped with a warning. Raise [`maxSize`](https://github.com/kucherenko/jscpd/blob/v5.4.4/docs/rust.md#options), such as `"maxSize": "2mb"`, to read it.
 
 ## CI step
 
@@ -46,21 +54,28 @@ Save as `.jscpd.json` in the project root. jscpd also leaves out what `.gitignor
 npx --no -- jscpd --config .jscpd.json .
 ```
 
-[`--no`](https://docs.npmjs.com/cli/v11/commands/npm-exec) stops `npx` from downloading a jscpd that is not installed.
+[`--no`](https://docs.npmjs.com/cli/v11/commands/npm-exec) stops `npx` from downloading a missing jscpd, which it otherwise does in CI. It still runs a copy that npx cached earlier, even in a project that lacks jscpd.
 
 ## Exit codes
 
-| Run | Exit code |
-| --- | --- |
-| Copies found, or none | 0 |
-| The `--config` file is missing, is not valid JSON or has a value of the wrong type | 1 |
-| No file was read (`failOnEmpty`) | 1 |
-| Unknown command line flag | 2 |
+These exit 1, or 2 for an unknown flag:
 
-Do not add `threshold` or `exitCode`: either one makes copies fail the check.
+- The `--config` file is missing, is not valid JSON, is a top-level number or string, or has a value of the wrong type.
+- A scan path does not exist, or `format` names an unsupported language.
+- No file was read (`failOnEmpty`): everything was left out, or every file is under 50 tokens. In a new project that small, remove `failOnEmpty` until it has code.
 
-A misspelled config key only prints `unknown field`, and the run passes without that setting. Read the step's log after changing the config. Name the file with `--config`: without it, jscpd passes over a broken `.jscpd.json` for another config it finds.
+**These exit 0, so read the step's log after changing the config:**
 
-## Platform pairs
+- A misspelled key prints `unknown field`, and that setting is not applied.
+- A wrong `mode` or an invalid `ignorePattern` prints a warning.
+- An invalid `ignore` glob prints nothing.
+- A config that is a top-level `[]` prints nothing and applies no setting.
 
-jscpd cannot leave out a match between two named files. The config above leaves out `*.native.*`, so that `x.tsx` and `x.native.tsx` may match. The cost: a block copied from a `.native` file into any other file is not listed. Remove that line in a project where the pairs share nothing on purpose.
+Name the file with `--config`: without it, jscpd passes over a broken `.jscpd.json` for another config it finds.
+
+Copies alone exit 0. Do not add `threshold`, which fails the run when duplication is above it, or `exitCode`, which fails it on any copy.
+
+## What the list holds
+
+- A web file and its native twin, such as `x.tsx` and `x.native.tsx`, may be listed although they match on purpose.
+- A block copied between two languages, such as from `.ts` into `.tsx`, is not listed.
