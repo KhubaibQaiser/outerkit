@@ -7,12 +7,12 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
-const doc = read('../docs/dead-exports.md')
+const doc = read('../docs/unused-code.md')
 const knipBin = fileURLToPath(new URL('../node_modules/knip/bin/knip.js', import.meta.url))
 
 const blocks = (lang) => [...doc.matchAll(new RegExp(`\`\`\`${lang}\\n([\\s\\S]*?)\`\`\``, 'g'))].map(([, body]) => body.trim())
 const command = blocks('sh').find((line) => line.startsWith('npm exec '))
-const entryConfig = blocks('json')[0]
+const config = (key) => blocks('json').find((block) => block.includes(`"${key}"`))
 
 const run = (t, files, links = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'outerkit-knip-'))
@@ -59,7 +59,7 @@ test('a clean project lists nothing', (t) => {
 
 test("a Next.js page's default export is not listed", (t) => {
   const result = run(t, {
-    'package.json': { name: 'site', private: true, dependencies: { next: '16.0.0' } },
+    'package.json': { name: 'site', private: true, scripts: { build: 'next build' }, dependencies: { next: '16.0.0' } },
     'app/page.jsx': "import { used } from '../lib'\nexport default function Page() {\n  return used()\n}\n",
     'lib.js': lib,
   })
@@ -95,15 +95,36 @@ test('the documented config keeps the exports of an extra entry file out of the 
     'lib.js': lib,
     'scripts/seed.js': "import { used } from '../lib.js'\nexport const seed = () => used()\n",
   })
-  assert.deepEqual(listed(run(t, { ...files, 'knip.json': entryConfig })), ['dead'])
+  assert.deepEqual(listed(run(t, { ...files, 'knip.json': config('entry') })), ['dead'])
 })
 
-for (const [name, config] of [
+const withPackages = (dependencies, index, files = {}) => ({
+  'package.json': { name: 'app', private: true, type: 'module', dependencies },
+  'index.js': index,
+  ...files,
+})
+
+test('an unused dependency is listed and the exit code is 0', (t) => {
+  const result = run(t, withPackages({ 'left-over': '1.0.0', used: '1.0.0' }, "import 'used'\n"))
+  assert.deepEqual(listed(result), ['left-over'])
+})
+
+test('an imported package that is not declared is listed and the exit code is 0', (t) => {
+  assert.deepEqual(listed(run(t, withPackages({}, "import 'undeclared'\n"))), ['undeclared'])
+})
+
+test('the documented config keeps a package that no file imports out of the list', (t) => {
+  const dependencies = { 'expo-haptics': '1.0.0', 'left-over': '1.0.0' }
+  const files = { 'knip.json': config('ignoreDependencies') }
+  assert.deepEqual(listed(run(t, withPackages(dependencies, '', files))), ['left-over'])
+})
+
+for (const [name, broken] of [
   ['that does not parse', '{ "entry": '],
   ['with an unknown key', '{ "entries": [] }'],
 ]) {
   test(`a knip config ${name} fails the run`, (t) => {
-    const result = run(t, app({ 'index.js': usesLib, 'lib.js': lib, 'knip.json': config }))
+    const result = run(t, app({ 'index.js': usesLib, 'lib.js': lib, 'knip.json': broken }))
     assert.equal(result.status, 2)
     assert.match(result.stderr, /ERROR/)
   })

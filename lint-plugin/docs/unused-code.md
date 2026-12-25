@@ -1,6 +1,6 @@
-# Dead export report
+# Unused code report
 
-[knip](https://knip.dev) lists the exports that no other file uses, for [rule 12 of the React skill](../../plugins/khubaib/skills/react-practices/SKILL.md). The list never fails a check, and nothing is deleted or changed.
+[knip](https://knip.dev) lists the exports that no other file uses and the packages that are unused or undeclared, for [rule 12 of the React skill](../../plugins/khubaib/skills/react-practices/SKILL.md). The list never fails a check, and nothing is deleted or changed.
 
 ## Install
 
@@ -15,10 +15,11 @@ knip needs Node.js 20.19 or later, or 22.12 or later.
 Run it at the project root, after the dependencies are installed:
 
 ```sh
-npm exec --no -- knip --exports --no-exit-code
+npm exec --no -- knip --exports --include dependencies,unlisted --no-exit-code
 ```
 
 - [`--exports`](https://knip.dev/reference/cli) reports unused exports and types, unused enum and namespace members, and duplicate exports.
+- [`--include dependencies,unlisted`](https://knip.dev/reference/issue-types) adds the packages that a `package.json` lists and nothing uses, `devDependencies` included, and the packages that are used and not listed.
 - [`--no-exit-code`](https://knip.dev/reference/cli) exits with 0 when something is listed. A config file that knip cannot load still exits with 2, and an unknown option with 1, so the step fails.
 - [`--no`](https://docs.npmjs.com/cli/v11/commands/npm-exec) stops npm from downloading another copy of knip when the installed one is missing. Keep the `--`: without it npm reads the flags as its own.
 
@@ -36,8 +37,20 @@ Name any other entry file under [`entry`](https://knip.dev/reference/configurati
 
 In a monorepo, set `entry` for each package under [`workspaces`](https://knip.dev/features/monorepos-and-workspaces).
 
+## Packages that no file imports
+
+A framework can load a package that your code never imports, such as a native module that [Expo autolinking](https://docs.expo.dev/modules/autolinking/) connects. knip can list it as unused. Name it under [`ignoreDependencies`](https://knip.dev/reference/configuration#ignoredependencies) in `knip.json`:
+
+```json
+{
+  "ignoreDependencies": ["expo-haptics"]
+}
+```
+
+The list takes regular expressions too. A broad one also hides the packages that are really unused.
+
 ## What the list leaves out
 
-- A file that no file imports. Its exports are not listed; `--exports` does not include [unused files](https://knip.dev/reference/issue-types).
+- A file that no file imports. Its exports are not listed, because the command does not include [unused files](https://knip.dev/reference/issue-types). Its imports do not count either: a package that only such a file imports is listed as unused.
 - An export of an entry file, even when nothing imports it.
 - A syntax error. knip does not report one and still exits with 0, so run this step after the type check or lint.

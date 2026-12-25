@@ -34,6 +34,6 @@ Not covered:
 
 Test the config with `node --test lint-config/test/*.test.mjs`, after `npm ci --prefix lint-plugin`.
 
-## Dead exports
+## Unused code
 
-A project's CI can list its unused exports with [knip](docs/dead-exports.md).
+A project's CI can list its unused exports and packages with [knip](docs/unused-code.md).
