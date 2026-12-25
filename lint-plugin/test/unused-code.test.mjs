@@ -34,7 +34,7 @@ const usesLib = "import { used } from './lib.js'\nused()\n"
 
 const listed = ({ status, stdout, stderr }) => {
   assert.equal(status, 0, stderr)
-  return [...stdout.matchAll(/^(\S+)\s.*?\S+:\d+:\d+$/gm)].map(([, name]) => name).sort()
+  return [...stdout.matchAll(/^(\S+)(?:\s.*?\S+:\d+:\d+)?[ \t]*$/gm)].map(([, name]) => name).sort()
 }
 
 test('the doc installs the version this package tests', () => {
@@ -49,6 +49,11 @@ test('the documented command never fails on findings and the doc shows no fixing
 
 test('a dead export is listed and the exit code is 0', (t) => {
   assert.deepEqual(listed(run(t, app({ 'index.js': usesLib, 'lib.js': lib }))), ['dead'])
+})
+
+test('a file nobody imports is listed and the exit code is 0', (t) => {
+  const result = run(t, app({ 'index.js': '', 'old-chart.js': 'export const chart = 1\n' }))
+  assert.deepEqual(listed(result), ['old-chart.js'])
 })
 
 test('a clean project lists nothing', (t) => {
