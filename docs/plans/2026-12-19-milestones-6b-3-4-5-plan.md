@@ -584,6 +584,9 @@ add the `knip` step to CI.
   chain `app -> features -> components -> hooks -> lib -> utils`, nothing imports upward; an option
   states the repo's own chain, which wins) come from a maintained import plugin as configured
   existing rules (O-6b-1, O-lint-shape). The config test runs a fixture of each.
+  A feature importing another feature is reported too; a package folder named after a layer counts
+  as one layer; test, end-to-end and script files are left out of the direction check (O-S2-142 to
+  O-S2-144).
 - Rule 12 (dead exports): `knip` runs in CI and reports dead exports without failing the build
   (O-call-6b-10: every ESLint rule fails the build; knip only reports).
 
@@ -614,14 +617,18 @@ A file in `components/ui/`, `components/form/` or `lib/` stays there while one p
 
 ## Task 6b.10: the shared config and the adoption docs
 
-Base: 6b.9.
+Base: `main` (O-S2-136: built before the import rules of task 6b.8, which join the config later).
 
-**Files:** modify `lint-config/index.mjs`; create `lint-plugin/docs/adopting.md`; modify
-`lint-plugin/README.md`.
+**Files:** modify `lint-config/index.mjs`, both `package.json` files and `lint-plugin.yml`; create
+`lint-plugin/docs/adopting.md` and tests; modify `lint-plugin/README.md`.
 
 - The config turns on every matched existing rule and the five custom rules, all at `error`
   (O-call-6b-10); the `linterOptions` of task 6b.7; an option `framework: 'next'` that enables
   Next's required-default overrides for the named-exports rule.
+- The config also turns on the four extra kinds of rules (O-S2-137), accepts ESLint 9 and 10
+  (O-S2-138), requires `tailwind: true` or `false` (O-S2-139) and can be limited to chosen folders
+  through ESLint's `files`, the block on disables included.
+- Neither package has a licence yet (O-S2-140).
 - No baseline and no suppression list exist (O-6b-10). The docs say that a project adopting the
   linter gets every violation reported, and that he is asked to have them fixed.
 - The docs show one `eslint.config` snippet, how a project turns a rule off in its own config
