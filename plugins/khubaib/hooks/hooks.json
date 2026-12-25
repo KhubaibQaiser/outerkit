@@ -103,6 +103,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/web-security/scripts/web-security.mjs\" --tool claude --hook",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/lint-edit-hook.mjs\" --tool claude --hook",
+            "timeout": 10
           }
         ]
       }

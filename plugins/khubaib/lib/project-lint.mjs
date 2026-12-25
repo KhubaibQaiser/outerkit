@@ -10,6 +10,15 @@ const MAX_OUTPUT = 64 * 1024 * 1024;
 const ESLINT_CALL = /^[ \t]*eslint(?![^ \t])/;
 const ARGUMENTS_GO_ELSEWHERE = /[;&|<>#`\n\r]|\$\(|[ \t]--(?![^ \t])/;
 const NO_IGNORED_WARNING = '--no-warn-ignored';
+const FLAGS = new Set([
+  '--cache', '--color', '--exit-on-fatal-error', '--no-color', '--no-config-lookup', '--no-error-on-unmatched-pattern', '--no-eslintrc', '--no-ignore',
+  '--no-inline-config', '--no-warn-ignored', '--pass-on-no-patterns', '--quiet', '--report-unused-disable-directives', '--stats',
+]);
+const OPTIONS_WITH_VALUE = new Set([
+  '-c', '-f', '--cache-file', '--cache-location', '--cache-strategy', '--concurrency', '--config', '--env', '--ext', '--flag', '--format', '--global',
+  '--ignore-path', '--ignore-pattern', '--max-warnings', '--parser', '--parser-options', '--plugin', '--report-unused-disable-directives-severity',
+  '--report-unused-inline-configs', '--resolve-plugins-relative-to', '--rule', '--rulesdir', '--suppressions-location',
+]);
 
 function foldersToGitRoot(cwd) {
   const start = realpathSync(cwd);
@@ -79,16 +88,36 @@ function insideProject(base, root, file) {
   return named;
 }
 
-function ignoredWarningOption({ root, lint, folders }) {
-  if (!ESLINT_CALL.test(lint) || ARGUMENTS_GO_ELSEWHERE.test(lint)) return [];
+const oneEslintCommand = (lint) => ESLINT_CALL.test(lint) && !ARGUMENTS_GO_ELSEWHERE.test(lint);
+
+function namesNoPath(lint) {
+  if (!oneEslintCommand(lint)) return false;
+  const words = lint.replace(ESLINT_CALL, '').split(/[ \t]+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    const [name, ...value] = words[i].split('=');
+    if (FLAGS.has(name) && value.length === 0) continue;
+    if (!OPTIONS_WITH_VALUE.has(name)) return false;
+    if (value.length === 0 && words[++i] === undefined) return false;
+  }
+  return true;
+}
+
+function eslintAnswers(eslint, root, args) {
+  const probe = spawnSync(eslint, [...args, '--version'], { cwd: root, encoding: 'utf8' });
+  if (probe.error) throw new Error(`${eslint} in ${root} could not start or finish: ${probe.error.message}`, { cause: probe.error });
+  return probe.status === PASSED;
+}
+
+function ignoredWarningOption({ root, lint, folders }, required) {
+  if (!oneEslintCommand(lint)) return [];
   const eslint = folders
     .slice(folders.indexOf(root))
     .map((dir) => join(dir, 'node_modules', '.bin', 'eslint'))
     .find((bin) => existsSync(bin));
   if (eslint === undefined) return [];
-  const probe = spawnSync(eslint, [NO_IGNORED_WARNING, '--version'], { cwd: root, encoding: 'utf8' });
-  if (probe.error) throw new Error(`${eslint} in ${root} could not start or finish: ${probe.error.message}`, { cause: probe.error });
-  return probe.status === PASSED ? [NO_IGNORED_WARNING] : [];
+  if (eslintAnswers(eslint, root, [NO_IGNORED_WARNING])) return [NO_IGNORED_WARNING];
+  if (required && !eslintAnswers(eslint, root, [])) throw new Error(`${eslint} --version fails in ${root}, so ${NAMED} cannot run`);
+  return required ? null : [];
 }
 
 export function findLint(cwd) {
@@ -96,14 +125,17 @@ export function findLint(cwd) {
   return found && { command: [...COMMAND], root: found.root };
 }
 
-export function runLint(cwd, files = []) {
+export function runLint(cwd, files = [], { onlyNamedFiles = false } = {}) {
   const found = locate(cwd);
   if (found === null) throw new Error(`no lint command for ${cwd}`);
-  const { root, folders } = found;
+  const { root, lint, folders } = found;
+  if (onlyNamedFiles && !namesNoPath(lint)) return null;
   requireInstalled(folders);
   const paths = files.map((file) => insideProject(folders[0], root, file));
+  const options = ignoredWarningOption(found, onlyNamedFiles);
+  if (options === null) return null;
   const [program, ...args] = COMMAND;
-  const result = spawnSync(program, [...args, ...ignoredWarningOption(found), ...paths], { cwd: root, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
+  const result = spawnSync(program, [...args, ...options, ...paths], { cwd: root, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
   if (result.error) throw new Error(`${NAMED} in ${root} could not start or finish: ${result.error.message}\n${output}`, { cause: result.error });
   if (result.status !== PASSED && result.status !== VIOLATIONS_FOUND) {

@@ -19,6 +19,7 @@ export const GUARDRAILS = Object.freeze([
   guardrail('no-workarounds-commit', 'hook', 'No workarounds before a commit', 'no-workarounds:commit-hook'),
   guardrail('web-security-edit', 'hook', 'Web security rules after an edit', 'web-security:hook'),
   guardrail('web-security-commit', 'hook', 'Web security rules before a commit', 'web-security:commit-hook'),
+  guardrail('lint-edit', 'hook', 'The project\'s lint after an edit', 'lint-edit-hook:hook'),
   guardrail('lint-commit', 'hook', 'The project\'s lint before a commit', 'lint-commit-hook:commit-hook'),
   guardrail('ask-evidence', 'hook', 'A question needs its brief first', 'ask-evidence'),
   guardrail('ask-via-tool', 'hook', 'Questions go through the question tool', 'ask-via-tool'),
