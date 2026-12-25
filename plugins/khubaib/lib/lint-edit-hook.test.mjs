@@ -61,9 +61,9 @@ function project({ lint = 'eslint', scripts = {}, files = {}, installed = true, 
   return { root, write, ran, env: { ...ENV, LINT_RUNS: runs, ...env } };
 }
 
-function hook(p, file = 'a.js', { tool = 'Edit', args = ['--tool', 'claude', '--hook'], stdin, cwd = p.root } = {}) {
+function hook(p, file = 'a.js', { tool = 'Edit', args = ['--tool', 'claude', '--hook'], stdin, cwd = p.root, session = p.root, env = {} } = {}) {
   const input = stdin ?? JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: tool, cwd, tool_input: { file_path: join(p.root, file) } });
-  const result = spawnSync(process.execPath, [HOOK, ...args], { input, encoding: 'utf8', env: p.env });
+  const result = spawnSync(process.execPath, [HOOK, ...args], { input, encoding: 'utf8', env: { ...p.env, CLAUDE_PROJECT_DIR: session, ...env } });
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -181,13 +181,89 @@ test('another tool and a file under node_modules are quiet', () => {
   assert.deepEqual(p.ran(), []);
 });
 
-test('a file outside any project, and a link that leaves the project, are quiet', () => {
+const git = (root, ...args) => {
+  const result = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'protocol.file.allow=always', ...args], { encoding: 'utf8', env: ENV });
+  assert.equal(result.status, 0, result.stderr);
+};
+
+function committed(options) {
+  const p = project(options);
+  git(p.root, 'add', 'package.json');
+  git(p.root, 'commit', '-qm', 'first');
+  return p;
+}
+
+function worktreeOf(p) {
+  const root = join(temp(), 'tree');
+  git(p.root, 'worktree', 'add', '-q', root);
+  mkdirSync(join(root, 'node_modules/.bin'), { recursive: true });
+  writeFileSync(join(root, 'node_modules/.bin/eslint'), ESLINT, { mode: 0o755 });
+  writeFileSync(join(root, 'a.js'), 'BAD\n');
+  return { ...p, root };
+}
+
+test('files of the session repository are linted from a worktree of it, and the other way round', () => {
+  const main = committed(BAD);
+  const tree = worktreeOf(main);
+  reported(hook(tree, 'a.js', { session: main.root }));
+  reported(hook(main, 'a.js', { session: tree.root }));
+});
+
+test('a session started in a folder of the repository covers the whole repository', () => {
+  const p = project({ files: { 'a.js': 'BAD\n', 'sub/keep.txt': '' } });
+  reported(hook(p, 'a.js', { session: join(p.root, 'sub') }));
+});
+
+test('a file of another repository is quiet and starts nothing of it', () => {
+  const session = project();
+  const other = project(BAD);
+  quiet(hook(other, 'a.js', { session: session.root }));
+  assert.deepEqual(other.ran(), []);
+});
+
+test('a submodule is a repository of its own', () => {
+  const inner = committed();
+  const outer = committed();
+  git(outer.root, 'submodule', 'add', '-q', inner.root, 'sub');
+  outer.write('sub/a.js', 'BAD\n');
+  quiet(hook(outer, 'sub/a.js'));
+  assert.deepEqual(outer.ran(), []);
+});
+
+test('a link counts as the file it points to', () => {
+  const session = project(BAD);
+  const other = project(BAD);
+  symlinkSync(join(other.root, 'a.js'), join(session.root, 'out.js'));
+  symlinkSync(join(session.root, 'a.js'), join(other.root, 'in.js'));
+  quiet(hook(session, 'out.js'));
+  assert.deepEqual(session.ran(), []);
+  assert.match(reported(hook(other, 'in.js', { session: session.root })), /fails on a\.js/);
+});
+
+test('a session outside a repository, and a file in no repository, are quiet', () => {
   const outside = temp();
   writeFileSync(join(outside, 'x.js'), 'BAD\n');
-  const p = project();
-  symlinkSync(join(outside, 'x.js'), join(p.root, 'link.js'));
-  quiet(hook(p, 'link.js'));
-  quiet(hook({ ...p, root: outside }, 'x.js'));
+  const p = project(BAD);
+  quiet(hook(p, 'a.js', { session: outside }));
+  quiet(hook({ ...p, root: outside }, 'x.js', { session: p.root }));
+  assert.deepEqual(p.ran(), []);
+});
+
+test('git variables in the environment do not change which repository a file belongs to', () => {
+  const session = project(BAD);
+  const other = project(BAD);
+  for (const env of [{ GIT_DIR: join(session.root, '.git') }, { GIT_COMMON_DIR: join(session.root, '.git') }, { GIT_WORK_TREE: session.root }]) {
+    quiet(hook(other, 'a.js', { session: session.root, env }));
+  }
+  assert.deepEqual(other.ran(), []);
+  reported(hook(session, 'a.js', { env: { GIT_DIR: join(other.root, '.git') } }));
+});
+
+test('a session folder that is not given, or a git that fails, is one line and exit 1', () => {
+  const p = project(BAD);
+  assert.match(fault(hook(p, 'a.js', { session: '' })), /session folder/);
+  writeFileSync(join(p.root, '.git/config'), '[broken\n');
+  assert.match(fault(hook(p, 'a.js')), /git rev-parse/);
   assert.deepEqual(p.ran(), []);
 });
 

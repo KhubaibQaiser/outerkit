@@ -31,7 +31,7 @@ function world() {
   const config = tmp('switches-config-');
   const bin = tmp('switches-bin-');
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
-  const env = { ...GIT_ENV, OUTERKIT_STATE_DIR: state, XDG_CONFIG_HOME: config, CLAUDE_PLUGIN_DATA: tmp('switches-data-'), CLAUDE_CODE_ENTRYPOINT: 'cli', PATH: `${bin}:${process.env.PATH}` };
+  const env = { ...GIT_ENV, OUTERKIT_STATE_DIR: state, XDG_CONFIG_HOME: config, CLAUDE_PLUGIN_DATA: tmp('switches-data-'), CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_PROJECT_DIR: root, PATH: `${bin}:${process.env.PATH}` };
   const project = join(root, '.outerkit', 'guardrails.json');
   const personal = join(config, 'outerkit', 'personal', 'guardrails.json');
   return { root, state, env, project, personal };

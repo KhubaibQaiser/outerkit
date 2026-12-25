@@ -1,11 +1,13 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { emit, read, reply, toolFromArgs } from './host.mjs';
+import { emit, read, reply, sessionFolder, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 import { findLint, runLint } from './project-lint.mjs';
 import { answerFor, guardrailOn, switchedOff } from './switches.mjs';
+import { GIT_TIMEOUT_MS } from './workflow-ask.mjs';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const DEPENDENCY = /[\\/]node_modules[\\/]/;
@@ -24,12 +26,29 @@ function firstOf(output, rest) {
   return `${shown}\n[cut: ${total} in all. ${rest}]`;
 }
 
-function lintOf(file) {
-  if (!SOURCE_FILE.test(file) || DEPENDENCY.test(file) || !existsSync(file)) return { kind: 'allow' };
+function repositoryOf(folder) {
+  const { GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY, GIT_CEILING_DIRECTORIES, ...env } = process.env;
+  const args = ['-C', folder, 'rev-parse', '--path-format=absolute', '--git-common-dir'];
+  const result = spawnSync('git', args, { encoding: 'utf8', env: { ...env, LC_ALL: 'C' }, timeout: GIT_TIMEOUT_MS });
+  if (result.status === 0) return realpathSync(result.stdout.replace(/\n$/, ''));
+  if (result.stderr?.includes('not a git repository')) return null;
+  throw new Error(`git rev-parse --git-common-dir failed in ${folder}: ${result.error?.message ?? result.stderr.trim()}`);
+}
+
+function inSessionRepository(tool, file) {
+  const session = sessionFolder(tool);
+  if (session === undefined) throw new Error('the session folder is not given, so the repository of this file cannot be checked');
+  const repository = repositoryOf(session);
+  return repository !== null && repositoryOf(dirname(file)) === repository;
+}
+
+function lintOf(tool, path) {
+  if (!existsSync(path)) return { kind: 'allow' };
+  const file = realpathSync(path);
+  if (!SOURCE_FILE.test(file) || DEPENDENCY.test(file) || !inSessionRepository(tool, file)) return { kind: 'allow' };
   const root = findLint(dirname(file))?.root;
   if (root === undefined) return { kind: 'allow' };
-  const inside = relative(root, realpathSync(file));
-  if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return { kind: 'allow' };
+  const inside = relative(root, file);
   const result = runLint(dirname(file), [file], { onlyNamedFiles: true });
   if (result === null || result.ok) return { kind: 'allow' };
   const report = firstOf(result.output.replace(NPM_ECHO, '').trim(), `Run npm run lint -- ${quoted(inside)} in ${root} to see the rest`);
@@ -41,7 +60,7 @@ function decide(input) {
   const path = input.toolInput?.file_path;
   if (typeof path !== 'string' || path === '') throw new Error(`${input.toolName} call has no file_path`);
   if (!guardrailOn('lint-edit', input)) return switchedOff('lint-edit');
-  return lintOf(resolve(input.cwd ?? process.cwd(), path));
+  return lintOf(input.tool, resolve(input.cwd ?? process.cwd(), path));
 }
 
 async function readStdin() {
