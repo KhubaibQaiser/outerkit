@@ -24,6 +24,7 @@ const PLUGIN_COMMANDS = {
   'no-workarounds-commit': skill('no-workarounds', ' --commit-hook'),
   'web-security-edit': skill('web-security', ' --hook'),
   'web-security-commit': skill('web-security', ' --commit-hook'),
+  'lint-edit': script('lib/lint-edit-hook', ' --hook'),
   'lint-commit': script('lib/lint-commit-hook', ' --commit-hook'),
   'ask-evidence': script('skills/adhd-replies/scripts/ask-evidence'),
   'ask-via-tool': script('skills/adhd-replies/scripts/ask-via-tool'),

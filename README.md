@@ -106,7 +106,7 @@ The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and th
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
 (`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `web-security`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
-Postgres quality bar, no-workarounds and web security `PostToolUse` hooks, their commit gates on `PreToolUse`, the commit lint check and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
+Postgres quality bar, no-workarounds and web security `PostToolUse` hooks, their commit gates on `PreToolUse`, the lint checks after an edit and before a commit and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, `/khubaib:mode`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
@@ -154,12 +154,35 @@ shows when each plugin hook last fired, and when it last fired under T3 Code.
 A guardrail that is not held can be switched off in `guardrails.json`, either in your personal folder
 (`~/.config/outerkit/personal`) or in a project's `.outerkit/`, as
 `{"version": 1, "switches": {"summary-block": "off"}}`. The project file wins. The switchable hooks are
-`summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router` and `lint-commit`. A switched-off hook
+`summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-edit` and `lint-commit`. A switched-off hook
 lets everything through and logs one `switched-off` line. Held guardrails, the quality guards and
 `workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
 
+### Lint after an edit
+
+After an agent's `Edit` or `Write` of a JavaScript or TypeScript file, a hook runs the project's own
+`lint` script on that one file and gives any violations back to the agent, old ones in the file
+included. It runs for files of the session's own Git repository, its worktrees included; a submodule
+is a repository of its own. A session started outside a repository gets no such feedback. It runs the
+project's own lint setup, so the trust note under [Commit lint check](#commit-lint-check) applies to it
+too. It runs only when the script is one direct `eslint` command that names no file or folder:
+`eslint`, `eslint --max-warnings 0` or `eslint --config eslint.ci.mjs`. With `eslint .`, `eslint src`,
+`next lint`, a chain or a wrapper, the script would lint more than the edited file, so nothing runs
+after an edit; the commit check below still does. The same holds when the project also has a `prelint`
+or `postlint` script, which npm would run after every edit. The hook reads the script without running a
+shell over it, so it also stays quiet when an option value holds a space, or a `*`, `?`, `[`, `{` or `$`
+outside quotes around the whole value, when a flag is written with `=`, and for an option it does not
+know, such as `--fix` or `--output-file`. Since ESLint 9, with a flat config, `eslint` with no
+folder checks the same files as `eslint .`. The hook also needs an ESLint that accepts `--no-warn-ignored`: version 9 or later,
+or 8 with a flat config (checked on 8.57). It has 10 seconds; a lint that takes longer gives no feedback
+for that edit. A lint that can't run prints one line and blocks nothing. It is on by default; the id to
+switch it off is `lint-edit`.
+
 ### Commit lint check
+
+Both lint checks run the project's own lint setup, so use outerkit only in projects you trust, or
+switch `lint-commit` and `lint-edit` off.
 
 Before an agent's `git commit`, a hook runs the project's own `lint` script (`npm run lint --`, from
 the nearest `package.json`) on the JavaScript and TypeScript files the commit holds. It refuses the

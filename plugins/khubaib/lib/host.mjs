@@ -169,6 +169,12 @@ export function attended(tool, env = process.env, _event = undefined) {
   return { state: 'unknown', source: 'unknown' };
 }
 
+/** The folder the session started in, or undefined when the tool gave none. */
+export function sessionFolder(tool, env = process.env) {
+  entry(tool);
+  return env.CLAUDE_PROJECT_DIR || undefined;
+}
+
 /**
  * The tool named by `--tool <name>`, and the arguments left. With no `--tool` the tool is claude:
  * the plugin's hooks.json is Claude Code's own file (his ruling of 2026-12-17).
