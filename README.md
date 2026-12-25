@@ -164,7 +164,9 @@ its answer in `layers/` in the state folder and works it out again when a layer 
 After an agent's `Edit` or `Write` of a JavaScript or TypeScript file, a hook runs the project's own
 `lint` script on that one file and gives any violations back to the agent, old ones in the file
 included. It runs for files of the session's own Git repository, its worktrees included; a submodule
-is a repository of its own. It runs only when the script is one direct `eslint` command that names no file or folder:
+is a repository of its own. A session started outside a repository gets no such feedback. It runs the
+project's own lint setup, so the trust note under [Commit lint check](#commit-lint-check) applies to it
+too. It runs only when the script is one direct `eslint` command that names no file or folder:
 `eslint`, `eslint --max-warnings 0` or `eslint --config eslint.ci.mjs`. With `eslint .`, `eslint src`,
 `next lint`, a chain or a wrapper, the script would lint more than the edited file, so nothing runs
 after an edit; the commit check below still does. The same holds when the project also has a `prelint`

@@ -246,7 +246,11 @@ test('a session outside a repository, and a file in no repository, are quiet', (
   const p = project(BAD);
   quiet(hook(p, 'a.js', { session: outside }));
   quiet(hook({ ...p, root: outside }, 'x.js', { session: p.root }));
+  const loose = project(BAD);
+  rmSync(join(loose.root, '.git'), { recursive: true });
+  quiet(hook(loose, 'a.js', { session: outside }));
   assert.deepEqual(p.ran(), []);
+  assert.deepEqual(loose.ran(), []);
 });
 
 test('git variables in the environment do not change which repository a file belongs to', () => {
