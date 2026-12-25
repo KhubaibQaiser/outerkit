@@ -535,6 +535,11 @@ interview ends.
 | O-S2-147 | Lint feedback after an edit (task 6b.13, 2026-12-25) | "for the Sunday demo, I use an older version that doesn't cause much friction" | Built and released now. Changes O-S2-87 for task 6b.13. An installed plugin stays on its version until it is updated, so the demo runs on the version installed before this one |
 | O-S2-148 | Which of React's hooks rules the shared config turns on (task 6b.10, 2026-12-25) | "All except those two (Recommended)" | The recommended set of `eslint-plugin-react-hooks`, all at `error`, without `refs` and `set-state-in-effect`. On real code `refs` reported whole objects because one field was a ref, and `outerkit/effect-needs-outside-system` covers needless effects. Narrows O-S2-137 |
 | O-S2-149 | How the lint packages are released (O-6b-2, 2026-12-25) | "GitHub prepares, you approve (Recommended)" | He publishes the first version by hand under the tag `next`, since npm sets up trusted publishing only for a package that exists. After that a GitHub workflow stages each release, and he approves it on npmjs.com with two-factor. No token is stored |
+| O-S2-150 | When the lint feedback after an edit runs (task 6b.13, 2026-12-25) | "Only where it is fast (Recommended)" | It runs when the project's `lint` script is one direct `eslint` command without a path, so only the edited file is linted. Any other script gets no feedback after an edit; its commits are still checked |
+| O-S2-151 | Accessibility rules in the shared lint config (2026-12-25) | "Yes, add them (Recommended)" | The recommended set of `eslint-plugin-jsx-a11y-x` 0.2.1, since the original plugin does not support ESLint 10 yet. Its own PR after the first version of the config |
+| O-S2-152 | typescript-eslint's type-checked set in the shared lint config (2026-12-25) | "No" | Not in the shared config. Each project decides that itself. He chose this over the recommendation (add it) |
+| O-S2-153 | Unused and undeclared packages (task 6b.8, rule 12, 2026-12-25) | "Yes, list them (Recommended)" | The knip report lists them beside the dead exports. It never fails a check |
+| O-S2-154 | Copied code (2026-12-25) | "Yes, as a list (Recommended)" | `jscpd` 5.4.4 lists copied blocks in a project's CI, without generated files. It never fails a check |
 
 ### The roles table (W3), as he corrected it
 
