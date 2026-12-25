@@ -104,13 +104,13 @@ runs twice per call, in parallel.
 
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
-(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
+(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `web-security`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
-Postgres quality bar and no-workarounds `PostToolUse` hooks, their commit gates on `PreToolUse`, the commit lint check and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
+Postgres quality bar, no-workarounds and web security `PostToolUse` hooks, their commit gates on `PreToolUse`, the commit lint check and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, `/khubaib:mode`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
-`khubaib:postgres-quality-bar`, `khubaib:no-workarounds`, `khubaib:design-doc`, `khubaib:learn`, `khubaib:pr-pipeline`,
+`khubaib:postgres-quality-bar`, `khubaib:no-workarounds`, `khubaib:web-security`, `khubaib:design-doc`, `khubaib:learn`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no file, starts no agent and sends no message.
 
@@ -196,6 +196,17 @@ check only. It blocks only the lines a change adds: `unstable_` names, `as any`,
 A hand-written copy of a library feature, or code that steers around a library bug, needs
 judgement, so the reviewer in `khubaib:pr-pipeline` checks it.
 
+### Web security
+
+`khubaib:web-security` makes security part of every web app from its first release: headers and a
+Content-Security-Policy, no HTML from data, refusing changes from another site, tokens in cookies
+only, limits and a captcha on public forms, and a yes for each third-party script (Khubaib,
+2026-12-25). Two scripts enforce what code can check. The guard, on the same two hooks as the others,
+blocks added HTML built from data, a token in browser storage, and text run as code. It has no waiver
+and no project can switch it off.
+`check-site.mjs` is copied into a project and run in its CI: it fails when a running site lacks a
+header, or accepts a change from another site on a path it was given.
+
 ### Skill inventory and router
 
 `plugins/khubaib/skill-inventory.json` is the list of skills I trust. Each skill carries one or more
@@ -247,8 +258,8 @@ flagged line or of a hook command, only the file, the line number and the kind o
 pattern can tell every credential: open the file to read the line. A skill that is not installed here can't be vetted, so
 it is refused, unless it is marked built-in.
 
-The `api-auth` tag holds `security-review`, the built-in skill, for API and sign-in work. Its trigger
-words are specific on purpose (auth, authenticat*, authoriz*, sign-in, jwt, oauth, csrf, xss, cors,
+The `api-auth` tag holds `security-review`, the built-in skill, and `khubaib:web-security`, for API and sign-in work. Its trigger
+words are specific on purpose (auth, authenticat*, authoriz*, sign-in, jwt, oauth, csrf, xss, csp, captcha*, cors,
 endpoint*, password* and a few more), because words such as token, session and login also mean npm
 tokens, Claude sessions and plain screens. A subagent sees only the tag name when it starts, so the
 name carries the scope.
@@ -387,13 +398,13 @@ through `cursor` reaches that service as well as the model's vendor.
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/web-security/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs
 ```
 
 CI runs them on Linux and macOS, plus shellcheck on Linux. To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/web-security/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status

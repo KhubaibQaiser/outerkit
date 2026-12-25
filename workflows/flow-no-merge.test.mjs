@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { test } from 'node:test';
+
+const files = [
+  new URL('./outerkit-flow.ts', import.meta.url),
+  ...readdirSync(new URL('./outerkit-flow/', import.meta.url)).filter((f) => f.endsWith('.ts') && f !== 'briefs.ts').map((f) => new URL(`./outerkit-flow/${f}`, import.meta.url)),
+];
+const calls = [
+  /pullRequests\s*\.\s*(act|comment)\b/,
+  /pullRequests\s*\[/,
+  /\bact\s*\}\s*=\s*pullRequests/,
+  /['"`]gh['"`](?!, \['pr', '(?:view|checks)')/,
+  /['"`\s]gh['"`,\s]+(pr|api)['"`,\s]+(merge|close|review|-X|graphql)/,
+  /['"`]push['"`][^\n]*(--force|-f\b|\+HEAD)/,
+  /['"`]push['"`][^\n]*(defaultBranch|\bmain\b)/,
+];
+
+test('nothing in the workflow merges, approves or closes a pull request', () => {
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    for (const call of calls) assert.doesNotMatch(source, call, `${file.pathname}: ${call}`);
+  }
+});
