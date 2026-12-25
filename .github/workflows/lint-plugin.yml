@@ -17,5 +17,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --prefix lint-plugin
+      - run: npm ci --prefix lint-config
       - run: node --test lint-plugin/test/*.test.mjs
       - run: node --test lint-plugin/placement/*.test.mjs
+      - run: node --test lint-config/test/*.test.mjs
