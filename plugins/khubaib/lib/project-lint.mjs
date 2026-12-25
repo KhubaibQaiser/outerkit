@@ -7,6 +7,9 @@ const NAMED = COMMAND.join(' ');
 const PASSED = 0;
 const VIOLATIONS_FOUND = 1;
 const MAX_OUTPUT = 64 * 1024 * 1024;
+const ESLINT_CALL = /^[ \t]*eslint(?![^ \t])/;
+const ARGUMENTS_GO_ELSEWHERE = /[;&|<>#`\n\r]|\$\(|[ \t]--(?![^ \t])/;
+const NO_IGNORED_WARNING = '--no-warn-ignored';
 
 function foldersToGitRoot(cwd) {
   const start = realpathSync(cwd);
@@ -38,7 +41,7 @@ function locate(cwd) {
     if (manifest === null) continue;
     const lint = manifest.scripts?.lint;
     if (lint !== undefined && typeof lint !== 'string') throw new Error(`the lint script in ${join(root, 'package.json')} is not a string`);
-    return lint ? { root, folders } : null;
+    return lint ? { root, lint, folders } : null;
   }
   return null;
 }
@@ -76,6 +79,18 @@ function insideProject(base, root, file) {
   return named;
 }
 
+function ignoredWarningOption({ root, lint, folders }) {
+  if (!ESLINT_CALL.test(lint) || ARGUMENTS_GO_ELSEWHERE.test(lint)) return [];
+  const eslint = folders
+    .slice(folders.indexOf(root))
+    .map((dir) => join(dir, 'node_modules', '.bin', 'eslint'))
+    .find((bin) => existsSync(bin));
+  if (eslint === undefined) return [];
+  const probe = spawnSync(eslint, [NO_IGNORED_WARNING, '--version'], { cwd: root, encoding: 'utf8' });
+  if (probe.error) throw new Error(`${eslint} in ${root} could not start or finish: ${probe.error.message}`, { cause: probe.error });
+  return probe.status === PASSED ? [NO_IGNORED_WARNING] : [];
+}
+
 export function findLint(cwd) {
   const found = locate(cwd);
   return found && { command: [...COMMAND], root: found.root };
@@ -88,7 +103,7 @@ export function runLint(cwd, files = []) {
   requireInstalled(folders);
   const paths = files.map((file) => insideProject(folders[0], root, file));
   const [program, ...args] = COMMAND;
-  const result = spawnSync(program, [...args, ...paths], { cwd: root, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
+  const result = spawnSync(program, [...args, ...ignoredWarningOption(found), ...paths], { cwd: root, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
   if (result.error) throw new Error(`${NAMED} in ${root} could not start or finish: ${result.error.message}\n${output}`, { cause: result.error });
   if (result.status !== PASSED && result.status !== VIOLATIONS_FOUND) {
