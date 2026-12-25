@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --prefix lint-plugin
+      - run: node --test lint-plugin/placement/*.test.mjs
       - run: npm install --no-save --prefix lint-plugin "eslint@$OUTERKIT_ESLINT" "typescript@$OUTERKIT_TYPESCRIPT" "typescript-eslint@$OUTERKIT_TYPESCRIPT_ESLINT"
       - run: node --test lint-plugin/test/*.test.mjs
-      - run: node --test lint-plugin/placement/*.test.mjs
       - run: node --test lint-config/test/*.test.mjs

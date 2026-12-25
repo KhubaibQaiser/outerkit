@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { after, describe, it } from 'node:test'
+import { after, before, describe, it } from 'node:test'
 
 import { agree } from '../../lint-plugin/test/tailwind-parity.cases.mjs'
 import { cases, compilerOptionRules, leftOff, tailwindCases } from './cases.mjs'
@@ -25,7 +25,22 @@ const unknownRules = (config) => {
   })
 }
 
+const idsIn = (found, path) => {
+  assert.deepEqual(found[path].filter((message) => message.fatal), [], path)
+  return found[path].map((message) => message.ruleId)
+}
+
 describe('the rules the config switches on', () => {
+  const each = [...cases, ...tailwindCases]
+  let found
+  before(async () => {
+    const files = each.flatMap(([, path, bad, good], index) => [
+      [`${index}-bad/${path}`, bad],
+      [`${index}-good/${path}`, good],
+    ])
+    found = await lint(all, Object.fromEntries(files))
+  })
+
   it('has a case for every one, apart from the two that only judge compiler options', () => {
     const covered = [...cases, ...tailwindCases].map(([rule]) => rule)
     assert.deepEqual(configured(all), [...new Set([...covered, ...compilerOptionRules])].sort())
@@ -41,15 +56,15 @@ describe('the rules the config switches on', () => {
     assert.deepEqual([...new Set(levels)], ['error'])
   })
 
-  for (const [rule, path, bad, good] of [...cases, ...tailwindCases]) {
-    it(`reports ${rule} in ${path}: ${bad.trim().split('\n').at(-1)}`, async () => {
-      assert.ok((await ruleIds(all, path, bad)).includes(rule))
+  each.forEach(([rule, path, bad], index) => {
+    it(`reports ${rule} in ${path}: ${bad.trim().split('\n').at(-1)}`, () => {
+      assert.ok(idsIn(found, `${index}-bad/${path}`).includes(rule))
     })
 
-    it(`passes clean code under ${rule} in ${path}`, async () => {
-      assert.ok(!(await ruleIds(all, path, good)).includes(rule))
+    it(`passes clean code under ${rule} in ${path}`, () => {
+      assert.ok(!idsIn(found, `${index}-good/${path}`).includes(rule))
     })
-  }
+  })
 
   for (const [rule, path, code] of leftOff) {
     it(`leaves ${rule} to the project`, async () => {
@@ -118,10 +133,7 @@ describe('chosen folders', () => {
 
 describe('named exports', () => {
   const code = 'export default function thing() {}\n'
-  const next = outerkit({ tailwind: false, framework: 'next' })
-  const plain = outerkit({ tailwind: false })
   const rule = 'import-x/no-default-export'
-
   const nextFiles = [
     ...['page', 'layout', 'loading', 'error', 'not-found', 'forbidden', 'unauthorized', 'global-error', 'template', 'default'].map((name) => `app/a/${name}.tsx`),
     ...['opengraph-image', 'twitter-image', 'icon', 'apple-icon', 'sitemap', 'robots', 'manifest'].map((name) => `src/app/${name}.ts`),
@@ -130,27 +142,34 @@ describe('named exports', () => {
     'src/proxy.ts',
     'pages/about.tsx',
   ]
-  for (const path of nextFiles) {
-    it(`accepts the default export Next requires in ${path}`, async () => {
-      assert.ok(!(await ruleIds(next, path, code)).includes(rule))
-      assert.ok((await ruleIds(plain, path, code)).includes(rule))
-    })
-  }
+  const toolFiles = [...['next', 'tailwind', 'postcss', 'eslint', 'vite', 'vitest', 'playwright'].map((name) => `${name}.config.ts`), 'a.stories.tsx', 'a.d.ts']
+  const reportedInNext = ['app/a/thing.tsx', 'a/page.tsx', 'src/loading.tsx']
 
-  for (const name of ['next', 'tailwind', 'postcss', 'eslint', 'vite', 'vitest', 'playwright']) {
-    it(`accepts a default export in ${name}.config`, async () => {
-      assert.ok(!(await ruleIds(plain, `${name}.config.ts`, code)).includes(rule))
-    })
-  }
-
-  it('accepts a Storybook story and a type declaration', async () => {
-    assert.ok(!(await ruleIds(plain, 'a.stories.tsx', code)).includes(rule))
-    assert.ok(!(await ruleIds(plain, 'a.d.ts', 'declare const a: string\nexport default a\n')).includes(rule))
+  let next
+  let plain
+  before(async () => {
+    const files = Object.fromEntries([...nextFiles, ...toolFiles, ...reportedInNext].map((path) => [path, code]))
+    files['a.d.ts'] = 'declare const a: string\nexport default a\n'
+    next = await lint(outerkit({ tailwind: false, framework: 'next' }), files)
+    plain = await lint(outerkit({ tailwind: false }), files)
   })
 
-  for (const path of ['app/a/thing.tsx', 'a/page.tsx', 'src/loading.tsx']) {
-    it(`still reports ${path} in a Next project`, async () => {
-      assert.ok((await ruleIds(next, path, code)).includes(rule))
+  for (const path of nextFiles) {
+    it(`accepts the default export Next requires in ${path}`, () => {
+      assert.ok(!idsIn(next, path).includes(rule))
+      assert.ok(idsIn(plain, path).includes(rule))
+    })
+  }
+
+  for (const path of toolFiles) {
+    it(`accepts a default export in ${path}`, () => {
+      assert.ok(!idsIn(plain, path).includes(rule))
+    })
+  }
+
+  for (const path of reportedInNext) {
+    it(`still reports ${path} in a Next project`, () => {
+      assert.ok(idsIn(next, path).includes(rule))
     })
   }
 })
