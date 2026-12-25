@@ -501,3 +501,41 @@ describe('documented gaps', () => {
     })
   }
 })
+
+describe('a config the resolver cannot read is shown with its mistake', () => {
+  const comma = '{\n  "compilerOptions": {\n    "strict": true\n    "noEmit": true\n  }\n}\n'
+  const solution = '{ "files": [], "references": [{ "path": "./app.json" }] }'
+
+  for (const [name, files, shown] of [
+    ['a forgotten comma', { 'tsconfig.json': comma }, ["tsconfig.json(4,5): error TS1005: ',' expected."]],
+    ['text that is not JSON', { 'tsconfig.json': '{ broken' }, ['tsconfig.json(1,3): error TS1136']],
+    ['a missing extends file', { 'tsconfig.json': '{ "extends": "./missing.json" }' }, ['error TS5083', "missing.json'"]],
+    ['a missing extends package', { 'tsconfig.json': '{ "extends": "no-such-package/tsconfig" }' }, ["tsconfig.json(1,14): error TS6053: File 'no-such-package/tsconfig' not found."]],
+    ['a mistake in the extended file', { 'tsconfig.json': '{ "extends": "./base.json" }', 'base.json': comma }, ["base.json(4,5): error TS1005: ',' expected."]],
+    ['a mistake in a referenced project', { 'tsconfig.json': solution, 'app.json': comma }, ["app.json(4,5): error TS1005: ',' expected."]],
+    ['a missing referenced project', { 'tsconfig.json': '{ "files": [], "references": [{ "path": "./nope" }] }' }, ['error TS5083', "nope/tsconfig.json'"]],
+    ['a mistake TypeScript does not report', { 'tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": "src" } } }' }, ['TypeScript reports no mistake in it']],
+  ]) {
+    it(`stops and shows ${name}`, () => {
+      const folder = project({ 'lib/one.ts': value, ...files })
+      const { status, stderr } = spawnSync(process.execPath, [cli, '.'], { cwd: folder, encoding: 'utf8' })
+      assert.equal(status, 2, stderr)
+      for (const text of [`cannot read ${join(folder, 'tsconfig.json')}. Fix the file, or remove it if nothing uses it`, ...shown]) assert.ok(stderr.includes(text), stderr)
+      assert.doesNotMatch(stderr, /TS1800[23]/)
+    })
+  }
+
+  const alias = '"paths": { "@/*": ["./*"] }'
+  for (const [name, tsconfig] of [
+    ['that includes no file', `{ "compilerOptions": { ${alias} }, "include": ["nothing"] }`],
+    ['with an empty files list', `{ "compilerOptions": { ${alias} }, "files": [] }`],
+    ['with an unknown option', `{ "compilerOptions": { "strct": true, ${alias} } }`],
+    ['with an unknown option value', `{ "compilerOptions": { "target": "es1", ${alias} } }`],
+    ['with comments and trailing commas', `{ // aliases\n "compilerOptions": { ${alias}, }, }`],
+  ]) {
+    it(`lints with a tsconfig.json ${name}`, () => {
+      const folder = project({ 'tsconfig.json': tsconfig, 'lib/one.ts': uses('@/app/two'), 'app/two.ts': value })
+      assert.deepEqual(lint(folder).found, [upward('lib/one.ts')])
+    })
+  }
+})

@@ -2,12 +2,14 @@ import { readdirSync } from 'node:fs'
 import { basename, isAbsolute, join, sep } from 'node:path'
 import { createTypeScriptImportResolver, defaultExtensions } from 'eslint-import-resolver-typescript'
 import { createNodeResolver, importX } from 'eslint-plugin-import-x'
+import ts from 'typescript'
 
 const CHAIN = ['app', 'features', 'components', 'hooks', 'lib', 'utils']
 const EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
 const PLATFORM_EXTENSIONS = ['.native', '.web', '.ios', '.android'].flatMap((platform) => ['.ts', '.tsx', '.js', '.jsx'].map((extension) => platform + extension))
 const NOT_JUDGED_FOR_DIRECTION = ['**/{tests,test,__tests__,e2e,scripts}/**', '**/*.{test,spec}.*']
 const CUCUMBER_FOLDERS = ['step_definitions', 'support']
+const NO_INPUT_CODES = [18002, 18003]
 const READ_AS_GLOB = /[*?[\]{}\\]|[@+!]\(|\(.*\|.*\)/
 
 function fail(problem) {
@@ -21,9 +23,21 @@ function literal(folder) {
   return folder
 }
 
-function readable(config) {
+function diagnosticsOf(config, seen = new Set()) {
+  if (seen.has(config)) return []
+  seen.add(config)
+  const unrecoverable = []
+  const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys, readDirectory: () => [], onUnRecoverableConfigFileDiagnostic: (diagnostic) => unrecoverable.push(diagnostic) })
+  if (!parsed) return unrecoverable
+  const referenced = (parsed.projectReferences ?? []).flatMap((reference) => diagnosticsOf(ts.resolveProjectReferencePath(reference), seen))
+  return [...ts.getConfigFileParsingDiagnostics(parsed).filter((diagnostic) => !NO_INPUT_CODES.includes(diagnostic.code)), ...referenced]
+}
+
+function readable(config, root) {
   if (!createNodeResolver({ tsconfig: { configFile: config, references: 'auto' } }).resolve(`./${basename(config)}`, config).found) {
-    fail(`cannot read ${config}: it is not valid, or extends or references a file that does not resolve. Fix the file, or remove it if nothing uses it`)
+    const host = { getCurrentDirectory: () => root, getCanonicalFileName: (file) => file, getNewLine: () => '\n' }
+    const mistakes = ts.formatDiagnostics(diagnosticsOf(config), host) || 'TypeScript reports no mistake in it: check the shape of its paths and references.'
+    fail(`cannot read ${config}. Fix the file, or remove it if nothing uses it:\n${mistakes}`)
   }
   return config
 }
@@ -102,7 +116,7 @@ export function imports({ root, chain } = {}) {
       settings: {
         'import-x/extensions': EXTENSIONS,
         'import-x/resolver-next': [
-          createTypeScriptImportResolver({ project: configs.map(readable), extensions: [...defaultExtensions, ...PLATFORM_EXTENSIONS], noWarnOnMultipleProjects: true }),
+          createTypeScriptImportResolver({ project: configs.map((config) => readable(config, root)), extensions: [...defaultExtensions, ...PLATFORM_EXTENSIONS], noWarnOnMultipleProjects: true }),
         ],
       },
       rules: {

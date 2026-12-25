@@ -6,6 +6,8 @@ Shared ESLint flat config of outerkit.
 
 `imports({ root: import.meta.dirname, chain })` from `imports.mjs` returns the entries that report import cycles, upward imports and one feature importing another. `chain` lists the layer folders, highest first; without it the chain is `app -> features -> components -> hooks -> lib -> utils`. A TypeScript project also sets `typescript-eslint`'s parser.
 
+A `tsconfig.json` or `jsconfig.json` that the resolver cannot read stops the run, and the message shows what TypeScript's `getParsedCommandLineOfConfigFile` reports, with file, line and column. `typescript` is a peer dependency.
+
 Folders are listed when ESLint loads its config, so restart ESLint in an editor after adding a layer folder, a feature or a `tsconfig.json`.
 
 ### What is not checked
