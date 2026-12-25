@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -476,3 +476,80 @@ test('a switched-off check logs nothing about a git command that commits nothing
   assert.deepEqual(decisions(r), [['allow', undefined]]);
 });
 
+
+const eslintBin = (knowsOption) => `#!/usr/bin/env node
+const fs = require('node:fs');
+let args = process.argv.slice(2);
+if (${!knowsOption} && args.includes('--no-warn-ignored')) { console.log("Invalid option '--no-warn-ignored'"); process.exit(2); }
+if (args.includes('--version')) process.exit(0);
+const quiet = args.includes('--no-warn-ignored');
+args = args.filter((arg) => arg !== '--no-warn-ignored' && arg !== '--max-warnings' && arg !== '0');
+let errors = 0;
+let warnings = 0;
+for (const file of args) {
+  if (file.includes('ignored')) {
+    if (!quiet) { console.log(file + ': warning File ignored'); warnings += 1; }
+    continue;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  if (text.includes('BAD')) { console.log(file + ': error rule no-bad'); errors += 1; }
+  if (text.includes('MEH')) { console.log(file + ': warning rule no-meh'); warnings += 1; }
+}
+process.exitCode = errors + warnings > 0 ? 1 : 0;
+`;
+
+function eslintRepo({ script = 'eslint --max-warnings 0', knowsOption = true, hoisted = false } = {}) {
+  const folder = hoisted ? 'packages/a/' : '';
+  const r = repo({ '.gitignore': 'node_modules\n', [`${folder}package.json`]: lintPackage(script) });
+  const bin = join(r.root, 'node_modules', '.bin', 'eslint');
+  r.write('node_modules/.bin/eslint', eslintBin(knowsOption));
+  chmodSync(bin, 0o755);
+  return { ...r, add: (files) => r.stage(Object.fromEntries(Object.entries(files).map(([name, text]) => [folder + name, text]))) };
+}
+
+for (const [layout, hoisted] of [['its own', false], ['a hoisted', true]]) {
+  test(`a commit holding only a file ESLint ignores passes, with ${layout} node_modules`, () => {
+    const r = eslintRepo({ hoisted });
+    r.add({ 'ignored.js': 'ok\n', 'ignored with space.js': 'ok\n', '-ignored.js': 'ok\n' });
+    passes(hook(r));
+  });
+}
+
+test('an ignored file does not hide the lint error of another file', () => {
+  const r = eslintRepo();
+  r.add({ 'ignored.js': 'ok\n', '-odd name.js': 'BAD\n' });
+  const reason = denied(hook(r));
+  assert.match(reason, /-odd name\.js: error rule no-bad/);
+  assert.doesNotMatch(reason, /File ignored/);
+});
+
+test('a real warning still blocks under --max-warnings 0', () => {
+  const r = eslintRepo();
+  r.add({ 'a.js': 'MEH\n' });
+  assert.match(denied(hook(r)), /warning rule no-meh/);
+});
+
+test('an ESLint without the option is run as before', () => {
+  const r = eslintRepo({ knowsOption: false });
+  r.add({ 'a.js': 'ok\n' });
+  passes(hook(r));
+  r.add({ 'ignored.js': 'ok\n' });
+  assert.match(denied(hook(r)), /File ignored/);
+});
+
+for (const script of ['node lint.cjs', 'eslint && node lint.cjs', 'eslint; node lint.cjs', 'eslint | node lint.cjs', 'eslint\nnode lint.cjs', 'eslint --max-warnings 0 --', 'eslint-wrapper', 'biome lint']) {
+  test(`the lint script ${JSON.stringify(script)} is given only the file names`, () => {
+    const r = eslintRepo({ script });
+    const seen = join(temp(), 'seen');
+    r.write('node_modules/.bin/eslint', `#!/bin/sh\nprintf '%s\\n' "$@" >>'${seen}'\n`);
+    for (const name of ['eslint-wrapper', 'biome']) {
+      r.write(`node_modules/.bin/${name}`, `#!/bin/sh\nprintf '%s\\n' "$@" >>'${seen}'\n`);
+      chmodSync(join(r.root, 'node_modules', '.bin', name), 0o755);
+    }
+    r.add({ 'a.js': 'ok\n' });
+    passes(hook(r));
+    const args = [existsSync(seen) ? readFileSync(seen, 'utf8') : '', JSON.stringify(r.linted())].join('');
+    assert.match(args, /a\.js/);
+    assert.doesNotMatch(args, /no-warn-ignored/);
+  });
+}

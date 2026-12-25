@@ -520,6 +520,7 @@ interview ends.
 | O-S2-132 | The first commit of a new project (task 2.9, 2026-12-24) | "Show me the files (Recommended)" | The commit with the output of the approved commands stays local until he has seen its files: push, leave some out, or stop. The PR names what was left out. No list of file kinds decides it |
 | O-S2-133 | A workflow run that is already going when a new version is installed (task 2.9, 2026-12-25) | "Yes, use versions (Recommended)" | outerkit uses T3 Code's own workflow versions. When a workflow's steps or behaviour change, its version number goes up. An unfinished run stays on the version it started with and new runs take the newest, so an installed old version stays until its last run has ended. Keeping it there is part of the install (task 2.6) |
 | O-S2-134 | How setup asks for the tracker (task 2.9, 2026-12-25) | "Only clearer questions" | Setup's tracker questions say exactly what to type and where to find it, and the two answers are shown back before they are used. Setup does not read the tracker's teams and projects |
+| O-S2-135 | The file placement check's new path (task 6b.9, 2026-12-25) | "Drop it, after Sunday (Recommended)" | A component moved from one feature into another does not keep the old feature's name as a folder. Tracked as KHU-263 |
 
 ### The roles table (W3), as he corrected it
 

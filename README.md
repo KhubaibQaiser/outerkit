@@ -164,7 +164,9 @@ its answer in `layers/` in the state folder and works it out again when a layer 
 Before an agent's `git commit`, a hook runs the project's own `lint` script (`npm run lint --`, from
 the nearest `package.json`) on the JavaScript and TypeScript files the commit holds. It refuses the
 commit when lint fails or can't run, and refuses and names a file whose content on disk differs from
-what is staged. A project without a `lint` script is left alone. A commit from your own terminal is
+what is staged. When the `lint` script is one direct `eslint` command and the installed ESLint
+accepts `--no-warn-ignored`, the check adds it, so a staged file that ESLint ignores does not fail
+`--max-warnings 0`. A project without a `lint` script is left alone. A commit from your own terminal is
 never checked. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
 folder the session works in, also for a commit in another repository. A folder whose nearest
 `package.json` has no `lint` script is not checked, even when a folder above it has one.
