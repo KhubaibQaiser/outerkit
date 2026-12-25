@@ -48,6 +48,7 @@ class Stop extends Error {}
 class Restart extends Error {}
 let world;
 let body;
+let defined;
 const claim = (name, produce) =>
   effect(async () => {
     assert.ok(!world.claimed.has(name), `the step name ${name} is used twice`);
@@ -64,7 +65,7 @@ const claim = (name, produce) =>
     return value;
   });
 globalThis.T3 = {
-  workflow: (name, options, run) => { body = run; },
+  workflow: (name, options, run) => { body = run; defined = { name, ...options }; },
   step: (name, options, inner) => claim(name, async () => {
     const value = await inner.run();
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -296,7 +297,7 @@ test('a new project ends in one setup pull request with the app, the checks and 
   assert.ok(!realpathSync(flow.at.base).startsWith(command.cwd) && !command.cwd.startsWith(realpathSync(flow.at.base)));
   assert.ok(!existsSync(command.cwd), 'the folder of the commands is removed');
   assert.deepEqual(flow.seen.find((s) => s.input.kind === 'setupBuilder').input.clashes.files, ['README.md']);
-  assert.match(result.next, /github\.com\/o\/r\/settings\/branches/);
+  assert.match(result.next, /github\.com\/o\/r\/settings\/branches[\s\S]*require the check "checks" only after/);
   assert.equal(result.crossReviewed, false);
   const approval = flow.world.asked.find((q) => q.name.startsWith('approve-'));
   assert.ok(approval.data.body.includes(COMMAND));
@@ -962,6 +963,7 @@ test('when no check runs on the setup pull request the checks file is offered th
     assert.match(branchFile(flow, '.github/workflows/ci.yml'), /npm run test/);
     assert.equal(branchFile(flow, '.github/workflows/release.yml'), 'mine');
     assert.match(result.checks, /green/);
+    assert.match(result.next, /require the check "checks" only after/);
     assert.equal(handlerTurns(flow).length, 2, 'the text of the pull request is brought up to date');
     assert.match(handlerTurns(flow).at(-1).input.result, /ci\.yml/);
   }
@@ -1168,4 +1170,51 @@ test('a restart after any step with a cut short turn and a late review takes the
       replies: { setupReview: () => ({ findings: ++reviews === 1 ? [{ where: 'a', problem: 'p', example: 'e', fix: 'f' }] : [], summary: 's', questions: [] }) },
     };
   });
+});
+
+test('setup is version 2, so a run of an earlier version never reaches this code', () => {
+  assert.deepEqual([defined.name, defined.version], ['outerkit-setup', 2]);
+});
+
+const trackerAnswers = (tool, texts, checks = []) => (name) => {
+  if (name.startsWith('tracker-choice')) return tool;
+  if (/^tracker-(tool|space|container)-/.test(name)) return { choice: 'Type it', reason: texts.shift() };
+  if (name.startsWith('tracker-check-')) return checks.shift();
+  return undefined;
+};
+const bodyOf = (flow, name) => asks(flow, name)[0].data.body;
+
+test('the Linear questions say what to type and where to find it, and the two answers are shown back', async () => {
+  const flow = start({ answer: trackerAnswers('Linear', ['Web', 'none', 'Web Platform', 'Website'], ['Type them again']) });
+  await flow.run();
+  assert.match(bodyOf(flow, 'tracker-space'), /full name[\s\S]*sidebar[\s\S]*"none"[\s\S]*every Linear project belongs to a team[\s\S]*stops the feature run/);
+  assert.match(bodyOf(flow, 'tracker-container'), /exact name[\s\S]*Projects page[\s\S]*create it[\s\S]*stops the feature run/);
+  const cards = asks(flow, 'tracker-check');
+  assert.equal(cards.length, 2);
+  assert.match(cards[0].data.body, /Linear[\s\S]*Web[\s\S]*none/);
+  assert.match(cards[1].data.body, /Web Platform[\s\S]*Website/);
+  assert.deepEqual(JSON.parse(branchFile(flow, '.outerkit/tracker.json')), { tracker: 'Linear', space: 'Web Platform', container: 'Website' });
+});
+
+test('the questions for another tool ask for the space and the project or board', async () => {
+  const flow = start({ answer: trackerAnswers('Another tool', ['Jira', 'Eng', 'Board']) });
+  await flow.run();
+  assert.match(bodyOf(flow, 'tracker-space'), /workspace or space[\s\S]*stops the feature run/);
+  assert.match(bodyOf(flow, 'tracker-container'), /project or board[\s\S]*has to exist[\s\S]*stops the feature run/);
+  assert.match(bodyOf(flow, 'tracker-check'), /Jira[\s\S]*Eng[\s\S]*Board/);
+});
+
+test('the closing hint names the checks seen on the pull request when the setup added no checks file', async () => {
+  const files = { 'package.json': '{"scripts":{"test":"x"}}\n', 'package-lock.json': '{}\n', '.github/workflows/test.yml': 'mine\n' };
+  const flow = start({ files, gh: { checks: [['build', 'SUCCESS', 'pass'], ['lint', 'SUCCESS', 'pass']] } });
+  const { next } = await flow.run();
+  assert.match(next, /require the checks seen on this pull request: "build", "lint"/);
+  assert.doesNotMatch(next, /"checks"/);
+});
+
+test('the closing hint leaves the choice to the person when no check is known', async () => {
+  const flow = start({ files: { 'composer.json': '{}\n' }, answer: (name) => (name.startsWith('kind-') ? 'Existing project' : undefined), gh: { runs: 'none' } });
+  const { next } = await flow.run();
+  assert.match(next, /choose the project's own checks/);
+  assert.doesNotMatch(next, /"checks"/);
 });

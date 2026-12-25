@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Answer, BuilderResult, PrHandlerResult, Question, ReviewResult } from './outerkit-flow/briefs.ts'
-import {
-  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, findingsText,
-} from './outerkit-flow/decide.ts'
+import { CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, checksNow, findingsText } from './outerkit-flow/decide.ts'
 import { commitFile, createBranch, headOf, pushHead, remoteHead } from './outerkit-flow/machine.ts'
 import type { Seen } from './outerkit-flow/machine.ts'
 import { namer, slugOf, today } from './outerkit-flow/names.ts'
@@ -59,7 +57,7 @@ type Approved = { packageManager: string; commands: string[]; scripts: string[] 
 
 workflow(
   'outerkit-setup',
-  { version: 1, payload: record({ project: text, request: Schema.optional(text) }) },
+  { version: 2, payload: record({ project: text, request: Schema.optional(text) }) },
   Effect.fn(function* (input: { project: string; request?: string }) {
     const name = namer()
     const { io, put, settle } = basics(name)
@@ -113,9 +111,22 @@ workflow(
           }
         }
         const linear = tracker === LINEAR
-        const tool = linear ? LINEAR : yield* typed('tracker-tool', 'Which tool is it?')
-        const space = yield* typed('tracker-space', linear ? 'Which team?' : 'Which space?')
-        setting = { tracker: tool, space, container: yield* typed('tracker-container', linear ? 'Which project?' : 'Which project or board?') }
+        const wrong = 'A wrong name stops the feature run later.'
+        for (;;) {
+          const tool = linear ? LINEAR : yield* typed('tracker-tool', 'Which tool is it?')
+          const space = yield* typed('tracker-space', linear
+            ? `Which Linear team?\nType the team's full name, as Linear's sidebar shows it for a team you have joined, for example "Web Platform". Not "none": every Linear project belongs to a team. ${wrong}`
+            : `Which space?\nType the name of the workspace or space that holds the work, as the tool shows it, for example "Engineering". ${wrong}`)
+          const container = yield* typed('tracker-container', linear
+            ? `Which Linear project?\nType the project's exact name, as the team's Projects page shows it, for example "Website". The project has to exist already, so create it in Linear first if needed. ${wrong}`
+            : `Which project or board?\nType the exact name of the project or board in that space, for example "Website". It has to exist already. ${wrong}`)
+          const { choice } = yield* put('tracker-check', {
+            title: `${start.name}: use these for the tracker?\nTool: ${tool}\n${linear ? 'Team' : 'Space'}: ${space}\n${linear ? 'Project' : 'Project or board'}: ${container}`,
+            choices: [{ value: 'Yes, go on' }, { value: 'Type them again' }, stopChoice],
+          })
+          setting = { tracker: tool, space, container }
+          if (choice !== 'Type them again') break
+        }
       }
 
       const branch: string = yield* io('branch', text, () => freeBranch(root))
@@ -376,11 +387,15 @@ workflow(
       const linked: string = yield* io('links', text, async () => (await linkProblem(worktree, TRACKER_FILE)) || (checks === null ? '' : await linkProblem(worktree, CHECKS_PATH)))
       if (linked) throw new Stopped(linked)
       yield* io('write-tracker', Schema.Void, () => commitFile(worktree, TRACKER_FILE, settingFile(setting), 'Record the tracker of this repository'))
+      let added = false
       if (checks !== null) {
         const content = checks
         const taken: boolean = yield* io('checks-there', flag, () => tracked(worktree, CHECKS_PATH))
         if (taken) notes.push(`${CHECKS_PATH} is there already and stays as it is.`)
-        else yield* io('write-checks', Schema.Void, () => commitFile(worktree, CHECKS_PATH, content, 'Add the checks that run on every pull request'))
+        else {
+          yield* io('write-checks', Schema.Void, () => commitFile(worktree, CHECKS_PATH, content, 'Add the checks that run on every pull request'))
+          added = true
+        }
       }
       yield* io('push', text, () => pushHead(worktree, branch))
 
@@ -489,18 +504,22 @@ workflow(
         if (linkedLate) throw new Stopped(linkedLate)
         yield* io('write-checks-late', Schema.Void, () => commitFile(tree, CHECKS_PATH, own.file, 'Add the checks that run on every pull request'))
         yield* io('push-checks', text, () => pushHead(tree, branch))
+        added = true
         notes.push(`No check ran on the pull request, so ${CHECKS_PATH} was added to it.`)
         return true
       }
 
       let standing = 'no checks run on it'
+      let ran: string[] = []
       let offered = checks !== null
       let left = MAX_ROUNDS
       function* checked(): Generator<unknown, boolean, any> {
         if (checks === null && files.workflows.length === 0) return true
         for (;;) {
           const waited = yield* reader.wait('setup', url, branch, (seen) => seen.latest.some((each) => !each.skipped))
-          const now = yield* reader.now('state', url, branch)
+          const seen: Seen = yield* reader.look('state', url, branch)
+          const now = checksNow(seen)
+          ran = [...new Set(seen.latest.filter((each) => !each.skipped).map((each) => each.name))]
           standing = checksLine(now.checks, now.failing, now.skipped) || 'the pull request is closed'
           if (now.checks === 'closed') return false
           if (waited.checks === 'missing' && !offered) {
@@ -526,6 +545,11 @@ workflow(
       }
       const stale: boolean = yield* moved()
 
+      const required = added
+        ? 'require the check "checks" only after this pull request is merged'
+        : ran.length > 0
+          ? `require the checks seen on this pull request: ${ran.map((each) => `"${each}"`).join(', ')}`
+          : "choose the project's own checks as the required ones"
       yield* title('Setup: done')
       return {
         pullRequest: url,
@@ -535,7 +559,7 @@ workflow(
         notes: [...notes, lines.note].filter(Boolean),
         limits: [...limits].sort(),
         untracked: [...untracked].sort(),
-        next: `Review and merge the pull request yourself. Then the feature run can start. Branch protection is what makes the checks required: switch it on at https://github.com/${start.name}/settings/branches, and require the check "checks" only after this pull request is merged.`,
+        next: `Review and merge the pull request yourself. Then the feature run can start. Branch protection is what makes the checks required: switch it on at https://github.com/${start.name}/settings/branches, and ${required}.`,
       }
     }
 
