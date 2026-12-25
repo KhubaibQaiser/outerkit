@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           os='["ubuntu-latest"]'
-          if [ "$GITHUB_EVENT_NAME" = push ] || ! git diff --quiet HEAD^1 HEAD -- setup '*.sh' agent-guard plugins/khubaib/hooks .github/workflows/ci.yml; then
+          if [ "$GITHUB_EVENT_NAME" = push ] || ! git diff --quiet HEAD^1 HEAD -- setup '*.sh' agent-guard plugins/khubaib/hooks plugins/khubaib/lib 'plugins/khubaib/skills/*/scripts/*' .github/workflows/ci.yml; then
             os='["ubuntu-latest","macos-latest"]'
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
