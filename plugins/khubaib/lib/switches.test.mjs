@@ -66,6 +66,17 @@ const UNHELD = {
   'ask-via-tool': ['skills/adhd-replies/scripts/ask-via-tool.mjs', (w) => stop(w, 'Should I merge it?')],
   'ask-evidence': ['skills/adhd-replies/scripts/ask-evidence.mjs', (w) => base(w, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Merge it?', options: [{ label: 'Yes' }] }] } })],
   'skill-router': ['skills/skill-router/scripts/route.mjs', prompt],
+  'lint-edit': [
+    'lib/lint-edit-hook.mjs',
+    (w) => {
+      put(join(w.root, 'package.json'), '{"scripts":{"lint":"eslint"}}');
+      put(join(w.root, 'node_modules', '.bin', 'eslint'), '#!/bin/sh\ncase "$*" in *--version*) exit 0;; esac\nexit 1\n');
+      chmodSync(join(w.root, 'node_modules', '.bin', 'eslint'), 0o755);
+      put(join(w.root, 'a.js'), 'export const a = 1;\n');
+      return base(w, { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(w.root, 'a.js') } });
+    },
+    ['--hook'],
+  ],
   'lint-commit': [
     'lib/lint-commit-hook.mjs',
     (w) => {
