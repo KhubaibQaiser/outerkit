@@ -33,3 +33,7 @@ Not covered:
 - The hook finds comments with a text scanner, not a parser. After a quote or a backtick that it takes as the start of a string, such as an apostrophe in JSX text (to the end of the line) or a backtick inside a regex (to the end of the file), it reads no comments. ESLint still ignores a disable there.
 
 Test the config with `node --test lint-config/test/*.test.mjs`, after `npm ci --prefix lint-plugin`.
+
+## Dead exports
+
+A project's CI can list its unused exports with [knip](docs/dead-exports.md).

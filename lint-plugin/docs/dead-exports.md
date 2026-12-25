@@ -1,0 +1,43 @@
+# Dead export report
+
+[knip](https://knip.dev) lists the exports that no other file uses, for [rule 12 of the React skill](../../plugins/khubaib/skills/react-practices/SKILL.md). The list never fails a check, and nothing is deleted or changed.
+
+## Install
+
+```sh
+npm install --save-dev --save-exact knip@6.58.0
+```
+
+knip needs Node.js 20.19 or later, or 22.12 or later.
+
+## Run in CI
+
+Run it at the project root, after the dependencies are installed:
+
+```sh
+npm exec --no -- knip --exports --no-exit-code
+```
+
+- [`--exports`](https://knip.dev/reference/cli) reports unused exports and types, unused enum and namespace members, and duplicate exports.
+- [`--no-exit-code`](https://knip.dev/reference/cli) exits with 0 when something is listed. A config file that knip cannot load still exits with 2, and an unknown option with 1, so the step fails.
+- [`--no`](https://docs.npmjs.com/cli/v11/commands/npm-exec) stops npm from downloading another copy of knip when the installed one is missing. Keep the `--`: without it npm reads the flags as its own.
+
+## Entry files
+
+knip does not report the exports of an [entry file](https://knip.dev/explanations/entry-files). The files that `main`, `exports` and the other entry fields of a `package.json` name are entry files, and knip's [plugins](https://knip.dev/explanations/plugins) add those of the frameworks and tools it knows, such as a Next.js page.
+
+Name any other entry file under [`entry`](https://knip.dev/reference/configuration) in `knip.json`. It replaces knip's default patterns, so keep them in the list:
+
+```json
+{
+  "entry": ["{index,cli,main}.{js,ts}!", "src/{index,cli,main}.{js,ts}!", "scripts/*.js"]
+}
+```
+
+In a monorepo, set `entry` for each package under [`workspaces`](https://knip.dev/features/monorepos-and-workspaces).
+
+## What the list leaves out
+
+- A file that no file imports. Its exports are not listed; `--exports` does not include [unused files](https://knip.dev/reference/issue-types).
+- An export of an entry file, even when nothing imports it.
+- A syntax error. knip does not report one and still exits with 0, so run this step after the type check or lint.
