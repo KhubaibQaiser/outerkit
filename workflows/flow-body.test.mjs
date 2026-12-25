@@ -981,7 +981,7 @@ test('a repository that is not set up stops the run before anything is asked, an
 
 test('a set-up repository without a stored tracker answer stops and names the file', async () => {
   const flow = start({ setting: 'no tracker file' });
-  await assert.rejects(flow.run(), /\.outerkit\/tracker\.json[\s\S]*"tracker": "none"/);
+  await assert.rejects(flow.run(), /\.outerkit\/tracker\.json is missing on trunk[\s\S]*"tracker": "none"/);
   assert.deepEqual(flow.world.asked, []);
   assert.deepEqual(flow.seen.briefs, []);
 });
