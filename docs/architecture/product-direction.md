@@ -541,6 +541,14 @@ interview ends.
 | O-S2-153 | Unused and undeclared packages (task 6b.8, rule 12, 2026-12-25) | "Yes, list them (Recommended)" | The knip report lists them beside the dead exports. It never fails a check |
 | O-S2-154 | Copied code (2026-12-25) | "Yes, as a list (Recommended)" | `jscpd` 5.4.4 lists copied blocks in a project's CI, without generated files. It never fails a check |
 | O-S2-155 | Unused files (task 6b.8, rule 12, 2026-12-25) | "Yes, list them (Recommended)" | The knip report also lists files that nothing imports. It never fails a check |
+| O-S2-156 | The improvements found by the optimization study (2026-12-25) | "After Sunday", and for the tickets "Yes, all five (Recommended)" | Nothing is built before 2026-12-27. Eight tickets hold them: KHU-266 to KHU-273. A ticket that would change an earlier ruling comes back to him first. He chose the later start over the recommendation (build the top three now) |
+| O-S2-157 | When the macOS tests run in CI (2026-12-25) | "After merges and for scripts (Recommended)" | On every push to `main`, and on a PR that changes shell scripts, the safety guard, the hooks or the workflow itself. Ubuntu runs on every PR |
+| O-S2-158 | React's `immutability` rule and Reanimated's shared values (task 6b.10, 2026-12-25) | "Keep the rule, use .set() (Recommended)" | The rule stays an error. A project writes `shared.set(x)` instead of `shared.value = x`, the form Reanimated's docs give for the React Compiler |
+| O-S2-159 | Default exports in Expo Router screens (task 6b.10, 2026-12-25) | "Yes, add the setting (Recommended)" | `framework: 'expo'` allows default exports in the route folder only. A follow-up PR before the first release |
+| O-S2-160 | What the copied code list reads (2026-12-25) | "Only code files (Recommended)" | JavaScript, TypeScript and CSS. A project adds other languages in its own config |
+| O-S2-161 | Copies between the web and the native version of a screen (2026-12-25) | "Yes, show them (Recommended)" | `*.native.*` files are part of the copied code list, although some of these copies are on purpose |
+| O-S2-162 | Which files get lint feedback after an edit (task 6b.13, 2026-12-25) | "Only the session's project (Recommended)" | Files of the Git repository the session started in, worktrees included. The hook is quiet for every other file |
+| O-S2-163 | The lint check before a commit (2026-12-25) | "Keep it, warn in the README (Recommended)" | It stays as it is. The README says that outerkit runs the project's own lint setup, so use it only in projects you trust, or switch it off |
 
 ### The roles table (W3), as he corrected it
 
