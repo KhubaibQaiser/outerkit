@@ -540,6 +540,7 @@ interview ends.
 | O-S2-152 | typescript-eslint's type-checked set in the shared lint config (2026-12-25) | "No" | Not in the shared config. Each project decides that itself. He chose this over the recommendation (add it) |
 | O-S2-153 | Unused and undeclared packages (task 6b.8, rule 12, 2026-12-25) | "Yes, list them (Recommended)" | The knip report lists them beside the dead exports. It never fails a check |
 | O-S2-154 | Copied code (2026-12-25) | "Yes, as a list (Recommended)" | `jscpd` 5.4.4 lists copied blocks in a project's CI, without generated files. It never fails a check |
+| O-S2-155 | Unused files (task 6b.8, rule 12, 2026-12-25) | "Yes, list them (Recommended)" | The knip report also lists files that nothing imports. It never fails a check |
 
 ### The roles table (W3), as he corrected it
 
