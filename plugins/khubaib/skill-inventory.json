@@ -261,6 +261,9 @@
         "oauth",
         "csrf",
         "xss",
+        "csp",
+        "captcha*",
+        "security header*",
         "cors",
         "api route*",
         "endpoint*",
@@ -313,6 +316,14 @@
       "tags": [
         "ui",
         "react"
+      ]
+    },
+    {
+      "name": "khubaib:web-security",
+      "tags": [
+        "ui",
+        "react",
+        "api-auth"
       ]
     },
     {
