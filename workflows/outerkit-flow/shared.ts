@@ -1,5 +1,5 @@
 import type { Answer, Question, ReviewLine, ReviewResult } from './briefs.ts'
-import { checksNow, checksState, cutShort, providerChoices } from './decide.ts'
+import { checksNow, checksState, consentQuestion, cutShort, otherVendors, providerChoices, receiverKey, withoutConsent } from './decide.ts'
 import type { Checks } from './decide.ts'
 import { handOver, pullRequestSeen, threadError, threadWorktree, writeMarker } from './machine.ts'
 import type { Seen } from './machine.ts'
@@ -102,6 +102,29 @@ export function checksReader(name: Name, root: string, timeout: string, appearMi
   }
 
   return { look, now, wait }
+}
+
+export function* consent(name: Name, remote: string, configured: Roles): Generator<unknown, { roles: Roles; consented: boolean }, any> {
+  const { step, store } = T3
+  const { put } = basics(name)
+  let consented = false
+  const others = otherVendors(configured)
+  if (others.length > 0) {
+    const stored = record({ yes: flag, to: list(text) })
+    const entry = store.entry(`outerkit-flow/consent-to/${remote}`, stored)
+    const known = yield* step(name('consent-read'), { returns: Schema.NullOr(stored) }, Effect.map(entry.get, Option.getOrNull))
+    const to = others.map(receiverKey)
+    if (known === null || !to.every((receiver) => known.to.includes(receiver))) {
+      const reply = yield* put('consent', { title: consentQuestion(others, remote), choices: [{ value: 'Yes' }, { value: 'No' }] })
+      consented = reply.choice === 'Yes'
+      yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set({ yes: consented, to })))
+    } else consented = known.yes
+  }
+  const allowed = consented ? { file: configured, missing: [] } : withoutConsent(configured)
+  if (allowed.missing.length > 0) {
+    throw new Stopped(`No consent for the code of ${remote} to go to another company, and roles.json has no role of Claude Code that could do the work of: ${allowed.missing.join(', ')}. Change roles.json.`)
+  }
+  return { roles: allowed.file, consented }
 }
 
 type Seating = {

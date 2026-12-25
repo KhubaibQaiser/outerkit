@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Answer, BuilderResult, PrHandlerResult, Question, ReviewResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, consentQuestion, findingsText, otherVendors, receiverKey, withoutConsent,
+  CHECKS_APPEAR_MINUTES, MAX_ROUNDS, afterReview, checksLine, findingsText,
 } from './outerkit-flow/decide.ts'
 import { commitFile, createBranch, headOf, pushHead, remoteHead } from './outerkit-flow/machine.ts'
 import type { Seen } from './outerkit-flow/machine.ts'
@@ -12,7 +12,7 @@ import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
-import { REVIEW_RETURNS, Stopped, attempt, basics, checksReader, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
+import { REVIEW_RETURNS, Stopped, attempt, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
 import type { Ref } from './outerkit-flow/shared.ts'
 import { setupBuilderBrief, setupPlanBrief, setupPrBrief, setupReviewBrief } from './outerkit-flow/setup-briefs.ts'
 import {
@@ -24,7 +24,7 @@ import { isSetUp } from './outerkit-flow/setup-state.ts'
 import { LINEAR, NONE, TRACKER_FILE, nameAsk, settingFile, trackerAsk } from './outerkit-flow/tracker.ts'
 import type { Setting } from './outerkit-flow/tracker.ts'
 
-const { workflow, step, title, stop, store } = T3
+const { workflow, step, title, stop } = T3
 
 const TIMEOUT = { plan: '1 hour', build: '2 hours', handler: '30 minutes', checks: '1 hour' }
 const NEW = 'New project'
@@ -100,24 +100,7 @@ workflow(
         })
       }
 
-      let consented = false
-      const others = otherVendors(configured)
-      if (others.length > 0) {
-        const consent = record({ yes: flag, to: list(text) })
-        const entry = store.entry(`outerkit-flow/consent-to/${remote}`, consent)
-        const known = yield* step(name('consent-read'), { returns: Schema.NullOr(consent) }, Effect.map(entry.get, Option.getOrNull))
-        const to = others.map(receiverKey)
-        if (known === null || !to.every((receiver) => known.to.includes(receiver))) {
-          const reply = yield* put('consent', { title: consentQuestion(others, remote), choices: [{ value: 'Yes' }, { value: 'No' }] })
-          consented = reply.choice === 'Yes'
-          yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set({ yes: consented, to })))
-        } else consented = known.yes
-      }
-      const allowed = consented ? { file: configured, missing: [] } : withoutConsent(configured)
-      if (allowed.missing.length > 0) {
-        throw new Stopped(`No consent for the code of ${remote} to go to another company, and roles.json has no role of Claude Code that could do the work of: ${allowed.missing.join(', ')}. Change roles.json.`)
-      }
-      const roles = allowed.file
+      const { roles, consented } = yield* consent(name, remote, configured)
       const reviewerRole = (allowedOut: boolean, writers: Level[]) => roles.roles[reviewPlan(roles, allowedOut, writers).code.role] as Role
 
       let setting: Setting | null = null

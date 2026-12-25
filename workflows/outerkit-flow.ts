@@ -5,12 +5,12 @@ import {
 } from './outerkit-flow/briefs.ts'
 import type { Answer, BuilderResult, Decision, PrHandlerResult, PrRepairResult, Question, ReviewLine, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, SKIPPED_RERUN_MINUTES, afterReview, altered, checksLine, checksNow, consentQuestion, findingsText, githubBlob, groupingProblem, insideFolder, otherVendors, receiverKey, resultText, section, withoutConsent,
+  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, SKIPPED_RERUN_MINUTES, afterReview, altered, checksLine, checksNow, findingsText, githubBlob, groupingProblem, insideFolder, resultText, section,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
-  checkoutLatest, commitFile, createBranch, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
+  checkoutLatest, createBranch, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
   unsaved,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
@@ -21,10 +21,10 @@ import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
-import { REVIEW_RETURNS, SEEN, Stopped, basics, checksReader, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
+import { SETUP_COMMAND, isSetUp } from './outerkit-flow/setup-state.ts'
+import { REVIEW_RETURNS, SEEN, Stopped, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
 import type { Ref } from './outerkit-flow/shared.ts'
-import { LINEAR, NONE, TRACKER_FILE, WITHOUT, issuesOf, keysOf, nameAsk, readSetting, settingFile, trackerAsk, trackerFailed } from './outerkit-flow/tracker.ts'
-import type { Setting } from './outerkit-flow/tracker.ts'
+import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, trackerFailed } from './outerkit-flow/tracker.ts'
 
 const { workflow, step, agent, within, title, stop, sleep, store } = T3
 
@@ -99,12 +99,25 @@ workflow(
 
     function* flow() {
       yield* title(`${short}: starting`)
-      const repo = yield* io('repository', record({ root: text, remote: text, defaultBranch: text }), () => repository(input.project))
+      const repo = yield* io('repository', record({ root: text, remote: text, defaultBranch: text, setUp: Schema.optional(flag) }), async () => {
+        const found = await repository(input.project)
+        return { ...found, setUp: await isSetUp(found.root, found.defaultBranch) }
+      })
       const rolesText = yield* io('roles', text, async () => readFileSync(new URL('./outerkit-flow/roles.json', import.meta.url), 'utf8'))
       const configured = readRoles(rolesText)
       const work: string = yield* io('work', text, async () => workName(today(), slugOf(input.request), await takenSlugs(repo.root)))
       const folder = planFolder(work)
       const planBranch = workBranch(work)
+
+      if (repo.setUp === false) {
+        const payload = JSON.stringify({ project: repo.root }).replaceAll("'", "'\\''")
+        throw new Stopped(`This repository is not set up: ${repo.defaultBranch} holds no .outerkit/. Start the setup command, merge its pull request, then start this run again:\nt3 workflow start ${SETUP_COMMAND} --input '${payload}' --key setup-${work}`)
+      }
+      const saved: string | null = yield* io('tracker-read', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
+      if (saved === null) {
+        throw new Stopped(`${TRACKER_FILE} is missing on ${repo.defaultBranch}, so this run cannot know whether the repository uses a tracker. Commit that file there: { "tracker": "none" } for no tracker. Then start this run again.`)
+      }
+      const setting = readSetting(saved)
 
       function* repairedFiles(from: string, to: string): Generator<unknown, string, any> {
         const files: string[] = yield* io('repair-files', list(text), () => changedFiles(repo.root, from, to, folder))
@@ -132,24 +145,7 @@ workflow(
         }
       }
 
-      let consented = false
-      const others = otherVendors(configured)
-      if (others.length > 0) {
-        const consent = record({ yes: flag, to: list(text) })
-        const entry = store.entry(`outerkit-flow/consent-to/${repo.remote}`, consent)
-        const known = yield* step(name('consent-read'), { returns: Schema.NullOr(consent) }, Effect.map(entry.get, Option.getOrNull))
-        const to = others.map(receiverKey)
-        if (known === null || !to.every((receiver) => known.to.includes(receiver))) {
-          const reply = yield* put('consent', { title: consentQuestion(others, repo.remote), choices: [{ value: 'Yes' }, { value: 'No' }] })
-          consented = reply.choice === 'Yes'
-          yield* step(name('consent-save'), { returns: Schema.Void }, Effect.asVoid(entry.set({ yes: consented, to })))
-        } else consented = known.yes
-      }
-      const allowed = consented ? { file: configured, missing: [] } : withoutConsent(configured)
-      if (allowed.missing.length > 0) {
-        throw new Stopped(`No consent for the code of ${repo.remote} to go to another company, and roles.json has no role of Claude Code that could do the work of: ${allowed.missing.join(', ')}. Change roles.json.`)
-      }
-      const roles = allowed.file
+      const { roles, consented } = yield* consent(name, repo.remote, configured)
       const reviewsFor = (writers: Level[]) => ({ chosen: reviewPlan(roles, consented, writers), inside: reviewPlan(roles, false, writers) })
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
@@ -367,28 +363,6 @@ workflow(
 
       yield* title(`${short}: interview`)
       let planner = yield* openSure('planner', 'planner', roles.roles.planner, repo.defaultBranch, planBranch)
-      let setting: Setting | null | undefined
-      const saved: string | null = yield* io('tracker-read', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
-      if (saved !== null) setting = readSetting(saved)
-      else {
-        function* typed(base: string, question: string) {
-          for (;;) {
-            const value = (yield* patient(base, nameAsk(repo.remote, question))).reason?.trim()
-            if (value) return value
-          }
-        }
-        const { choice } = yield* patient('tracker-choice', trackerAsk(repo.remote))
-        if (choice === NONE) setting = null
-        else {
-          const linear = choice === LINEAR
-          const tracker = linear ? LINEAR : yield* typed('tracker-tool', 'Which tool is it?')
-          const space = yield* typed('tracker-space', linear ? 'Which team?' : 'Which space?')
-          setting = { tracker, space, container: yield* typed('tracker-container', linear ? 'Which project?' : 'Which project or board?') }
-        }
-        const content = settingFile(setting)
-        const worktree = planner.worktree
-        yield* io('tracker-save', Schema.Void, () => commitFile(worktree, TRACKER_FILE, content, 'Record the tracker of this repository'))
-      }
       let alignment = ''
       let ui = false
       for (;;) {
@@ -654,7 +628,7 @@ workflow(
       }
 
       const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
-      const trackedBy = setting as Setting | null
+      const trackedBy = setting
 
       function* goOn(tracked: Tracking, label: string, problem: string) {
         const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)

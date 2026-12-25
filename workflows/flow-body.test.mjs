@@ -226,7 +226,8 @@ chmodSync(join(bin, 'open'), 0o755);
 process.env.PATH = `${bin}:${process.env.PATH}`;
 let threadCount = 0;
 
-function repo() {
+const LINEAR_SETTING = { tracker: 'Linear', space: 'Team', container: 'Web / App' };
+function repo(setting = { tracker: 'none' }) {
   const base = mkdtempSync(join(tmpdir(), 'flow-repo-'));
   const origin = join(base, 'origin.git');
   const root = join(base, 'root');
@@ -236,6 +237,8 @@ function repo() {
   git(root, 'config', 'user.email', 't@example.invalid');
   git(root, 'checkout', '-qb', 'trunk');
   put(join(root, 'a.txt'), 'one\n');
+  if (setting === 'no tracker file') put(join(root, '.outerkit/rules/a.md'), 'r\n');
+  else if (setting) put(join(root, '.outerkit/tracker.json'), `${JSON.stringify(setting)}\n`);
   git(root, 'add', '-A');
   git(root, 'commit', '-qm', 'start');
   git(root, 'push', '-q', 'origin', 'trunk');
@@ -261,7 +264,7 @@ const firstFinding = () => {
 };
 
 function start(script = {}) {
-  const at = repo();
+  const at = repo(script.setting);
   process.env.FLOW_ORIGIN = at.origin;
   put(join(bin, 'unlisted'), String(script.unlisted ?? 0));
   put(join(bin, 'wrongbase'), String(script.wrongBase ?? 0));
@@ -391,7 +394,7 @@ test('one request ends in the plan pull request and then each pull request, none
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
   assert.equal(git(flow.at.origin, 'log', '--format=%s', `${trunkBefore}..trunk`).includes('01-a'), false);
   const asked = flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')).sort();
-  assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner', 'tracker-choice']);
+  assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner']);
   assert.deepEqual([...flow.world.pools].filter((pool) => !pool.startsWith('outerkit-merge-')), ['outerkit-builders 3']);
   assert.match(readFileSync(join(bin, 'opened'), 'utf8'), /mockups\/tabs\.html/);
   assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('plan-'))), /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);
@@ -515,12 +518,6 @@ test('every worktree is marked with the role of its thread and the plan folder',
   }
 });
 
-const linear = (name) => {
-  if (name.startsWith('tracker-choice')) return 'Linear';
-  if (name.startsWith('tracker-space')) return { choice: 'Type it', reason: 'Team' };
-  if (name.startsWith('tracker-container')) return { choice: 'Type it', reason: ' Web / App ' };
-  return undefined;
-};
 const tracked = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'tracker');
 const opening = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'prHandler' && b.input.chunks);
 const stateOf = (brief) => brief.input.items.slice(1).map((item) => `${item.id.split('/')[1]} ${item.status}`).join(', ');
@@ -528,23 +525,22 @@ const stateOf = (brief) => brief.input.items.slice(1).map((item) => `${item.id.s
 test('with a tracker the items are made after the plan is merged, follow the stages and close by their keys', async () => {
   let beforeMerge;
   let flow;
-  flow = start({ answer: (name) => (name.startsWith('plan-') ? void (beforeMerge = tracked(flow).length) : linear(name)) });
+  flow = start({ setting: LINEAR_SETTING, answer: (name) => (name.startsWith('plan-') ? void (beforeMerge = tracked(flow).length) : undefined) });
   await flow.run();
   assert.equal(beforeMerge, 0);
-  assert.deepEqual(JSON.parse(onOrigin(flow.at, 'trunk', '.outerkit/tracker.json')), { tracker: 'Linear', space: 'Team', container: 'Web / App' });
   const seen = tracked(flow).map(stateOf);
   assert.deepEqual(seen.sort(), ['01 building, 02 building', '01 in review, 02 in review', '03 building', '03 in review']);
   assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
 });
 
-test('a repository that recorded its tracker and its consent is not asked again', async () => {
-  const flow = start({ answer: linear });
+test('a set-up repository is asked nothing about its tracker, and its consent only once', async () => {
+  const flow = start({ setting: LINEAR_SETTING });
   await flow.run();
   flow.world.claimed = new Set();
   flow.world.journal = new Map();
   flow.world.asked = [];
   await flow.run();
-  assert.equal(flow.world.asked.some((q) => /^(tracker-choice|consent)/.test(q.name)), false);
+  assert.equal(flow.world.asked.some((q) => /^(tracker-choice|tracker-space|consent)/.test(q.name)), false);
 });
 
 test('a tracker file that does not parse stops the run and names it', async () => {
@@ -559,7 +555,8 @@ test('a tracker file that does not parse stops the run and names it', async () =
 test('a tracker that cannot be reached is asked about and building goes on without it', async () => {
   const flow = start({
     fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
-    answer: (name) => (name.startsWith('tracker-failed') ? 'Go on without the tracker' : linear(name)),
+    setting: LINEAR_SETTING,
+    answer: (name) => (name.startsWith('tracker-failed') ? 'Go on without the tracker' : undefined),
   });
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
@@ -573,7 +570,8 @@ test('an unanswered tracker question never means go on: the run pauses and asks 
   let asked = 0;
   const flow = start({
     fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
-    answer: (name) => (name.startsWith('tracker-failed') ? (++asked <= 2 ? null : 'Go on without the tracker') : linear(name)),
+    setting: LINEAR_SETTING,
+    answer: (name) => (name.startsWith('tracker-failed') ? (++asked <= 2 ? null : 'Go on without the tracker') : undefined),
   });
   await assert.rejects(flow.run(), /paused.*resume/i);
   assert.equal(opening(flow).length, 0);
@@ -612,7 +610,7 @@ test('checks that never appear are named after ten minutes and are not called gr
 test('a tracker that reads back something else is asked about and can be tried again', async () => {
   let calls = 0;
   const flow = start({
-    answer: linear,
+    setting: LINEAR_SETTING,
     replies: {
       tracker: (input) => {
         calls++;
@@ -630,7 +628,8 @@ test('a tracker that reads back something else is asked about and can be tried a
 test('a pull request that stops is shown as stopped in the tracker', async () => {
   const flow = start({
     fails: (name) => (name.startsWith('build-two') ? "the agent's turn was stopped: it was not done after 2 hours" : null),
-    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : linear(name)),
+    setting: LINEAR_SETTING,
+    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : undefined),
   });
   await flow.run();
   assert.ok(tracked(flow).some((b) => stateOf(b) === '03 stopped'));
@@ -967,10 +966,24 @@ test('a list of small decisions can be confirmed or changed in words', async () 
   assert.ok(flow.seen.briefs.some((b) => b.input.answers?.some((a) => a.answer === 'use blue')));
 });
 
-test('no answer about which tracker pauses the run instead of going on', async () => {
-  const flow = start({ answer: (name) => (name.startsWith('tracker-choice') ? null : undefined) });
-  await assert.rejects(flow.run(), /paused.*resume/i);
-  assert.equal(flow.seen.briefs.some((b) => b.input.kind === 'builder'), false);
+test('a repository that is not set up stops the run before anything is asked, and names the setup command', async () => {
+  const flow = start({ setting: false });
+  await assert.rejects(flow.run(), (error) => {
+    assert.match(error.message, /not set up[\s\S]*\.outerkit\//);
+    assert.match(error.message, /t3 workflow start outerkit-setup --input '\{"project":"[^"]+"\}' --key setup-/);
+    assert.ok(error.message.includes(JSON.stringify({ project: realpathSync(flow.at.root) })));
+    return true;
+  });
+  assert.deepEqual(flow.world.asked, []);
+  assert.deepEqual(flow.seen.briefs, []);
+  assert.equal(git(flow.at.origin, 'branch', '--list', 'work/*'), '');
+});
+
+test('a set-up repository without a stored tracker answer stops and names the file', async () => {
+  const flow = start({ setting: 'no tracker file' });
+  await assert.rejects(flow.run(), /\.outerkit\/tracker\.json[\s\S]*"tracker": "none"/);
+  assert.deepEqual(flow.world.asked, []);
+  assert.deepEqual(flow.seen.briefs, []);
 });
 
 test('merges into the shared repository take turns, also across pull requests', async () => {
@@ -1094,7 +1107,7 @@ test('a stored consent covers only the receivers it named', async () => {
 });
 
 test('no answer at the handover leaves a finished pull request yours to merge and its items as they are', async () => {
-  const flow = start({ answer: (name) => (name.startsWith('handover-') ? null : linear(name)) });
+  const flow = start({ setting: LINEAR_SETTING, answer: (name) => (name.startsWith('handover-') ? null : undefined) });
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
   assert.equal(tracked(flow).map(stateOf).some((state) => state.includes('stopped')), false);
