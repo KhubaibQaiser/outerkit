@@ -93,14 +93,63 @@ test('a record for another chunk, kind or stage fails', () => {
   }
 })
 
+test('a record written for another pull request fails', () => {
+  const pr = fixture('chunk-pass')
+  assert.deepEqual(rulesOf(withRecord(pr, { pr: 9 })), ['record-invalid'])
+  assert.match(detailsOf(withRecord(pr, { pr: 9 })), /^record: pr: must be 8/u)
+})
+
+const statusFile = (state) => `| Chunk | Status |\n| --- | --- |\n| 01-login-form | ${state} |\n| 02-other | done |\n`
+const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
+const onBase = (pr, change) => ({ ...pr, base: { ...pr.base, ...change } })
+
+test('a chunk the base plan does not have, or one that is done there, is refused', () => {
+  const pr = fixture('chunk-pass')
+  for (const state of ['todo', 'building', 'in review', 'stopped']) {
+    assert.deepEqual(rulesOf(onBase(pr, { chunk: chunkText(state), status: statusFile(state) })), [], state)
+  }
+  for (const [label, change] of Object.entries({
+    'no chunk file': { chunk: null },
+    'done in both': { chunk: chunkText('done'), status: statusFile('done') },
+    'done in the chunk file': { chunk: chunkText('done') },
+    'done in the status file': { status: statusFile('done') },
+    'no status line': { chunk: '# Login form\n' },
+    'two status lines': { chunk: `${chunkText('todo')}Status: todo\n` },
+    'an unknown status': { chunk: chunkText('finished') },
+    'no status file': { status: null },
+    'no table': { status: '| 01-login-form | todo |\n' },
+    'no row': { status: '| Chunk | Status |\n| --- | --- |\n| 02-other | todo |\n' },
+    'two rows': { status: `${statusFile('todo')}| 01-login-form | todo |\n` },
+    'a row with an unknown status': { status: statusFile('finished') },
+    'a row with a cell too many': { status: '| Chunk | Status |\n| --- | --- |\n| 01-login-form | todo || x |\n' },
+  })) {
+    assert.deepEqual(rulesOf(onBase(pr, change)), ['chunk-not-open'], label)
+  }
+})
+
+test('CRLF line endings are read like any other', () => {
+  const pr = fixture('chunk-pass')
+  const crlf = (text) => text.replaceAll('\n', '\r\n')
+  assert.deepEqual(rulesOf(onBase(pr, { chunk: crlf(chunkText('building')), status: statusFile('building') })), [])
+  assert.deepEqual(rulesOf(onBase(pr, { chunk: chunkText('building'), status: crlf(statusFile('building')) })), [])
+  for (const change of [{ chunk: crlf(chunkText('done')) }, { status: crlf(statusFile('done')) }]) {
+    assert.match(detailsOf(onBase(pr, change)), /already done/u)
+  }
+  const windows = { ...pr, files: pr.files.map((entry) => ({ ...entry, base: crlf(entry.base), head: crlf(entry.head) })) }
+  assert.deepEqual(rulesOf(windows), [])
+  const [code, chunkFile, rows] = windows.files
+  const relined = { ...chunkFile, head: chunkFile.head.replace('done\r', 'done') }
+  assert.deepEqual(rulesOf({ ...windows, files: [code, relined, rows] }), ['path-outside-stage'])
+})
+
 test('a chunk PR needs a valid plan record on the base', () => {
   const pr = fixture('chunk-pass')
-  const onBase = (record) => ({ ...pr, base: { ...pr.base, record } })
-  assert.deepEqual(rulesOf(onBase(null)), ['record-invalid'])
-  assert.deepEqual(rulesOf(onBase(pr.record)), ['record-invalid'])
-  assert.deepEqual(rulesOf(onBase('not json')), ['record-invalid'])
+  const holding = (record) => onBase(pr, { record })
+  assert.deepEqual(rulesOf(holding(null)), ['record-invalid'])
+  assert.deepEqual(rulesOf(holding(pr.record)), ['record-invalid'])
+  assert.deepEqual(rulesOf(holding('not json')), ['record-invalid'])
   const signalled = pr.base.record.replaceAll('T3 Code Desktop', 't3 workflow signal')
-  assert.deepEqual(rulesOf(onBase(signalled)), ['approval-not-from-app'])
+  assert.deepEqual(rulesOf(holding(signalled)), ['approval-not-from-app'])
 })
 
 test('a plan PR for a work that already has a plan record on the base fails', () => {
@@ -157,10 +206,12 @@ test('a rename is checked on both sides', () => {
 
 test('the gate, what it imports and the folders that hold them are control paths', () => {
   const pr = fixture('chunk-pass')
-  for (const path of ['gate', 'gate/new.mjs', 'gate/fixtures/a.json', 'GATE/gate.mjs', '\uff47ate/x.mjs', 'plugins/khubaib/lib/log.mjs', 'plugins/khubaib/lib', ...GATE_IMPORTS]) {
+  for (const path of ['gate', 'gate/new.mjs', 'gate/fixtures/a.json', 'GATE/gate.mjs', '\uff47ate/x.mjs', 'plugins/khubaib/lib/log.mjs', 'plugins/khubaib/lib', '.github/workflows/gate.yml', '.GitHub/Workflows/GATE.yml', '.github/workflows', '.github', '.github/workflows/\uff47ate.yml', ...GATE_IMPORTS]) {
     assert.ok(rulesOf(withFiles(pr, file(path))).includes('control-path-touched'), path)
   }
-  assert.ok(!rulesOf(withFiles(pr, file('plugins/khubaib/lib/mode.mjs'))).includes('control-path-touched'))
+  for (const path of ['plugins/khubaib/lib/mode.mjs', '.github/workflows/ci.yml']) {
+    assert.ok(!rulesOf(withFiles(pr, file(path))).includes('control-path-touched'), path)
+  }
 })
 
 const importsOf = (path, seen = new Set()) => {
@@ -286,6 +337,10 @@ test('the command exits 2 for incomplete or malformed input, never a pass', () =
     'allowance not text': { ...pr, allowance: {} },
     'base record not text': { ...pr, base: { ...pr.base, record: {} } },
     'notes not texts': { ...pr, base: { ...pr.base, notes: [1] } },
+    'chunk text not text': onBase(pr, { chunk: {} }),
+    'status text not text': onBase(pr, { status: 1 }),
+    'no chunk text': { ...pr, base: { record: pr.base.record, notes: [], status: pr.base.status } },
+    'no status text': { ...pr, base: { record: pr.base.record, notes: [], chunk: pr.base.chunk } },
   })) {
     faulted(runPr(bad), label)
   }
@@ -345,4 +400,84 @@ test('a very long list of problems is still a refusal, not a gate fault', () => 
 test('a work id too long for the log is a gate fault', () => {
   const pr = fixture('no-record')
   faulted(runPr({ ...pr, pr: { ...pr.pr, work: `2026-01-02-${'a'.repeat(200)}` } }), 'long work id')
+})
+
+const workflow = readFileSync(join(root, '.github', 'workflows', 'gate.yml'), 'utf8')
+const blockOf = (name, indent = '') => {
+  const lines = workflow.split('\n')
+  const start = lines.indexOf(`${indent}${name}:`)
+  assert.ok(start >= 0, `no ${name} block`)
+  const rest = lines.slice(start + 1)
+  const end = rest.findIndex((line) => line !== '' && !line.startsWith(`${indent} `))
+  return rest.slice(0, end < 0 ? rest.length : end).filter((line) => line !== '')
+}
+const keysOf = (lines) => {
+  const depth = lines[0].length - lines[0].trimStart().length
+  return lines.filter((line) => line.length - line.trimStart().length === depth).map((line) => line.trim())
+}
+const valuesOf = (key) => [...workflow.matchAll(new RegExp(`^\\s*(?:- )?${key}: (.+)$`, 'gmu'))].map(([, value]) => value)
+
+test('the workflow starts only from pull_request_target and from a caller', () => {
+  assert.deepEqual(keysOf(blockOf('on')), ['pull_request_target:', 'workflow_call:'])
+  assert.deepEqual(valuesOf('types'), ['[opened, synchronize, reopened, edited]'])
+})
+
+test('the workflow token can only read, and only what is named', () => {
+  assert.deepEqual(keysOf(blockOf('permissions')), ['contents: read', 'pull-requests: read'])
+  assert.doesNotMatch(workflow, /write|secrets/u)
+  assert.equal(workflow.match(/permissions:/gu).length, 1)
+})
+
+test('the one job is outerkit-gate, with a time limit and one run per PR', () => {
+  assert.deepEqual(keysOf(blockOf('jobs')), ['outerkit-gate:'])
+  assert.deepEqual(valuesOf('timeout-minutes'), ['10'])
+  assert.deepEqual(valuesOf('group'), ['outerkit-gate-${{ github.event.pull_request.number }}'])
+  assert.deepEqual(valuesOf('cancel-in-progress'), ['true'])
+  assert.doesNotMatch(workflow, /continue-on-error|\n\s+if:/u)
+})
+
+test('every action is pinned to a full commit', () => {
+  const uses = valuesOf('uses')
+  assert.equal(uses.length, 3)
+  for (const action of uses) assert.match(action, /^actions\/[a-z-]+@[0-9a-f]{40}( #.*)?$/u)
+})
+
+test('only the base and the gate itself are checked out, never the head of the PR', () => {
+  assert.deepEqual(valuesOf('ref'), ['${{ job.workflow_sha }}', '${{ github.event.pull_request.base.sha }}'])
+  assert.deepEqual(valuesOf('repository'), ['${{ job.workflow_repository }}'])
+  assert.deepEqual(valuesOf('path'), ['outerkit', 'repository'])
+  assert.doesNotMatch(workflow, /head\.|head_ref|refs\/pull/u)
+})
+
+test('commands take nothing from expressions and run only the gate', () => {
+  assert.deepEqual(valuesOf('run'), [
+    'test -n "$CODE_REPOSITORY" && test -n "$CODE_COMMIT"',
+    'node "$GITHUB_WORKSPACE/outerkit/gate/input.mjs" "$RUNNER_TEMP/pr.json"',
+    'node "$GITHUB_WORKSPACE/outerkit/gate/gate.mjs" check --pr "$RUNNER_TEMP/pr.json"',
+  ])
+  assert.deepEqual(valuesOf('working-directory'), ['repository'])
+})
+
+const envEntries = () =>
+  workflow.split('\n').flatMap((line, at, lines) => {
+    const found = /^(\s*(?:- )?)env:(.*)$/u.exec(line)
+    if (!found) return []
+    if (found[2].trim() !== '') return [found[2].trim()]
+    const rest = lines.slice(at + 1)
+    const end = rest.findIndex((next) => next !== '' && next.length - next.trimStart().length <= found[1].length)
+    return rest.slice(0, end < 0 ? rest.length : end).filter((next) => next !== '').map((next) => next.trim())
+  })
+
+test('the job runs on a GitHub-hosted runner with the whole base history and no stored credentials for the gate', () => {
+  assert.deepEqual(valuesOf('runs-on'), ['ubuntu-latest'])
+  assert.deepEqual(valuesOf('fetch-depth'), ['0'])
+  assert.deepEqual(valuesOf('persist-credentials'), ['false'])
+})
+
+test('a job or a step is given these values and no others', () => {
+  assert.deepEqual(envEntries(), [
+    'CODE_REPOSITORY: ${{ job.workflow_repository }}',
+    'CODE_COMMIT: ${{ job.workflow_sha }}',
+    'GITHUB_TOKEN: ${{ github.token }}',
+  ])
 })

@@ -30,6 +30,8 @@
   "allowance": "{\"pr\":9,\"head\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"answeredBy\":\"T3 Code Desktop\"}",
   "base": {
     "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"plan\",\"stage\":\"tasks\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"}],\"run\":\"run-1\"}",
-    "notes": []
+    "notes": [],
+    "chunk": "# Login form\n\nStatus: building\n",
+    "status": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n"
   }
 }

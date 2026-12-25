@@ -36,6 +36,8 @@
   "allowance": null,
   "base": {
     "record": null,
-    "notes": []
+    "notes": [],
+    "chunk": null,
+    "status": null
   }
 }
