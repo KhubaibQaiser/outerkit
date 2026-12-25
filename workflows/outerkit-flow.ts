@@ -110,9 +110,9 @@ workflow(
         const payload = JSON.stringify({ project: repo.root }).replaceAll("'", "'\\''")
         throw new Stopped(`This repository is not set up: ${repo.defaultBranch} holds no .outerkit/. Start the setup command, merge its pull request, then start this run again:\nt3 workflow start ${SETUP_COMMAND} --input '${payload}' --key setup-${work}`)
       }
-      const saved: string | null = yield* io('tracker-read', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
+      const saved: string | null = yield* io('tracker-setting', Schema.NullOr(text), () => readDefault(repo.root, repo.defaultBranch, TRACKER_FILE))
       if (saved === null) {
-        throw new Stopped(`${TRACKER_FILE} is missing on ${repo.defaultBranch}, so this run cannot know whether the repository uses a tracker. Commit that file there: { "tracker": "none" } for no tracker. Then start this run again.`)
+        throw new Stopped(`${TRACKER_FILE} is missing on ${repo.defaultBranch}, so this run cannot know whether the repository uses a tracker. Commit that file there: { "tracker": "none" } for no tracker, or { "tracker": "Linear", "space": "<team>", "container": "<project>" } to use one. Then start this run again.`)
       }
       const setting = readSetting(saved)
 

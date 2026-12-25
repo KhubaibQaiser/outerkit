@@ -981,9 +981,30 @@ test('a repository that is not set up stops the run before anything is asked, an
 
 test('a set-up repository without a stored tracker answer stops and names the file', async () => {
   const flow = start({ setting: 'no tracker file' });
-  await assert.rejects(flow.run(), /\.outerkit\/tracker\.json is missing on trunk[\s\S]*"tracker": "none"/);
+  await assert.rejects(flow.run(), /\.outerkit\/tracker\.json is missing on trunk[\s\S]*"tracker": "none"[\s\S]*"tracker": "Linear", "space": [^}]*"container": /);
   assert.deepEqual(flow.world.asked, []);
   assert.deepEqual(flow.seen.briefs, []);
+});
+
+test('a run that recorded no tracker file before it arrived reads it again and completes', async () => {
+  const flow = start({ setting: LINEAR_SETTING });
+  flow.world.journal.set('tracker-read-1', null);
+  const result = await flow.resume();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
+});
+
+test('a run recorded under the old tracker step goes on unchanged and asks nothing twice', async () => {
+  const flow = start({ setting: LINEAR_SETTING });
+  const before = await flow.run();
+  const asked = flow.world.asked.length;
+  const briefs = flow.seen.briefs.length;
+  flow.world.journal.delete('set-up-1');
+  flow.world.journal.delete('tracker-setting-1');
+  flow.world.journal.set('tracker-read-1', `${JSON.stringify(LINEAR_SETTING)}\n`);
+  assert.deepEqual(await flow.resume(), before);
+  assert.equal(flow.world.asked.length, asked);
+  assert.equal(flow.seen.briefs.length, briefs);
 });
 
 test('merges into the shared repository take turns, also across pull requests', async () => {
