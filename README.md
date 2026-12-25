@@ -166,9 +166,9 @@ After an agent's `Edit` or `Write` of a JavaScript or TypeScript file, a hook ru
 included. It runs only when the script is one direct `eslint` command that names no file or folder:
 `eslint`, `eslint --max-warnings 0` or `eslint --config eslint.ci.mjs`. With `eslint .`, `eslint src`,
 `next lint`, a chain or a wrapper, the script would lint more than the edited file, so nothing runs
-after an edit; the commit check below still does. Since ESLint 9, `eslint` with no folder checks the
-same files as `eslint .`. The hook also needs an ESLint that accepts `--no-warn-ignored`: version 9,
-or 8.51 and later with a flat config. It has 10 seconds; a lint that takes longer gives no feedback
+after an edit; the commit check below still does. Since ESLint 9, with a flat config, `eslint` with no
+folder checks the same files as `eslint .`. The hook also needs an ESLint that accepts `--no-warn-ignored`: version 9 or later,
+or 8 with a flat config (checked on 8.57). It has 10 seconds; a lint that takes longer gives no feedback
 for that edit. A lint that can't run prints one line and blocks nothing. It is on by default; the id to
 switch it off is `lint-edit`.
 
