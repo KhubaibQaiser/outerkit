@@ -32,7 +32,11 @@ Not covered:
 - A file of another type, Markdown (`.md`, `.mdx`) included. The hook does not read it, and the shared config lints none.
 - The hook finds comments with a text scanner, not a parser. After a quote or a backtick that it takes as the start of a string, such as an apostrophe in JSX text (to the end of the line) or a backtick inside a regex (to the end of the file), it reads no comments. ESLint still ignores a disable there.
 
-Test the config with `node --test lint-config/test/*.test.mjs`. It packs both packages and installs them into a throwaway project under the temporary folder, so it needs the npm registry. `OUTERKIT_ESLINT`, `OUTERKIT_TYPESCRIPT` and `OUTERKIT_TYPESCRIPT_ESLINT` pick the versions.
+Test the config with `node --test lint-config/test/*.test.mjs`, after `npm ci --prefix lint-plugin`. It packs both packages and installs them into a throwaway project under the temporary folder, so it needs the npm registry. `OUTERKIT_ESLINT`, `OUTERKIT_TYPESCRIPT` and `OUTERKIT_TYPESCRIPT_ESLINT` pick the versions.
+
+## Unused code
+
+A project's CI can list its unused files, exports and packages with [knip](docs/unused-code.md).
 
 ## Release
 
