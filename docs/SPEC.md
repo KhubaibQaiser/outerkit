@@ -144,6 +144,13 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   or without a reason. There is no waiver: no comment passes a hit (ruling of 2026-12-20). Tests, generated files
   and config files are read for the ESLint disable check only; type declarations and minified files
   are skipped.
+- **Web security guard and site check.** `khubaib:web-security` (Khubaib's picks, 2026-12-25: "New
+  web-security skill" and "Always prefer deterministic enforcement when possible") has its own script
+  on the same two hooks and shared plumbing. It reads JavaScript and TypeScript source files and blocks
+  only what a change adds: HTML built from data, a token, password or secret written to browser storage,
+  and text run as code. There is no waiver, and it is held: no project can switch it off. A second script, `check-site.mjs`, is not a hook: a project
+  copies it and runs it in CI against a running site, for its security headers and its answer to a
+  change from another site.
 - **Postgres quality bar guard.** `khubaib:postgres-quality-bar` has its own script on the same two
   hooks and the same shared plumbing. It reads `.sql` files and blocks only what a change adds:
   unsafe migration statements on a table the file did not create, three discouraged column types,
