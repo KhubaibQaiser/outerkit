@@ -2,6 +2,8 @@
 
 Custom ESLint rules of outerkit. The shared config is in `../lint-config/`. Neither package is published yet.
 
+[Copied code report](docs/copied-code.md): a CI step that lists blocks of code that exist twice.
+
 ## Test
 
 ```sh
