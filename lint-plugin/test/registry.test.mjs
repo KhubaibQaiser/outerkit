@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import config from '../../lint-config/index.mjs'
 import plugin from '../index.mjs'
 import { findGaps, runRules } from './harness.mjs'
 
@@ -19,10 +18,6 @@ const tempDir = (t) => {
 
 test('the plugin is named eslint-plugin-outerkit', () => {
   assert.equal(plugin.meta.name, 'eslint-plugin-outerkit')
-})
-
-test('the shared config is a flat config array', () => {
-  assert.ok(Array.isArray(config))
 })
 
 test('every rule has a description, messages and both kinds of case', async () => {

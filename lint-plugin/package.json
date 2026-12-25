@@ -1,6 +1,6 @@
 {
   "name": "eslint-plugin-outerkit",
-  "version": "0.0.0",
+  "version": "0.1.0-next.0",
   "description": "Custom ESLint rules of outerkit",
   "type": "module",
   "exports": "./index.mjs",
@@ -14,7 +14,7 @@
     "directory": "lint-plugin"
   },
   "peerDependencies": {
-    "eslint": "10.17.0"
+    "eslint": "^9.15.0 || ^10.0.0"
   },
   "devDependencies": {
     "eslint": "10.17.0",
@@ -22,5 +22,9 @@
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0"
+  },
+  "license": "UNLICENSED",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
   }
 }

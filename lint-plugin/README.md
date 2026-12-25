@@ -1,6 +1,6 @@
 # eslint-plugin-outerkit
 
-Custom ESLint rules of outerkit. The shared config is in `../lint-config/`. Neither package is published yet.
+Custom ESLint rules of outerkit. The shared config is in `../lint-config/`. Neither package is published yet. To use them in a project, read [docs/adopting.md](docs/adopting.md).
 
 ## Test
 
@@ -32,4 +32,24 @@ Not covered:
 - A file of another type, Markdown (`.md`, `.mdx`) included. The hook does not read it, and the shared config lints none.
 - The hook finds comments with a text scanner, not a parser. After a quote or a backtick that it takes as the start of a string, such as an apostrophe in JSX text (to the end of the line) or a backtick inside a regex (to the end of the file), it reads no comments. ESLint still ignores a disable there.
 
-Test the config with `node --test lint-config/test/*.test.mjs`, after `npm ci --prefix lint-plugin`.
+Test the config with `node --test lint-config/test/*.test.mjs`. It packs both packages and installs them into a throwaway project under the temporary folder, so it needs the npm registry. `OUTERKIT_ESLINT`, `OUTERKIT_TYPESCRIPT` and `OUTERKIT_TYPESCRIPT_ESLINT` pick the versions.
+
+## Release
+
+Both packages are released together, with the same version number, and the config depends on the plugin with that exact version. A published version can't be published again, so every check comes first. No npm token goes in the repository.
+
+For every release:
+
+1. In one PR, set the new version in `lint-plugin/package.json` and `lint-config/package.json`, set `eslint-plugin-outerkit` in the config's `dependencies` to it, and run `npm install --package-lock-only --prefix lint-plugin`.
+2. The `lint-plugin` workflow passes.
+3. In each package folder, `npm pack --dry-run` lists only `package.json`, the entry file and, for the plugin, its rules.
+
+The first release, `0.1.0-next.0`, is published by hand by the owner, because [a trusted publisher can only be set up for a package that exists](https://docs.npmjs.com/cli/v11/commands/npm-trust/). After the merge, in `lint-plugin/` and then in `lint-config/`:
+
+```sh
+npm publish --tag next
+```
+
+Later releases: a GitHub workflow only [stages](https://docs.npmjs.com/cli/v11/commands/npm-stage/) the two packages through [trusted publishing](https://docs.npmjs.com/trusted-publishers/), and the owner approves each one on npmjs.com with two-factor authentication. That workflow does not exist yet. Trusted publishing compares each package's `repository` field with this repository exactly.
+
+After a release, check what was published: `npm view <name>@<version>`, then install both into an empty project and lint one file.

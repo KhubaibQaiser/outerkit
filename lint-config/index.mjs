@@ -1,1 +1,114 @@
-export default [{ linterOptions: { noInlineConfig: true } }]
+import { createRequire } from 'node:module'
+
+import eslintReact from '@eslint-react/eslint-plugin'
+import importX from 'eslint-plugin-import-x'
+import outerkitPlugin from 'eslint-plugin-outerkit'
+import reactHooks from 'eslint-plugin-react-hooks'
+import tseslint from 'typescript-eslint'
+
+const require = createRequire(import.meta.url)
+
+const OPTIONS = ['files', 'tailwind', 'framework']
+const FILE_PATTERN = /[*?{]|\.[cm]?[jt]sx?$/
+
+const SOURCE = '**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'
+const TYPESCRIPT = '**/*.{ts,tsx,mts,cts}'
+const JAVASCRIPT_WITH_JSX = '**/*.{js,jsx}'
+
+const TOOL_DEFAULT_EXPORTS = [
+  '**/*.d.{ts,mts,cts}',
+  '**/*.stories.{js,jsx,ts,tsx}',
+  '**/{next,tailwind,postcss,eslint,vite,vitest,playwright}.config.{js,mjs,cjs,ts,mts,cts}',
+]
+
+const NEXT_DEFAULT_EXPORTS = [
+  '**/app/**/{page,layout,loading,error,not-found,forbidden,unauthorized,global-error,template,default}.{js,jsx,ts,tsx}',
+  '**/app/**/{opengraph-image,twitter-image,icon,apple-icon}{,[0-9]}.{js,jsx,ts,tsx}',
+  '**/app/**/{sitemap,robots,manifest}.{js,ts}',
+  '**/{middleware,proxy}.{js,ts}',
+  '**/pages/**/*.{js,jsx,ts,tsx}',
+]
+
+const HOOK_RULES_LEFT_OFF = ['react-hooks/refs', 'react-hooks/set-state-in-effect']
+
+const ARBITRARY_CLASS = String.raw`\[[^\[\]]*\](?!.*:)`
+
+const hookRules = () =>
+  Object.fromEntries(
+    Object.keys(reactHooks.configs.flat.recommended.rules)
+      .filter((rule) => !HOOK_RULES_LEFT_OFF.includes(rule))
+      .map((rule) => [rule, 'error']),
+  )
+
+const isFilePattern = (pattern) => typeof pattern === 'string' && !pattern.startsWith('!') && FILE_PATTERN.test(pattern)
+
+function check(options) {
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+    throw new TypeError('outerkit: the options must be an object, as in outerkit({ tailwind: false })')
+  }
+  const unknown = Object.keys(options).find((key) => !OPTIONS.includes(key))
+  if (unknown !== undefined) throw new TypeError(`outerkit: unknown option "${unknown}". The options are ${OPTIONS.join(', ')}`)
+  const { files, tailwind, framework } = options
+  if (typeof tailwind !== 'boolean') {
+    throw new TypeError('outerkit: set tailwind: true or tailwind: false, to say whether this project uses Tailwind CSS')
+  }
+  if (framework !== undefined && framework !== 'next') {
+    throw new TypeError(`outerkit: framework is 'next' or left out, not ${JSON.stringify(framework)}`)
+  }
+  if (files !== undefined && !(Array.isArray(files) && files.length > 0 && files.every(isFilePattern))) {
+    throw new TypeError("outerkit: files is a list of file patterns such as ['apps/web/**'], with no negation")
+  }
+}
+
+export default function outerkit(options = {}) {
+  check(options)
+  const { files, tailwind, framework } = options
+  const within = (pattern) => (files ? files.map((chosen) => [chosen, pattern]) : [pattern])
+
+  const config = [
+    { name: 'outerkit/no-inline-config', ...(files && { files }), linterOptions: { noInlineConfig: true } },
+    { name: 'outerkit/typescript', files: within(TYPESCRIPT), languageOptions: { parser: tseslint.parser } },
+    { name: 'outerkit/jsx', files: within(JAVASCRIPT_WITH_JSX), languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } } },
+    {
+      name: 'outerkit/rules',
+      files: within(SOURCE),
+      plugins: {
+        outerkit: outerkitPlugin,
+        '@typescript-eslint': tseslint.plugin,
+        'react-hooks': reactHooks,
+        '@eslint-react': eslintReact,
+        'import-x': importX,
+      },
+      rules: {
+        'outerkit/effect-needs-outside-system': 'error',
+        'outerkit/no-barrel-index': 'error',
+        'outerkit/no-unnamed-effect': 'error',
+        'outerkit/one-component-per-file': 'error',
+        '@typescript-eslint/ban-ts-comment': ['error', { 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true }],
+        ...hookRules(),
+        '@eslint-react/no-forward-ref': 'error',
+      },
+    },
+    { name: 'outerkit/type-information', files: within(TYPESCRIPT), rules: { '@typescript-eslint/no-unsafe-type-assertion': 'error' } },
+    {
+      name: 'outerkit/named-exports',
+      files: within(SOURCE),
+      ignores: [...TOOL_DEFAULT_EXPORTS, ...(framework === 'next' ? NEXT_DEFAULT_EXPORTS : [])],
+      rules: { 'import-x/no-default-export': 'error' },
+    },
+  ]
+
+  if (tailwind) {
+    config.push({
+      name: 'outerkit/tailwind',
+      files: within(SOURCE),
+      plugins: { 'better-tailwindcss': require('eslint-plugin-better-tailwindcss') },
+      rules: {
+        'outerkit/use-tw-merge': 'error',
+        'better-tailwindcss/no-restricted-classes': ['error', { restrict: [ARBITRARY_CLASS] }],
+      },
+    })
+  }
+
+  return config
+}
