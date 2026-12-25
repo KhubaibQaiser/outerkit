@@ -264,4 +264,4 @@ The lock's version is raised only by an update PR that somebody merges, never si
 | 31 | Template repository, or a starter already pushed | A project file is found; the owner confirms "existing"; no app is created | follows D10 |
 | 32 | The plugin's rename from `khubaib` to `outerkit` | Everybody who installed the old name installs again; done before others install (D8b) | to plan |
 | 33 | Windows or Linux | The managed guard is macOS only and `setup` is bash; the plugin works where Claude Code does | to state |
-| 34 | A repository the owner already works in without `.outerkit/` on its default branch | It counts as not set up: setup runs once in "existing" mode. A run that is already going is not stopped by the new check | to state in the task |
+| 34 | A repository the owner already works in without `.outerkit/` on its default branch | It counts as not set up: setup runs once in "existing" mode. A run that is already going is not stopped by the new check | O-S2-133 |
