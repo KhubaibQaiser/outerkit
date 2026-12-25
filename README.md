@@ -350,7 +350,9 @@ start a new session to be sure.
 
 ## Lint plugin
 
-Outerkit's custom ESLint rules live in [lint-plugin](lint-plugin/README.md). They are not published yet.
+Outerkit's custom ESLint rules live in [lint-plugin](lint-plugin/README.md), and the shared config
+in `lint-config/`. They are not published yet. [Adopting them](lint-plugin/docs/adopting.md) says how a
+project uses both.
 
 ## File placement check
 
