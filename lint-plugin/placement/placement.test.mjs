@@ -1245,3 +1245,83 @@ test('an .mdx import by a path alias and a Sass partial are read', () => {
     'src/ui-parts/card.scss names src/ui-parts/card.scss by its path',
   )
 })
+
+const indexBarrel = (extra) => ({
+  'src/features/a/list.tsx': component('List', use('Chip', '../../components')),
+  'src/features/b/grid.tsx': component('Grid', use('Tag', '../../components')),
+  'src/components/index.ts': `${barrel('chip', 'tag')}${extra}\n`,
+  'src/components/chip.tsx': component('Chip'),
+  'src/components/tag.tsx': component('Tag'),
+})
+
+for (const [what, extra] of [
+  ['a type', 'export type Size = "s" | "m"'],
+  ['a constant', 'export const VERSION = 1'],
+  ['a directive', "'use client'"],
+]) {
+  test(`an index file that re-exports other files and also holds ${what} is a re-export file`, () =>
+    held(indexBarrel(extra), 'src/components/index.ts', `src/components/index.ts ${viaBarrel}`))
+}
+
+test('an index file that exports what it imported and also holds a constant is a re-export file', () => {
+  for (const text of [
+    "import { Chip } from './chip'\nimport * as tag from './tag'\nexport { Chip, tag as Tag }\nexport const VERSION = 1\n",
+    "import Chip from './chip'\nexport default Chip\nexport const VERSION = 1\n",
+  ]) {
+    held({ ...indexBarrel(''), 'src/components/index.ts': text }, 'src/components/chip.tsx', `src/components/chip.tsx ${viaBarrel}`)
+  }
+})
+
+test('an index file that exports only its own code is judged', () => {
+  const { moves, lines } = movesOf({
+    'src/a.tsx': component('A', use('x', './utils')),
+    'src/utils/index.ts': "import { y } from '../lib/y'\nconst x = y\nexport { x }\nexport default x\n",
+    'src/lib/y.ts': 'export const y = 1\n',
+  })
+  assert.ok(moves['src/utils/index.ts'], lines.join('\n'))
+})
+
+test('a file that default-exports an expression is not a re-export file', () => {
+  const { moves, lines } = movesOf({ ...lone, 'src/utils/x.ts': "import { y } from '../lib/y'\nexport default { y }\n", 'src/lib/y.ts': 'export const y = 1\n' })
+  assert.ok(moves['src/utils/x.ts'], lines.join('\n'))
+})
+
+test('a test file that imports a file does not count as an importer beside a re-export file', () => {
+  const files = { ...indexBarrel(''), 'src/components/chip.test.tsx': use('Chip', './chip') }
+  held(files, 'src/components/chip.tsx', `src/components/chip.tsx ${viaBarrel}`)
+})
+
+test('a destination under a symbolic link further up is not judged', () => {
+  const dir = repo({ 'src/features/a/list.tsx': component('List', use('x', './x')), 'src/features/b/grid.tsx': component('Grid', use('x', '../a/x')), 'src/features/a/x.ts': x, 'elsewhere/keep': '' })
+  symlinkSync(join(dir, 'elsewhere'), join(dir, 'src/lib'))
+  const { stdout, stderr } = run(dir)
+  assert.equal(stderr, '')
+  assert.match(stdout, /, but src\/lib\/a\/x\.ts is behind a symbolic link$/m)
+})
+
+test('a mocked asset with another name does not keep its unit', () => {
+  const { moves, lines } = movesOf({
+    'src/a.tsx': component('A', use('Card', './ui-parts/card')),
+    'src/ui-parts/card.tsx': component('Card'),
+    'src/ui-parts/card.test.tsx': `${use('Card', './card')}\nvi.mock('./data.json')\n`,
+    'src/ui-parts/data.json': '{}',
+  })
+  assert.ok(moves['src/ui-parts/card.tsx'], lines.join('\n'))
+})
+
+test('an address with a scheme names no file of the repository', () => {
+  const { moves, lines } = movesOf({ ...lone, 'index.html': '<a href="mailto:/../src/utils/x.ts"></a>\n' })
+  assert.ok(moves['src/utils/x.ts'], lines.join('\n'))
+})
+
+test('a path that starts with / is read from the package folder', () =>
+  held({ ...lone, 'pages/index.html': '<script src="/src/utils/x.ts"></script>\n' }, 'src/utils/x.ts', 'pages/index.html names src/utils/x.ts by its path'))
+
+test('a tree with nothing to move asks git about no ignored file', () => {
+  const dir = repo({ 'src/main.tsx': app() })
+  const bin = mkdtempSync(join(tmpdir(), 'placement-git-'))
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\n[ "$3" = check-ignore ] && { echo broken >&2; exit 128; }\nPATH='${process.env.PATH}' exec git "$@"\n`, { mode: 0o755 })
+  const { status, stderr } = spawnSync(process.execPath, [script, dir], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+  assert.equal(stderr, '')
+  assert.equal(status, 0)
+})

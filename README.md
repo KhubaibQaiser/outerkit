@@ -363,8 +363,8 @@ It says `not judged`, and names no move, where a move is not safe:
 
 - the move would take a public or app entry, a file another package imports, or a file that a config,
   manifest, HTML file, stylesheet, `/// <reference path>` in a `.d.ts`, `.mdx` import or path string names;
-- the file is a re-export file (nothing but imports and exports of other files), or is reached only
-  through one;
+- the file is a re-export file (nothing but imports and exports of other files, or an `index` file that
+  passes on what other files export), or is reached only through one;
 - the unit imports, by a relative path, a stylesheet, image or data file that would stay behind. Only
   files with the unit's own name move with it, so loose assets and variants such as `icon@2x.png` keep
   their unit in place;

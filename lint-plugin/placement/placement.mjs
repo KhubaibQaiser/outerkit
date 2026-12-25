@@ -130,9 +130,27 @@ const headOf = (node) => {
   return null
 }
 
-const isReExport = ({ statements }) =>
-  statements.every((node) => ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || (ts.isExportAssignment(node) && ts.isIdentifier(node.expression))) &&
-  statements.some((node) => ts.isExportDeclaration(node) || ts.isExportAssignment(node))
+const importedNames = (statements) =>
+  new Set(
+    statements
+      .filter(ts.isImportDeclaration)
+      .flatMap(({ importClause: clause }) => [clause?.name, clause?.namedBindings?.name, ...(clause?.namedBindings?.elements ?? []).map(({ name }) => name)])
+      .flatMap((name) => (name ? [name.text] : [])),
+  )
+
+const isReExport = (path, { statements }) => {
+  const passesOn = (node) => ts.isExportDeclaration(node) || (ts.isExportAssignment(node) && ts.isIdentifier(node.expression))
+  if (statements.every((node) => ts.isImportDeclaration(node) || passesOn(node)) && statements.some(passesOn)) return true
+  if (stemOf(path) !== 'index') return false
+  const imported = importedNames(statements)
+  return statements.some(
+    (node) =>
+      passesOn(node) &&
+      (!!node.moduleSpecifier ||
+        imported.has(node.expression?.text) ||
+        !!node.exportClause?.elements.some(({ name, propertyName }) => imported.has((propertyName ?? name).text))),
+  )
+}
 
 const hasDefaultExport = (source) =>
   source.statements.some(
@@ -396,7 +414,7 @@ const load = async (root, all, pkg) => {
   }
   const crossed = new Map(edges.filter(({ from, to }) => pkg.folderFor(from) !== pkg.folderFor(to)).map(({ from, to }) => [to, from]))
   const importersOf = Map.groupBy(edges.filter(({ from, kind }) => kind !== 'mock' && !isTest(from)), ({ to }) => to)
-  const reExports = new Set(code.filter((path) => isReExport(sources.get(path))))
+  const reExports = new Set(code.filter((path) => isReExport(path, sources.get(path))))
   const onlyReExported = (path) => reExports.has(path) || !!importersOf.get(path)?.every(({ from }) => reExports.has(from))
   const namedIn = (from, to) =>
     exact.get(from) ?? exact.get(from.replace(CODE, '')) ?? prefixes.find(([prefix, , keeps]) => from.startsWith(prefix) && !(keeps && to.startsWith(prefix)))?.[1]
@@ -649,7 +667,7 @@ const blocker = (facts, { was, files, isRouter, plans }) => {
       if (CODE.test(to) && route(to).framework) return { reason: `${to} would be a route or app entry`, fails: true }
       if (linked(folderOf(to))) return { reason: `${to} is behind a symbolic link`, fails: true }
       if (ignored.has(to)) return { reason: `${to} is ignored by git`, fails: true }
-      if (taken(to, sourcesMoved) || (from !== to && !present.has(to) && existsSync(join(root, to)))) return { reason: `${to} is already taken`, fails: true }
+      if (taken(to, sourcesMoved) || (!present.has(to) && existsSync(join(root, to)))) return { reason: `${to} is already taken`, fails: true }
       if (pkg.folderFor(to) !== pkg.folderFor(from)) return { reason: `${to} is in another package`, fails: true }
     }
     return null
