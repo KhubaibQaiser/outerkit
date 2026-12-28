@@ -39,8 +39,8 @@ changed unless he approved the change. No secrets, personal data or local paths 
 | 9 | Visibility and learning | A dashboard of the project's state, evals that prove enforcement, lessons that stop repeat mistakes | 3, 5, 6; follows 8 in its lane |
 
 Beside the main line: the router's measured test set, two sizes of brief, `setup doctor --live`,
-a release only he approves. Later, when he uses them: Codex and OpenCode in T3 Code,
-a Notion copy of lessons.
+a release only he approves. Codex guardrails come next
+after Claude Code, before milestone 4 (O-S2-168). Later: OpenCode in T3 Code, a Notion copy of lessons.
 
 ## Proposed for his review: lanes, so it is usable sooner and built in parallel
 
@@ -59,7 +59,8 @@ What each milestone needs, from the design and the stage 1-2 review:
 | 2 First usable flow | nothing: its code (the workflow and its helpers) uses nothing from stage 1 |
 | 6b Lint plugin | stage 2 done (his ruling L3) and stage 1 merged, since its hooks go through the host edge |
 | 3 Gate | stage 2 (the stage record and approvals it checks); branch protection on, requiring CI checks only (O-approval-identity) |
-| 4 Grok Build guardrails | stage 1 (the host edge) |
+| Codex guardrails | stage 1 (the host edge); its plan is still to be written (O-S2-168) |
+| 4 Grok Build guardrails | stage 1 (the host edge); after Codex (O-S2-168) |
 | 5 Modes and roles | stage 2 (the flow it configures) |
 | 6 Layers | stage 1 (state folder, host edge); stage 5 (the project config format); stage 4, which lane A builds first (F6); its own first task, a version number (O-call-C6-10) |
 | 7 Setup | stages 5, 6 and 6b (it writes the roles table, the layers, the lock and the lint config) |
@@ -69,7 +70,7 @@ What each milestone needs, from the design and the stage 1-2 review:
 Order within each lane (F6); the table above says what each milestone needs.
 
 ```
-Lane A (hooks)   1 Foundations ---> 4 Grok Build guardrails ---------> 6 Layers --+
+Lane A (hooks)   1 Foundations ---> Codex ---> 4 Grok Build ---------> 6 Layers --+
 Lane B (flow)    2 First flow ---> 3 Gate ---> 5 Modes and roles ------^          +--> 7 Setup --> 8 Widen --> 9 Visibility
 Lane C (lint)                 \--> 6b Lint plugin --------------------------------+
 ```
@@ -151,6 +152,8 @@ in one file by hand.
 - [ ] When a provider reaches its limit, the workflow pauses that work and asks him; it never
       switches provider by itself, reviewers included, and the limit does not count as a failed
       try (O-S2-7, O-S2-8).
+- [ ] The same question comes for an outage or an API error, suggests a model of the same level at
+      another provider, and lists the providers available (O-S2-169).
 - [ ] The workflow writes the plan folder's path and the thread's role into a marker
       file in the worktree's git folder (O-S2-61), and the guard stops agents editing it; a hook that finds no
       marker treats the thread as not part of a workflow (O-R11, O-F5).
@@ -512,7 +515,7 @@ that prove the rules are enforced; lessons that stop a mistake happening twice.
 
 ## Not on this roadmap yet
 
-- Codex and OpenCode in T3 Code: when he uses them there.
+- OpenCode in T3 Code: when he uses it there.
 - A Notion copy of lessons.
 - A publisher for UI evidence images, as its own later milestone (O-5-6).
 - Workflows by task type: decided after he has used the flow on real work (O-5-9).
