@@ -74,11 +74,11 @@ export default [
 ]
 ```
 
-For [Expo Router](https://docs.expo.dev/router/basics/core-concepts/), use `framework: 'expo'` in the Expo app’s ESLint config. The route exceptions cover `app/` and `src/app/` relative to that config.
+For [Expo Router](https://docs.expo.dev/router/basics/core-concepts/), use `framework: 'expo'` in the Expo app’s ESLint config. It allows default exports in `src/app/` if that directory exists, otherwise in `app/`. Run ESLint from the Expo app root, or pass `root: import.meta.dirname` to identify it explicitly.
 
 ## React hooks rules
 
-Put React's `useEffect` and `useLayoutEffect` calls in `use-*.ts` files, including platform variants such as `use-screen.native.ts`.
+Put React's `useEffect` and `useLayoutEffect` calls in `use-*.ts` files, including platform variants such as `use-screen.native.ts`. The placement rule checks direct calls, including React imports with aliases and calls like `React.useEffect()`. Local aliases and computed property calls are outside the rule’s coverage.
 
 The config turns on the rules of `eslint-plugin-react-hooks`' recommended set, all as errors, except `react-hooks/refs` and `react-hooks/set-state-in-effect`.
 

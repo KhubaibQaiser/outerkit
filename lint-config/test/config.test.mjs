@@ -174,14 +174,27 @@ describe('named exports', () => {
   }
 })
 
-it('allows Expo default exports within the app route directories', async () => {
+describe('Expo default exports', () => {
   const code = 'export default function Screen() {}\n'
-  const routes = ['app/(tabs)/index.tsx', 'app/_layout.tsx', 'src/app/[id].ts', 'src/app/index.web.jsx']
+  const rule = 'import-x/no-default-export'
   const nonRoutes = ['src/features/screen.tsx', 'src/features/app/index.tsx', 'packages/app/src/thing.ts', 'pages/index.tsx', 'middleware.ts']
-  const files = Object.fromEntries([...routes, ...nonRoutes].map((path) => [path, code]))
-  const found = await lint(outerkit({ tailwind: false, framework: 'expo' }), files)
-  for (const path of routes) assert.ok(!idsIn(found, path).includes('import-x/no-default-export'), path)
-  for (const path of nonRoutes) assert.ok(idsIn(found, path).includes('import-x/no-default-export'), path)
+
+  for (const routes of ['app', 'src/app']) {
+    it(`allows default exports only in the active ${routes} directory`, async () => {
+      const routeFiles = [`${routes}/(tabs)/index.tsx`, `${routes}/_layout.tsx`, `${routes}/[id].ts`, `${routes}/index.web.jsx`]
+      const outside = routes === 'src/app' ? [...nonRoutes, 'app/unused.tsx'] : nonRoutes
+      const files = Object.fromEntries([...routeFiles, ...outside].map((path) => [path, code]))
+      const root = project.folderWith(files)
+      const eslint = new project.ESLint({
+        cwd: root,
+        overrideConfigFile: true,
+        overrideConfig: [{ languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: root } } }, ...outerkit({ tailwind: false, framework: 'expo', root })],
+      })
+      const found = Object.fromEntries((await eslint.lintFiles(Object.keys(files))).map(({ filePath, messages }) => [filePath.slice(root.length + 1), messages]))
+      for (const path of routeFiles) assert.ok(!idsIn(found, path).includes(rule), path)
+      for (const path of outside) assert.ok(idsIn(found, path).includes(rule), path)
+    })
+  }
 })
 
 describe('Tailwind', () => {
