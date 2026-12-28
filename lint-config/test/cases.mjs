@@ -13,6 +13,12 @@ export const tailwindCases = [
 export const cases = [
   ['outerkit/one-component-per-file', 'a.tsx', 'export function A() { return <p /> }\nexport function B() { return <p /> }\n', clean],
   [
+    'outerkit/effect-in-hook-file',
+    'screen.tsx',
+    `${effect}export function Screen() { useEffect(function syncTitle() { document.title = 'Screen' }, []); return null }\n`,
+    'export function Screen() { return null }\n',
+  ],
+  [
     'outerkit/no-unnamed-effect',
     'use-a.ts',
     "import { useEffect } from 'react'\nexport function useA() { useEffect(() => { document.title = 'a' }, []) }\n",
