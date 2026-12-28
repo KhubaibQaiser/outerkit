@@ -20,6 +20,8 @@ A `tsconfig.json` or `jsconfig.json` that the resolver cannot read stops the run
 
 Folders are listed when ESLint loads its config, so restart ESLint in an editor after adding a layer folder, a feature or a `tsconfig.json`.
 
+When the selected root has no `tsconfig.json` or `jsconfig.json`, the resolver can pick one up from the directory where ESLint starts. For a project without either file, run ESLint from that project root.
+
 ### What is not checked
 
 - Direction inside a package folder named after a layer (for example `packages/app`), including between its features.
