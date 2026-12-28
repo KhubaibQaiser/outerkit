@@ -39,9 +39,11 @@ To update later, run `git -C ~/outerkit pull` and the copy command again. The co
 
 Once per repository. It must be on GitHub, with at least one commit, and you need write access.
 
-- **New project:** create the repository on GitHub, tick **Add a README**, and clone it.
+- **New project:** create the repository on GitHub, tick **Add a README**, and clone it. Setup creates
+  JavaScript and TypeScript apps only. For another language, create the app yourself first and choose
+  "Existing project".
 - **Existing project:** use your clone. Setup leaves your code, README, `CLAUDE.md` and lint settings
-  alone.
+  alone. It adds an `.outerkit/` folder, and a CI checks file only if you have none and say yes.
 
 Add the folder as a project in T3 Code, then start setup from a terminal:
 
@@ -49,8 +51,15 @@ Add the folder as a project in T3 Code, then start setup from a terminal:
 t3 workflow start outerkit-setup --input '{"project":"/full/path/to/your/project"}' --key setup-1
 ```
 
-Setup asks whether the project is new or existing, and which task tracker you use, if any. For a new
-project it also asks about the stack and shows every command before it runs. It then opens **one
+Answer its questions [in the app](#in-the-app), under **Workflows**. It asks:
+
+- whether the project is new or existing
+- whether the code may go to the other companies whose models have a role. **Only have Claude? Answer
+  No** ([why](#models-per-role))
+- which task tracker you use, if any
+- for a new project, the stack. It shows every command before it runs
+
+It then opens **one
 pull request. Read it and merge it.** Features can't start before that.
 
 ## Build a feature
@@ -110,7 +119,8 @@ designer on Codex:
 `instance` is the provider's id in T3 Code: `claudeAgent` is Claude, `codex` is Codex, and `cursor`
 is Grok Build, which was called Cursor before.
 
-The first run in a repository asks whether its code may go to the other companies in this file.
+The first run in a repository, usually setup, asks whether its code may go to the other companies in
+this file. It keeps the answer and asks again only when you add another provider.
 **Only have Claude? Answer No.** Claude then does the reviews too, and each pull request says "not
 cross-reviewed".
 
@@ -118,13 +128,13 @@ Outerkit's guards run only on Claude agents today. Read work from other provider
 
 ## Limits and failures
 
-Outerkit never changes provider by itself. It asks you.
+At a limit, outerkit never changes provider by itself. It asks you.
 
 | What happens | Today |
 |---|---|
 | A provider hits a usage or rate limit during a run | The run pauses, shows the error and asks: wait, continue on another provider from `roles.json`, or stop |
-| A provider is down, or an agent fails another way | The run asks whether to try again. It does not offer another provider yet |
-| A reviewer can't run | Some failures move the review to the builder's own provider, and the pull request says "not cross-reviewed" |
+| A provider is down, or an agent fails another way | A builder tries again, then the stronger builder tries, then the run asks you. Other roles ask you straight away. It does not offer another provider yet |
+| A review fails for another reason | It moves to the builder's own provider without asking, and the pull request says "not cross-reviewed" |
 | It suggests the matching model elsewhere, such as Astra for Fable | **Not supported yet** |
 | It finds the providers you are signed in to | **Not supported yet.** It knows only those in `roles.json` |
 

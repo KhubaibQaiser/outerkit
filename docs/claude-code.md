@@ -39,8 +39,9 @@ brief before each question. To switch those three off for yourself, create
 { "version": 1, "switches": { "summary-block": "off", "ask-via-tool": "off", "ask-evidence": "off" } }
 ```
 
-For one project, put the same file in its `.outerkit/` folder. The code quality guards always stay
-on. All the switches are in the [reference](reference.md#backend-quality-bar).
+For one project, put the same file in its `.outerkit/` folder. If you plan to use the T3 Code
+workflow there, [run its setup](t3-code.md#prepare-a-project) first: setup takes an `.outerkit/`
+folder on the main branch to mean it already ran. The code quality guards always stay on. All the switches are in the [reference](reference.md#backend-quality-bar).
 
 ## When Claude reaches its limit
 
