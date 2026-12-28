@@ -50,7 +50,7 @@ The `settings` entry says where `tailwindcss` is installed. It is needed when yo
 | Option | Values |
 |---|---|
 | `tailwind` | Required: `true` or `false` |
-| `framework` | `'next'`, or left out. `'next'` allows the default exports Next.js requires |
+| `framework` | `'next'`, `'expo'`, or left out. Allows the default exports required by the chosen framework |
 | `root` | Pass `import.meta.dirname` to enable the import cycle and direction rules. The resolver scans the whole root |
 | `chain` | With `root`, list layers from highest to lowest. The default is `app -> features -> components -> hooks -> lib -> utils` |
 | `files` | Left out for the whole project, or patterns such as `['apps/web/**']`. Nothing outside them changes, disable comments included |
@@ -74,9 +74,11 @@ export default [
 ]
 ```
 
-Expo Router's route files need a default export, so an Expo project needs an entry like this one for its `app` folder.
+For [Expo Router](https://docs.expo.dev/router/basics/core-concepts/), use `framework: 'expo'` in the Expo app’s ESLint config. The route exceptions cover `app/` and `src/app/` relative to that config.
 
 ## React hooks rules
+
+Put React's `useEffect` and `useLayoutEffect` calls in `use-*.ts` files, including platform variants such as `use-screen.native.ts`.
 
 The config turns on the rules of `eslint-plugin-react-hooks`' recommended set, all as errors, except `react-hooks/refs` and `react-hooks/set-state-in-effect`.
 
@@ -89,9 +91,5 @@ There are none. In the folders outerkit covers, ESLint ignores every configurati
 ## Existing code
 
 Every violation is reported, old and new. There is no baseline and no suppression list: when you adopt the config, have the violations fixed.
-
-## Not checked yet
-
-An effect written outside a `use-*.ts` hook.
 
 `@eslint-react/no-forward-ref` reads the React version installed where ESLint runs, and reports on React 19 and later.

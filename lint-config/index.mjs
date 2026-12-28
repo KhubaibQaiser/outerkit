@@ -33,6 +33,11 @@ const NEXT_DEFAULT_EXPORTS = [
   '**/pages/**/*.{js,jsx,ts,tsx}',
 ]
 
+const FRAMEWORK_DEFAULT_EXPORTS = {
+  next: NEXT_DEFAULT_EXPORTS,
+  expo: ['{app,src/app}/**/*.{js,jsx,ts,tsx}'],
+}
+
 const HOOK_RULES_LEFT_OFF = ['react-hooks/refs', 'react-hooks/set-state-in-effect']
 
 const ARBITRARY_CLASS = String.raw`\[[^\[\]]*\](?!.*:)`
@@ -56,8 +61,8 @@ function check(options) {
   if (typeof tailwind !== 'boolean') {
     throw new TypeError('outerkit: set tailwind: true or tailwind: false, to say whether this project uses Tailwind CSS')
   }
-  if (framework !== undefined && framework !== 'next') {
-    throw new TypeError(`outerkit: framework is 'next' or left out, not ${JSON.stringify(framework)}`)
+  if (framework !== undefined && framework !== 'next' && framework !== 'expo') {
+    throw new TypeError(`outerkit: framework must be 'next', 'expo', or left out. Received ${JSON.stringify(framework)}`)
   }
   if (files !== undefined && !(Array.isArray(files) && files.length > 0 && files.every(isFilePattern))) {
     throw new TypeError("outerkit: files is a list of file patterns such as ['apps/web/**'], with no negation")
@@ -100,6 +105,7 @@ export default function outerkit(options = {}) {
         'import-x': importX,
       },
       rules: {
+        'outerkit/effect-in-hook-file': 'error',
         'outerkit/effect-needs-outside-system': 'error',
         'outerkit/no-barrel-index': 'error',
         'outerkit/no-unnamed-effect': 'error',
@@ -113,7 +119,7 @@ export default function outerkit(options = {}) {
     {
       name: 'outerkit/named-exports',
       files: within(SOURCE),
-      ignores: [...TOOL_DEFAULT_EXPORTS, ...(framework === 'next' ? NEXT_DEFAULT_EXPORTS : [])],
+      ignores: [...TOOL_DEFAULT_EXPORTS, ...(FRAMEWORK_DEFAULT_EXPORTS[framework] ?? [])],
       rules: { 'import-x/no-default-export': 'error' },
     },
   ]

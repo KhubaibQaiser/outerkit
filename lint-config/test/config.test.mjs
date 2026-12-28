@@ -174,6 +174,16 @@ describe('named exports', () => {
   }
 })
 
+it('allows Expo default exports within the app route directories', async () => {
+  const code = 'export default function Screen() {}\n'
+  const routes = ['app/(tabs)/index.tsx', 'app/_layout.tsx', 'src/app/[id].ts', 'src/app/index.web.jsx']
+  const nonRoutes = ['src/features/screen.tsx', 'src/features/app/index.tsx', 'packages/app/src/thing.ts', 'pages/index.tsx', 'middleware.ts']
+  const files = Object.fromEntries([...routes, ...nonRoutes].map((path) => [path, code]))
+  const found = await lint(outerkit({ tailwind: false, framework: 'expo' }), files)
+  for (const path of routes) assert.ok(!idsIn(found, path).includes('import-x/no-default-export'), path)
+  for (const path of nonRoutes) assert.ok(idsIn(found, path).includes('import-x/no-default-export'), path)
+})
+
 describe('Tailwind', () => {
   const code = 'export function A(props) { return <p className={"w-[3px] " + props.tone} /> }\n'
 
