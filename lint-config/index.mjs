@@ -3,14 +3,16 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 
 import eslintReact from '@eslint-react/eslint-plugin'
-import importX from 'eslint-plugin-import-x'
+import { importX } from 'eslint-plugin-import-x'
 import outerkitPlugin from 'eslint-plugin-outerkit'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 
+import { imports } from './imports.mjs'
+
 const require = createRequire(import.meta.url)
 
-const OPTIONS = ['files', 'tailwind', 'framework']
+const OPTIONS = ['files', 'tailwind', 'framework', 'root', 'chain']
 const FILE_PATTERN = /[*?{]|\.[cm]?[jt]sx?$/
 
 const SOURCE = '**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'
@@ -80,7 +82,7 @@ const tailwindInstalled = {
 
 export default function outerkit(options = {}) {
   check(options)
-  const { files, tailwind, framework } = options
+  const { files, tailwind, framework, root, chain } = options
   const within = (pattern) => (files ? files.map((chosen) => [chosen, pattern]) : [pattern])
 
   const config = [
@@ -115,6 +117,10 @@ export default function outerkit(options = {}) {
       rules: { 'import-x/no-default-export': 'error' },
     },
   ]
+
+  if (root !== undefined || chain !== undefined) {
+    config.push(...imports({ root, chain }).map((entry) => ({ ...entry, files: within(SOURCE) })))
+  }
 
   if (tailwind) {
     config.push({

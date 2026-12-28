@@ -34,7 +34,7 @@ The config brings `eslint-plugin-outerkit` with it. The other plugins are peer d
 import outerkit from 'eslint-config-outerkit'
 
 export default [
-  ...outerkit({ tailwind: true, framework: 'next', files: ['apps/web/**'] }),
+  ...outerkit({ tailwind: true, framework: 'next', root: import.meta.dirname, files: ['apps/web/**'] }),
   {
     files: ['apps/web/**/*.{ts,tsx,mts,cts}'],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
@@ -51,9 +51,13 @@ The `settings` entry says where `tailwindcss` is installed. It is needed when yo
 |---|---|
 | `tailwind` | Required: `true` or `false` |
 | `framework` | `'next'`, or left out. `'next'` allows the default exports Next.js requires |
+| `root` | Pass `import.meta.dirname` to enable the import cycle and direction rules. The resolver scans the whole root |
+| `chain` | With `root`, list layers from highest to lowest. The default is `app -> features -> components -> hooks -> lib -> utils` |
 | `files` | Left out for the whole project, or patterns such as `['apps/web/**']`. Nothing outside them changes, disable comments included |
 
-Run it with `eslint --max-warnings 0`.
+Run it with `eslint --max-warnings 0`. With ESLint 9.34 or later, try `--concurrency=auto` if the repo takes a long time to lint. See [ESLint's concurrency option](https://eslint.org/docs/latest/use/command-line-interface#--concurrency).
+
+See the [shared config README](../../lint-config/README.md#import-rules) for import rules and the cases they cover.
 
 ## Type information
 
@@ -88,6 +92,6 @@ Every violation is reported, old and new. There is no baseline and no suppressio
 
 ## Not checked yet
 
-Import cycles, the direction of imports, and an effect written outside a `use-*.ts` hook.
+An effect written outside a `use-*.ts` hook.
 
 `@eslint-react/no-forward-ref` reads the React version installed where ESLint runs, and reports on React 19 and later.
