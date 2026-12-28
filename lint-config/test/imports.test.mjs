@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { pathToFileURL } from 'node:url'
 
-const require = createRequire(new URL('../../lint-plugin/package.json', import.meta.url))
-const cli = join(dirname(require.resolve('eslint/package.json')), 'bin', 'eslint.js')
+import { install } from './project.mjs'
+
+const installed = await install()
+const { cli, require, outerkit, ESLint, folderWith } = installed
 const parser = pathToFileURL(require.resolve('typescript-eslint')).href
-const config = new URL('../imports.mjs', import.meta.url).href
+const config = new URL('./imports.mjs', pathToFileURL(require.resolve('eslint-config-outerkit'))).href
+after(installed.remove)
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'imports-')))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -538,4 +540,25 @@ describe('a config the resolver cannot read is shown with its mistake', () => {
       assert.deepEqual(lint(folder).found, [upward('lib/one.ts')])
     })
   }
+})
+
+describe('the packed shared config', () => {
+  it('reports upward imports and import cycles only in the selected files', async () => {
+    const files = {
+      'src/app/a.js': "import { b } from '../lib/b.js'\nexport const a = () => b",
+      'src/lib/b.js': "import { a } from '../app/a.js'\nexport const b = () => a",
+      'other/lib/c.js': "import { a } from '../../src/app/a.js'\nexport const c = () => a",
+    }
+    const root = folderWith(files)
+    const eslint = new ESLint({
+      cwd: root,
+      overrideConfigFile: true,
+      overrideConfig: outerkit({ tailwind: false, root, chain: ['app', 'lib'], files: ['src/**'] }),
+    })
+    const results = await eslint.lintFiles(Object.keys(files))
+    const ids = (path) => results.find((result) => result.filePath === join(root, path)).messages.map((message) => message.ruleId)
+    assert.deepEqual(ids('src/app/a.js'), ['import-x/no-cycle'])
+    assert.deepEqual(ids('src/lib/b.js').sort(), ['import-x/no-cycle', 'import-x/no-restricted-paths'])
+    assert.deepEqual(ids('other/lib/c.js'), [])
+  })
 })

@@ -1,10 +1,20 @@
 # eslint-config-outerkit
 
-Shared ESLint flat config of outerkit.
+Outerkit's shared ESLint flat config: outerkit's own rules, plus rules of maintained plugins for React, TypeScript, imports and Tailwind CSS.
+
+```js
+import outerkit from 'eslint-config-outerkit'
+
+export default [...outerkit({ tailwind: false, root: import.meta.dirname })]
+```
+
+TypeScript files also need type information. Install, options and examples are in [the adoption guide](https://github.com/KhubaibQaiser/outerkit/blob/main/lint-plugin/docs/adopting.md).
+
+No licence yet.
 
 ## Import rules
 
-`imports({ root: import.meta.dirname, chain })` from `imports.mjs` returns the entries that report import cycles, upward imports and one feature importing another. `chain` lists the layer folders, highest first; without it the chain is `app -> features -> components -> hooks -> lib -> utils`. A TypeScript project also sets `typescript-eslint`'s parser.
+Pass `root: import.meta.dirname` to `outerkit()` to report import cycles, upward imports and one feature importing another. With no root, these checks are off. `chain` lists the layer folders, highest first; without it the chain is `app -> features -> components -> hooks -> lib -> utils`. Use `files` to limit where violations are reported. The resolver scans the whole root.
 
 A `tsconfig.json` or `jsconfig.json` that the resolver cannot read stops the run, and the message shows what TypeScript's `getParsedCommandLineOfConfigFile` reports, with file, line and column. `typescript` is a peer dependency.
 
