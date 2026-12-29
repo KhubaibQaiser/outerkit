@@ -152,9 +152,10 @@ in one file by hand.
 - [ ] When a provider reaches its limit, the workflow pauses that work and asks him; it never
       switches provider by itself, reviewers included, and the limit does not count as a failed
       try (O-S2-7, O-S2-8).
-- [ ] The same question comes for an outage or an API error (built, for a turn that fails), and also when
-      an agent can't start or takes too long. It suggests a model of the same level at another provider,
-      and lists the providers available (O-S2-169).
+- [ ] The same question comes for an outage or an API error, and also when an agent can't start or
+      takes too long. It suggests a model of the same level at another provider, and lists the
+      providers available (O-S2-169). Built, except: the providers are those of `roles.json`, a builder
+      that takes too long counts as a try, and a failed tracker step offers no other provider.
 - [ ] The workflow writes the plan folder's path and the thread's role into a marker
       file in the worktree's git folder (O-S2-61), and the guard stops agents editing it; a hook that finds no
       marker treats the thread as not part of a workflow (O-R11, O-F5).

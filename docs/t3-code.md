@@ -139,17 +139,20 @@ Outerkit's guards run only on Claude agents today. Read work from other provider
 
 ## Limits and failures
 
-When a provider fails during a run, outerkit asks you before it changes provider. The one exception is
-a reviewer that takes too long or returns nothing.
+When a provider fails during a run, outerkit asks you before it changes provider.
 
 | What happens | Today |
 |---|---|
-| An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: wait, continue on another provider from `roles.json`, or stop. Providers other than Claude are offered only if you answered Yes above |
-| An agent can't be started, for example because you are signed out | The run asks whether to try again. No other provider is offered yet |
-| An agent takes too long or is stopped | A builder tries again, then the stronger builder tries, then the run asks you. Other roles ask you straight away. No other provider is offered yet |
-| A reviewer takes too long or returns nothing | The review moves to the builder's own provider without asking, and the pull request says "not cross-reviewed" |
-| It suggests the matching model elsewhere, such as Astra for Fable | **Not supported yet** |
+| An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: continue on another provider, wait, or stop |
+| An agent can't be started, for example because you are signed out | The same question |
+| An agent takes too long or is stopped | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you to try again or stop |
+| A reviewer takes too long or returns nothing | The same question |
+| A tracker step fails | The run asks whether to try again or go on without the tracker. No other provider is offered |
+| It suggests the matching model elsewhere | The model of the same level in `roles.json` comes first, marked "same level". It is not recommended when it is from the same company as the author of what is reviewed |
 | It finds the providers you are signed in to | **Not supported yet.** It knows only those in `roles.json` |
+
+Providers other than Claude are offered only if you answered Yes above. T3 Code does not tell a
+workflow whether a failure is a limit, an outage or another error, so read the error in the question.
 
 A provider you continue on keeps that role until the run ends.
 
