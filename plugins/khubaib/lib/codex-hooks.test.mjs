@@ -38,14 +38,14 @@ function gate(stdin, { path = RAN, script = SCRIPT, name = NO_WORKAROUNDS } = {}
 const input = (command, cwd = scratch) => JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd, tool_input: { command } });
 
 const entries = () => json('hooks/codex-hooks.json').hooks.PreToolUse.flatMap((group) => group.hooks.map((hook) => ({ matcher: group.matcher, ...hook })));
-const parts = (command) => /^sh __PLUGIN__\/hooks\/codex-gate\.sh (\d+) (\S+) # outerkit$/.exec(command);
+const parts = (command) => /^sh -c '.*' __PLUGIN__\/hooks\/codex-gate\.sh (\d+) (\S+) # outerkit$/.exec(command);
 
 test('codex gets the six commit gates and nothing else', () => {
   assert.deepEqual(Object.keys(json('hooks/codex-hooks.json').hooks), ['PreToolUse']);
   const named = entries().map((entry) => {
     assert.equal(entry.matcher, 'Bash');
     const [, limit, path] = parts(entry.command);
-    assert.ok(Number(limit) + 10 <= entry.timeout, `${path}: the watch must end well before Codex's own limit`);
+    assert.ok(Number(limit) + 20 <= entry.timeout, `${path}: the watch must end well before Codex's own limit`);
     assert.ok(existsSync(join(PLUGIN, path)), path);
     return hookName(new URL(`../${path}`, import.meta.url), ['--commit-hook']);
   });
@@ -111,7 +111,8 @@ test('a real commit that adds a violation is denied through the script, and a cl
     writeFileSync(join(root, 'a.ts'), text);
     git('add', '-A');
     const r = gate(input('git commit -m x', root), { path: process.env.PATH });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout === '' ? false : JSON.parse(r.stdout).hookSpecificOutput.permissionDecision === 'deny', denied);
+    assert.equal(r.stdout, '');
+    assert.equal(r.status, denied ? 2 : 0, r.stderr);
+    if (denied) assert.match(r.stderr, /as any/);
   }
 });

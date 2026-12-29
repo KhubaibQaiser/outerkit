@@ -37,6 +37,9 @@ How the author sets up a new machine: personal settings, the working agreement a
 `gitleaks`, `claude`, `pnpm` or `node` is missing, the links are still made and `install` exits
 non-zero with the list of what to install.
 
+Where Codex is installed, `install` also adds the [commit checks to Codex](other-tools.md#commit-checks-in-codex)
+and `uninstall` removes them.
+
 The backup folder keeps the repo's old name, so `uninstall` still finds backups made before the
 rename. A clone made under the old name keeps working from its old folder.
 

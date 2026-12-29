@@ -1068,15 +1068,20 @@ cp "$CH" "$T/installed.json"
 "$S" install >/dev/null
 check "a second install changes nothing" 'cmp -s "$T/installed.json" "$CH" && [ "$(codex_baks)" = 1 ]'
 out=$("$S" doctor 2>&1) && code=0 || code=$?
-check "doctor passes and says no check has run in Codex yet" '[ "$code" -eq 0 ] && <<<"$out" grep -q "warn no commit check has run under Codex yet"'
+check "doctor passes and says it can't see the approval" '[ "$code" -eq 0 ] && <<<"$out" grep -q "warn can.t see whether Codex has approved.*/hooks.*none yet"'
 cmd=$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(contains("no-workarounds"))][0]' "$CH")
 git -C "$T" -c init.defaultBranch=main init -q "$T/work"
 echo "export const x = JSON.parse('1') as any;" >"$T/work/a.ts"
 git -C "$T/work" add a.ts
-out=$(jq -n --arg cwd "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$cwd,tool_input:{command:"git commit -m x"}}' | PATH="$NODE_BIN:/usr/bin:/bin" sh -c "$cmd")
-check "the installed command denies a bad commit" '<<<"$out" grep -q "\"permissionDecision\":\"deny\""'
+# Runs the installed command $1 as Codex does, for tool call command $2; a line from a shell startup file comes first.
+codex_hook() {
+  jq -n --arg cwd "$T/work" --arg c "$2" '{hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$cwd,tool_input:{command:$c}}' |
+    PATH="$NODE_BIN:/usr/bin:/bin" sh -c "echo startup noise; $1" 2>"$T/hook.err" >/dev/null && code=0 || code=$?
+}
+codex_hook "$cmd" "git commit -m x"
+check "the installed command refuses a bad commit with exit 2 and the reason" '[ "$code" -eq 2 ] && grep -q "as any" "$T/hook.err"'
 out=$("$S" doctor 2>&1) || true # only the Codex line matters here
-check "doctor then shows when a check last ran in Codex" '<<<"$out" grep -q "ok   last commit check under Codex: 2"'
+check "doctor then shows when a check last ran in Codex" '<<<"$out" grep -q "last commit check run under Codex: 2"'
 jq '(.hooks.PreToolUse[].hooks[] | select(.command | endswith("# outerkit")) | .timeout) = 5' "$CH" >"$T/s.json" && cp "$T/s.json" "$CH"
 out=$("$S" doctor 2>&1) && code=0 || code=$?
 check "doctor fails on changed entries" '[ "$code" -ne 0 ] && <<<"$out" grep -q "differ from what this version writes"'
@@ -1084,16 +1089,105 @@ check "doctor fails on changed entries" '[ "$code" -ne 0 ] && <<<"$out" grep -q 
 check "install puts them back" 'cmp -s "$T/installed.json" "$CH"'
 "$S" uninstall >/dev/null
 check "uninstall removes only ours" 'diff <(jq -S . "$T/mine.json") <(jq -S . "$CH") >/dev/null'
-rm "$CH"
-"$S" install >/dev/null
-"$S" uninstall >/dev/null
-check "a file that held only ours is removed" '[ ! -e "$CH" ]'
-
 echo "install leaves a Codex hooks file it cannot read"
 codex_fresh
 echo '{' >"$CH"
 out=$("$S" install 2>&1) && code=0 || code=$?
 check "it stops and changes nothing" '[ "$code" -ne 0 ] && [ "$(cat "$CH")" = "{" ] && <<<"$out" grep -q "hooks.json is not a JSON object"'
+
+echo "uninstall leaves a file without outerkit entries unread"
+"$S" uninstall >/dev/null 2>&1 && code=0 || code=$?
+check "it passes and the file is as it was" '[ "$code" -eq 0 ] && [ "$(cat "$CH")" = "{" ]'
+
+# Codex remembers an approval by the hook's group and position, so the user's hooks must not move.
+# Prints every hook that isn't outerkit's with its position.
+codex_places() {
+  jq -r '.hooks.PreToolUse | to_entries[] | .key as $g | .value.hooks | to_entries[]
+    | select(.value.command | test("/hooks/codex-gate[.]sh|^true # outerkit$") | not) | "\($g):\(.key) \(.value.command)"' "$CH"
+}
+codex_edit() { jq "$1" "$CH" >"$T/e.json" && cat "$T/e.json" >"$CH"; }
+later='.hooks.PreToolUse += [{matcher:"Bash",hooks:[{type:"command",command:"/usr/local/bin/my-guard # outerkit-compatible, mine"}]}]'
+
+echo "update and uninstall keep the user's Codex hooks where they are"
+codex_fresh
+"$S" install >/dev/null
+codex_edit "$later"
+places=$(codex_places)
+codex_edit '(.hooks.PreToolUse[].hooks[] | select(.command | endswith("# outerkit")) | .timeout) = 5'
+"$S" install >/dev/null
+check "an update keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ]'
+"$S" uninstall >/dev/null
+check "uninstall keeps them, behind an empty group" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 0 ] && jq -e ".hooks.PreToolUse[1] == {matcher:\"Bash\",hooks:[]}" "$CH" >/dev/null'
+"$S" install >/dev/null
+check "a new install keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ]'
+
+echo "a user hook inside outerkit's group keeps its position"
+codex_fresh
+"$S" install >/dev/null
+codex_edit '.hooks.PreToolUse[1].hooks += [{type:"command",command:"true mine"}]'
+places=$(codex_places)
+"$S" uninstall >/dev/null
+check "uninstall holds the places before it" '[ "$(codex_places)" = "$places" ] && ! grep -q codex-gate "$CH"'
+"$S" install >/dev/null
+check "install takes those places again" '[ "$(codex_places)" = "$places" ] && [ "$(jq "[.. | .command? // empty | select(contains(\"codex-gate\"))] | length" "$CH")" = 6 ] && ! grep -q "true # outerkit" "$CH"'
+
+echo "uninstall keeps a Codex hooks file that was there before"
+for before in '{}' '{"hooks":{"PreToolUse":[]}}'; do
+  codex_fresh
+  echo "$before" >"$CH"
+  "$S" install >/dev/null
+  "$S" uninstall >/dev/null
+  check "a file that was $before stays" '[ -f "$CH" ] && ! grep -q codex-gate "$CH"'
+done
+
+echo "a symlinked Codex hooks file stays a symlink"
+codex_fresh
+mkdir "$T/dotfiles"
+mv "$CH" "$T/dotfiles/hooks.json"
+chmod 640 "$T/dotfiles/hooks.json"
+ln -s ../dotfiles/hooks.json "$CH"
+"$S" install >/dev/null
+check "install writes through it and keeps the mode" '[ -L "$CH" ] && [ "$(codex_ours)" = 6 ] && [ "$(mode "$T/dotfiles/hooks.json")" = 640 ]'
+"$S" uninstall >/dev/null
+check "uninstall does too" '[ -L "$CH" ] && diff <(jq -S . "$T/mine.json") <(jq -S . "$T/dotfiles/hooks.json") >/dev/null'
+rm "$T/dotfiles/hooks.json"
+"$S" install >/dev/null 2>&1 && code=0 || code=$?
+check "install stops at a symlink to nothing and leaves it" '[ "$code" -ne 0 ] && [ -L "$CH" ] && [ ! -e "$CH" ]'
+
+echo "an interrupted write leaves the Codex hooks file whole"
+codex_fresh
+rm "$T/bin/jq"
+printf '#!/bin/sh\nif [ "$*" = . ]; then printf "{"; kill -KILL "$PPID"; exit 1; fi\nexec "%s" "$@"\n' "$JQ" >"$T/bin/jq"
+chmod +x "$T/bin/jq"
+"$S" install >/dev/null 2>&1 && code=0 || code=$?
+check "the file is as it was" '[ "$code" -ne 0 ] && cmp -s "$T/mine.json" "$CH"'
+
+echo "a Codex hooks file without read access is reported"
+codex_fresh
+"$S" install >/dev/null
+chmod 000 "$CH"
+out=$("$S" install 2>&1) && code=0 || code=$?
+check "install says it can't be read" '[ "$code" -ne 0 ] && <<<"$out" grep -q "can.t be read"'
+out=$("$S" uninstall 2>&1) && code=0 || code=$?
+check "uninstall stops instead of leaving the entries unsaid" '[ "$code" -ne 0 ] && <<<"$out" grep -q "can.t be read"'
+chmod 600 "$CH"
+
+echo "the installed commands work from a folder with a space, and after it moves"
+codex_fresh
+mkdir "$T/with space"
+mv "$REPO" "$T/with space/repo"
+"$T/with space/repo/setup" install >/dev/null
+cmd=$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(contains("no-workarounds"))][0]' "$CH")
+git -C "$T" -c init.defaultBranch=main init -q "$T/work"
+echo "export const x = JSON.parse('1') as any;" >"$T/work/a.ts"
+git -C "$T/work" add a.ts
+codex_hook "$cmd" "git commit -m x"
+check "a bad commit is refused" '[ "$code" -eq 2 ] && grep -q "as any" "$T/hook.err"'
+mv "$T/with space/repo" "$T/moved"
+codex_hook "$cmd" "git commit -m x"
+check "once moved, a commit is refused with what to run" '[ "$code" -eq 2 ] && grep -q "outerkit is missing.*setup install" "$T/hook.err"'
+codex_hook "$cmd" "ls"
+check "and other commands run" '[ "$code" -eq 0 ]'
 unset CODEX_HOME
 
 echo

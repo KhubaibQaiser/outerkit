@@ -1,14 +1,28 @@
 # Codex, Grok Build and other tools
 
-Outerkit's skills, commands and guards are a Claude Code plugin. Other tools don't load it yet.
+Outerkit's skills, commands and guards are a Claude Code plugin. Codex also has the commit checks,
+installed a different way ([below](#commit-checks-in-codex)).
 
 | Tool | What works today | What doesn't yet |
 |---|---|---|
-| **Codex** (app or command line) | Nothing from outerkit | Skills, commands, guards. **Next to be built** |
+| **Codex** (app or command line) | The commit checks, not yet tested with a signed-in Codex | Skills, commands, the safety guard and the other guards |
 | **Codex in T3 Code** | You can name it for a role in the [workflow](t3-code.md#models-per-role), but we have not tested a run | Guards on its work |
 | **Grok Build in T3 Code** | Works as a role in the workflow. A review through it was tested | Guards on its work. Planned after Codex |
 | **Grok Build** by itself | Nothing from outerkit | Skills, commands, guards |
 | **Gemini, OpenCode, other agents** | Nothing from outerkit | Everything. No date |
+
+## Commit checks in Codex
+
+The six checks that stop a bad commit in Claude Code also work in Codex. They are not yet tested with
+a signed-in Codex.
+
+- `./setup install` adds them to your Codex hooks file (`~/.codex/hooks.json`, or in `$CODEX_HOME`).
+  That command is the author's [machine setup](owner-setup.md): it also replaces your
+  `~/.claude/CLAUDE.md` and `settings.json`, with a backup.
+- Then approve them once: run `codex`, type `/hooks` and approve the outerkit entries. Codex skips
+  a hook you haven't approved, without saying so.
+- `./setup doctor` checks the entries. It can't see whether you approved them; `/hooks` shows that.
+- `./setup uninstall` removes them. Your own hooks stay where they are.
 
 ## If you use one of these now
 

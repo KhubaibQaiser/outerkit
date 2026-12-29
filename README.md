@@ -27,7 +27,7 @@ work. Outerkit is the layer around the agent that catches this.
 | [Claude Code](docs/claude-code.md) | Yes | No, it needs T3 Code |
 | [T3 Code](docs/t3-code.md) with Claude | Yes, through the Claude Code plugin | Yes, early |
 | [T3 Code](docs/t3-code.md) with Grok Build | Not supported yet | Yes, as a role in the workflow |
-| [Codex](docs/other-tools.md) | Not supported yet, next to be built | Not tested yet |
+| [Codex](docs/other-tools.md) | Commit checks only, not yet tested with a signed-in Codex | Not tested yet |
 | [Gemini, OpenCode and others](docs/other-tools.md) | Not supported yet | Not supported yet |
 
 ## Get started
