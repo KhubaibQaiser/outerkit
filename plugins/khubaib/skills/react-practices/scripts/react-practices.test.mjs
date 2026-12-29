@@ -749,6 +749,98 @@ test('gate: a folder the gate cannot know blocks only when a commit runs there',
   assert.equal(gate(root, `cd $R; cd "${root}" && git commit -am x`).decision, 'deny', 'a later literal cd makes the folder known again');
 });
 
+test('gate: a folder set to a literal path earlier in the command is followed', () => {
+  const root = stagedCleanUnstagedBad();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  const dir = dirname(root);
+  const name = root.slice(dir.length + 1);
+  for (const command of [
+    `R=${root}; git -C $R commit -am x`,
+    `W=${root}\ncd $W\ngit add -A && git commit -q -m "x"`,
+    `W="${root}" && cd "$W" && git commit -am x`,
+    `W='${root}'; git -C "\${W}" commit -am x`,
+    `set -e; W=${root}\ncd $W; git commit -am x`,
+    `set -euo pipefail\n# the worktree\nW=${root}\ngit -C $W add -A && git -C $W commit -m x`,
+    `W=${root} S=${elsewhere}\nls $S && git -C $W commit -am x`,
+    `D=${dir}; git -C "$D/${name}" commit -am x`,
+    `W=${root}; git -C $W commit -q -F - <<'EOF' -a\nmsg\nEOF`,
+    `W=${root}; git -C $W add -A 2>&1 && git -C $W commit -m x`,
+  ]) {
+    const r = gate(elsewhere, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'deny', command);
+  }
+});
+
+test('gate: a folder variable that is not certain still blocks', () => {
+  const root = stagedCleanUnstagedBad();
+  const commit = 'git -C $R commit -m x';
+  for (const command of [
+    `R=$(pwd); ${commit}`,
+    `R=\`pwd\`; ${commit}`,
+    `R=${root}$X; ${commit}`,
+    `R="${root}"$(echo /x); ${commit}`,
+    `R=~/repo; ${commit}`,
+    `R=repo; ${commit}`,
+    `R=/tmp/*; ${commit}`,
+    `R="/tmp/a b"; ${commit}`,
+    `R=${root} ${commit}`,
+    `R=${root} true; ${commit}`,
+    `export R=${root}; ${commit}`,
+    `local R=${root}; ${commit}`,
+    `R+=${root}; ${commit}`,
+    `false && R=${root}; ${commit}`,
+    `true || R=${root}; ${commit}`,
+    `if true; then R=${root}; fi; ${commit}`,
+    `for i in 1; do R=${root}; done; ${commit}`,
+    `(R=${root}); ${commit}`,
+    `{ R=${root}; }; ${commit}`,
+    `f() { R=${root}; }; ${commit}`,
+    `x=$(R=${root}); ${commit}`,
+    `R=${root} | cat; ${commit}`,
+    `R=${root} & ${commit}`,
+    `R=${root} || true; ${commit}`,
+    `R=${root} && sleep 1 & ${commit}`,
+    `${commit}; R=${root}`,
+    `R=${root}; R=/tmp; ${commit}`,
+    `R=${root} R=/tmp; ${commit}`,
+    `R=${root}; R=$(pwd); ${commit}`,
+    `R=${root}; if true; then R=/tmp; fi; ${commit}`,
+    `R=${root}; unset R; ${commit}`,
+    `R=${root}; read R; ${commit}`,
+    `R=${root}; read -r "R" <<< /tmp; ${commit}`,
+    `R=${root}; printf -vR /tmp; ${commit}`,
+    `R=${root}; for R in /tmp; do ${commit}; done`,
+    `R=${root}; : \${R:=/tmp}; ${commit}`,
+    `R=${root}; ((R=1)); ${commit}`,
+    `R=${root}; source ./env.sh; ${commit}`,
+    `R=${root}; . ./env.sh; ${commit}`,
+    `R=${root}; eval "$SETUP"; ${commit}`,
+    `R=${root}; trap 'x' DEBUG; ${commit}`,
+    `R=${root}; git -C $R:h commit -m x`,
+    `R=${root}; git -C $R[1] commit -m x`,
+    `R=${root}; git -C '$R' commit -m x`,
+    `R=${root}; git -C \\$R commit -m x`,
+    `R=${root}; git -C $$R commit -m x`,
+    `R=${root}; git -C $RR commit -m x`,
+    `R=${root}; bash -c 'git -C $R commit -m x'`,
+    `UID=/tmp; git -C $UID commit -m x`,
+    `status=/tmp; git -C $status commit -m x`,
+    `cd /tmp && R=${root}; ${commit}`,
+    `R=${root}; cd $R(:h) && git commit -m x`,
+    `R=${root}; cd $R/wt-* && git commit -m x`,
+    `R=${root}; IFS=/; ${commit}`,
+    `R=${root}; FOO=1 source ./env.sh; ${commit}`,
+    `R=${root}; if . ./env.sh; then ${commit}; fi`,
+    `R=${root} && sleep 1 &| ${commit}`,
+    `R=${root}; python3 - <<'E'\nR=1\nE\n${commit}`,
+  ]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, `${command}: ${r.stdout}`);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+});
+
 test('gate: (( )) arithmetic is not a heredoc', () => {
   const root = stagedCleanUnstagedBad();
   assert.equal(gate(root, '((x=1<<2))\ngit commit -am x').decision, 'deny');

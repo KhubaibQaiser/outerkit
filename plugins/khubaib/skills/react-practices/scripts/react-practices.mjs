@@ -453,15 +453,67 @@ function scanAll(cwd) {
 // Stands in for the unknown text a $(...) or backtick substitution produces, inside the outer word.
 const SUBST = '\u0001';
 
+// A variable is followed only when bash and zsh both must read it as the text written: a value with
+// nothing to split, glob or expand, set by the command's first statements.
+const ASSIGNMENT = String.raw`[A-Za-z_]\w*=(?:"\/[\w./@+,-]*"|'\/[\w./@+,-]*'|\/[\w./@+,-]*)`;
+const ASSIGNING = new RegExp(String.raw`(${ASSIGNMENT}(?:[ \t]+${ASSIGNMENT})*)(?=[ \t]*(?:[;\n]|&&|$)|[ \t]+#)`, 'y');
+const BEFORE_ASSIGNING = /(?:[ \t\n;]+|&&|#[^\n]*|set(?:[ \t]+(?:-[eux]*o[ \t]+pipefail|-[eux]+))+(?=[ \t]*(?:[;\n]|&&)))/y;
+// These can set a variable without naming it.
+const HIDDEN_SETTER = /(?:^|[;&|({\n]|\b(?:then|do|else|elif|if|while|until|time|command|builtin|noglob|nocorrect)[ \t]|!)[ \t]*(?:\w+=\S*[ \t]+)*[\\"']*(?:eval|source|trap|\.)["']*[ \t]/;
+// Names the shell sets or guards itself, so `$NAME` may not be what was assigned.
+const SHELL_NAMES = /^(?:_|REPLY|RANDOM|SECONDS|LINENO|HISTCMD|PWD|OLDPWD|HOME|IFS|UID|EUID|GID|EGID|PPID|USERNAME|SHLVL|OPTIND|OPTARG|FUNCNAME|DIRSTACK|GROUPS|PIPESTATUS|SHELLOPTS|BASHOPTS|BASH\w*|EPOCH\w*|ZSH\w*|status|pipestatus|path|cdpath|fpath|manpath|module_path|argv|ARGC|MATCH|match|MBEGIN|MEND|LINES|COLUMNS|options|commands|functions|aliases|galiases|saliases|builtins|reswords|parameters|signals|history|historywords|widgets|keymaps|modules|dirstack|usernames|userdirs|nameddirs|jobstates|jobtexts|jobdirs|errnos|sysparams|termcap|terminfo|patchars|langinfo|psvar|watch|mailpath|zsh_eval_context|funcstack|functrace)$/;
+// `$NAME` or `${NAME}` used as is: in zsh `$R:h`, `$R[1]` and `$R(:h)` change the value, and a glob
+// after it picks a folder the gate can't.
+const REFERENCE = String.raw`\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(?=$|["'\s;&|)>]|\/[\w./@+,-]*(?=$|["'\s;&|)>$]))`;
+
+/** The `NAME=/literal/path` assignments that are certain to hold for the whole of `command`. */
+function literalPaths(command) {
+  const values = new Map();
+  const repeated = new Set();
+  let at = 0;
+  let chained = false;
+  const take = (pattern) => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(command);
+    if (match) at = pattern.lastIndex;
+    return match?.[0];
+  };
+  for (;;) {
+    const skipped = take(BEFORE_ASSIGNING);
+    if (skipped !== undefined) {
+      chained ||= skipped === '&&';
+      continue;
+    }
+    const statement = take(ASSIGNING);
+    if (statement === undefined) break;
+    for (const [assignment] of statement.matchAll(new RegExp(ASSIGNMENT, 'g'))) {
+      const [name, value] = assignment.split(/=(.*)/s);
+      if (values.has(name)) repeated.add(name);
+      values.set(name, value.replace(/^["']|["']$/g, ''));
+    }
+  }
+  const rest = command.slice(at);
+  // A lone & puts the whole && list, assignment included, in a background subshell.
+  if (HIDDEN_SETTER.test(rest) || values.has('IFS') || /\bIFS\b/.test(rest) || (chained && /(?<![&<>|])&(?![&>])/.test(rest))) return new Map();
+  // Any other mention of the name (NAME=, read NAME, ${NAME:=x}, printf -vNAME) may change it.
+  const others = rest.replace(new RegExp(REFERENCE, 'g'), ' ');
+  for (const name of values.keys()) {
+    const mention = new RegExp(String.raw`(?:(?<![\w/])|(?<=\s-[A-Za-z]+))${name}(?!\w)`);
+    if (repeated.has(name) || SHELL_NAMES.test(name) || mention.test(others)) values.delete(name);
+  }
+  return values;
+}
+
 /**
  * Split a shell command into simple commands, each a list of words. Splits on unquoted ;, &, |
  * and line breaks. A subshell, `$(...)` (also inside double quotes) and backticks open with a `(`
  * command and close with a `)` command, so a caller can scope `cd` to them. A substitution leaves
  * SUBST in the outer word, and the outer command carries on after it. Redirection targets, heredoc
- * bodies, `#` comments and arithmetic are dropped. Throws on a quote, bracket or backtick that
+ * bodies, `#` comments and arithmetic are dropped. A variable in `values` is replaced by its path
+ * where the shell would expand it. Throws on a quote, bracket or backtick that
  * never closes, because then the command can't be read.
  */
-export function splitCommand(command) {
+export function splitCommand(command, values = new Map()) {
   const len = command.length;
   const commands = [];
   const stack = []; // open contexts: { ctx: '"' | '$(' | '`' | '(', outer?: saved state of the outer command }
@@ -522,7 +574,8 @@ export function splitCommand(command) {
     }
     throw unclosed('((');
   };
-  /** At `$((`, `$(` or a backtick, open it and return the index to go on from. -1 when none starts here. */
+  const reference = new RegExp(REFERENCE, 'y');
+  /** At `$((`, `$(`, a backtick or a known variable, read it and return the index to go on from. -1 when none starts here. */
   const expansion = (i) => {
     if (command[i] === '$' && command[i + 1] === '(' && command[i + 2] === '(') {
       add(SUBST);
@@ -535,6 +588,13 @@ export function splitCommand(command) {
     if (command[i] === '`') {
       openSubstitution('`');
       return i;
+    }
+    reference.lastIndex = i;
+    const match = reference.exec(command);
+    const value = values.get(match?.[1] ?? match?.[2]);
+    if (value !== undefined) {
+      add(value);
+      return reference.lastIndex - 1;
     }
     return -1;
   };
@@ -808,7 +868,7 @@ export function findCommits(command, cwd, start = known(cwd)) {
     commits.push(...findCommits(inner, cwd, folder).map((c) => ({ ...c, worktree: c.worktree || staged })));
     if (/\bgit\b/.test(inner)) staged = true;
   };
-  for (const raw of splitCommand(command)) {
+  for (const raw of splitCommand(command, literalPaths(command))) {
     if (raw.length === 1 && raw[0] === '(') {
       saved.push(folder);
       continue;
