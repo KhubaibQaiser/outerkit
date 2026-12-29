@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  MAX_ROUNDS, afterReview, checksLine, checksNow, checksState, consentQuestion, cutShort, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, resultText, section, withoutConsent,
+  MAX_ROUNDS, afterReview, checksLine, checksNow, checksState, consentQuestion, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, providerFailed, resultText, section, withoutConsent,
 } from './outerkit-flow/decide.ts';
 import { readRoles } from './outerkit-flow/roles.ts';
 
@@ -34,10 +34,29 @@ test('findings are fixed for at most two rounds and then stay open', () => {
   assert.equal(afterReview(2, 0), 'clean');
 });
 
-test('only a turn that was cut short is a cut short turn', () => {
-  assert.equal(cutShort("the agent's turn was cut short: failed"), true);
-  assert.equal(cutShort("the agent's turn was stopped: it was not done after 3m"), false);
-  assert.equal(cutShort('the agent did not return a result: its turn ended with none accepted'), false);
+test('a turn that was cut short or could not start is a failure of the provider, an agent that answered badly is not', () => {
+  for (const reason of [
+    "the agent's turn was cut short: failed: You've hit your 5-hour limit",
+    "the agent's turn was cut short: failed: API Error: 529 overloaded",
+    'the agent could not be started: not signed in',
+    'the agent could not be started: model not available',
+  ]) assert.equal(providerFailed(reason), true, reason);
+  assert.equal(providerFailed("the agent's turn was stopped: it was not done after 3m"), false);
+  assert.equal(providerFailed('the agent did not return a result: its turn ended with none accepted'), false);
+  assert.equal(providerFailed("the agent's result did not fit: x"), false);
+});
+
+test('another provider is offered with its model of the same level first', () => {
+  const shipped = roles();
+  const of = (role, authors) => providerChoices(shipped, role, true, authors).map((p) => `${p.model} ${p.level}`);
+  assert.deepEqual(of(shipped.roles.designer), ['gpt-6.3-astra frontier']);
+  assert.deepEqual(of(shipped.roles.builder), ['gpt-6.3-astra mid']);
+  assert.deepEqual(of(shipped.roles.tracker), ['gpt-6.3-astra mid']);
+  const three = roles();
+  three.roles.tracker = { instance: 'third', model: 'small', vendor: 'google', level: 'low' };
+  three.roles.prHandler = { instance: 'fourth', model: 'other', vendor: 'xai', level: 'frontier' };
+  assert.deepEqual(providerChoices(three, three.roles.designer, true).map((p) => p.instance), ['cursor', 'fourth', 'third']);
+  assert.deepEqual(providerChoices(three, three.roles.codeReviewer, true, ['anthropic']).map((p) => p.instance), ['fourth', 'third', 'claudeAgent']);
 });
 
 test('checks that never settle are failing and a repository without checks passes', () => {

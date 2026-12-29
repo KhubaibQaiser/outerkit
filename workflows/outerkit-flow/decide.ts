@@ -87,6 +87,8 @@ export function afterReview(fixes: number, findings: number): 'clean' | 'fix' | 
 
 export const cutShort = (reason: string) => reason.startsWith("the agent's turn was cut short")
 
+export const providerFailed = (reason: string) => cutShort(reason) || reason.startsWith('the agent could not be started')
+
 export function checksState(standing: { state: string; checks: string; mergeability?: string } | null): Checks {
   if (standing === null) return 'pending'
   if (standing.state !== 'open') return 'closed'
@@ -133,13 +135,15 @@ export function consentQuestion(others: readonly Company[], repository: string):
   return `May the code of ${repository} go to other companies for review? It would go to ${others.map(receiver).join('; and to ')}. Asked once per repository and receiver.`
 }
 
-export function providerChoices(file: Roles, current: Role, consented: boolean): Role[] {
+export function providerChoices(file: Roles, current: Role, consented: boolean, authors: readonly string[] = []): Role[] {
   const found = new Map<string, Role>()
   for (const role of Object.values(file.roles)) {
-    if (role.instance === current.instance || found.has(role.instance)) continue
-    if (consented || !elsewhere(role)) found.set(role.instance, role)
+    if (role.instance === current.instance || (!consented && elsewhere(role))) continue
+    const known = found.get(role.instance)
+    if (!known || (known.level !== current.level && role.level === current.level)) found.set(role.instance, role)
   }
-  return [...found.values()]
+  const rank = (role: Role) => (authors.includes(role.vendor) ? 2 : 0) + (role.level === current.level ? 0 : 1)
+  return [...found.values()].sort((one, other) => rank(one) - rank(other))
 }
 
 export const findingsText = (findings: Findings) =>

@@ -507,6 +507,53 @@ test('a turn that is cut short is asked about with its error and can go on at an
   assert.throws(() => onOrigin(flow.at, branchOf(flow.at, 'two'), 'half.txt'));
 });
 
+const offered = (question) => question.choices.map((c) => c.value);
+const switchable = (flow) => flow.world.asked.filter((q) => q.name.startsWith('limit-'));
+const onOther = (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined);
+
+for (const [what, reason] of [
+  ['an outage', "the agent's turn was cut short: failed: API Error: 529 overloaded"],
+  ['a signed out provider', 'the agent could not be started: not signed in'],
+  ['a turn that takes too long', "the agent's turn was stopped: it was not done after 1 hour"],
+]) {
+  test(`${what} is asked about with the counterpart suggested, and nothing switches by itself`, async () => {
+    let failed = 0;
+    const flow = start({ fails: (name, input) => (input.kind === 'design' && !failed++ ? reason : null), answer: onOther });
+    await flow.run();
+    const [asked] = switchable(flow);
+    assert.match(asked.title, /the designer stopped: fable \(claudeAgent\) failed/);
+    assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Wait, then try again', 'Stop']);
+    assert.match(shown(asked), /does not tell a workflow/);
+    assert.deepEqual(flow.seen.briefs.filter((b) => b.input.kind === 'design').map((b) => b.model.instanceId), ['claudeAgent', 'cursor']);
+  });
+}
+
+test('a second provider that fails too is asked about, and the first one is offered again', async () => {
+  let failed = 0;
+  const flow = start({ fails: (name, input) => (input.kind === 'design' && failed++ < 2 ? "the agent's turn was cut short: failed" : null), answer: onOther });
+  await flow.run();
+  const [, again] = switchable(flow);
+  assert.match(again.title, /gpt-6\.3-astra \(cursor\) failed/);
+  assert.equal(offered(again)[0], 'Continue on fable (claudeAgent), same level (recommended)');
+});
+
+for (const [what, reason] of [
+  ['was cut short', "the agent's turn was cut short: failed"],
+  ['did not finish', "the agent's turn was stopped: it was not done after 1 hour"],
+]) {
+  test(`a reviewer that ${what} is asked about, not replaced by itself`, async () => {
+    let failed = 0;
+    const flow = start({ fails: (name, input) => (input.kind === 'codeReview' && !failed++ ? reason : null), answer: (name) => (name.startsWith('limit-') ? 'Wait, then try again' : undefined) });
+    const result = await flow.run();
+    const [asked] = switchable(flow);
+    assert.match(asked.title, /the codeReviewer stopped/);
+    assert.equal(offered(asked)[0], 'Continue on sonnet (claudeAgent), same level');
+    assert.match(asked.choices[0].description, /not cross-reviewed/);
+    assert.deepEqual([...new Set(flow.seen.briefs.filter((b) => b.input.kind === 'codeReview').map((b) => b.model.instanceId))], ['cursor']);
+    assert.equal(result.pullRequests[0].crossReviewed, true);
+  });
+}
+
 test('every worktree is marked with the role of its thread and the plan folder', async () => {
   const flow = start();
   await flow.run();
@@ -2052,7 +2099,7 @@ test('a plan merged with its new grouping is built with that grouping', async ()
 });
 
 const goneAfter = (when) => (name, input) => (when() && input.kind === 'codeReview' && input.pr.endsWith('one') ? 'the model is gone' : null);
-const stopFailed = (name) => (name.startsWith('failed-code-one') ? 'Stop' : undefined);
+const stopFailed = (name) => (name.startsWith('limit-cursor-code-one') ? 'Stop' : undefined);
 const nothingPassed = (report) => {
   assert.match(report.state, /^stopped/);
   assert.deepEqual([report.checks, report.reviewed, report.crossReviewed], [null, false, false]);

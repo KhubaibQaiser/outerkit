@@ -1,10 +1,10 @@
 import type { Answer, Question, ReviewLine, ReviewResult } from './briefs.ts'
-import { checksNow, checksState, consentQuestion, cutShort, otherVendors, providerChoices, receiverKey, withoutConsent } from './decide.ts'
+import { checksNow, checksState, consentQuestion, cutShort, otherVendors, providerChoices, providerFailed, receiverKey, withoutConsent } from './decide.ts'
 import type { Checks } from './decide.ts'
 import { handOver, pullRequestSeen, threadError, threadWorktree, writeMarker } from './machine.ts'
 import type { Seen } from './machine.ts'
 import { handoverBranch, planFolder } from './names.ts'
-import { STOP, askOf, incomplete, retryAsk, stopChoice } from './questions.ts'
+import { MARK, STOP, askOf, incomplete, stopChoice } from './questions.ts'
 import type { Ask } from './questions.ts'
 import type { Role, Roles } from './roles.ts'
 
@@ -143,6 +143,7 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
   const limits: string[] = []
   const untracked: string[] = []
   const kept = new Map<Role, Kept>()
+  const writtenBy = new Map<Role, readonly string[]>()
 
   const keptFor = (label: string, seat: Role) =>
     step(name(label), { returns: Schema.NullOr(KEPT) }, Effect.gen(function* () {
@@ -150,33 +151,34 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     })) as Generator<unknown, Kept | null, any>
 
   function* trouble(base: string, seat: Role, role: Role, reason: string, threadId: string | null, seen: number): Generator<unknown, Role, any> {
-    if (!cutShort(reason)) {
-      yield* put(`failed-${base}`, retryAsk(`${work}, ${base} failed: ${reason}`))
-      return role
-    }
-    const error: string = threadId ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
+    const error: string = threadId && cutShort(reason) ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
     const chosen: { other: Role | null } | { stopped: string } = yield* within(
       `outerkit-limit-${work}-${role.instance}`,
       { limit: 1 },
       Effect.gen(function* () {
         const last: Kept | null = yield* keptFor(`kept-limit-${base}`, seat)
         if (last && ((last.other && !sameModel(last.other, role)) || last.count > seen)) return { other: last.other }
-        const providers = providerChoices(roles, role, consented)
-        const labels = providers.map((other) => `Continue on ${other.model} (${other.instance})`)
+        const authors = writtenBy.get(seat) ?? []
+        const providers = providerChoices(roles, { ...role, level: seat.level }, consented, authors).map((other) => (other.instance === seat.instance ? seat : other))
+        const labels = providers.map((other, at) => {
+          const same = other.level === seat.level
+          return `Continue on ${other.model} (${other.instance})${same ? ', same level' : ''}${at === 0 && same && !authors.includes(other.vendor) ? MARK : ''}`
+        })
+        const described = (other: Role) => [
+          authors.includes(other.vendor) ? 'Same company as the author, so the result is not cross-reviewed.' : '',
+          other.instance === 'claudeAgent' ? '' : 'Work there runs without the Claude Code guard hooks, so guardrails may be missing.',
+        ].filter(Boolean).join(' ')
         const wait = 'Wait, then try again'
         limits.push(`${role.instance} (${role.model}): ${error}`)
         const holder = Object.entries(roles.roles).find(([, each]) => each === seat)?.[0]
         let reply: { choice: string }
         try {
           reply = yield* put(`limit-${role.instance}-${base}`, {
-            title: `${work}: the ${holder} on ${role.model} (${role.instance}) was cut short: ${error}`,
-            body: 'A provider you continue on keeps this role until the run ends.',
+            title: `${work}: the ${holder} stopped: ${role.model} (${role.instance}) failed. ${error}`,
+            body: 'T3 Code does not tell a workflow whether this is a usage limit, an outage or another error. A provider you continue on keeps this role until the run ends.',
             choices: [
+              ...providers.map((other, at) => ({ value: labels[at] as string, ...(described(other) ? { description: described(other) } : {}) })),
               { value: wait, description: 'Answer when the provider works again' },
-              ...providers.map((other, at) => ({
-                value: labels[at] as string,
-                ...(other.instance === 'claudeAgent' ? {} : { description: 'Work there runs without the Claude Code guard hooks, so guardrails may be missing' }),
-              })),
               stopChoice,
             ],
           })
@@ -239,7 +241,7 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
       const whole = again.outcome === 'done' && result.value.questions.every(({ question }: Question) => again.value.questions.some((q: Question) => q.question === question))
       return { ref, value: whole ? again.value : result.value }
     }
-    if (options.counted && !cutShort(result.reason)) return { ref, value: null }
+    if (options.counted && !providerFailed(result.reason)) return { ref, value: null }
     const next = yield* trouble(ref.base, ref.seat, ref.role, result.reason, ref.thread.threadId, seen)
     if (sameModel(next, ref.role)) return yield* turn(ref, brief, returns, timeout, options)
     let from = ref.branch
@@ -252,21 +254,15 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     return yield* turn(moved, brief, returns, timeout, options)
   }
 
-  function* reviewed(base: string, role: Role, fallback: Role, from: string, authors: string[], brief: (answers: Answer[]) => string, returns: unknown = REVIEW_RETURNS.review) {
+  function* reviewed(base: string, role: Role, from: string, authors: string[], brief: (answers: Answer[]) => string, returns: unknown = REVIEW_RETURNS.review) {
+    writtenBy.set(role, authors)
     const answers: Answer[] = []
-    let reviewer = role
     let ref: Ref | null = null
     for (;;) {
-      ref ??= yield* openSure(base, 'codeReviewer', reviewer, from)
-      const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), returns, REVIEW_TIMEOUT, { counted: true })
+      ref ??= yield* openSure(base, 'codeReviewer', role, from)
+      const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), returns, REVIEW_TIMEOUT)
       ref = result.ref
-      const value = result.value as ReviewResult | null
-      if (!value) {
-        ref = null
-        if (!authors.includes(reviewer.vendor) && reviewer !== fallback) reviewer = fallback
-        else yield* put(`failed-${base}`, retryAsk(`${work}, ${base}: the reviewer did not finish`))
-        continue
-      }
+      const value = result.value as ReviewResult
       if (value.questions.length === 0) return { ...value, crossReviewed: !authors.includes(result.ref.role.vendor), by: `${result.ref.role.model} from ${result.ref.role.vendor}` }
       answers.push(...(yield* settle(base, value.questions)))
     }

@@ -143,7 +143,7 @@ workflow(
       }
 
       const { roles, consented } = yield* consent(name, repo.remote, configured)
-      const reviewsFor = (writers: Level[]) => ({ chosen: reviewPlan(roles, consented, writers), inside: reviewPlan(roles, false, writers) })
+      const reviewsFor = (writers: Level[]) => reviewPlan(roles, consented, writers)
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
       const { open, openSure, turn, review, limits, untracked } = seats({ name, root: repo.root, work, roles, consented })
@@ -444,7 +444,7 @@ workflow(
           planAuthors.add(writer).add(planner.role.vendor)
           planText = yield* read(planner, `${folder}/plan.md`)
           const reviewed = yield* review(
-            'plan-reviewer', roleOf(reviewsFor(['builder']).chosen.plan), roleOf(reviewsFor(['builder']).inside.plan), planBranch, [...planAuthors],
+            'plan-reviewer', roleOf(reviewsFor(['builder']).plan), planBranch, [...planAuthors],
             (own) => planReviewBrief({ ...common([...answers, ...own]), alignmentText: alignment, planText, mockup }),
           )
           planOpen = reviewed.findings
@@ -644,7 +644,7 @@ workflow(
         const states = Object.fromEntries(
           names.map((chunk) => {
             const level: Level = roles.roles.builderUp ? chunkOf(chunk).builder : 'builder'
-            return [chunk, { status, pr: url, reviewer: reviewsFor([level]).chosen.code.role }]
+            return [chunk, { status, pr: url, reviewer: reviewsFor([level]).code.role }]
           }),
         )
         const items = trackerItems(names.map(chunkOf), { work, title: short, status: 'building', chunks: states }, roles)
@@ -845,16 +845,16 @@ workflow(
 
         function* reviewOnce() {
             const since = reviewed ? { reviewedBefore: reviewed } : {}
-            const { chosen, inside } = reviewsFor([...levels])
+            const chosen = reviewsFor([...levels])
             const commit: string = yield* head('reviewed')
             const screen = ui
               ? yield* review(
-                  `ui-${pr.slug}`, roleOf(chosen.ui), roleOf(inside.ui), branch, [...vendors],
+                  `ui-${pr.slug}`, roleOf(chosen.ui), branch, [...vendors],
                   (own) => uiReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, mockup, ...since }),
                 )
               : null
             const code = yield* review(
-              `code-${pr.slug}`, roleOf(chosen.code), roleOf(inside.code), branch, [...vendors],
+              `code-${pr.slug}`, roleOf(chosen.code), branch, [...vendors],
               (own) => codeReviewBrief({ ...common([...answers, ...heard.answers, ...own]), defaultBranch: repo.defaultBranch, pr: url, chunks: chunksForReview, ...(screen?.findings.length ? { screenFindings: findingsText(screen.findings) } : {}), ...since }),
               REVIEW_RETURNS.codeReview,
             )

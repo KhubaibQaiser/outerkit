@@ -7,7 +7,7 @@ export const STOP = 'Stop'
 export const MERGED = 'I merged it, start building'
 export const TAKE_OVER = "I'll take it from here"
 export const AGAIN = 'Try again'
-const MARK = ' (recommended)'
+export const MARK = ' (recommended)'
 
 export type Choice = { value: string; description?: string; requireReason?: boolean }
 export type Reply = { choice: string; reason?: string }

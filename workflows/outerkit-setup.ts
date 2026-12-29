@@ -99,7 +99,7 @@ workflow(
       }
 
       const { roles, consented } = yield* consent(name, remote, configured)
-      const reviewerRole = (allowedOut: boolean, writers: Level[]) => roles.roles[reviewPlan(roles, allowedOut, writers).code.role] as Role
+      const reviewerRole = (writers: Level[]) => roles.roles[reviewPlan(roles, consented, writers).code.role] as Role
 
       let setting: Setting | null = null
       const { choice: tracker } = yield* put('tracker-choice', trackerAsk(start.name))
@@ -422,7 +422,7 @@ workflow(
         const commit: string = yield* head('reviewed')
         const since = reviewedAt ? { reviewedBefore: reviewedAt } : {}
         const code = yield* review(
-          'reviewer', reviewerRole(consented, writers), reviewerRole(false, writers), branch,
+          'reviewer', reviewerRole(writers), branch,
           vendors.size > 0 ? [...vendors] : [roles.roles.builder.vendor],
           (own) => setupReviewBrief({ ...common(), answers: [...answers, ...own], commands: approved.commands, scripts: approved.scripts, defaultBranch, branch, ...since }),
           REVIEW_RETURNS.codeReview,
