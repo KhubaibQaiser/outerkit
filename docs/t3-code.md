@@ -159,8 +159,21 @@ When a provider fails during a run, outerkit asks you before it changes provider
 Providers other than Claude are offered only if you answered Yes above. T3 Code does not tell a
 workflow whether a failure is a limit, an outage or another error, so read the error in the question.
 
-A provider you continue on keeps that role until the run ends. A review of code from that provider's
-company goes to the reviewer in `roles.json` again, and asks you if that one fails.
+How far your choice reaches depends on the question, and the question says it in one of two sentences:
+
+- A model failed: "A provider you continue on takes the place of <model> (<instance>) in every later
+  step of this run, reviews included, and a review by the author's own company is marked "not
+  cross-reviewed"." You are asked once for that model. If its replacement fails too, you are asked
+  about that one. The result names the switch, and each pull request there says whether it was
+  cross-reviewed. A thread that was already running on the failed model may try it once more before
+  it moves, without asking you again.
+- A builder is stuck, a merge conflict is left, or the tracker agent ran but did not update the
+  tracker: "A provider you continue on is used for this pull request only." If two parts of one step
+  chose different providers, the later part in the plan's order wins. A model that you replaced for
+  the whole run is not offered here.
+
+Choosing "Wait, then try again" keeps the model, and a later failure asks again. No choice is carried
+into another run.
 
 **In a normal thread**, without the workflow, you switch yourself: pick another provider in the same
 thread, and T3 Code

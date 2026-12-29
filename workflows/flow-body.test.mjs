@@ -75,7 +75,8 @@ globalThis.T3 = {
   step: (name, options, inner) => claim(name, async () => {
     for (let tries = options.retry?.times ?? 0; ; tries--) {
       try {
-        const value = await inner.run();
+        let value = await inner.run();
+        if (world.again?.(name)) value = await inner.run();
         return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
       } catch (error) {
         if (tries === 0) throw error;
@@ -113,7 +114,11 @@ globalThis.T3 = {
   store: { entry: (key) => ({
     get: effect(async () => (world.store.has(key) ? some(world.store.get(key)) : none)),
     set: (value) => effect(async () => { world.store.set(key, value); }),
-  }) },
+    delete: effect(async () => { world.store.delete(key); }),
+  }),
+    entries: (prefix) => effect(async () => [...world.store].filter(([key]) => key.startsWith(prefix)).sort().map(([key, value]) => ({ key, value }))),
+    transaction: (inner) => inner,
+  },
   pullRequests: { wait: (name) => claim(name, async () => some(world.checks(name))) },
 };
 
@@ -341,6 +346,7 @@ function start(script = {}) {
     claimed: new Set(), held: new Map(), journal: new Map(), asked: [], slept: [], titles: [], pools: new Set(), store: new Map(), replay: false,
     checks: script.checks ?? (() => ({ state: 'open', checks: 'passing' })),
     onStep: script.onStep,
+    again: script.again,
     agent: async (name, options) => {
       assert.ok(options.timeout, `${name} has no timeout`);
       assert.ok(options.returns, `${name} returns no data`);
@@ -375,7 +381,7 @@ function start(script = {}) {
       return options.choices[0].value;
     },
   };
-  const run = () => body({ project: script.project ?? at.root, request: 'Add an export of the list' }).run();
+  const run = () => body({ project: script.project ?? at.root, request: 'Add an export of the list' }, { id: script.id ?? 'run-1' }).run();
   const resume = () => (Object.assign(world, { claimed: new Set(), resume: true }), run());
   return { at, world, seen, run, resume, replies: defaults, use: (more) => Object.assign(replies, more) };
 }
@@ -579,7 +585,7 @@ test('the question after the last try of a builder offers the other providers, a
   });
   const result = await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
-  assert.match(asked.data.body, /keeps this role until the run ends/);
+  assert.match(asked.data.body, /for this pull request only/);
   assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
   assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two')).at(-1).model.instanceId, 'cursor');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
@@ -601,7 +607,7 @@ test('the question about a conflict the builder could not solve offers the other
   });
   await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('failed-conflict'));
-  assert.match(asked.data.body, /keeps this role until the run ends/);
+  assert.match(asked.data.body, /for this pull request only/);
   assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
 });
 
@@ -613,7 +619,7 @@ test('a tracker step that fails offers another provider, and the tracker goes on
   });
   await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('tracker-failed'));
-  assert.match(asked.data.body, /keeps this role until the run ends/);
+  assert.match(asked.data.body, /in every later step of this run, reviews included/);
   assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor)', 'Go on without the tracker']);
   assert.equal(tracked(flow).at(-1).model.instanceId, 'cursor');
   assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
@@ -703,53 +709,84 @@ const finish = async (flow, restart) => {
 };
 const choose = (options, model) => options.choices.find((c) => c.value.startsWith(`Continue on ${model} `)).value;
 const variants = ['one', 'two'].flatMap((first) => [false, true].map((restart) => ({ first, second: first === 'one' ? 'two' : 'one', restart })));
+const chosenKeys = (flow) => [...flow.world.store.keys()].filter((key) => key.startsWith('outerkit-flow/instead/run-1/')).map((key) => key.slice('outerkit-flow/instead/run-1/'.length)).sort();
 const fixes = (flow) => flow.seen.briefs.filter((b) => b.input.kind === 'builder' && b.input.branch);
 
 for (const { first, second, restart } of variants) {
   const title = `pull request ${first} first${restart ? ', with a restart' : ''}`;
 
-  test(`the newest switch of a builder is the one that stays: ${title}`, async () => {
+  test(`a provider chosen for a stuck builder serves each builder level of its own pull request only: ${title}`, async (t) => {
     const file = readFileSync(rolesFile(), 'utf8');
     const roles = JSON.parse(file);
-    delete roles.roles.builderUp;
+    roles.roles.uiReviewer.model = 'big';
     writeFileSync(rolesFile(), JSON.stringify(roles));
-    try {
-      const answered = gate();
-      const crash = restarted(restart, 'handover-one');
-      let changed = 0;
-      let cut = 0;
-      let installs = 0;
-      const flow = start({
-        hold: (name) => (name.startsWith(`build-${second}-${CHUNK_OF[second]}-`) ? answered.passed : undefined),
-        fails: (name) => (name.startsWith(`build-${second}-${CHUNK_OF[second]}-`) && !cut++ ? "the agent's turn was cut short: failed" : null),
-        answer: (name, options) => {
-          if (name.startsWith(`stuck-build-${first}`)) {
-            answered.open();
-            return choose(options, 'gpt-6.3-astra');
-          }
-          if (name.startsWith(`stuck-build-${second}`)) return choose(options, 'sonnet');
-          if (name.startsWith('install-')) return 'Installed';
-          crash(name);
-          return name.startsWith('handover-one') && !changed++ ? { choice: 'Change something', reason: 'rename it' } : undefined;
-        },
-      });
-      const normal = flow.replies.builder;
-      flow.use({
-        builder: (input, dir) => {
-          if (!input.branch && input.chunk === CHUNK_OF[first] && installs++ < 6) return { done: false, summary: 'needs', tests: [], installs: ['x@1.0.0'], questions: [] };
-          const stuckOn = input.chunk === CHUNK_OF[first] ? 'claudeAgent' : input.chunk === CHUNK_OF[second] ? 'cursor' : null;
-          if (!input.branch && flow.seen.briefs.at(-1).model.instanceId === stuckOn) return { done: false, summary: 'no', tests: [], installs: [], questions: [] };
-          return normal(input, dir);
-        },
-      });
-      await finish(flow, restart);
-      assert.equal(fixes(flow).at(-1).model.instanceId, 'claudeAgent');
-    } finally {
-      writeFileSync(rolesFile(), file);
-    }
+    const tries = { one: 0, two: 0 };
+    t.after(() => writeFileSync(rolesFile(), file));
+    const gone = gate();
+    const crash = restarted(restart, 'handover-two');
+    const changed = new Set();
+    const flow = start({
+      hold: (name) => (name.startsWith(`open-build-${second}-`) ? gone.passed : undefined),
+      answer: (name, options) => {
+        if (name.startsWith(`stuck-build-${first}`)) {
+          gone.open();
+          return choose(options, 'big');
+        }
+        crash(name);
+        const slug = /^handover-(one|two)/.exec(name)?.[1];
+        if (!slug || changed.has(slug)) return undefined;
+        changed.add(slug);
+        return { choice: 'Change something', reason: 'rename it' };
+      },
+    });
+    const normal = flow.replies.builder;
+    flow.use({
+      builder: (input, dir) => {
+        const stuckOn = input.chunk === CHUNK_OF[first] && flow.seen.briefs.at(-1).model.instanceId === 'claudeAgent';
+        const slug = input.chunk === CHUNK_OF.two ? 'two' : 'one';
+        const fails = input.branch ? tries[slug]++ < 2 : stuckOn;
+        return fails ? { done: false, summary: 'no', tests: [], installs: [], questions: [] } : normal(input, dir);
+      },
+    });
+    await finish(flow, restart);
+    const on = (slug) => [...new Set(fixes(flow).filter((b) => b.name.startsWith(`fix-${slug}-`)).map((b) => b.model.model))];
+    assert.deepEqual(on(first), ['gpt-6.3-astra', 'big']);
+    assert.deepEqual(on(second), ['sonnet', 'opus']);
+    assert.deepEqual(chosenKeys(flow), []);
   });
 
-  test(`the switch chosen at a merge conflict is used by the very next fix: ${title}`, async () => {
+  test(`a provider that stays down is asked about once, for every review of the run: ${title}`, async () => {
+    const answered = gate();
+    const crash = restarted(restart, 'handover-two');
+    const changed = new Set();
+    const flow = start({
+      hold: (name) => (name.startsWith(`open-code-${second}-`) ? answered.passed : undefined),
+      fails: (name, input, info) => (info.options.model.instanceId === 'cursor' ? "the agent's turn was cut short: failed" : null),
+      answer: (name, options) => {
+        if (name.startsWith('limit-')) {
+          answered.open();
+          return choose(options, 'sonnet');
+        }
+        crash(name);
+        const slug = /^handover-(one|two)/.exec(name)?.[1];
+        if (!slug || changed.has(slug)) return undefined;
+        changed.add(slug);
+        return { choice: 'Change something', reason: 'rename it' };
+      },
+    });
+    const result = await finish(flow, restart);
+    assert.equal(new Set(switchable(flow).map((q) => q.name)).size, 1);
+    assert.match(shown(switchable(flow)[0]), /in every later step of this run, reviews included[\s\S]*not cross-reviewed/);
+    assert.deepEqual(result.pullRequests.map((pr) => pr.crossReviewed), [false, false]);
+    assert.deepEqual(result.switches, ['gpt-6.3-astra (cursor) to sonnet (claudeAgent)']);
+  });
+
+  test(`the switch chosen at a merge conflict is used by the very next fix: ${title}`, async (t) => {
+    const file = readFileSync(rolesFile(), 'utf8');
+    t.after(() => writeFileSync(rolesFile(), file));
+    const roles = JSON.parse(file);
+    roles.roles.uiReviewer.model = 'big';
+    writeFileSync(rolesFile(), JSON.stringify(roles));
     const gone = gate();
     const crash = restarted(restart, 'failed-conflict-one-2');
     let asked = 0;
@@ -765,7 +802,7 @@ for (const { first, second, restart } of variants) {
         asked += 1;
         if (asked === 1) {
           before = fixes(flow).length;
-          return choose(options, 'gpt-6.3-astra');
+          return choose(options, 'big');
         }
         return asked === 2 ? 'Try again' : 'Stop';
       },
@@ -783,45 +820,122 @@ for (const { first, second, restart } of variants) {
     });
     await finish(flow, restart);
     assert.ok(fixes(flow).length > before);
-    assert.deepEqual([...new Set(fixes(flow).slice(before).map((b) => b.model.instanceId))], ['cursor']);
+    assert.deepEqual([...new Set(fixes(flow).slice(before).map((b) => b.model.model))], ['gpt-6.3-astra', 'big']);
+    assert.equal(fixes(flow)[before].model.model, 'gpt-6.3-astra');
+    assert.deepEqual(chosenKeys(flow), []);
   });
 
-  test(`a switch of one review never moves another to its author without asking: ${title}`, async () => {
-    const answered = gate();
-    const crash = restarted(restart, first === 'two' ? 'limit-cursor-code-one' : 'handover-');
-    let built = 0;
-    let changed = 0;
-    const cut = new Set();
+}
+
+for (const restart of [false, true]) {
+  test(`two models that stand in for each other are asked about each time one fails${restart ? ', with a restart' : ''}`, async () => {
+    let cuts = 0;
+    const answers = ['gpt-6.3-astra', 'sonnet', 'gpt-6.3-astra'];
+    const crash = restarted(restart, 'limit-cursor-');
+    let asked = 0;
     const flow = start({
-      hold: (name) => (name.startsWith(`code-${second}-`) ? answered.passed : undefined),
-      fails: (name, input, info) => {
-        if (name.startsWith('build-two') && !built++) return "the agent's turn was cut short: failed";
-        if (input.kind !== 'codeReview' || cut.has(input.pr) || info.options.model.instanceId !== 'cursor') return null;
-        cut.add(input.pr);
-        return "the agent's turn was cut short: failed";
-      },
+      fails: (name) => (name.startsWith('build-two-') && cuts++ < 3 ? "the agent's turn was cut short: failed" : null),
       answer: (name, options) => {
-        crash(name);
-        if (name.startsWith('handover-one') && !changed++) return { choice: 'Change something', reason: 'rename it' };
-        if (name.startsWith('limit-claudeAgent')) return choose(options, 'gpt-6.3-astra');
         if (!name.startsWith('limit-')) return undefined;
-        answered.open();
-        return name.includes(`code-${first}`) ? choose(options, 'sonnet') : 'Wait, then try again';
+        crash(name);
+        return choose(options, answers[asked++]);
       },
     });
-    const result = await finish(flow, restart);
-    const about = (slug) => switchable(flow).filter((q) => q.title.includes(`step code-${slug}:`)).at(-1);
-    const reviewers = (slug) => new Set(flow.seen.briefs.filter((b) => b.name.startsWith(`code-${slug}-`)).map((b) => b.model.instanceId));
-    if (first === 'two') {
-      assert.match(about('one').choices.find((c) => c.value.startsWith('Continue on')).description, /not cross-reviewed/);
-      assert.deepEqual([...reviewers('one')], ['cursor']);
-    } else {
-      assert.equal(about('two'), undefined);
-      assert.ok(reviewers('two').has('claudeAgent'));
-      assert.equal(result.pullRequests[1].state, 'yours to merge');
-    }
+    await finish(flow, restart);
+    assert.equal(asked, 3);
+    assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two-')).at(-1).model.instanceId, 'cursor');
+    assert.deepEqual(chosenKeys(flow), ['claudeAgent/sonnet', 'cursor/gpt-6.3-astra']);
+    assert.deepEqual(chosenKeys(flow).map((key) => flow.world.store.get(`outerkit-flow/instead/run-1/${key}`).to?.model ?? null), ['gpt-6.3-astra', null]);
   });
 }
+
+const astra = { instance: 'cursor', model: 'gpt-6.3-astra', vendor: 'openai', level: 'mid' };
+const sonnet = { instance: 'claudeAgent', model: 'sonnet', vendor: 'anthropic', level: 'mid' };
+const entryOf = (model) => `outerkit-flow/instead/run-1/${model.instance}/${model.model}`;
+
+for (const [what, newer] of [
+  ['the failed model', [[sonnet, { to: null, by: 'newer' }]]],
+  ['the chosen model', [[astra, { to: sonnet, by: 'newer' }], [sonnet, { to: null, by: 'newer' }]]],
+]) {
+  test(`an answer step that runs a second time does not undo a newer answer for ${what}`, async () => {
+    let cut = 0;
+    let again = 0;
+    const flow = start({
+      fails: (name) => (name.startsWith('build-two-') && !cut++ ? "the agent's turn was cut short: failed" : null),
+      answer: switchTo('gpt-6.3-astra'),
+      again: (name) => {
+        if (!name.startsWith('answer-') || again++) return false;
+        for (const [model, value] of newer) flow.world.store.set(entryOf(model), value);
+        return true;
+      },
+    });
+    await flow.run();
+    assert.equal(again, 1);
+    for (const [model, value] of newer) assert.deepEqual(flow.world.store.get(entryOf(model)), value);
+  });
+}
+
+test('a question about one pull request does not offer a model that a choice for the run replaced', async () => {
+  const flow = start({
+    replies: { builder: () => ({ done: false, summary: 'no', tests: [], installs: [], questions: [] }) },
+    answer: (name) => (name.startsWith('stuck-') ? 'Stop' : undefined),
+  });
+  flow.world.store.set(entryOf(astra), { to: sonnet, by: 'x' });
+  await flow.run();
+  const asked = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
+  assert.ok(asked.length > 0);
+  for (const question of asked) assert.deepEqual(offered(question), ['Try again', 'Stop']);
+});
+
+for (const restart of [false, true]) {
+  test(`of two chunks of one step switched to different providers, the later chunk of the step wins for the pull request${restart ? ', with a restart' : ''}`, async (t) => {
+    const file = readFileSync(rolesFile(), 'utf8');
+    t.after(() => writeFileSync(rolesFile(), file));
+    const roles = JSON.parse(file);
+    Object.assign(roles.roles.designer, { instance: 'third', model: 'middle', vendor: 'google', level: 'mid' });
+    writeFileSync(rolesFile(), JSON.stringify(roles));
+    const later = gate();
+    const crash = restarted(restart, 'handover-one');
+    let changed = 0;
+    const flow = start({
+      answer: async (name, options) => {
+        if (name.startsWith('stuck-build-one-02-b')) {
+          later.open();
+          return choose(options, 'middle');
+        }
+        if (name.startsWith('stuck-build-one-01-a')) {
+          await later.passed;
+          return choose(options, 'gpt-6.3-astra');
+        }
+        crash(name);
+        return name.startsWith('handover-one') && !changed++ ? { choice: 'Change something', reason: 'rename it' } : undefined;
+      },
+    });
+    const normal = flow.replies.builder;
+    flow.use({
+      builder: (input, dir) => {
+        const stuckOn = !input.branch && input.chunk !== CHUNK_OF.two && flow.seen.briefs.at(-1).model.instanceId === 'claudeAgent';
+        return stuckOn ? { done: false, summary: 'no', tests: [], installs: [], questions: [] } : normal(input, dir);
+      },
+    });
+    await finish(flow, restart);
+    assert.deepEqual([...new Set(fixes(flow).filter((b) => b.name.startsWith('fix-one-')).map((b) => b.model.instanceId))], ['third']);
+  });
+}
+
+test('a run does not see the choice of another run, and removes its own when it ends', async () => {
+  let cut = 0;
+  const flow = start({ fails: (name) => (name.startsWith('build-two-') && !cut++ ? "the agent's turn was cut short: failed" : null), answer: switchTo('gpt-6.3-astra') });
+  const other = 'outerkit-flow/instead/run-2/claudeAgent/sonnet';
+  flow.world.store.set(other, { to: { instance: 'cursor', model: 'gpt-6.3-astra', vendor: 'openai', level: 'mid' }, by: 'x' });
+  await flow.run();
+  assert.equal(flow.seen.briefs.find((b) => b.name.startsWith('build-one-')).model.instanceId, 'claudeAgent');
+  assert.equal(switchable(flow).length, 1);
+  assert.ok([...flow.world.pools].some((pool) => pool.startsWith('outerkit-limit-run-1-')), [...flow.world.pools].join());
+  assert.deepEqual(chosenKeys(flow), ['claudeAgent/sonnet']);
+  await defined.onEnd({}, { id: 'run-1' }).run();
+  assert.deepEqual([...flow.world.store.keys()].filter((key) => key.includes('/instead/')), [other]);
+});
 
 test('every worktree is marked with the role of its thread and the plan folder', async () => {
   const flow = start();
@@ -1552,8 +1666,8 @@ test('a provider you continue on keeps that role to the end, and another role is
   await flow.run();
   const limits = asks(flow, 'limit-');
   assert.equal(limits.length, 2);
-  assert.match(shown(limits[0]), /planner[\s\S]*until the run ends/);
-  assert.match(shown(limits[1]), /builder[\s\S]*until the run ends/);
+  assert.match(shown(limits[0]), /planner[\s\S]*every later step of this run/);
+  assert.match(shown(limits[1]), /builder[\s\S]*every later step of this run/);
   const fixes = flow.seen.briefs.filter((b) => b.name.startsWith('fix-'));
   assert.ok(fixes.length > 0);
   assert.equal(fixes.every((b) => b.model.instanceId === 'cursor'), true);

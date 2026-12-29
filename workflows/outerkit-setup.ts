@@ -10,7 +10,7 @@ import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
-import { REVIEW_RETURNS, Stopped, attempt, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
+import { REVIEW_RETURNS, Stopped, forget, attempt, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
 import type { Ref } from './outerkit-flow/shared.ts'
 import { setupBuilderBrief, setupPlanBrief, setupPrBrief, setupReviewBrief } from './outerkit-flow/setup-briefs.ts'
 import {
@@ -57,8 +57,8 @@ type Approved = { packageManager: string; commands: string[]; scripts: string[] 
 
 workflow(
   'outerkit-setup',
-  { version: 3, payload: record({ project: text, request: Schema.optional(text) }) },
-  Effect.fn(function* (input: { project: string; request?: string }) {
+  { version: 3, payload: record({ project: text, request: Schema.optional(text) }), onEnd: forget },
+  Effect.fn(function* (input: { project: string; request?: string }, run: { id: string }) {
     const name = namer()
     const { io, put, settle } = basics(name)
     let scratch = ''
@@ -145,7 +145,7 @@ workflow(
         untracked.push(ref.worktree)
         return false
       }
-      const { openSure, turn, review, stuck, limits, untracked } = seats({ name, root, work, roles, consented, keep })
+      const { openSure, turn, review, stuck, on, limits, switches, untracked } = seats({ name, run: run.id, root, work, roles, consented, keep })
       const reader = checksReader(name, root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       const fence = (language: string, content: string) => `\`\`\`${language}\n${content.replace(/\n$/u, '')}\n\`\`\``
@@ -320,6 +320,7 @@ workflow(
       const vendors = new Set<string>()
       let history: Attempt[] = []
       let line: Level = 'builder'
+      let instance: string | undefined
       const said: string[] = []
 
       function* build(problem: string | undefined): Generator<unknown, Ref, any> {
@@ -330,16 +331,18 @@ workflow(
         for (;;) {
           const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
-            const moved = yield* stuck('stuck-builder', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
-            if (moved) {
-              builder = moved
+            const switched = yield* stuck('stuck-builder', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
+            if (switched) {
+              instance = switched.instance
+              builder = switched.ref
               line = level as Level
             }
             history = []
             continue
           }
           if (!builder || level !== next) {
-            builder = yield* openSure('builder', 'builder', roles.roles[next] as Role, branch)
+            const seat = roles.roles[next] as Role
+            builder = yield* openSure('builder', 'builder', seat, branch, branch, [], on(instance, seat))
             level = next
           }
           const brief = setupBuilderBrief({
@@ -563,6 +566,7 @@ workflow(
         crossReviewed: crossReviewed && !stale,
         notes: [...notes, lines.note].filter(Boolean),
         limits: [...limits].sort(),
+        switches: [...switches].sort(),
         untracked: [...untracked].sort(),
         next: `Review and merge the pull request yourself. Then the feature run can start. Branch protection is what makes the checks required: switch it on at https://github.com/${start.name}/settings/branches, and ${required}.`,
       }

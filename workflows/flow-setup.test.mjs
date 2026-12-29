@@ -89,7 +89,11 @@ globalThis.T3 = {
   store: { entry: (key) => ({
     get: effect(async () => (world.store.has(key) ? some(world.store.get(key)) : none)),
     set: (value) => effect(async () => { world.store.set(key, value); }),
-  }) },
+    delete: effect(async () => { world.store.delete(key); }),
+  }),
+    entries: (prefix) => effect(async () => [...world.store].filter(([key]) => key.startsWith(prefix)).sort().map(([key, value]) => ({ key, value }))),
+    transaction: (inner) => inner,
+  },
   pullRequests: { wait: (name) => claim(name, async () => some(world.checks(name))) },
 };
 
@@ -268,7 +272,7 @@ function start(options = {}) {
       return call.choices[0].value;
     },
   };
-  const run = () => body({ project: options.project ?? at.root, request: 'a weather page' }).run();
+  const run = () => body({ project: options.project ?? at.root, request: 'a weather page' }, { id: 'run-1' }).run();
   const ran = () => (existsSync(join(bin, 'ran')) ? readFileSync(join(bin, 'ran'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
   return { at, world, seen, run, ran, threadDirs: threadInfo };
 }
@@ -630,7 +634,7 @@ test('the question after the last try of the setup builder offers the other prov
   await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
   assert.deepEqual(asked.choices.map((c) => c.value), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
-  assert.match(asked.data.body, /keeps this role until the run ends/);
+  assert.match(asked.data.body, /for this pull request only/);
 });
 
 test('the workflow commits what the commands wrote before the builder starts', async () => {
