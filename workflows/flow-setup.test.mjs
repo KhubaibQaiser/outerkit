@@ -539,7 +539,7 @@ async function restartedAfterEachStep(flow) {
 const outcome = (flow, result) => ({
   result,
   asked: flow.world.asked.map((q) => q.name),
-  turns: JSON.parse(JSON.stringify(flow.seen.map((s) => [s.name, { ...s.input, clashes: s.input.clashes?.files }])).replace(/\b[0-9a-f]{12,40}\b/g, 'a commit')),
+  turns: JSON.parse(JSON.stringify(flow.seen.map((s) => [s.name, { ...s.input, clashes: s.input.clashes?.files }])).replace(/\b[0-9a-f]{12,40}\b/g, 'a commit').replace(/\/[^" ]*\/t\d+\b/g, 'a worktree')),
   commands: flow.ran().length,
   files: branchFiles(flow),
   commits: git(flow.at.origin, 'log', '--format=%s', 'setup/outerkit'),
