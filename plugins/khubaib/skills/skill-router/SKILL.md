@@ -71,6 +71,10 @@ tells its parent, and does not guess.
   note to give. The lookup is cut at 5 seconds, and a failed one is remembered for 5 minutes: prompts
   in that time show the same error at once, and `/khubaib:skills-refresh` asks again.
 - A tag left with no installed skill counts as no match.
+- A message from an agent or a tool gets no note: task notifications, agent messages, messages from
+  other sessions, side-session and CI events, and system reminders. Those at the start of a prompt
+  are left out; everything from the first other words on is matched. Anything not recognised is
+  matched as typed.
 - A prompt that starts with `/` gets no note.
 - The hook only adds context. It never blocks and never changes the prompt. If it fails it exits 1,
   which shows the error and lets the prompt go ahead.
@@ -80,8 +84,9 @@ tells its parent, and does not guess.
 - Project-level skills, and skills a plugin declares in some other way, are not seen.
 - After a plugin is installed, enabled, disabled or removed, the hook is up to a day behind until
   `/khubaib:skills-refresh` runs.
-- Claude Code also fires the prompt hook for a scheduled task, a background subagent reporting
-  back and a message from another session. The hook can't tell these from a typed prompt.
+- Claude Code also fires the prompt hook on turns it starts itself, and no input field says so. The
+  hook knows agent and tool messages by their wrappers, so a new or renamed wrapper gets a note
+  again. A scheduled task's prompt is treated as a typed one.
 - The built-in `web-fetch` subagent runs managed hooks only, so it gets no note.
 - Nothing checks that the agent obeyed the note.
 - A built-in skill counts as installed even when nothing else is, so with only built-ins listed a prompt of
