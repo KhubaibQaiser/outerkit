@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import './test-temp.mjs';
@@ -58,11 +59,35 @@ function refused(result, why) {
 
 test('a gate that finishes answers through the watch exactly as it does alone', () => {
   const gate = join(PLUGIN, NO_WORKAROUNDS);
-  for (const text of ['export const x = 1;\n', `export const x = JSON.parse('1') as any;\n`]) {
+  for (const [text, status] of [['export const x = 1;\n', 0], [`export const x = JSON.parse('1') as any;\n`, 2]]) {
     const stdin = input(repo({ 'a.ts': text }));
     const alone = run([gate, ...FLAGS], stdin);
-    assert.equal(alone.status, 0, alone.stderr);
+    assert.equal(alone.status, status, alone.stderr);
     assert.deepEqual(watched(gate, stdin), alone);
+  }
+});
+
+test('a refusal still reaches codex when the shell prints a line of its own first', () => {
+  const stdin = input(repo({ 'a.ts': `export const x = JSON.parse('1') as any;\n` }));
+  const argv = [process.execPath, WATCH, '120', join(PLUGIN, NO_WORKAROUNDS), ...FLAGS];
+  const r = spawnSync('/bin/sh', ['-c', 'echo "shell startup noise"; exec "$@"', 'sh', ...argv], { input: stdin, encoding: 'utf8', env: ENV });
+  refused(r, /as any/);
+});
+
+test('a watch that is told to stop refuses the commit', { timeout: 120_000 }, async () => {
+  const gate = join(scratch, 'waits.mjs');
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const pidFile = join(scratch, `${signal}.pid`);
+    writeFileSync(gate, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`);
+    const child = spawn(process.execPath, [WATCH, '100', gate, ...FLAGS], { env: ENV });
+    const err = [];
+    child.stderr.on('data', (chunk) => err.push(chunk));
+    const closed = new Promise((resolve) => child.on('close', resolve));
+    while (!existsSync(pidFile) || readFileSync(pidFile, 'utf8') === '') await delay(50);
+    child.kill(signal);
+    assert.equal(await closed, 2, signal);
+    assert.match(Buffer.concat(err).toString(), new RegExp(`was stopped by ${signal}, so the commit is blocked`));
+    assert.throws(() => process.kill(Number(readFileSync(pidFile, 'utf8')), 0), { code: 'ESRCH' }, signal);
   }
 });
 

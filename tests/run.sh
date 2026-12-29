@@ -905,7 +905,7 @@ check "every hook script path names the plugin root and exists" '( for c in $(jq
 check "the guard hooks stay in home/settings.json" 'jq -e ".hooks | keys == [\"PreToolUse\"]" "$SRC/home/settings.json" >/dev/null'
 
 echo "the docs name only skills and commands that exist"
-names=$(grep -rhoE "/khubaib:[a-z-]+" "$SRC/README.md" "$SRC/docs/SPEC.md" | sort -u | sed 's#/khubaib:##')
+names=$(grep -rhoE "/khubaib:[a-z-]+" "$SRC/README.md" "$SRC/docs/SPEC.md" "$SRC"/docs/{claude-code,t3-code,other-tools,reference,owner-setup}.md | sort -u | sed 's#/khubaib:##')
 check "docs name at least one command" '[ -n "$names" ]'
 check "each /khubaib:<name> is a command or a skill" '( for n in $names; do [ -f "$PL/commands/$n.md" ] || [ -f "$PL/skills/$n/SKILL.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "each skill folder holds a SKILL.md named like the folder" '( for d in "$PL"/skills/*/; do n=$(basename "$d"); [ "$(sed -n "s/^name: //p" "$d/SKILL.md" | head -1)" = "$n" ] || { echo "bad $n"; exit 1; }; done )'
@@ -915,10 +915,10 @@ check "no bare skill or command name in a skill or command (use khubaib:<name>)"
   done); [ -z "$bare" ] || { echo "$bare"; exit 1; } )'
 
 echo "no file still uses an old khubaib- name"
-# Allow-list: this file, and README.md and docs/SPEC.md on the lines that describe the move. setup
+# Allow-list: this file, and docs/owner-setup.md and docs/SPEC.md on the lines that describe the move. setup
 # names the old paths it cleans up. Add a line here if a history note must keep an old name.
 old=$(cd "$SRC" && grep -rInE "khubaib-(audit|share-progress|ship-pr|ui-check|adhd-replies|react-practices)|home/(skills|commands)" . --exclude-dir=.git --exclude=run.sh --exclude=setup |
-  grep -vE "^\./(README\.md|docs/SPEC\.md):[0-9]+:.*(stop working|home/skills|home/commands|old names)" || true)
+  grep -vE "^\./(docs/owner-setup\.md|docs/SPEC\.md):[0-9]+:.*(stop working|home/skills|home/commands|old names)" || true)
 check "no old name or old path in any file" '[ -z "$old" ] || { echo "$old"; false; }'
 
 echo "the hook scripts run through a symlink and through a copy"

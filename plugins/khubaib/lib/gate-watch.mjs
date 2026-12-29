@@ -28,6 +28,7 @@ function stop(child, signal) {
 }
 
 function watch(seconds) {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => end(`was stopped by ${signal}`));
   const child = spawn(process.execPath, [gate, ...args], { detached: true });
   const out = [];
   const err = [];
@@ -42,7 +43,6 @@ function watch(seconds) {
     }, GRACE_MS);
   };
   const timer = setTimeout(() => end(`did not finish in ${seconds} s`), seconds * 1000);
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => end(`was stopped by ${signal}`));
   child.stdout.on('data', (chunk) => out.push(chunk));
   child.stderr.on('data', (chunk) => err.push(chunk));
   child.stdin.on('error', (error) => {
