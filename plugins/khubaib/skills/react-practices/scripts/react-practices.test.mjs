@@ -1319,18 +1319,26 @@ test('gate: a command that names its repository is left to git where the folder 
     assert.equal(r.status, 0, `${command}: ${r.stderr}`);
     assert.equal(r.decision, 'allow', command);
   }
-  assert.equal(gate(plain, 'git init && git commit -m "about --work-tree"').status, 2, 'a message is not an option');
+  for (const before of ['set -e; ', 'echo hi && ', "bash -c 'echo hi' && "]) {
+    for (const command of [`git --git-dir=/x/.git --work-tree="${plain}" commit -m x`, 'git --git-dir /x/.git commit -m x', 'GIT_DIR=/x/.git git commit -m x']) {
+      const r = gate(plain, before + command);
+      assert.equal(r.status, 0, `${before}${command}: ${r.stderr}`);
+    }
+  }
+  assert.equal(gate(plain, `bash -c 'git --git-dir=/x/.git commit -m x'`).status, 0);
+  assert.equal(gate(plain, `echo hi && bash -c 'git --git-dir=/x/.git commit -m x'`).status, 0);
+  assert.equal(gate(plain, 'git init && git commit -m "about --git-dir"').status, 2, 'a message is not an option');
 });
 
 test('gate: more forms leave a folder variable unknown', () => {
   const root = stagedCleanUnstagedBad();
   const commit = 'git -C "$W" commit -m x';
-  for (const form of ["echo $$'a'", 'echo $$"a"', 'echo $HOME(N)', 'echo "$HOME"(N)', 'echo ${HOME}(N)', 'echo $HOME/*(N)', 'echo $\\\n{W::=/tmp}', 'ls; set -A W /tmp', 'ls; set -- a']) {
+  for (const form of ["echo $$'a'", 'echo $$"a"', 'echo $HOME(N)', 'echo "$HOME"(N)', 'echo $=HOME(N)', 'echo $~HOME(N)', 'echo $^HOME(N)', 'echo $HOME/$(echo .)(N)', 'echo ${HOME}(N)', 'echo $HOME/*(N)', 'echo $\\\n{W::=/tmp}', 'ls; set -A W /tmp', 'ls; set -- a']) {
     const r = gate(root, `W=${root}; ${form}; ${commit}`);
     assert.equal(r.status, 2, `${form}: ${r.stdout}`);
     assert.match(r.stderr, /cannot tell which folder/, form);
   }
-  for (const form of ['ls; set -e', 'echo "$(pwd) (x)"']) {
+  for (const form of ['ls; set -e', 'echo "$(pwd) (x)"', "awk '{print $2,length($3)}' /dev/null"]) {
     assert.equal(gate(root, `W=${root}; ${form}; git -C "$W" commit -am x`).decision, 'deny', form);
   }
 });

@@ -17,7 +17,7 @@
 //                    denies the call if the commit would add a violation, compared with the last
 //                    commit. It fails closed: when the gate itself fails it exits 2, which blocks.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -196,16 +196,24 @@ function entryMatches(dir, entry, abs) {
 }
 
 // Where the package.json and next.config files are read from: the disk, or an earlier commit.
-const DISK = { has: existsSync, read: (path) => readFileSync(path, 'utf8') };
+const DISK = { has: existsSync, read: (path) => readFileSync(path, 'utf8'), list: (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) };
 
-/** The same two reads, answered by the files of `rev` in the repository at `top`. */
-function committed(top, rev) {
+/** The same reads, answered by the files of `rev` in the repository at `top`. */
+export function committed(top, rev) {
   let paths;
-  const has = (path) => {
-    paths ??= new Set(git(top, ['ls-tree', '-r', '-z', '--name-only', rev]).split('\0'));
-    return paths.has(relative(top, path).split(sep).join('/'));
+  const inRev = (path) => relative(top, path).split(sep).join('/');
+  const all = () => (paths ??= new Set(git(top, ['ls-tree', '-r', '-z', '--name-only', rev]).split('\0').filter(Boolean)));
+  const list = (dir) => {
+    const prefix = inRev(dir) && `${inRev(dir)}/`;
+    const entries = new Map();
+    for (const path of all()) {
+      if (!path.startsWith(prefix)) continue;
+      const [name, ...rest] = path.slice(prefix.length).split('/');
+      entries.set(name, { name, isDirectory: () => rest.length > 0, isFile: () => rest.length === 0 });
+    }
+    return [...entries.values()];
   };
-  return { has, read: (path) => git(top, ['cat-file', 'blob', `${rev}:${relative(top, path).split(sep).join('/')}`]) };
+  return { has: (path) => all().has(inRev(path)), read: (path) => git(top, ['cat-file', 'blob', `${rev}:${inRev(path)}`]), list };
 }
 
 /**
@@ -488,8 +496,8 @@ const HARMLESS = new Set([
 const PROGRAM_PATH = /^[\w./-]*\/[\w.-]+$/; // a command named by its path is never a builtin
 // Expansions that can assign while a harmless command's words are read.
 const ASSIGNING_EXPANSION = /\(\(|\$\[|\$[=~^+#]*(?:\w+|[@*?$!#-])\[|\$\{(?!\w+\})|\{\w+\}[<>]/;
-// Forms the parser does not read the way the shell does.
-const UNREAD = /\$\$['"]|\$\{?[\w@*?$!#-]+\}?[^\s;&|<>$()]*\(/;
+// Forms that leave variables unknown.
+const DOLLARS_BEFORE_QUOTE = /\$\$['"]/;
 
 /** Whether one parsed command leaves every variable in `values` as it is. */
 function leavesAlone(words, values) {
@@ -539,7 +547,8 @@ function literalPaths(command) {
   const rest = command.slice(at);
   const joined = rest.replace(/\\\n/g, ''); // the shell joins continued lines before it reads them
   // A lone & puts the whole && list, assignment included, in a background subshell.
-  const unknown = ASSIGNING_EXPANSION.test(joined) || UNREAD.test(joined) || (chained && /(?<![&<>|])&(?![&>])/.test(joined)) || !splitCommand(rest).every((words) => leavesAlone(words, values));
+  const commands = splitCommand(rest);
+  const unknown = ASSIGNING_EXPANSION.test(joined) || DOLLARS_BEFORE_QUOTE.test(joined) || commands.bracketAfterVariable || (chained && /(?<![&<>|])&(?![&>])/.test(joined)) || !commands.every((words) => leavesAlone(words, values));
   return unknown ? new Map() : values;
 }
 
@@ -714,6 +723,7 @@ export function splitCommand(command, values = new Map()) {
       const end = arithmeticEnd(i); // keeps the brackets in their word, so the word stays unknown
       add(command.slice(i, end + 1));
       i = end;
+      commands.bracketAfterVariable = true;
     } else if (c === '(') {
       openGroup();
     } else if (c === ')') {
@@ -846,15 +856,17 @@ function readGit(words, folder) {
   if (words.length === 0 || basename(words[0]) !== 'git') return null;
   let at = folder;
   let i = 1;
+  let namesRepo = false;
   for (; i < words.length && words[i].startsWith('-'); i += 1) {
     const [name, value] = words[i].split(/=(.*)/s);
+    namesRepo ||= name === '--git-dir';
     if (name === '-C' || name === '--work-tree') {
       const target = value ?? words[i + 1] ?? '.';
       at = moveTo(at, target, `git ${name} ${target}`);
     }
     if (GIT_VALUE_OPTS.has(name) && value === undefined) i += 1;
   }
-  return { folder: at, sub: words[i] ?? '', args: words.slice(i + 1) };
+  return { folder: at, sub: words[i] ?? '', args: words.slice(i + 1), namesRepo };
 }
 
 /** `git checkout -b x` and `git switch -c x` make a branch at HEAD and change neither the index nor the tree. */
@@ -949,7 +961,8 @@ export function findCommits(command, cwd, start = known(cwd), follow = true) {
     if (g.sub === 'commit') {
       const { worktree, amend, dryRun } = readCommitArgs(g.args);
       if (!dryRun && g.folder.path === null) throw new Error(g.folder.why);
-      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend, ...(mayMakeRepo && { mayMakeRepo }) });
+      const namesRepo = g.namesRepo || raw.slice(0, -words.length).some((w) => w.startsWith('GIT_DIR='));
+      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend, ...(mayMakeRepo && { mayMakeRepo }), ...(namesRepo && { namesRepo }) });
     }
     if (['init', 'clone', 'worktree', 'submodule'].includes(g.sub)) mayMakeRepo = true;
     if (STAGING.has(g.sub) && !createsBranchAtHead(g)) staged = true;
@@ -961,11 +974,11 @@ export function findCommits(command, cwd, start = known(cwd), follow = true) {
  * The top folder of the repository a commit runs in, or null when git commit will report there is none.
  * Throws when the folder can't be checked yet but the commit could still work.
  */
-export function repositoryOf({ dir, mayMakeRepo }) {
+export function repositoryOf({ dir, mayMakeRepo, namesRepo }) {
   const later = 'so the gate cannot check this commit. Create it first, then commit in a second command';
   if (!existsSync(dir)) throw new Error(`the folder ${dir} does not exist, ${later}`);
   const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
-  if (!top && mayMakeRepo) throw new Error(`the folder ${dir} is not a Git repository, ${later}`);
+  if (!top && mayMakeRepo && !namesRepo) throw new Error(`the folder ${dir} is not a Git repository, ${later}`);
   return top || null;
 }
 

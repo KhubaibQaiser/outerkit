@@ -133,3 +133,34 @@ test('as a commit gate it denies a commit that adds a violation and fails closed
   assert.match(out.permissionDecisionReason, /0001\.sql:1 timestamp-without-time-zone/);
   assert.equal(gate('not json').status, 2);
 });
+
+test('a moved migrations folder keeps what its old lines were', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pqb-'));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', root, '-c', 'user.email=a@b', '-c', 'user.name=a', ...args], { env }).status, 0, args.join(' '));
+  const put = (file, text) => {
+    mkdirSync(join(root, file, '..'), { recursive: true });
+    writeFileSync(join(root, file), text);
+  };
+  git('init', '-q');
+  const old = `CREATE TABLE plain (id bigint);\n${'-- line\n'.repeat(20)}`;
+  put('supabase/migrations/0001.sql', 'CREATE TABLE a (id bigint);\nALTER TABLE a ENABLE ROW LEVEL SECURITY;\n');
+  put('supabase/migrations/0002.sql', old);
+  put('db/one/up.sql', 'ALTER TABLE b ENABLE ROW LEVEL SECURITY;\n');
+  put('db/two/up.sql', old);
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  mkdirSync(join(root, 'backend'));
+  git('mv', 'supabase', 'backend/supabase');
+  git('mv', 'db', 'backend/db');
+  const gate = () => spawnSync(process.execPath, [script, '--commit-hook'], { encoding: 'utf8', env, input: JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command: 'git commit -m x' } }) });
+  const quiet = gate();
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.equal(quiet.stdout.includes('"deny"'), false, quiet.stdout);
+  put('backend/supabase/migrations/0002.sql', `${old}CREATE TABLE added (id bigint);\n`);
+  git('add', '-A');
+  const { permissionDecision, permissionDecisionReason } = JSON.parse(gate().stdout).hookSpecificOutput;
+  assert.equal(permissionDecision, 'deny');
+  assert.match(permissionDecisionReason, /added has no/);
+  assert.doesNotMatch(permissionDecisionReason, /plain has no/);
+});
