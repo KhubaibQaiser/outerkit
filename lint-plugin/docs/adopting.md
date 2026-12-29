@@ -43,7 +43,7 @@ export default [
 ]
 ```
 
-Order matters, because a later entry replaces a rule's options: first any presets (such as `typescript-eslint`'s), then outerkit, then your own overrides. A preset after outerkit drops outerkit's options for `@typescript-eslint/ban-ts-comment`. Outerkit after your own entry replaces your options for `@typescript-eslint/ban-ts-comment`, `better-tailwindcss/no-restricted-classes` and the `jsx-a11y-x` rules.
+Order matters, because a later entry replaces a rule's severity, and its options [only when it passes some](https://eslint.org/docs/latest/use/configure/rules): first any presets (such as `typescript-eslint`'s), then outerkit, then your own overrides. A preset after outerkit that passes its own options for `@typescript-eslint/ban-ts-comment` drops outerkit's. Outerkit after your own entry always replaces the severity; your options stay where outerkit sets only a severity, and are replaced where it passes its own: `@typescript-eslint/ban-ts-comment`, `better-tailwindcss/no-restricted-classes` and the `jsx-a11y-x` rules that come with options.
 
 The `settings` entry says where `tailwindcss` is installed. It is needed when you lint from a folder that cannot see it, such as the root of a pnpm workspace. The run stops when `tailwindcss` cannot be found in a `node_modules` folder there or above, which is the case under Yarn's Plug'n'Play. A project without Tailwind leaves the entry out. See [the plugin's `cwd` setting](https://github.com/schoero/eslint-plugin-better-tailwindcss/blob/main/docs/settings/settings.md#cwd).
 
@@ -82,7 +82,9 @@ The config turns on the recommended set of [`eslint-plugin-jsx-a11y-x`](https://
 
 `alt-text`, `anchor-has-content`, `anchor-is-valid`, `aria-activedescendant-has-tabindex`, `aria-props`, `aria-proptypes`, `aria-role`, `aria-unsupported-elements`, `autocomplete-valid`, `click-events-have-key-events`, `heading-has-content`, `html-has-lang`, `iframe-has-title`, `img-redundant-alt`, `interactive-supports-focus`, `label-has-associated-control`, `media-has-caption`, `mouse-events-have-key-events`, `no-access-key`, `no-autofocus`, `no-distracting-elements`, `no-interactive-element-to-noninteractive-role`, `no-noninteractive-element-interactions`, `no-noninteractive-element-to-interactive-role`, `no-noninteractive-tabindex`, `no-redundant-roles`, `no-static-element-interactions`, `role-has-required-aria-props`, `role-supports-aria-props`, `scope`, `tabindex-no-positive`.
 
-They read DOM elements in JSX. `aria-role` skips your own components, which may use `role` for something else.
+Most of them read only DOM elements in JSX. `aria-props`, `aria-proptypes`, `role-supports-aria-props`, `no-access-key`, `tabindex-no-positive`, `no-autofocus` outside `framework: 'expo'`, and `alt-text` with `framework: 'next'` (for `<Image>`) also read your own components. `aria-role` skips your own components, which may use `role` for something else.
+
+With `framework: 'expo'`, `role-supports-aria-props` is off except in `*.web.*` files, because [React Native allows `aria-selected`](https://reactnative.dev/docs/accessibility#aria-selected) with any role and the rule takes no options.
 
 With `framework: 'expo'`, `no-autofocus` skips your own components too, so `<TextInput autoFocus />` passes. Web files in the same app, with `<input>` or `<img>`, are checked like any web code. Without that option, `no-autofocus` reports `autoFocus` on any component, so set it for React Native code.
 

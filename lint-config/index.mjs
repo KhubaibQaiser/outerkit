@@ -43,6 +43,8 @@ function frameworkDefaultExports(framework, root) {
   return [`${routes}/**/*.{js,jsx,ts,tsx}`]
 }
 
+const WEB_FILES = ['**/*.web.*']
+
 const HOOK_RULES_LEFT_OFF = ['react-hooks/refs', 'react-hooks/set-state-in-effect']
 
 const ARBITRARY_CLASS = String.raw`\[[^\[\]]*\](?!.*:)`
@@ -134,6 +136,7 @@ export default function outerkit(options = {}) {
       },
     },
     { name: 'outerkit/accessibility', files: within(SOURCE), plugins: { 'jsx-a11y-x': jsxA11y }, rules: accessibilityRules(framework) },
+    ...(framework === 'expo' ? [{ name: 'outerkit/accessibility-native', files: within(SOURCE), ignores: WEB_FILES, rules: { 'jsx-a11y-x/role-supports-aria-props': 'off' } }] : []),
     { name: 'outerkit/type-information', files: within(TYPESCRIPT), rules: { '@typescript-eslint/no-unsafe-type-assertion': 'error' } },
     {
       name: 'outerkit/named-exports',

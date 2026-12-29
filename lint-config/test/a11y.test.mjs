@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, describe, it } from 'node:test'
 
 import { a11yCases } from './cases.mjs'
@@ -44,6 +45,43 @@ describe('React Native and Expo', () => {
   it('reports autoFocus on a custom component outside expo', async () => {
     const code = 'export function A() { return <TextField autoFocus /> }\n'
     assert.deepEqual(await a11yIds(outerkit({ tailwind: false }), code), ['jsx-a11y-x/no-autofocus'])
+  })
+})
+
+describe('aria-selected, which React Native allows with any role', () => {
+  const code = 'export function A() { return <Pressable role="button" aria-selected /> }\n'
+  const reported = ['jsx-a11y-x/role-supports-aria-props']
+
+  for (const [framework, path, expected] of [
+    ['expo', 'a.tsx', []],
+    ['expo', 'a.native.tsx', []],
+    ['expo', 'a.web.tsx', reported],
+    [undefined, 'a.tsx', reported],
+    [undefined, 'a.native.tsx', reported],
+    [undefined, 'a.web.tsx', reported],
+  ]) {
+    it(`${expected.length ? 'is reported' : 'passes'} in ${path} ${framework ? 'under expo' : 'without a framework'}`, async () => {
+      assert.deepEqual(await a11yIds(outerkit({ tailwind: false, framework }), code, path), expected)
+    })
+  }
+
+  it('is left to the project outside the chosen folders', async () => {
+    const own = { files: ['**/*.tsx'], languageOptions: { parser: project.tseslint.parser }, plugins: { 'jsx-a11y-x': require('eslint-plugin-jsx-a11y-x').default }, rules: { 'jsx-a11y-x/role-supports-aria-props': 'error' } }
+    const config = [own, ...outerkit({ tailwind: false, framework: 'expo', files: ['inside/**'] })]
+    assert.deepEqual(await a11yIds(config, code, 'outside/a.tsx'), reported)
+    assert.deepEqual(await a11yIds(config, code, 'inside/a.tsx'), [])
+  })
+})
+
+describe('what the package declares and keeps', () => {
+  it('keeps the options of the recommended set', async () => {
+    const code = 'export function A() { return <div role="tabpanel" tabIndex={0} /> }\n'
+    assert.deepEqual(await a11yIds(outerkit({ tailwind: false }), code), [])
+  })
+
+  it('asks the project for eslint-plugin-jsx-a11y-x', () => {
+    const { peerDependencies } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    assert.equal(peerDependencies['eslint-plugin-jsx-a11y-x'], '^0.2.1')
   })
 })
 

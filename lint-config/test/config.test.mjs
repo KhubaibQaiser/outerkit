@@ -126,11 +126,13 @@ describe('chosen folders', () => {
     })
   }
 
-  it('limits every entry', () => {
-    for (const entry of outerkit({ tailwind: true, framework: 'next', files: ['src/**'] })) {
-      assert.ok(entry.files.every((pattern) => [pattern].flat()[0] === 'src/**'), entry.name)
-    }
-  })
+  for (const framework of ['next', 'expo']) {
+    it(`limits every entry under ${framework}`, () => {
+      for (const entry of outerkit({ tailwind: true, framework, files: ['src/**'] })) {
+        assert.ok(entry.files.every((pattern) => [pattern].flat()[0] === 'src/**'), entry.name)
+      }
+    })
+  }
 })
 
 describe('named exports', () => {
