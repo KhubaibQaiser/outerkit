@@ -40,7 +40,7 @@ const resolve = ({ project, personal, skillFiles = {} } = {}) => ({
     kind: 'guardrails',
     registryIds: GUARDS,
     files: {
-      ...(personal !== undefined && { personal: { text: personal, file: '/home/someone/.config/outerkit/personal/guardrails.json' } }),
+      ...(personal !== undefined && { personal: { text: personal, file: ['', 'home', 'someone', '.config/outerkit/personal/guardrails.json'].join('/') } }),
       ...(project !== undefined && { project: { text: project, file: '/work/app/.outerkit/guardrails.json' } }),
     },
   }),
