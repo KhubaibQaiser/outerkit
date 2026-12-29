@@ -163,7 +163,7 @@ export function resultText(input: { summary: string; open: Findings; checks: Che
     input.summary,
     input.open.length > 0 ? `Open findings after ${MAX_ROUNDS} rounds of fixes:\n${findingsText(input.open)}` : '',
     input.checks === 'passing' || input.checks === 'closed' ? '' : `Checks: ${checksLine(input.checks, input.failing, input.skipped)}.`,
-    input.crossReviewed || input.unreviewed ? '' : 'The pull request is not cross-reviewed: the reviewer is of the same vendor as the builder.',
+    input.crossReviewed || input.unreviewed ? '' : "The pull request is not cross-reviewed: a builder of the reviewer's vendor worked on it.",
   ].filter(Boolean).join('\n\n') || 'The review found nothing to report.'
 }
 

@@ -90,6 +90,7 @@ test('the result of a pull request states what is still open and whether it was 
   const open = [{ where: 'a.ts:1', problem: 'P', example: 'E', fix: 'F' }];
   const text = resultText({ summary: 'S', open, checks: 'failing', crossReviewed: false });
   for (const part of [/S/, /a\.ts:1: P/, /E/, /checks still fail/i, /not cross-reviewed/i]) assert.match(text, part);
+  assert.match(text, /a builder of the reviewer's vendor worked on it/);
   const clean = resultText({ summary: 'S', open: [], checks: 'passing', crossReviewed: true });
   assert.doesNotMatch(clean, /open finding|still fail|not cross-reviewed/i);
 });

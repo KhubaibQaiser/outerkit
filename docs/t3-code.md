@@ -150,7 +150,7 @@ When a provider fails during a run, outerkit asks you before it changes provider
 |---|---|
 | An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: continue on another provider, wait, or stop |
 | An agent can't be started, for example because you are signed out | The same question |
-| An agent takes too long, is stopped or gives no usable answer | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you, and that question offers the other providers too. A builder that is fixing something already built does not ask: the pull request says it could not be fixed, except after a merge conflict, where the run asks |
+| An agent takes too long, is stopped or gives no usable answer | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you, and that question offers the other providers too. In a feature run, a builder that is fixing something already built does not ask: the pull request says it could not be fixed, except after a merge conflict, where the run asks |
 | A reviewer takes too long or returns nothing | The same question |
 | A tracker step fails | The run asks: try again, continue on another provider, or go on without the tracker |
 | It suggests the matching model elsewhere | The model of the same level in `roles.json` comes first, marked "same level". It is not recommended when it is from the same company as the author of what is reviewed |
@@ -174,7 +174,8 @@ How far your choice reaches depends on the question, and the question says it in
 
 Choosing "Wait, then try again" keeps the model, and a later failure asks again. No choice is carried
 into another run. The result lists every switch, and says for the plan and each pull request whether
-it was cross-reviewed.
+it was cross-reviewed. For that, every builder thread that was sent work counts as a writer, also one
+that failed or was abandoned.
 
 **In a normal thread**, without the workflow, you switch yourself: pick another provider in the same
 thread, and T3 Code

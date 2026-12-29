@@ -207,9 +207,14 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
 
   const listed = (where: string, from: Role, to: Role) => switches.push(`${where}: ${from.model} (${from.instance}) to ${to.model} (${to.instance})`)
 
-  function* stuck(base: string, where: string, ref: Ref, title: string): Generator<unknown, { instance: string; ref: Ref } | null, any> {
+  function* runsOn(label: string, wanted: Role): Generator<unknown, string, any> {
+    const { role }: Used = yield* used(label, wanted)
+    return `Runs on ${role.model} (${role.instance}).`
+  }
+
+  function* stuck(base: string, where: string, ref: Ref, title: string, again: Role): Generator<unknown, { instance: string; ref: Ref } | null, any> {
     const offered = yield* offers(base, ref.seat, ref.role, { reviewer: roles.roles.codeReviewer as Role, here: true })
-    const reply = yield* put(base, offered.into(retryAsk(title), HERE))
+    const reply = yield* put(base, offered.into(retryAsk(title, yield* runsOn(`again-${base}`, again)), HERE))
     const other = offered.picked(reply.choice)
     if (!other) return null
     listed(where, ref.role, other)
@@ -340,7 +345,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     }
   }
 
-  return { open, openSure, turn, review: reviewed, offers, listed, stuck, on, moved, used, failedOn, onThread, limits, switches, untracked }
+  return { open, openSure, turn, review: reviewed, offers, listed, runsOn, stuck, on, moved, used, failedOn, onThread, limits, switches, untracked }
 }
 
 export function lineKeeper() {

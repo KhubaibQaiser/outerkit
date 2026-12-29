@@ -157,7 +157,7 @@ export function setupPrBrief(input: SetupPrInput): string {
       ...lineRules(input.line, input.earlierLine),
       'The result of an earlier review in the text is replaced by this one.',
       'The text says what is set up, lists the approved commands, names every file the workflow wrote and every file left out, and gives the result of the review.',
-      ...(input.crossReviewed ? [] : ['The text also says "not cross-reviewed": the reviewer is from the same vendor as the builder.']),
+      ...(input.crossReviewed ? [] : ['The text also says "not cross-reviewed": a builder of the reviewer\'s vendor worked on it.']),
       'Never write a result you were not given or did not see yourself.',
       `Never merge, approve or close a pull request. ${person}`,
     ],

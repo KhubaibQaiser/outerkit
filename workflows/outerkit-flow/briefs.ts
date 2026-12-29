@@ -383,7 +383,7 @@ export function prHandlerBrief(input: PrHandlerInput): string {
     const { line, earlierLine: earlier } = input.review
     const mark = yesNo(input.review.crossReviewed, 'crossReviewed')
       ? []
-      : ['The text also says "not cross-reviewed": the reviewer is from the same vendor as the builder.']
+      : ['The text also says "not cross-reviewed": a builder of the reviewer\'s vendor worked on it.']
     return brief(input, {
       role: 'PR handler',
       goal: `Put the result of the review into the text of the pull request ${pr} and mark it ready for review.`,

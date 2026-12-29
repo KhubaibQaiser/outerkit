@@ -331,7 +331,7 @@ workflow(
         for (;;) {
           const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
-            const switched = yield* stuck('stuck-builder', 'setup', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
+            const switched = yield* stuck('stuck-builder', 'setup', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`, on(instance, roles.roles[line] as Role))
             if (switched) {
               instance = switched.instance
               builder = switched.ref
@@ -365,7 +365,7 @@ workflow(
           }
           if (value && value.installs.length > 0) {
             yield* put('install', { title: `${work}: install ${value.installs.join(', ')} in ${worktree}, then answer`, choices: [{ value: 'Installed' }, stopChoice] })
-            answers.push({ question: `Are ${value.installs.join(', ')} installed?`, answer: 'Yes, in your worktree' })
+            answers.push({ question: `Are ${value.installs.join(', ')} installed?`, answer: `Yes, in ${worktree}` })
             continue
           }
           if (value) last = value.summary || last

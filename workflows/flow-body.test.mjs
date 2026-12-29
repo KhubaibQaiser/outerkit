@@ -588,6 +588,7 @@ test('the question after the last try of a builder offers the other providers, a
   assert.match(asked.data.body, /for this pull request only/);
   assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
   assert.match(asked.choices[1].description, /Same company as the reviewer/);
+  assert.equal(asked.choices[0].description, 'Runs on sonnet (claudeAgent).');
   assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two')).at(-1).model.instanceId, 'cursor');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
   assert.equal(result.pullRequests[1].state, 'yours to merge');
@@ -611,6 +612,7 @@ test('the question about a conflict the builder could not solve offers the other
   assert.match(asked.data.body, /for this pull request only/);
   assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
   assert.match(asked.choices[1].description, /Same company as the reviewer/);
+  assert.equal(asked.choices[0].description, 'Runs on sonnet (claudeAgent).');
 });
 
 test('a tracker step that fails offers another provider, and the tracker goes on there', async () => {
@@ -980,6 +982,42 @@ test('a thread that is already open moves before its next turn when its model wa
   assert.ok(after.some((b) => b.input.kind === 'prHandler'));
   assert.deepEqual(after.filter((b) => b.model.model === 'haiku').map((b) => b.name), []);
 });
+
+for (const restart of [false, true]) {
+  test(`an install answered after the builder moved names the worktree you installed in${restart ? ', with a restart' : ''}`, async () => {
+    const asked = gate();
+    const moved = gate();
+    const crash = restarted(restart, 'install-');
+    let installs = 0;
+    let cut = 0;
+    let opened = 0;
+    let installedIn = '';
+    const flow = start({
+      hold: (name) => {
+        if (name.startsWith('open-build-one') && ++opened === 3) moved.open();
+        return name.startsWith('build-one') ? asked.passed : undefined;
+      },
+      fails: (name) => (name.startsWith('build-one') && !cut++ ? "the agent's turn was cut short: failed" : null),
+      answer: async (name, options) => {
+        if (name.startsWith('limit-')) return switchTo('gpt-6.3-astra')(name, options);
+        if (!name.startsWith('install-')) return undefined;
+        asked.open();
+        await moved.passed;
+        installedIn = / in (.+), then answer/.exec(options.title)[1];
+        crash(name);
+        return 'Installed';
+      },
+    });
+    const normal = flow.replies.builder;
+    flow.use({
+      builder: (input, dir) => (input.chunk === CHUNK_OF.two && !installs++ ? { done: false, summary: 'needs', tests: [], installs: ['x@1.0.0'], questions: [] } : normal(input, dir)),
+    });
+    await finish(flow, restart);
+    const after = flow.seen.briefs.filter((b) => b.name.startsWith('build-two-')).at(-1);
+    assert.equal(after.model.instanceId, 'cursor');
+    assert.deepEqual(after.input.answers.filter((a) => a.question.startsWith('Are ')).map((a) => a.answer), [`Yes, in ${installedIn}`]);
+  });
+}
 
 test('a pull request is not called cross-reviewed when the reviewer company wrote part of it in an abandoned thread', async () => {
   let stuck = 0;
