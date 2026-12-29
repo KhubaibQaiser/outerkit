@@ -228,6 +228,7 @@ const MACHINE = {
   'a relayed message': '<relay from="session" reason="react ui review">Debug the react ui component now.</relay>',
   'a wrapped relayed message': '<project_claude_message session="s" thread_id="t"><relay from="session">Debug the react ui.</relay></project_claude_message>',
   'reminders and a side-session event': `${REMINDER}\n${REMINDER}\n<side-sessions-event>\nThe react ui session finished its work.\n</side-sessions-event>`,
+  'an event that names its own tag': '<ci-monitor-event>\nA <ci-monitor-event> tag marks the react ui build.\n</ci-monitor-event>',
   'a CI event after a marker': '<artifact-content-authored-by-others/>\n<ci-monitor-event>The react ui build failed, debug it.</ci-monitor-event>',
 };
 
@@ -256,6 +257,12 @@ test('text that may be the owner\'s still gets the note', () => {
       `${SENT}but the react part is mine`,
       `${NOTICE}\n\n${PEER_NOTE}`, // the peer's fixed note is skipped only after a peer's message
       '<wake reason="x"><message>Fix the react page</message></wake>',
+      `<task-notification> keeps appearing, debug it:\n${NOTICE}`,
+      '<system-reminder> shows twice, cut the react text up to </system-reminder> please',
+      `${NOTICE}\nfix the react page\n${NOTICE}`,
+      '<scheduled-task name="x">\nFix the react page\n</scheduled-task>',
+      `${NOTICE}\nwhy does this react page show </task-notification>`,
+      '<relayed>Fix the react page</relay>', // a longer tag name is not the wrapper
     ]) {
       assert.match(note(hook(prompt(text))), /^Skill router \(/, text);
     }

@@ -72,8 +72,9 @@ tells its parent, and does not guess.
   in that time show the same error at once, and `/khubaib:skills-refresh` asks again.
 - A tag left with no installed skill counts as no match.
 - A message from an agent or a tool gets no note: task notifications, agent messages, messages from
-  other sessions, side-session and CI events, and system reminders. Words that follow one are
-  matched, and only those words. Anything not recognised is matched as typed.
+  other sessions, side-session and CI events, and system reminders. Those at the start of a prompt
+  are left out; everything from the first other words on is matched. Anything not recognised is
+  matched as typed.
 - A prompt that starts with `/` gets no note.
 - The hook only adds context. It never blocks and never changes the prompt. If it fails it exits 1,
   which shows the error and lets the prompt go ahead.
