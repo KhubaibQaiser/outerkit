@@ -15,7 +15,9 @@ after(() => {
 const { outerkit, ruleIds, lint, tseslint } = project
 const all = outerkit({ tailwind: true })
 
-const configured = (config) => [...new Set(config.flatMap((entry) => Object.keys(entry.rules ?? {})))].sort()
+const switchedOn = (config) => config.flatMap((entry) => Object.entries(entry.rules ?? {})).filter(([, level]) => level !== 'off')
+
+const configured = (config) => [...new Set(switchedOn(config).map(([rule]) => rule))].sort()
 
 const unknownRules = (config) => {
   const plugins = Object.assign({}, ...config.map((entry) => entry.plugins ?? {}))
@@ -52,7 +54,7 @@ describe('the rules the config switches on', () => {
   })
 
   it('are all errors', () => {
-    const levels = all.flatMap((entry) => Object.values(entry.rules ?? {})).map((level) => [level].flat()[0])
+    const levels = switchedOn(all).map(([, level]) => [level].flat()[0])
     assert.deepEqual([...new Set(levels)], ['error'])
   })
 

@@ -1,6 +1,6 @@
 # eslint-plugin-outerkit
 
-Custom ESLint rules of outerkit. The shared config is in `../lint-config/`. Neither package is published yet. To use them in a project, read [docs/adopting.md](docs/adopting.md).
+Custom ESLint rules of outerkit. The shared config is in `../lint-config/`, and also turns on [accessibility rules](docs/adopting.md#accessibility-rules). Neither package is published yet. To use them in a project, read [docs/adopting.md](docs/adopting.md).
 
 [Copied code report](docs/copied-code.md): a CI step that lists blocks of code that exist twice.
 
