@@ -1,6 +1,6 @@
 ---
 name: skill-router
-description: Suggests which trusted skills to load before work starts. A hook on every prompt and every subagent start matches the task against the tagged skill inventory and adds a short note. Read this when a "Skill router" note appears, or to see how the inventory works.
+description: Suggests which trusted skills to load before work starts. Read when a "Skill router" note appears, or to see how the skill inventory works.
 ---
 
 # skill-router

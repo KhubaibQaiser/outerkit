@@ -1,6 +1,6 @@
 ---
 name: postgres-quality-bar
-description: Khubaib's quality bar for PostgreSQL work. Use whenever writing or reviewing a query, a schema change, a migration, an index, a transaction, row-level security policies or database connection handling on PostgreSQL, even for a "one-line migration". Covers parameters, constraints, indexes, EXPLAIN, concurrency and locking, timeouts, row security, safe migrations on live tables, pooling and pagination. A guard runs after edits and before an agent's git commit, and blocks unsafe migration statements, discouraged column types and new tables without row security in .sql files.
+description: PostgreSQL quality bar. Use when writing or reviewing a query, schema change, migration (even "one-line"), index, transaction, row-level security policy or connection handling. Parameters, constraints, EXPLAIN, locking and concurrency, timeouts, pooling, pagination, safe migrations on live tables.
 ---
 
 # Postgres quality bar
