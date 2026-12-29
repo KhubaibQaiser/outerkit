@@ -1,6 +1,6 @@
 ---
 name: postgres-quality-bar
-description: PostgreSQL quality bar. Use when writing or reviewing a query, schema change, migration (even "one-line"), index, transaction, row-level security policy or connection handling. Parameters, constraints, EXPLAIN, locking and concurrency, timeouts, pooling, pagination, safe migrations on live tables.
+description: PostgreSQL quality bar. Use when writing or reviewing a query on PostgreSQL, schema change, migration (even "one-line"), index, transaction, row-level security policy or connection handling. Parameters, constraints, EXPLAIN, locking and concurrency, timeouts, pooling, pagination, safe migrations on live tables.
 ---
 
 # Postgres quality bar

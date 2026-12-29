@@ -1,6 +1,6 @@
 ---
 name: backend-quality-bar
-description: Server code quality bar. Use when writing or reviewing an API endpoint, route handler, middleware, webhook, background job, queue worker, cron task, cache, rate limit or call to another service, even a "small endpoint". Authorization, validation, injection, N+1, pagination, idempotency, transactions, timeouts, retries, errors, logging.
+description: Server code quality bar. Use when adding, changing or reviewing an API endpoint, route handler, middleware, webhook, background job, queue worker, cron task, cache, rate limit or call to another service, even a "small endpoint". Authorization, validation, injection, N+1, pagination, idempotency, transactions, timeouts, retries, limits, errors, logging.
 ---
 
 # Backend quality bar
