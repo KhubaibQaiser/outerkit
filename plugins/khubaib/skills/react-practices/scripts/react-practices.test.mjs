@@ -833,7 +833,6 @@ test('gate: a folder variable that is not certain still blocks', () => {
     `R=${root}; FOO=1 source ./env.sh; ${commit}`,
     `R=${root}; if . ./env.sh; then ${commit}; fi`,
     `R=${root} && sleep 1 &| ${commit}`,
-    `R=${root}; python3 - <<'E'\nR=1\nE\n${commit}`,
   ]) {
     const r = gate(root, command);
     assert.equal(r.status, 2, `${command}: ${r.stdout}`);
@@ -1110,4 +1109,136 @@ test('memo and forwardRef are read up to the opening bracket, whatever the type 
     assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A', 'B'], declaration);
   }
   assert.deepEqual(findMultipleComponents('function A() {}\nconst B = React_memo(A);\n'), ['A']);
+});
+
+// ---- a variable is followed only beside forms known to leave it alone ----
+
+test('gate: a form that is not on the known list leaves a folder variable unknown', () => {
+  const root = stagedCleanUnstagedBad();
+  const set = join(root, 'set.sh');
+  const commit = 'git -C "$W" commit -m x';
+  const after = (form) => `W=${root}; ${form}; ${commit}`;
+  for (const command of [
+    after(`case x in x) . ${set};; esac`),
+    after(`>/dev/null . ${set}`),
+    after(`2>/dev/null source ${set}`),
+    after(`X="a b" source ${set}`),
+    after(`X=$(echo 1 2) source ${set}`),
+    after(`x=source; $x ${set}`),
+    after(`source<${set} ${set}`),
+    after(`sour\\\nce ${set}`),
+    after(`e\\val $'\\x57=/tmp'`),
+    after(`'ev'al W=/tmp`),
+    after(`"source" ${set}`),
+    after(`\\. ${set}`),
+    after(`builtin -- source ${set}`),
+    after(`command -p . ${set}`),
+    after(`- source ${set}`),
+    after(`repeat 1 source ${set}`),
+    after(`() source ${set}`),
+    after(`emulate sh -c '. ${set}'`),
+    after(`export W''W=/tmp`),
+    after(`unset W\\W`),
+    after(`read W\\\nW <<< /tmp`),
+    after(`unset W""W`),
+    after(`n=$'\\x57'; export $n=/tmp`),
+    after(`unset -m '[V-X]'`),
+    after('export OTHER=1'),
+    after('printf %d W=5'),
+    after('[ W=1 -eq 1 ]'),
+    after('[[ W=1 -eq 1 ]]'),
+    after('let W=1'),
+    after('exit W=1'),
+    after('set -A W /tmp'),
+    after('SECONDS=W=5'),
+    after('HISTSIZE=W=5'),
+    after('other=W++'),
+    after('echo $((W=5))'),
+    after('echo $\\\n((W=5))'),
+    after('echo $[W=5]'),
+    after('echo $a[W=5]'),
+    after('echo $?[W=5]'),
+    after('set +e'),
+    after('echo ${W:-x}'),
+    `W=${root} && echo $((1)) ; ${commit}`,
+    `W=${root} && sleep 1 & ${commit}`,
+    `W=${root}; W=/tmp true; ${commit}`,
+    after('PWD=/tmp true'),
+    after('echo "${W::=/tmp}"'),
+    after('echo x {W}>/dev/null'),
+    after('if true; then :; fi'),
+    after('for f in a; do :; done'),
+    after('! true'),
+    after('time true'),
+    after('some-function'),
+    `W=${root}; IFS=/ true; ${commit}`,
+    `W=${root}; x=$IFS; IFS=$x; ${commit}`,
+    `W=${root}; "$W/tool"; ${commit}`,
+    `W=${root}; $(echo true); ${commit}`,
+  ]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, `${command}: ${r.stdout}`);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+});
+
+test('gate: a command run inside another never follows variables', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [`bash -c 'W=${root}; git -C "$W" commit -m x'`, `readonly W=/tmp; eval 'W=${root}\ngit -C "$W" commit -m x'`, `W=${root}; bash -c 'git -C "$W" commit -m x'`]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+  assert.equal(gate(root, `W=${root}; bash -c "git -C $W commit -am x"`).decision, 'deny', 'the outer shell expands this one');
+});
+
+test('gate: the known forms keep a folder variable followed', () => {
+  const root = stagedCleanUnstagedBad();
+  const commit = 'git -C "$W" commit -am x';
+  for (const form of ['ls "$W" | head -3', 'set -e', 'echo "$W: done" # W', 'S=$W/sub; mkdir -p "$S"', 'env -u A true', './tool.sh W', '(cd /tmp && true)', 'python3 - <<\'E\'\nW = 1\nE', 'x=$(git -C $W log -1)', 'exit 0']) {
+    const r = gate(root, `W=${root}; ${form}\n${commit}`);
+    assert.equal(r.status, 0, `${form}: ${r.stderr}`);
+    assert.equal(r.decision, 'deny', form);
+  }
+});
+
+test('gate: a commit is refused when its folder cannot be found', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG });
+  const gone = join(root, 'not-yet');
+  for (const command of [
+    `git -C "${gone}" commit -m x`,
+    `cd "${gone}"; git commit -m x`,
+    `git worktree add "${gone}" && git -C "${gone}" commit -m x`,
+    `W=${gone}; git -C ${root} worktree add $W; cd $W && git commit -m x`,
+    `bash -c 'cd "${gone}" && git commit -m x'`,
+    'cd not-yet && git commit -m x',
+  ]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /does not exist.*commit in a second command/, command);
+  }
+});
+
+test('gate: a folder that is not a repository yet is refused only when the commit could still work', () => {
+  const plain = mkdtempSync(join(tmpdir(), 'rp-nogit-'));
+  for (const command of ['git commit -m x', `cd "${plain}" && git commit -m x`, `git -C "${plain}" commit -m x`, 'git add -A && git commit -m x', 'D=/x; git commit -m x']) {
+    assert.equal(gate(plain, command).decision, 'allow', command);
+  }
+  for (const command of ['git init && git commit -m x', 'git clone /x . && git commit -m x', './setup.sh && git commit -m x', 'bash setup.sh && git commit -m x', "bash -c 'git init' && git commit -m x", 'git --git-dir=/x/.git commit -m x', 'GIT_DIR=/x/.git git commit -m x']) {
+    const r = gate(plain, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /not a Git repository.*commit in a second command/, command);
+  }
+});
+
+test('gate: a relative folder, a link and a linked worktree are found', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'sub/a.tsx': CLEAN });
+  const other = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  symlinkSync(root, join(other, 'link'));
+  git(root, 'worktree', 'add', '-q', join(other, 'tree'), '-b', 'side');
+  for (const [cwd, command] of [[root, 'cd sub && git commit -m x'], [other, 'git -C link commit -m x'], [other, 'cd tree && git commit -m x']]) {
+    const r = gate(cwd, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', command);
+  }
 });

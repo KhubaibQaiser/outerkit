@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { findCommits } from '../skills/react-practices/scripts/react-practices.mjs';
+import { findCommits, repositoryOf } from '../skills/react-practices/scripts/react-practices.mjs';
 import { GUARDRAILS } from './guardrail-registry.mjs';
 import { emit, fields, read, reply, toolFromArgs, withoutTool } from './host.mjs';
 import { hookName, record } from './log.mjs';
@@ -135,10 +135,10 @@ function readBlobs(top, shas) {
   return blobs;
 }
 
-export function commitHolds({ dir, worktree, amend }) {
-  if (!existsSync(dir)) return null;
-  const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
-  if (!top) return null; // not a repo: git commit reports that itself
+export function commitHolds(commit) {
+  const { worktree, amend } = commit;
+  const top = repositoryOf(commit);
+  if (!top) return null;
   for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
     if (existsSync(resolve(top, git(top, ['rev-parse', '--git-path', head]).trim()))) return null; // the incoming side is not the agent's change
   }
