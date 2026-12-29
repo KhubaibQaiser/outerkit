@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 
 import eslintReact from '@eslint-react/eslint-plugin'
 import { importX } from 'eslint-plugin-import-x'
+import jsxA11y from 'eslint-plugin-jsx-a11y-x'
 import outerkitPlugin from 'eslint-plugin-outerkit'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
@@ -42,6 +43,8 @@ function frameworkDefaultExports(framework, root) {
   return [`${routes}/**/*.{js,jsx,ts,tsx}`]
 }
 
+const WEB_FILES = ['**/*.web.*']
+
 const HOOK_RULES_LEFT_OFF = ['react-hooks/refs', 'react-hooks/set-state-in-effect']
 
 const ARBITRARY_CLASS = String.raw`\[[^\[\]]*\](?!.*:)`
@@ -52,6 +55,18 @@ const hookRules = () =>
       .filter((rule) => !HOOK_RULES_LEFT_OFF.includes(rule))
       .map((rule) => [rule, 'error']),
   )
+
+function accessibilityRules(framework) {
+  const on = Object.fromEntries(Object.entries(jsxA11y.configs.recommended.rules).filter(([, level]) => [level].flat()[0] !== 'off'))
+  const replaced = Object.fromEntries(Object.keys(on).map((rule) => [rule.replace('jsx-a11y-x/', 'jsx-a11y/'), 'off']))
+  return {
+    ...replaced,
+    ...on,
+    'jsx-a11y-x/aria-role': ['error', { ignoreNonDOM: true }],
+    ...(framework === 'expo' && { 'jsx-a11y-x/no-autofocus': ['error', { ignoreNonDOM: true }] }),
+    ...(framework === 'next' && { 'jsx-a11y-x/alt-text': ['error', { img: ['Image'] }] }),
+  }
+}
 
 const isFilePattern = (pattern) => typeof pattern === 'string' && !pattern.startsWith('!') && FILE_PATTERN.test(pattern)
 
@@ -120,6 +135,8 @@ export default function outerkit(options = {}) {
         '@eslint-react/no-forward-ref': 'error',
       },
     },
+    { name: 'outerkit/accessibility', files: within(SOURCE), plugins: { 'jsx-a11y-x': jsxA11y }, rules: accessibilityRules(framework) },
+    ...(framework === 'expo' ? [{ name: 'outerkit/accessibility-native', files: within(SOURCE), ignores: WEB_FILES, rules: { 'jsx-a11y-x/role-supports-aria-props': 'off' } }] : []),
     { name: 'outerkit/type-information', files: within(TYPESCRIPT), rules: { '@typescript-eslint/no-unsafe-type-assertion': 'error' } },
     {
       name: 'outerkit/named-exports',
