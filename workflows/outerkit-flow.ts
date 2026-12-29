@@ -15,8 +15,8 @@ import {
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
-import { AGAIN, CHANGE, MERGED, STOP, TAKE_OVER, approval, handover, mockupAsk, planMergeAsk, retryAsk, stopChoice, tooFew } from './outerkit-flow/questions.ts'
-import type { Ask } from './outerkit-flow/questions.ts'
+import { CHANGE, MERGED, STOP, TAKE_OVER, approval, handover, mockupAsk, planMergeAsk, retryAsk, stopChoice, tooFew } from './outerkit-flow/questions.ts'
+import type { Ask, Choice } from './outerkit-flow/questions.ts'
 import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
@@ -84,7 +84,7 @@ const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
 workflow(
   'outerkit-flow',
-  { version: 2, payload: record({ project: text, request: text }) },
+  { version: 3, payload: record({ project: text, request: text }) },
   Effect.fn(function* (input: { project: string; request: string }) {
     const name = namer()
     const { io, shown, put, settle } = basics(name)
@@ -146,7 +146,7 @@ workflow(
       const reviewsFor = (writers: Level[]) => reviewPlan(roles, consented, writers)
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
-      const { open, openSure, turn, review, limits, untracked } = seats({ name, root: repo.root, work, roles, consented })
+      const { open, openSure, turn, review, offers, keepFor, stuck, limits, untracked } = seats({ name, root: repo.root, work, roles, consented })
       const reader = checksReader(name, repo.root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
@@ -627,9 +627,16 @@ workflow(
       const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
       const trackedBy = setting
 
-      function* goOn(tracked: Tracking, label: string, problem: string) {
+      function* goOn(tracked: Tracking, label: string, problem: string, role: Role) {
         const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)
-        const answer = yield* patient(`tracker-failed-${label}`, asked)
+        const offered = offers(roles.roles.tracker, role)
+        const [again, without] = asked.choices as [Choice, Choice]
+        const answer = yield* patient(`tracker-failed-${label}`, { ...asked, choices: offered.around([again], without) })
+        const other = offered.picked(answer.choice)
+        if (other) {
+          keepFor(roles.roles.tracker, other)
+          tracked.ref = null
+        }
         if (answer.choice !== WITHOUT) return true
         tracked.off = true
         tracked.note = `tracker not updated from ${label} on: you chose to go on without it`
@@ -638,7 +645,8 @@ workflow(
 
       function* track(tracked: Tracking, slug: string, stage: string, names: string[], status: Status, url: string | null): Generator<unknown, Record<string, string>, any> {
         if (!trackedBy || tracked.off) return {}
-        tracked.ref ??= yield* open(`tracker-${slug}`, 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason) => goOn(tracked, `${slug}-open`, reason))
+        const opened = () => open(`tracker-${slug}`, 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason, role) => goOn(tracked, `${slug}-open`, reason, role))
+        tracked.ref ??= yield* opened()
         if (!tracked.ref) return {}
         const label = `${slug}-${stage}`
         const states = Object.fromEntries(
@@ -648,8 +656,10 @@ workflow(
           }),
         )
         const items = trackerItems(names.map(chunkOf), { work, title: short, status: 'building', chunks: states }, roles)
-        const thread = tracked.ref.thread
         for (;;) {
+          tracked.ref ??= yield* opened()
+          if (!tracked.ref) return {}
+          const { thread, role } = tracked.ref
           const result = yield* within(
             `outerkit-tracker-${work}`,
             { limit: 1 },
@@ -670,7 +680,7 @@ workflow(
             if (wrong.length === 0) return keys
             problem = wrong.join('; ')
           }
-          if (!(yield* goOn(tracked, label, problem))) return {}
+          if (!(yield* goOn(tracked, label, problem, role))) return {}
         }
       }
 
@@ -695,22 +705,24 @@ workflow(
 
       yield* title(`${short}: building ${grouping.length} pull request(s)`)
 
-      function* builderWork(job: { base: string; from: string; chunk: Chunk; heard: Heard; findings?: string; target?: string; soft?: boolean }): Generator<unknown, Work | { failed: string }, any> {
+      function* builderWork(job: { base: string; from: string; chunk: Chunk; heard: Heard; findings?: string; target?: string; soft?: boolean }): Generator<unknown, Work | { failed: string; ref: Ref }, any> {
         const own: Answer[] = []
         let history: Attempt[] = []
         let ref: Ref | null = null
         let level: Level | null = null
         let start = ''
+        let line = job.chunk.builder
         let last = 'It gave no summary.'
         for (;;) {
-          const next = nextAttempt(history, roles.roles, job.chunk.builder) as Level | 'ask'
+          const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
-            if (job.soft) return { failed: last }
-            const reply = yield* put(
-              `stuck-${job.base}`,
-              retryAsk(`${work}: chunk ${job.chunk.name} "${job.chunk.title}" is not done after ${history.length} tries. The builder last said: ${last} Try again?`),
-            )
-            if (reply.choice === AGAIN) history = []
+            if (job.soft) return { failed: last, ref: ref as Ref }
+            const moved = yield* stuck(`stuck-${job.base}`, ref as Ref, `${work}: chunk ${job.chunk.name} "${job.chunk.title}" is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
+            if (moved) {
+              ref = moved
+              line = level as Level
+            }
+            history = []
             continue
           }
           if (!ref || level !== next) {
@@ -760,12 +772,14 @@ workflow(
         const names = pr.steps.flat()
         const heard: Heard = { answers: [], decisions: [] }
         let unfixed = ''
+        let gaveUp: Ref | null = null
         const together: Chunk = { ...chunkOf(names[0] as string), text: names.map((n) => chunkOf(n).text).join('\n\n') }
 
         function* fix(label: string, what: string) {
           const fixed = yield* builderWork({ base: `fix-${pr.slug}-${label}`, from: branch, target: branch, chunk: together, findings: what, heard, soft: true })
           if ('failed' in fixed) {
             unfixed = `the builder could not fix it: ${fixed.failed}`
+            gaveUp = fixed.ref
             return false
           }
           unfixed = ''
@@ -811,7 +825,13 @@ workflow(
                 yield* fix('conflict', `Merge commit ${conflict.sha} (the chunk ${conflict.chunk}) into your branch and solve the conflicts, keeping the intent of both sides.`)
                 const held: boolean = yield* io(`held-${pr.slug}`, flag, () => holds(repo.root, branch, conflict.sha))
                 if (held) break
-                yield* put(`failed-conflict-${pr.slug}`, retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`))
+                const last = gaveUp as Ref | null
+                const offered = last && offers(last.seat, last.role)
+                const asked = retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`)
+                const [again, end] = asked.choices as [Choice, Choice]
+                const reply = yield* put(`failed-conflict-${pr.slug}`, offered ? { ...asked, choices: offered.around([again], end) } : asked)
+                const other = offered?.picked(reply.choice)
+                if (last && other) keepFor(last.seat, other)
               }
             }
           }

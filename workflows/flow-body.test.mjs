@@ -512,17 +512,22 @@ const offered = (question) => question.choices.map((c) => c.value);
 const switchable = (flow) => flow.world.asked.filter((q) => q.name.startsWith('limit-'));
 const onOther = (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined);
 
-for (const [what, reason] of [
-  ['an outage', "the agent's turn was cut short: failed: API Error: 529 overloaded"],
-  ['a signed out provider', 'the agent could not be started: not signed in'],
-  ['a turn that takes too long', "the agent's turn was stopped: it was not done after 1 hour"],
+for (const [what, reason, happened] of [
+  ['an outage', "the agent's turn was cut short: failed: API Error: 529 overloaded", 'failed'],
+  ['a signed out provider', 'the agent could not be started: not signed in', 'could not start'],
+  ['a turn that is stopped', "the agent's turn was stopped: cancelled", 'was stopped'],
+  ['an answer that cannot be used', "the agent's result did not fit: x", 'gave no usable answer'],
+  ['a turn that takes too long', "the agent's turn was stopped: it was not done after 1 hour", 'took too long'],
 ]) {
   test(`${what} is asked about with the counterpart suggested, and nothing switches by itself`, async () => {
     let failed = 0;
     const flow = start({ fails: (name, input) => (input.kind === 'design' && !failed++ ? reason : null), answer: onOther });
-    await flow.run();
+    const result = await flow.run();
     const [asked] = switchable(flow);
-    assert.match(asked.title, /the designer stopped: fable \(claudeAgent\) failed/);
+    assert.match(asked.title, new RegExp(`, step designer: the designer on fable \\(claudeAgent\\) ${happened}\\. `));
+    assert.equal(asked.title.includes('resets at five'), happened === 'failed');
+    assert.equal(result.limits.length, happened === 'failed' ? 1 : 0);
+    assert.match(asked.choices[0].description, /guardrails/);
     assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Wait, then try again', 'Stop']);
     assert.match(shown(asked), /does not tell a workflow/);
     assert.deepEqual(flow.seen.briefs.filter((b) => b.input.kind === 'design').map((b) => b.model.instanceId), ['claudeAgent', 'cursor']);
@@ -534,7 +539,7 @@ test('a second provider that fails too is asked about, and the first one is offe
   const flow = start({ fails: (name, input) => (input.kind === 'design' && failed++ < 2 ? "the agent's turn was cut short: failed" : null), answer: onOther });
   await flow.run();
   const [, again] = switchable(flow);
-  assert.match(again.title, /gpt-6\.3-astra \(cursor\) failed/);
+  assert.match(again.title, /gpt-6\.3-astra \(cursor\) failed\./);
   assert.equal(offered(again)[0], 'Continue on fable (claudeAgent), same level (recommended)');
 });
 
@@ -547,13 +552,124 @@ for (const [what, reason] of [
     const flow = start({ fails: (name, input) => (input.kind === 'codeReview' && !failed++ ? reason : null), answer: (name) => (name.startsWith('limit-') ? 'Wait, then try again' : undefined) });
     const result = await flow.run();
     const [asked] = switchable(flow);
-    assert.match(asked.title, /the codeReviewer stopped/);
-    assert.equal(offered(asked)[0], 'Continue on sonnet (claudeAgent), same level');
-    assert.match(asked.choices[0].description, /not cross-reviewed/);
+    assert.match(asked.title, /, step code-(one|two): the codeReviewer on/);
+    assert.deepEqual(offered(asked).slice(0, 2), ['Wait, then try again', 'Continue on sonnet (claudeAgent), same level']);
+    assert.match(asked.choices[1].description, /not cross-reviewed/);
     assert.deepEqual([...new Set(flow.seen.briefs.filter((b) => b.input.kind === 'codeReview').map((b) => b.model.instanceId))], ['cursor']);
     assert.equal(result.pullRequests[0].crossReviewed, true);
   });
 }
+
+const switchTo = (model) => (name, options) =>
+  options.choices.find((c) => c.value.startsWith(`Continue on ${model} `))?.value ?? (name.startsWith('limit-') ? 'Wait, then try again' : undefined);
+
+test('a builder that cannot start is asked about and does not use up a try', async () => {
+  let failed = 0;
+  const flow = start({ fails: (name) => (name.startsWith('build-two') && !failed++ ? 'the agent could not be started: not signed in' : null), answer: switchTo('gpt-6.3-astra') });
+  await flow.run();
+  const [asked] = switchable(flow);
+  assert.match(asked.title, /, step build-two-03-c: the builder on sonnet \(claudeAgent\) could not start\./);
+  assert.deepEqual(flow.seen.briefs.filter((b) => b.name.startsWith('build-two')).map((b) => b.model.instanceId), ['claudeAgent', 'cursor']);
+});
+
+test('the question after the last try of a builder offers the other providers, and the chosen one builds', async () => {
+  const flow = start({
+    fails: (name, input, info) => (name.startsWith('build-two') && info.options.model.instanceId === 'claudeAgent' ? "the agent's turn was stopped: it was not done after 2 hours" : null),
+    answer: (name, options) => (name.startsWith('stuck-') ? switchTo('gpt-6.3-astra')(name, options) : undefined),
+  });
+  const result = await flow.run();
+  const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
+  assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
+  assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two')).at(-1).model.instanceId, 'cursor');
+  assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
+  assert.equal(result.pullRequests[1].state, 'yours to merge');
+});
+
+test('the question about a conflict the builder could not solve offers the other providers', async () => {
+  const flow = start({
+    replies: {
+      builder: (input, dir) => {
+        if (input.findings) return { done: false, summary: 'no', tests: [], installs: [], questions: [] };
+        put(join(dir, input.chunk === '03-c' ? '03-c.txt' : 'same.txt'), `${input.chunk}\n`);
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', input.chunk);
+        return { done: true, summary: 's', tests: ['t'], installs: [], questions: [] };
+      },
+    },
+    answer: (name) => (name.startsWith('stuck-') || name.startsWith('failed-conflict') ? 'Stop' : undefined),
+  });
+  await flow.run();
+  const [asked] = flow.world.asked.filter((q) => q.name.startsWith('failed-conflict'));
+  assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
+});
+
+test('a tracker step that fails offers another provider, and the tracker goes on there', async () => {
+  const flow = start({
+    setting: LINEAR_SETTING,
+    fails: (name, input, info) => (input.kind === 'tracker' && info.options.model.instanceId === 'claudeAgent' ? "the agent's turn was cut short: failed" : null),
+    answer: (name, options) => (name.startsWith('tracker-failed') ? switchTo('gpt-6.3-astra')(name, options) : undefined),
+  });
+  await flow.run();
+  const [asked] = flow.world.asked.filter((q) => q.name.startsWith('tracker-failed'));
+  assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor)', 'Go on without the tracker']);
+  assert.equal(tracked(flow).at(-1).model.instanceId, 'cursor');
+  assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
+});
+
+test('the second question about a role suggests the level of the role, not of the provider it moved to', async () => {
+  const file = readFileSync(rolesFile(), 'utf8');
+  const roles = JSON.parse(file);
+  Object.assign(roles.roles.taskCreator, { instance: 'third', model: 'middle', vendor: 'google', level: 'mid' });
+  Object.assign(roles.roles.tracker, { instance: 'third', model: 'small', vendor: 'google', level: 'low' });
+  writeFileSync(rolesFile(), JSON.stringify(roles));
+  try {
+    let failed = 0;
+    const flow = start({ fails: (name, input) => (input.kind === 'prHandler' && failed++ < 2 ? "the agent's turn was cut short: failed" : null), answer: switchTo('gpt-6.3-astra') });
+    await flow.run();
+    const [, again] = switchable(flow);
+    assert.ok(offered(again).includes('Continue on small (third), same level'), offered(again).join());
+  } finally {
+    writeFileSync(rolesFile(), file);
+  }
+});
+
+test('two pull requests reviewed side by side each name their own authors, also after a restart', async () => {
+  const second = gate();
+  const answered = gate();
+  let cut = 0;
+  const reviews = new Set();
+  const flow = start({
+    hold: (name) => {
+      if (name.startsWith('open-code-two')) {
+        second.open();
+        return answered.passed;
+      }
+      return name.startsWith('code-one') ? second.passed : undefined;
+    },
+    fails: (name, input) => {
+      if (name.startsWith('build-two') && !cut++) return "the agent's turn was cut short: failed";
+      if (input.kind !== 'codeReview' || reviews.has(input.pr)) return null;
+      reviews.add(input.pr);
+      return "the agent's turn was cut short: failed";
+    },
+    answer: (name, options) => {
+      if (!name.startsWith('limit-')) return undefined;
+      if (!name.includes('-code-one')) return options.choices.find((c) => c.value.startsWith('Continue on')).value;
+      answered.open();
+      return 'Wait, then try again';
+    },
+  });
+  const result = await flow.run();
+  const about = (slug) => switchable(flow).find((q) => q.title.includes(`step code-${slug}:`)).choices.find((c) => c.value.startsWith('Continue on'));
+  assert.match(about('one').description, /not cross-reviewed/);
+  assert.doesNotMatch(about('one').value, /recommended/);
+  assert.match(about('two').value, /same level \(recommended\)$/);
+  assert.deepEqual(result.pullRequests.map((pr) => pr.crossReviewed), [true, false]);
+  const asked = flow.world.asked.length;
+  Object.assign(flow.world, { claimed: new Set(), replay: true });
+  assert.deepEqual(await flow.run(), result);
+  assert.equal(flow.world.asked.length, asked);
+});
 
 test('every worktree is marked with the role of its thread and the plan folder', async () => {
   const flow = start();
@@ -1035,8 +1151,8 @@ test('a set-up repository without a stored tracker answer stops and names the fi
   assert.deepEqual(flow.seen.briefs, []);
 });
 
-test('the feature run is defined as version 2, so a run of an earlier version never reaches this code', () => {
-  assert.deepEqual([defined.name, defined.version], ['outerkit-flow', 2]);
+test('the feature run is defined as version 3, so a run of an earlier version never reaches this code', () => {
+  assert.deepEqual([defined.name, defined.version], ['outerkit-flow', 3]);
 });
 
 test('merges into the shared repository take turns, also across pull requests', async () => {

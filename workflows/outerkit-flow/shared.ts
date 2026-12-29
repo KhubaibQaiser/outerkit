@@ -1,11 +1,11 @@
 import type { Answer, Question, ReviewLine, ReviewResult } from './briefs.ts'
-import { checksNow, checksState, consentQuestion, cutShort, otherVendors, providerChoices, providerFailed, receiverKey, withoutConsent } from './decide.ts'
+import { checksNow, checksState, consentQuestion, cutShort, failureOf, otherVendors, providerChoices, providerFailed, receiverKey, withoutConsent } from './decide.ts'
 import type { Checks } from './decide.ts'
 import { handOver, pullRequestSeen, threadError, threadWorktree, writeMarker } from './machine.ts'
 import type { Seen } from './machine.ts'
 import { handoverBranch, planFolder } from './names.ts'
-import { MARK, STOP, askOf, incomplete, stopChoice } from './questions.ts'
-import type { Ask } from './questions.ts'
+import { AGAIN, MARK, STOP, askOf, incomplete, stopChoice } from './questions.ts'
+import type { Ask, Choice } from './questions.ts'
 import type { Role, Roles } from './roles.ts'
 
 const ASK_TIMEOUT = '7 days'
@@ -33,7 +33,7 @@ export const SEEN = record({ open: flag, number: Schema.Number, conflicting: fla
 
 export class Stopped extends Error {}
 
-export type Ref = { base: string; kind: string; seat: Role; role: Role; thread: { threadId: string }; worktree: string; branch: string }
+export type Ref = { base: string; kind: string; seat: Role; role: Role; thread: { threadId: string }; worktree: string; branch: string; authors: readonly string[] }
 type Kept = { count: number; other: Role | null }
 const KEPT = record({ count: Schema.Number, other: Schema.NullOr(record({ instance: text, model: text, vendor: text, level: text })) })
 type Name = (base: string) => string
@@ -143,14 +143,33 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
   const limits: string[] = []
   const untracked: string[] = []
   const kept = new Map<Role, Kept>()
-  const writtenBy = new Map<Role, readonly string[]>()
 
   const keptFor = (label: string, seat: Role) =>
     step(name(label), { returns: Schema.NullOr(KEPT) }, Effect.gen(function* () {
       return kept.get(seat) ?? null
     })) as Generator<unknown, Kept | null, any>
 
-  function* trouble(base: string, seat: Role, role: Role, reason: string, threadId: string | null, seen: number): Generator<unknown, Role, any> {
+  function offers(seat: Role, role: Role, authors: readonly string[] = []) {
+    const providers = providerChoices(roles, { ...role, level: seat.level }, consented, authors).map((other) => (other.instance === seat.instance ? seat : other))
+    const labels = providers.map((other, at) => {
+      const same = other.level === seat.level
+      return `Continue on ${other.model} (${other.instance})${same ? ', same level' : ''}${at === 0 && same && !authors.includes(other.vendor) ? MARK : ''}`
+    })
+    const described = (other: Role) => [
+      authors.includes(other.vendor) ? 'Same company as the author, so the result is not cross-reviewed.' : '',
+      other.instance === 'claudeAgent' ? '' : 'Work there runs without the Claude Code guard hooks, so guardrails may be missing.',
+    ].filter(Boolean).join(' ')
+    const switches: Choice[] = providers.map((other, at) => ({ value: labels[at] as string, ...(described(other) ? { description: described(other) } : {}) }))
+    const recommended = labels.some((label) => label.endsWith(MARK))
+    return {
+      around: (own: Choice[], end: Choice) => (recommended ? [...switches, ...own, end] : [...own, ...switches, end]),
+      picked: (value: string): Role | null => providers[labels.indexOf(value)] ?? null,
+    }
+  }
+
+  const keepFor = (seat: Role, other: Role) => void kept.set(seat, { count: (kept.get(seat)?.count ?? 0) + 1, other })
+
+  function* trouble(base: string, seat: Role, role: Role, authors: readonly string[], reason: string, threadId: string | null, seen: number): Generator<unknown, Role, any> {
     const error: string = threadId && cutShort(reason) ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
     const chosen: { other: Role | null } | { stopped: string } = yield* within(
       `outerkit-limit-${work}-${role.instance}`,
@@ -158,35 +177,22 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
       Effect.gen(function* () {
         const last: Kept | null = yield* keptFor(`kept-limit-${base}`, seat)
         if (last && ((last.other && !sameModel(last.other, role)) || last.count > seen)) return { other: last.other }
-        const authors = writtenBy.get(seat) ?? []
-        const providers = providerChoices(roles, { ...role, level: seat.level }, consented, authors).map((other) => (other.instance === seat.instance ? seat : other))
-        const labels = providers.map((other, at) => {
-          const same = other.level === seat.level
-          return `Continue on ${other.model} (${other.instance})${same ? ', same level' : ''}${at === 0 && same && !authors.includes(other.vendor) ? MARK : ''}`
-        })
-        const described = (other: Role) => [
-          authors.includes(other.vendor) ? 'Same company as the author, so the result is not cross-reviewed.' : '',
-          other.instance === 'claudeAgent' ? '' : 'Work there runs without the Claude Code guard hooks, so guardrails may be missing.',
-        ].filter(Boolean).join(' ')
+        const offered = offers(seat, role, authors)
         const wait = 'Wait, then try again'
-        limits.push(`${role.instance} (${role.model}): ${error}`)
+        if (cutShort(reason)) limits.push(`${role.instance} (${role.model}): ${error}`)
         const holder = Object.entries(roles.roles).find(([, each]) => each === seat)?.[0]
         let reply: { choice: string }
         try {
           reply = yield* put(`limit-${role.instance}-${base}`, {
-            title: `${work}: the ${holder} stopped: ${role.model} (${role.instance}) failed. ${error}`,
+            title: `${work}, step ${base}: the ${holder} on ${role.model} (${role.instance}) ${failureOf(reason)}. ${error}`,
             body: 'T3 Code does not tell a workflow whether this is a usage limit, an outage or another error. A provider you continue on keeps this role until the run ends.',
-            choices: [
-              ...providers.map((other, at) => ({ value: labels[at] as string, ...(described(other) ? { description: described(other) } : {}) })),
-              { value: wait, description: 'Answer when the provider works again' },
-              stopChoice,
-            ],
+            choices: offered.around([{ value: wait, description: 'Answer when the provider works again' }], stopChoice),
           })
         } catch (error) {
           if (!(error instanceof Stopped)) throw error
           return { stopped: error.message }
         }
-        const other = providers[labels.indexOf(reply.choice)] ?? last?.other ?? null
+        const other = offered.picked(reply.choice) ?? last?.other ?? null
         const count = (last?.count ?? 0) + 1
         if (count > (kept.get(seat)?.count ?? 0)) kept.set(seat, { count, other })
         return { other }
@@ -196,7 +202,7 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     return chosen.other ?? role
   }
 
-  function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string) => Generator<unknown, boolean, any>): Generator<unknown, Ref | null, any> {
+  function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string, role: Role) => Generator<unknown, boolean, any>, authors: readonly string[] = []): Generator<unknown, Ref | null, any> {
     const last: Kept | null = yield* keptFor(`kept-open-${base}`, seat)
     const seen = last?.count ?? 0
     const role = last?.other ?? seat
@@ -210,17 +216,36 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
       timeout: OPEN_TIMEOUT,
     })
     if (opened.outcome !== 'done') {
-      if (again) return (yield* again(opened.reason)) ? yield* open(base, kind, seat, from, branch, again) : null
-      yield* trouble(base, seat, role, opened.reason, opened.thread?.threadId ?? null, seen)
-      return yield* open(base, kind, seat, from, branch)
+      if (again) return (yield* again(opened.reason, role)) ? yield* open(base, kind, seat, from, branch, again) : null
+      yield* trouble(base, seat, role, authors, opened.reason, opened.thread?.threadId ?? null, seen)
+      return yield* open(base, kind, seat, from, branch, undefined, authors)
     }
     const worktree: string = yield* io(`worktree-${base}`, text, () => threadWorktree(opened.thread.threadId))
     yield* io(`marker-${base}`, Schema.Void, () => writeMarker(worktree, { planFolder: folder, role: kind, checkout: root }))
-    return { base, kind, seat, role, thread: opened.thread, worktree, branch }
+    return { base, kind, seat, role, thread: opened.thread, worktree, branch, authors }
   }
 
-  function* openSure(base: string, kind: string, role: Role, from: string, branch = from): Generator<unknown, Ref, any> {
-    return (yield* open(base, kind, role, from, branch)) as Ref
+  function* openSure(base: string, kind: string, role: Role, from: string, branch = from, authors: readonly string[] = []): Generator<unknown, Ref, any> {
+    return (yield* open(base, kind, role, from, branch, undefined, authors)) as Ref
+  }
+
+  function* moved(ref: Ref): Generator<unknown, Ref, any> {
+    let from = ref.branch
+    if (!keep || (yield* keep(ref))) {
+      from = handoverBranch(`${ref.branch}--${ref.base}`, Number(name(`handed-${ref.base}`).split('-').at(-1)))
+      const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, from, folder))
+      untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
+    }
+    return yield* openSure(ref.base, ref.kind, ref.seat, from, ref.branch, ref.authors)
+  }
+
+  function* stuck(base: string, ref: Ref, title: string): Generator<unknown, Ref | null, any> {
+    const offered = offers(ref.seat, ref.role, ref.authors)
+    const reply = yield* put(base, { title, choices: offered.around([{ value: AGAIN }], stopChoice) })
+    const other = offered.picked(reply.choice)
+    if (!other) return null
+    keepFor(ref.seat, other)
+    return yield* moved(ref)
   }
 
   function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
@@ -242,24 +267,15 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
       return { ref, value: whole ? again.value : result.value }
     }
     if (options.counted && !providerFailed(result.reason)) return { ref, value: null }
-    const next = yield* trouble(ref.base, ref.seat, ref.role, result.reason, ref.thread.threadId, seen)
-    if (sameModel(next, ref.role)) return yield* turn(ref, brief, returns, timeout, options)
-    let from = ref.branch
-    if (!keep || (yield* keep(ref))) {
-      from = handoverBranch(`${ref.branch}--${ref.base}`, Number(name(`handed-${ref.base}`).split('-').at(-1)))
-      const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, from, folder))
-      untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
-    }
-    const moved = yield* openSure(ref.base, ref.kind, ref.seat, from, ref.branch)
-    return yield* turn(moved, brief, returns, timeout, options)
+    const next = yield* trouble(ref.base, ref.seat, ref.role, ref.authors, result.reason, ref.thread.threadId, seen)
+    return yield* turn(sameModel(next, ref.role) ? ref : yield* moved(ref), brief, returns, timeout, options)
   }
 
   function* reviewed(base: string, role: Role, from: string, authors: string[], brief: (answers: Answer[]) => string, returns: unknown = REVIEW_RETURNS.review) {
-    writtenBy.set(role, authors)
     const answers: Answer[] = []
     let ref: Ref | null = null
     for (;;) {
-      ref ??= yield* openSure(base, 'codeReviewer', role, from)
+      ref ??= yield* openSure(base, 'codeReviewer', role, from, from, authors)
       const result: { ref: Ref; value: any } = yield* turn(ref as Ref, brief(answers), returns, REVIEW_TIMEOUT)
       ref = result.ref
       const value = result.value as ReviewResult
@@ -268,7 +284,7 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     }
   }
 
-  return { open, openSure, turn, review: reviewed, limits, untracked }
+  return { open, openSure, turn, review: reviewed, offers, keepFor, stuck, limits, untracked }
 }
 
 export function lineKeeper() {

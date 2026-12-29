@@ -35,6 +35,10 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
 To update later, run `git -C ~/outerkit pull` and the copy command again. The copy replaces
 `roles.json`, so save a copy of yours first, if you changed it.
 
+Let running runs end, or cancel them, before you update. The copy replaces the old version of each
+workflow, and a run that started on it cannot go on with the new one. Keeping old versions installed
+is not built yet.
+
 ## Prepare a project
 
 Once per repository. It must be on GitHub, with at least one commit, and you need write access.
@@ -145,9 +149,9 @@ When a provider fails during a run, outerkit asks you before it changes provider
 |---|---|
 | An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: continue on another provider, wait, or stop |
 | An agent can't be started, for example because you are signed out | The same question |
-| An agent takes too long or is stopped | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you to try again or stop |
+| An agent takes too long, is stopped or gives no usable answer | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you, and that question offers the other providers too |
 | A reviewer takes too long or returns nothing | The same question |
-| A tracker step fails | The run asks whether to try again or go on without the tracker. No other provider is offered |
+| A tracker step fails | The run asks: try again, continue on another provider, or go on without the tracker |
 | It suggests the matching model elsewhere | The model of the same level in `roles.json` comes first, marked "same level". It is not recommended when it is from the same company as the author of what is reviewed |
 | It finds the providers you are signed in to | **Not supported yet.** It knows only those in `roles.json` |
 

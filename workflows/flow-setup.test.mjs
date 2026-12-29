@@ -613,6 +613,25 @@ const oneFinding = () => {
   return () => ({ findings: ++reviews === 1 ? [{ where: 'a', problem: 'p', example: 'e', fix: 'f' }] : [], summary: 's', questions: [] });
 };
 
+test('the question after the last try of the setup builder offers the other providers, and the chosen one builds', async () => {
+  const flow = start({
+    replies: {
+      setupBuilder: (input, dir) => {
+        if (flow.world.opened.at(-1) !== 'cursor') return { done: false, summary: 'stuck', tests: [], installs: [], questions: [] };
+        builds(dir, 1);
+        return built('s');
+      },
+    },
+    answer: (name, options) => {
+      if (name.startsWith('consent')) return 'Yes';
+      return name.startsWith('stuck-') ? (options.choices.find((c) => c.value.startsWith('Continue on gpt-6.3-astra'))?.value ?? 'Stop') : undefined;
+    },
+  });
+  await flow.run();
+  const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
+  assert.deepEqual(asked.choices.map((c) => c.value), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
+});
+
 test('the workflow commits what the commands wrote before the builder starts', async () => {
   let first = null;
   const flow = start({
@@ -1173,8 +1192,8 @@ test('a restart after any step with a cut short turn and a late review takes the
   });
 });
 
-test('setup is version 2, so a run of an earlier version never reaches this code', () => {
-  assert.deepEqual([defined.name, defined.version], ['outerkit-setup', 2]);
+test('setup is version 3, so a run of an earlier version never reaches this code', () => {
+  assert.deepEqual([defined.name, defined.version], ['outerkit-setup', 3]);
 });
 
 const trackerAnswers = (tool, texts, checks = []) => (name) => {

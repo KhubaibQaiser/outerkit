@@ -135,6 +135,13 @@ export function consentQuestion(others: readonly Company[], repository: string):
   return `May the code of ${repository} go to other companies for review? It would go to ${others.map(receiver).join('; and to ')}. Asked once per repository and receiver.`
 }
 
+export const failureOf = (reason: string) => {
+  if (cutShort(reason)) return 'failed'
+  if (reason.startsWith('the agent could not be started')) return 'could not start'
+  if (reason.includes('it was not done after')) return 'took too long'
+  return reason.startsWith("the agent's turn was stopped") ? 'was stopped' : 'gave no usable answer'
+}
+
 export function providerChoices(file: Roles, current: Role, consented: boolean, authors: readonly string[] = []): Role[] {
   const found = new Map<string, Role>()
   for (const role of Object.values(file.roles)) {

@@ -154,8 +154,8 @@ in one file by hand.
       try (O-S2-7, O-S2-8).
 - [ ] The same question comes for an outage or an API error, and also when an agent can't start or
       takes too long. It suggests a model of the same level at another provider, and lists the
-      providers available (O-S2-169). Built, except: the providers are those of `roles.json`, a builder
-      that takes too long counts as a try, and a failed tracker step offers no other provider.
+      providers available (O-S2-169). Built for the providers of
+      `roles.json`; a builder keeps its tries first. Finding the available providers is not built.
 - [ ] The workflow writes the plan folder's path and the thread's role into a marker
       file in the worktree's git folder (O-S2-61), and the guard stops agents editing it; a hook that finds no
       marker treats the thread as not part of a workflow (O-R11, O-F5).

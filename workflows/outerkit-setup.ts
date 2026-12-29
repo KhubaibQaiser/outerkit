@@ -57,7 +57,7 @@ type Approved = { packageManager: string; commands: string[]; scripts: string[] 
 
 workflow(
   'outerkit-setup',
-  { version: 2, payload: record({ project: text, request: Schema.optional(text) }) },
+  { version: 3, payload: record({ project: text, request: Schema.optional(text) }) },
   Effect.fn(function* (input: { project: string; request?: string }) {
     const name = namer()
     const { io, put, settle } = basics(name)
@@ -145,7 +145,7 @@ workflow(
         untracked.push(ref.worktree)
         return false
       }
-      const { openSure, turn, review, limits, untracked } = seats({ name, root, work, roles, consented, keep })
+      const { openSure, turn, review, stuck, limits, untracked } = seats({ name, root, work, roles, consented, keep })
       const reader = checksReader(name, root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       const fence = (language: string, content: string) => `\`\`\`${language}\n${content.replace(/\n$/u, '')}\n\`\`\``
@@ -319,6 +319,7 @@ workflow(
       const levels = new Set<Level>()
       const vendors = new Set<string>()
       let history: Attempt[] = []
+      let line: Level = 'builder'
       const said: string[] = []
 
       function* build(problem: string | undefined): Generator<unknown, Ref, any> {
@@ -327,9 +328,13 @@ workflow(
         const open: Ref | null = builder
         const since: string = problem === undefined || !open ? (prepared as Prepared).head : yield* io('since', text, () => headOf(open.worktree))
         for (;;) {
-          const next = nextAttempt(history, roles.roles, 'builder') as Level | 'ask'
+          const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
-            yield* put('stuck-builder', retryAsk(`${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`))
+            const moved = yield* stuck('stuck-builder', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
+            if (moved) {
+              builder = moved
+              line = level as Level
+            }
             history = []
             continue
           }
