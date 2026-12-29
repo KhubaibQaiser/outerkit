@@ -1,6 +1,6 @@
 # Adopting outerkit's lint rules
 
-Two packages: `eslint-config-outerkit` (the config) and `eslint-plugin-outerkit` (outerkit's own rules). Neither is published yet, and neither has a licence. The first release will be a pre-release under the tag `next`.
+Two packages: `eslint-config-outerkit` (the config) and `eslint-plugin-outerkit` (outerkit's own rules). Both are on npm as the pre-release `0.1.0-next.0`: install with the tag `next`, as below. Both `package.json` files say `UNLICENSED`. The [accessibility rules](#accessibility-rules) are not in `0.1.0-next.0`; they come with the next release.
 
 ## Install
 

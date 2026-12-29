@@ -1,6 +1,6 @@
 # eslint-plugin-outerkit
 
-Custom ESLint rules of outerkit. The shared config is in `../lint-config/`, and also turns on [accessibility rules](docs/adopting.md#accessibility-rules). Neither package is published yet. To use them in a project, read [docs/adopting.md](docs/adopting.md).
+Custom ESLint rules of outerkit. The shared config is in `../lint-config/`, and also turns on [accessibility rules](docs/adopting.md#accessibility-rules). Both packages are on npm as the pre-release `0.1.0-next.0`, under the tag `next`. To use them in a project, read [docs/adopting.md](docs/adopting.md).
 
 [Copied code report](docs/copied-code.md): a CI step that lists blocks of code that exist twice.
 
@@ -50,7 +50,7 @@ For every release:
 2. The `lint-plugin` workflow passes.
 3. In each package folder, `npm pack --dry-run` lists only `package.json`, `README.md`, the entry file, and each package's runtime files (`imports.mjs` for the config and `rules/` for the plugin).
 
-The first release, `0.1.0-next.0`, is published by hand by the owner, because [a trusted publisher can only be set up for a package that exists](https://docs.npmjs.com/cli/v11/commands/npm-trust/). After the merge, in `lint-plugin/` and then in `lint-config/`:
+The first release, `0.1.0-next.0`, was published by hand by the owner, because [a trusted publisher can only be set up for a package that exists](https://docs.npmjs.com/cli/v11/commands/npm-trust/). The commands, in `lint-plugin/` and then in `lint-config/`:
 
 ```sh
 npm publish --tag next
