@@ -174,6 +174,29 @@ describe('named exports', () => {
   }
 })
 
+describe('Expo default exports', () => {
+  const code = 'export default function Screen() {}\n'
+  const rule = 'import-x/no-default-export'
+  const nonRoutes = ['src/features/screen.tsx', 'src/features/app/index.tsx', 'packages/app/src/thing.ts', 'pages/index.tsx', 'middleware.ts']
+
+  for (const routes of ['app', 'src/app']) {
+    it(`allows default exports only in the active ${routes} directory`, async () => {
+      const routeFiles = [`${routes}/(tabs)/index.tsx`, `${routes}/_layout.tsx`, `${routes}/[id].ts`, `${routes}/index.web.jsx`]
+      const outside = routes === 'src/app' ? [...nonRoutes, 'app/unused.tsx'] : nonRoutes
+      const files = Object.fromEntries([...routeFiles, ...outside].map((path) => [path, code]))
+      const root = project.folderWith(files)
+      const eslint = new project.ESLint({
+        cwd: root,
+        overrideConfigFile: true,
+        overrideConfig: [{ languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: root } } }, ...outerkit({ tailwind: false, framework: 'expo', root })],
+      })
+      const found = Object.fromEntries((await eslint.lintFiles(Object.keys(files))).map(({ filePath, messages }) => [filePath.slice(root.length + 1), messages]))
+      for (const path of routeFiles) assert.ok(!idsIn(found, path).includes(rule), path)
+      for (const path of outside) assert.ok(idsIn(found, path).includes(rule), path)
+    })
+  }
+})
+
 describe('Tailwind', () => {
   const code = 'export function A(props) { return <p className={"w-[3px] " + props.tone} /> }\n'
 

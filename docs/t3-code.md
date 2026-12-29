@@ -13,7 +13,7 @@ the model you choose.
 
 ## Set up once
 
-You need T3 Code 0.1.16 or later, Git, and the
+You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
 [GitHub CLI](https://cli.github.com) signed in (`gh auth login`).
 
 1. [Install T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md) and the
@@ -33,7 +33,7 @@ You need T3 Code 0.1.16 or later, Git, and the
    ```
 
 To update later, run `git -C ~/outerkit pull` and the copy command again. The copy replaces
-`roles.json`, so keep your own version of that file.
+`roles.json`, so save a copy of yours first, if you changed it.
 
 ## Prepare a project
 
@@ -43,24 +43,27 @@ Once per repository. It must be on GitHub, with at least one commit, and you nee
   JavaScript and TypeScript apps only. For another language, create the app yourself first and choose
   "Existing project".
 - **Existing project:** use your clone. Setup leaves your code, README, `CLAUDE.md` and lint settings
-  alone. It adds an `.outerkit/` folder, and a CI checks file only if you have none and say yes.
+  alone. It adds an `.outerkit/` folder. If you have no CI checks, or yours don't run on the setup pull
+  request, it offers to add a checks file.
 
-Add the folder as a project in T3 Code, then start setup from a terminal:
+Add the folder as a project in T3 Code, then start setup from a terminal. Keep T3 Code
+open: the command talks to the running app.
 
 ```bash
 t3 workflow start outerkit-setup --input '{"project":"/full/path/to/your/project"}' --key setup-1
 ```
 
+`--key` names the run. To start setup again, use a new one, such as `setup-2`.
+
 Answer its questions [in the app](#in-the-app), under **Workflows**. It asks:
 
 - whether the project is new or existing
-- whether the code may go to the other companies whose models have a role. **Only have Claude? Answer
-  No** ([why](#models-per-role))
+- whether the code may go to the other companies whose models have a role. **No Grok Build? Answer
+  No** ([why, and other choices](#models-per-role))
 - which task tracker you use, if any
 - for a new project, the stack. It shows every command before it runs
 
-It then opens **one
-pull request. Read it and merge it.** Features can't start before that.
+It then opens **one pull request. Read it and merge it.** Features can't start before that.
 
 ## Build a feature
 
@@ -79,7 +82,7 @@ questions for you → mockups → plan PR → YOU MERGE → builders → review 
 T3 Code has no button to start a workflow, so the start is a command. Everything after it happens in
 the app:
 
-1. Open the command palette and choose **Workflows**.
+1. Open the command palette and choose **Open workflows**.
 2. Runs that need you show a question. Pick an answer.
 3. Open a run to see its steps, and the thread of each agent.
 
@@ -93,6 +96,7 @@ you. This should work, but we have not tested it as a full path.
 | List runs | `t3 workflow list` |
 | See open questions | `t3 workflow questions` |
 | Look at one run | `t3 workflow show <run id>` |
+| Continue a paused run | `t3 workflow resume <run id>` |
 | Stop a run | `t3 workflow cancel <run id>` |
 
 A question waits for 7 days. After that the run stops, and what was pushed stays.
@@ -120,21 +124,30 @@ designer on Codex:
 is Grok Build, which was called Cursor before.
 
 The first run in a repository, usually setup, asks whether its code may go to the other companies in
-this file. It keeps the answer and asks again only when you add another provider.
-**Only have Claude? Answer No.** Claude then does the reviews too, and each pull request says "not
-cross-reviewed".
+this file.
+
+- **No Grok Build? Answer No.** With Yes, the two reviewers can't start. With No, Claude does the
+  reviews, and each pull request says "not cross-reviewed".
+- **Have Codex instead?** Set `codeReviewer` and `uiReviewer` in `roles.json` to Codex before you
+  start, then answer Yes.
+
+Your answer is kept, and you are asked again only when a new provider is added. To change it, find its
+key with `t3 workflow store list outerkit-flow/consent-to/` and remove it with
+`t3 workflow store delete <key>`. The next run asks again.
 
 Outerkit's guards run only on Claude agents today. Read work from other providers more closely.
 
 ## Limits and failures
 
-At a limit, outerkit never changes provider by itself. It asks you.
+When a provider fails during a run, outerkit asks you before it changes provider. The one exception is
+a reviewer that takes too long or returns nothing.
 
 | What happens | Today |
 |---|---|
-| A provider hits a usage or rate limit during a run | The run pauses, shows the error and asks: wait, continue on another provider from `roles.json`, or stop |
-| A provider is down, or an agent fails another way | A builder tries again, then the stronger builder tries, then the run asks you. Other roles ask you straight away. It does not offer another provider yet |
-| A review fails for another reason | It moves to the builder's own provider without asking, and the pull request says "not cross-reviewed" |
+| An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: wait, continue on another provider from `roles.json`, or stop. Providers other than Claude are offered only if you answered Yes above |
+| An agent can't be started, for example because you are signed out | The run asks whether to try again. No other provider is offered yet |
+| An agent takes too long or is stopped | A builder tries again, then the stronger builder tries, then the run asks you. Other roles ask you straight away. No other provider is offered yet |
+| A reviewer takes too long or returns nothing | The review moves to the builder's own provider without asking, and the pull request says "not cross-reviewed" |
 | It suggests the matching model elsewhere, such as Astra for Fable | **Not supported yet** |
 | It finds the providers you are signed in to | **Not supported yet.** It knows only those in `roles.json` |
 

@@ -32,16 +32,20 @@ fix the rest as you touch it.
 ## Turn off what you don't want
 
 Some checks reflect the author's taste: a summary block at the end of long replies, and a written
-brief before each question. To switch those three off for yourself, create
+brief before each question. To switch these off for yourself, create
 `~/.config/outerkit/personal/guardrails.json`:
 
 ```json
 { "version": 1, "switches": { "summary-block": "off", "ask-via-tool": "off", "ask-evidence": "off" } }
 ```
 
+Outerkit also runs the project's own `lint` script, after an edit and before the agent commits. In a
+project you don't trust, add `"lint-edit": "off"` and `"lint-commit": "off"` to the same list.
+
 For one project, put the same file in its `.outerkit/` folder. If you plan to use the T3 Code
 workflow there, [run its setup](t3-code.md#prepare-a-project) first: setup takes an `.outerkit/`
-folder on the main branch to mean it already ran. The code quality guards always stay on. All the switches are in the [reference](reference.md#backend-quality-bar).
+folder on the main branch to mean it already ran. The code quality guards always
+stay on. All the switches are in the [reference](reference.md#backend-quality-bar).
 
 ## When Claude reaches its limit
 

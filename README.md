@@ -7,8 +7,8 @@ pull requests while you make the decisions.
 Coding agents are fast, but they skip tests, hide errors, guess when unsure and review their own
 work. Outerkit is the layer around the agent that catches this.
 
-> **Early version.** The Claude Code plugin is in daily use. The full feature workflow is installed
-> and tested in parts, but has not yet completed a real feature from start to finish. Some messages
+> **Early version.** The Claude Code plugin is in daily use. The full feature workflow is built
+> and its parts are tested, but it has not yet completed a real feature from start to finish. Some messages
 > still name the author. There is no licence yet, so terms for reuse are not set.
 
 ## What you get
@@ -16,8 +16,8 @@ work. Outerkit is the layer around the agent that catches this.
 | | What it does | Example |
 |---|---|---|
 | **Skills** | Rules the agent loads when the task needs them: frontend, backend, Postgres, React, web security, pull requests | You ask for a sign-up form; it also handles CSRF, loading and error states |
-| **Guards** | Checks after each edit and before each commit | A commit with a swallowed error or string-built SQL is blocked, with the reason |
-| **Commands** | Common jobs in one line | `/khubaib:ship-pr` takes a branch through review, fixes and green CI |
+| **Guards** | Checks JavaScript, TypeScript and `.sql` files after each edit and before each commit the agent makes | A commit with a swallowed error or string-built SQL is blocked, with the reason |
+| **Commands** | Common jobs in one line | `/khubaib:ship-pr` takes a branch through review, fixes and green CI, then merges it |
 | **Feature workflow** | Interview, mockups, plan, build, review by another company's model, pull requests. You approve the plan and merge | "Let users save cities" becomes a plan PR, then small reviewed PRs |
 
 ## Which tools work today
@@ -32,8 +32,8 @@ work. Outerkit is the layer around the agent that catches this.
 
 ## Get started
 
-You need [Claude Code](https://code.claude.com/docs/en/setup), signed in, and
-[Node.js](https://nodejs.org) 24.
+You need [Claude Code](https://code.claude.com/docs/en/setup) 2.1.345 or later, signed in,
+[Git](https://git-scm.com) and [Node.js](https://nodejs.org) 24.
 
 **1. Install the plugin**, once per computer:
 
@@ -47,6 +47,9 @@ claude plugin install khubaib@outerkit
 
 **2. Open your project** in a new Claude Code session, new or existing. There is nothing to add to
 the project itself.
+
+Outerkit runs your project's own `lint` script, so use it only in projects you trust, or switch
+`lint-commit` and `lint-edit` off ([how](docs/claude-code.md#turn-off-what-you-dont-want)).
 
 **3. Try it:**
 

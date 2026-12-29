@@ -19,7 +19,7 @@ describe('the snippet in adopting.md', () => {
       'apps/web/vitest.config.mts': 'export default {}\n',
       'apps/web/src/a.tsx': 'export const A = () => <p className="w-[3px]" />\n',
       'apps/web/src/b.cts': 'export const b = 1\n',
-      'apps/web/src/c.ts': 'export const c = 1\n',
+      'apps/web/src/app/c.ts': 'export const c = 1\n',
     })
     const run = spawnSync(process.execPath, [project.cli, '--max-warnings', '0', '--format', 'json', 'apps'], { cwd: root, encoding: 'utf8' })
     assert.equal(run.status, 1, run.stderr)
