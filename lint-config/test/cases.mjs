@@ -10,6 +10,43 @@ export const tailwindCases = [
   ['better-tailwindcss/no-restricted-classes', 'a.tsx', view('return <p className="w-[3px]" />'), view('return <p className="w-1" />')],
 ]
 
+const jsx = (markup) => view(`return ${markup}`)
+const a11y = (rule, bad, good) => [`jsx-a11y-x/${rule}`, 'a.tsx', jsx(bad), jsx(good)]
+
+export const a11yCases = [
+  a11y('alt-text', '<img src={props.src} />', '<img src={props.src} alt="Team" />'),
+  a11y('anchor-has-content', '<a href="/a" />', '<a href="/a">Docs</a>'),
+  a11y('anchor-is-valid', '<a href="#">Docs</a>', '<a href="/docs">Docs</a>'),
+  a11y('aria-activedescendant-has-tabindex', '<div aria-activedescendant={props.id} />', '<div aria-activedescendant={props.id} tabIndex={0} />'),
+  a11y('aria-props', '<div aria-labeledby="a" />', '<div aria-labelledby="a" />'),
+  a11y('aria-proptypes', '<div aria-hidden="yes" />', '<div aria-hidden="true" />'),
+  a11y('aria-role', '<div role="datepicker" />', '<div role="dialog" />'),
+  a11y('aria-unsupported-elements', '<meta aria-hidden="false" />', '<meta charSet="utf-8" />'),
+  a11y('autocomplete-valid', '<input type="text" autoComplete="nope" />', '<input type="text" autoComplete="name" />'),
+  a11y('click-events-have-key-events', '<div onClick={props.go} />', '<button type="button" onClick={props.go}>Go</button>'),
+  a11y('heading-has-content', '<h1 />', '<h1>Title</h1>'),
+  a11y('html-has-lang', '<html />', '<html lang="en" />'),
+  a11y('iframe-has-title', '<iframe src={props.src} />', '<iframe src={props.src} title="Map" />'),
+  a11y('img-redundant-alt', '<img src={props.src} alt="Photo of a cat" />', '<img src={props.src} alt="A cat" />'),
+  a11y('interactive-supports-focus', '<div role="button" onClick={props.go} onKeyDown={props.go} />', '<div role="button" tabIndex={0} onClick={props.go} onKeyDown={props.go} />'),
+  a11y('label-has-associated-control', '<label>Unit</label>', '<label htmlFor="unit">Unit</label>'),
+  a11y('media-has-caption', '<video src={props.src} />', '<video src={props.src} muted />'),
+  a11y('mouse-events-have-key-events', '<div onMouseOver={props.show} />', '<div onMouseOver={props.show} onFocus={props.show} />'),
+  a11y('no-access-key', '<div accessKey="s" />', '<div />'),
+  a11y('no-autofocus', '<input autoFocus />', '<input />'),
+  a11y('no-distracting-elements', '<marquee />', '<div />'),
+  a11y('no-interactive-element-to-noninteractive-role', '<button type="button" role="img">Go</button>', '<button type="button">Go</button>'),
+  a11y('no-noninteractive-element-interactions', '<li onClick={props.go} onKeyDown={props.go} />', '<li />'),
+  a11y('no-noninteractive-element-to-interactive-role', '<h1 role="button">Go</h1>', '<h1>Go</h1>'),
+  a11y('no-noninteractive-tabindex', '<p tabIndex={0}>Text</p>', '<p tabIndex={-1}>Text</p>'),
+  a11y('no-redundant-roles', '<button type="button" role="button">Go</button>', '<button type="button">Go</button>'),
+  a11y('no-static-element-interactions', '<div onClick={props.go} onKeyDown={props.go} />', '<div role="button" tabIndex={0} onClick={props.go} onKeyDown={props.go} />'),
+  a11y('role-has-required-aria-props', '<div role="checkbox" tabIndex={0} />', '<div role="checkbox" aria-checked={props.on} tabIndex={0} />'),
+  a11y('role-supports-aria-props', '<a href="/a" aria-checked="true">Docs</a>', '<a href="/a" aria-current="page">Docs</a>'),
+  a11y('scope', '<div scope="col" />', '<th scope="col">Name</th>'),
+  a11y('tabindex-no-positive', '<div tabIndex={3} />', '<div tabIndex={-1} />'),
+]
+
 export const cases = [
   ['outerkit/one-component-per-file', 'a.tsx', 'export function A() { return <p /> }\nexport function B() { return <p /> }\n', clean],
   [
@@ -79,6 +116,7 @@ export const cases = [
   ['react-hooks/purity', 'a.tsx', view('return <p>{Math.random()}</p>'), clean],
   ['react-hooks/set-state-in-render', 'a.tsx', view('const [n, setN] = useState(0); setN(n + 1); return <p>{n}</p>', state), clean],
   ['react-hooks/unsupported-syntax', 'a.tsx', view('eval(props.code); return <p />'), clean],
+  ...a11yCases,
 ]
 
 export const leftOff = [
