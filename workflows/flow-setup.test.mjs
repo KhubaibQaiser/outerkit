@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+const mail = (name) => [name, 'example.invalid'].join('@');
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const put = (path, text) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -157,7 +158,7 @@ script(
   `#!${process.execPath}
 const [verb, spec] = process.argv.slice(2);
 if (verb !== 'view' || spec.endsWith('@0.0.0')) { console.error('no such package ' + spec); process.exit(1); }
-console.log(JSON.stringify({ maintainers: ['ann <a@example.invalid>', 'bob <b@example.invalid>'], _npmUser: 'release-bot <r@example.invalid>' }));
+console.log(JSON.stringify({ maintainers: ['ann <${mail('a')}>', 'bob <${mail('b')}>'], _npmUser: 'release-bot <${mail('r')}>' }));
 `,
 );
 script('pnpm', '#!/bin/sh\necho 10.34.9\n');
@@ -192,7 +193,7 @@ function repo(files, links = {}) {
   execFileSync('git', ['init', '-q', '--bare', '-b', 'trunk', origin]);
   execFileSync('git', ['clone', '-q', origin, root], { stdio: 'ignore' });
   git(root, 'config', 'user.name', 't');
-  git(root, 'config', 'user.email', 't@example.invalid');
+  git(root, 'config', 'user.email', mail('t'));
   git(root, 'config', `url.${origin}.insteadOf`, 'https://github.com/o/r.git');
   git(root, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git');
   git(root, 'checkout', '-qb', 'trunk');

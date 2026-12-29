@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+const mail = (name) => [name, 'example.invalid'].join('@');
 const git = (dir, ...args) => {
   for (let tries = 5; ; tries--) {
     try {
@@ -235,7 +236,7 @@ function repo(setting = { tracker: 'none' }) {
   execFileSync('git', ['init', '-q', '--bare', '-b', 'trunk', origin]);
   execFileSync('git', ['clone', '-q', origin, root], { stdio: 'ignore' });
   git(root, 'config', 'user.name', 't');
-  git(root, 'config', 'user.email', 't@example.invalid');
+  git(root, 'config', 'user.email', mail('t'));
   git(root, 'checkout', '-qb', 'trunk');
   put(join(root, 'a.txt'), 'one\n');
   if (setting === 'no tracker file') put(join(root, '.outerkit/rules/a.md'), 'r\n');
