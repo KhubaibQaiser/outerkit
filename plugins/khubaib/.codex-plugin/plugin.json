@@ -1,0 +1,4 @@
+{
+  "name": "khubaib",
+  "hooks": "./hooks/codex-plugin.json"
+}
