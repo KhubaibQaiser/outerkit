@@ -651,16 +651,19 @@ test('two pull requests reviewed side by side each name their own authors, also 
   const answered = gate();
   let cut = 0;
   const reviews = new Set();
+  const built = gate();
   const flow = start({
     hold: (name) => {
+      if (name.startsWith('open-pr-one')) built.open();
+      if (name.startsWith('open-build-two')) return built.passed;
       if (name.startsWith('open-code-two')) {
         second.open();
         return answered.passed;
       }
       return name.startsWith('code-one') ? second.passed : undefined;
     },
+    openFails: (name) => (name.startsWith('open-build-two') && !cut++ ? { outcome: 'failed', reason: 'the agent could not be started: not signed in' } : null),
     fails: (name, input) => {
-      if (name.startsWith('build-two') && !cut++) return "the agent's turn was cut short: failed";
       if (input.kind !== 'codeReview' || reviews.has(input.pr)) return null;
       reviews.add(input.pr);
       return "the agent's turn was cut short: failed";
@@ -807,7 +810,7 @@ for (const { first, second, restart } of variants) {
         asked += 1;
         if (asked === 1) {
           before = fixes(flow).length;
-          return choose(options, 'big');
+          return choose(options, 'gpt-6.3-astra');
         }
         return asked === 2 ? 'Try again' : 'Stop';
       },
@@ -993,7 +996,7 @@ test('a pull request is not called cross-reviewed when the reviewer company wrot
 test('the result says whether the plan was cross-reviewed', async () => {
   assert.equal((await start().run()).planCrossReviewed, true);
   let cut = 0;
-  const flow = start({ fails: (name) => (name.startsWith('plan-reviewer') && !cut++ ? "the agent's turn was cut short: failed" : null), answer: switchTo('opus') });
+  const flow = start({ fails: (name) => (name.startsWith('plan-reviewer') && !cut++ ? "the agent's turn was cut short: failed" : null), answer: switchTo('sonnet') });
   assert.equal((await flow.run()).planCrossReviewed, false);
 });
 
@@ -1160,7 +1163,12 @@ test('a pull request that stops is shown as stopped in the tracker', async () =>
 
 test('a chunk built at another vendor is not counted as cross reviewed by that vendor', async () => {
   let cut = 0;
+  const built = gate();
   const flow = start({
+    hold: (name) => {
+      if (name.startsWith('open-pr-one')) built.open();
+      return name.startsWith('build-two') ? built.passed : undefined;
+    },
     fails: (name) => (name.startsWith('build-two') && ++cut === 1 ? "the agent's turn was cut short: failed" : null),
     answer: (name, options) => (name.startsWith('limit-') ? options.choices.find((c) => c.value.startsWith('Continue on')).value : undefined),
   });
