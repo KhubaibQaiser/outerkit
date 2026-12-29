@@ -562,6 +562,8 @@ interview ends.
 | O-S2-174 | Where outerkit's hooks for Codex live (KHU-277, 2026-12-29) | "In my Codex settings (Recommended)" | `setup` writes them into the user's own Codex settings, for every project. The user approves them once with `/hooks` |
 | O-S2-175 | What a commit check does in Codex when it crashes or takes too long (KHU-277, 2026-12-29) | "The check watches itself (Recommended)" | The check stops before Codex's time limit and refuses the commit with exit code 2, the way the Codex docs describe. No undocumented field. The checks on GitHub stay the last line |
 | O-S2-176 | What the first version of Codex support covers (KHU-277, 2026-12-29) | "Commit checks and safety guard (Recommended)" | The six commit checks and the safety guard, then a live test. The feedback after an edit, the router, the reply checks and the commands follow later |
+| O-S2-177 | How the commit checks judge a renamed file (2026-12-29) | "Yes, fix it now (Recommended)" | By the rules of its new path. Its old content counts as existing code only when the same rules applied to the old path |
+| O-S2-178 | A commit in a folder that can't be found when the check runs (2026-12-29) | "Yes, refuse it (Recommended)" | The commit is refused, and the message says to create the folder first and to commit in a second command |
 
 ### The roles table (W3), as he corrected it
 
