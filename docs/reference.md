@@ -2,6 +2,10 @@
 
 Every check, command and setting of outerkit in detail. New here? Start with the [README](../README.md).
 
+The name joins "outer harness" and "kit". An
+[outer harness](https://www.martinfowler.com/articles/harness-engineering.html) is what a team adds
+around a coding agent: the instructions it reads, the checks on its work and the limits on what it may do.
+
 ## Skills and commands
 
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
@@ -136,13 +140,13 @@ header, or accepts a change from another site on a path it was given.
 
 ### Skill inventory and router
 
-`plugins/khubaib/skill-inventory.json` is the list of skills I trust. Each skill carries one or more
+`plugins/khubaib/skill-inventory.json` is the list of trusted skills. Each skill carries one or more
 tags, and each tag has trigger words. The order of the skills is the priority: the earlier one wins
 a clash. The file changes only through a PR.
 
 | Command | What it does |
 |---|---|
-| `/khubaib:skills` | Lists the inventory tag by tag and marks skills that are not installed here. Read-only. Claude Code's built-in `/skills` lists every skill a session can use; this one lists only the ones I trust, by tag and priority. |
+| `/khubaib:skills` | Lists the inventory tag by tag and marks skills that are not installed here. Read-only. Claude Code's built-in `/skills` lists every skill a session can use; this one lists only the trusted ones, by tag and priority. |
 | `/khubaib:skill-add <skill> <tag> [more tags] [--first] [--builtin]` | Vets the skill, shows the warnings and asks for a go-ahead, then edits the inventory in a fresh temporary clone and opens a PR. New skills go last unless `--first`. `--builtin` is for a skill that ships inside Claude Code and has no file, such as `security-review`: nothing is vetted, and the router counts it as installed. |
 | `/khubaib:skill-remove <skill> [tag]` | Asks for a go-ahead, then removes the skill, or one of its tags, the same way. |
 | `/khubaib:skills-refresh` | Clears the one-day cache of the installed check. |
@@ -154,11 +158,11 @@ plugin updates and `/khubaib:skills-refresh` runs.
 The router (`khubaib:skill-router`) is a hook on every prompt and every subagent start. A script
 matches the prompt against the trigger words and adds a short note: load these skills first, in
 this order, and the earlier one wins a clash. Each reply, and each new arc of work, opens with one
-visible line naming the tag, the skills in use and why any was skipped. The agent never guesses: when it is unsure which tag or skill applies it asks me
+visible line naming the tag, the skills in use and why any was skipped. The agent never guesses: when it is unsure which tag or skill applies it asks you
 first, with its recommendation. When no tag matches and the prompt has 5 words or more, the note
-tells the agent to ask me which tag or skills to use if one could fit, and to say so if clearly none
+tells the agent to ask you which tag or skills to use if one could fit, and to say so if clearly none
 does. A short prompt with no match and a slash command get nothing. A subagent gets the tags with
-their skills, because its hook can't see the brief; it can't ask me, so when unsure it says so in
+their skills, because its hook can't see the brief; it can't ask you, so when unsure it says so in
 its first line and tells its parent. The hook never blocks: on an error it prints the reason and
 exits 1.
 
@@ -235,8 +239,16 @@ start a new session to be sure.
 ## Lint plugin
 
 Outerkit's custom ESLint rules live in [lint-plugin](../lint-plugin/README.md), and the shared config
-in `lint-config/`. They are not published yet. [Adopting them](../lint-plugin/docs/adopting.md) says how a
-project uses both.
+in [lint-config](../lint-config/README.md). Both are published as pre-releases:
+`eslint-config-outerkit@next` and `eslint-plugin-outerkit@next`. They have no licence yet.
+[Adopting them](../lint-plugin/docs/adopting.md) says how a project uses both.
+
+| Rule or report | What it finds |
+|---|---|
+| [Import rules](../lint-config/README.md#import-rules) | Import cycles, imports that go up the layers, and one feature importing another |
+| [`effect-in-hook-file`](../lint-plugin/rules/effect-in-hook-file.mjs) | A React effect written outside a `use-*.ts` hook file |
+| [Copied code](../lint-plugin/docs/copied-code.md) | Code that exists twice, as a list in CI that never fails the check |
+| [Unused code](../lint-plugin/docs/unused-code.md) | Files, exports and packages that nothing uses, as a list in CI |
 
 ## File placement check
 
