@@ -107,6 +107,9 @@ test('read gives the neutral fields of each recorded codex input, with turn_id a
   const bash = read('codex', readFileSync(join(LIB, 'fixtures', 'codex', 'PreToolUse.json'), 'utf8'));
   assert.equal(bash.toolName, 'Bash');
   assert.equal(bash.toolInput.command, 'ls');
+  const patch = read('codex', readFileSync(join(LIB, 'fixtures', 'codex', 'PreToolUse-apply_patch.json'), 'utf8'));
+  assert.equal(patch.toolName, 'apply_patch');
+  assert.match(patch.toolInput.command, /^\*\*\* Begin Patch\n\*\*\* Add File: notes\.txt\n/);
 });
 
 test('codex takes the unattended signal, but no claude variable', () => {
