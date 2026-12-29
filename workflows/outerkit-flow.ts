@@ -5,13 +5,13 @@ import {
 } from './outerkit-flow/briefs.ts'
 import type { Answer, BuilderResult, Decision, PrHandlerResult, PrRepairResult, Question, ReviewLine, ReviewResult, TrackerResult } from './outerkit-flow/briefs.ts'
 import {
-  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, SKIPPED_RERUN_MINUTES, afterReview, altered, checksLine, checksNow, findingsText, githubBlob, groupingProblem, insideFolder, resultText, section,
+  CHECKS_APPEAR_MINUTES, CHECKS_RUN_MINUTES, MAX_ROUNDS, SKIPPED_RERUN_MINUTES, afterReview, altered, checksLine, checksNow, cutShort, findingsText, githubBlob, groupingProblem, insideFolder, resultText, section,
 } from './outerkit-flow/decide.ts'
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
   checkoutLatest, createBranch, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
-  unsaved,
+  threadError, unsaved,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
@@ -23,7 +23,7 @@ import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
 import { SETUP_COMMAND, isSetUp } from './outerkit-flow/setup-state.ts'
 import { HERE, REVIEW_RETURNS, SEEN, Stopped, forTheRun, forget, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
-import type { Ref } from './outerkit-flow/shared.ts'
+import type { Ref, Sent } from './outerkit-flow/shared.ts'
 import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, trackerFailed } from './outerkit-flow/tracker.ts'
 
 const { workflow, step, agent, within, title, stop, sleep, store } = T3
@@ -72,13 +72,13 @@ const FACTS = record({ open: flag, base: text, commit: text, draft: flag, labels
 type Level = 'builder' | 'builderUp'
 type Chunk = { name: string; title: string; text: string; builder: Level }
 type Built = { name: string; text: string; summary: string; tests: string[] }
-type Work = { sha: string; summary: string; tests: string[]; level: Level; vendor: string }
+type Work = { sha: string; summary: string; tests: string[]; level: Level }
 type Status = 'todo' | 'building' | 'in review' | 'stopped'
-type Tracking = { off: boolean; note: string | null; ref: Ref | null; instance?: string }
+type Tracking = { pr: string; off: boolean; note: string | null; ref: Ref | null; instance?: string }
 type Heard = { answers: Answer[]; decisions: Decision[] }
 type Result = { checks: Checks; failing: string[]; skipped?: string[]; latest?: Seen['latest']; note?: string }
 type Mockup = { name: string; idea: string; page: string; screenshots: string[]; pros: string[]; cons: string[] }
-type Choosing = { instance?: string }
+type Choosing = { pr: string; instance?: string }
 type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; reviewed: boolean; tracker: string | null }
 
 const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
@@ -147,7 +147,7 @@ workflow(
       const reviewsFor = (writers: Level[]) => reviewPlan(roles, consented, writers)
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
-      const { open, openSure, turn, review, offers, offersHere, stuck, on, used, failedOn, limits, switches, untracked } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
+      const { open, openSure, turn, review, offers, listed, stuck, on, used, failedOn, onThread, limits, switches, untracked } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
       const reader = checksReader(name, repo.root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
@@ -430,11 +430,11 @@ workflow(
       let chunks: Chunk[] = []
       let grouping: Grouping[] = []
       let planUrl = ''
+      let planCrossReviewed = false
       const planAltered: string[] = []
       for (;;) {
         let planText = ''
         let planOpen: ReviewResult['findings'] = []
-        let planCrossReviewed = false
         let planReview = ''
         for (let fixes = 0; ; fixes++) {
           const writer: string = (planner as Ref).role.vendor
@@ -628,12 +628,15 @@ workflow(
       const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
       const trackedBy = setting
 
-      function* goOn(tracked: Tracking, label: string, problem: string, role: Role, reason: string | null, seen: string | null): Generator<unknown, boolean, any> {
-        const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)
+      function* goOn(tracked: Tracking, label: string, problem: string, role: Role, reason: string | null, seen: string | null, threadId: string | null): Generator<unknown, boolean, any> {
         const provider = reason !== null
-        const offered = provider ? offers(roles.roles.tracker, role) : yield* offersHere(label, roles.roles.tracker, role)
+        const cut = provider && cutShort(reason)
+        const error: string = cut && threadId ? yield* io(`error-track-${label}`, text, () => threadError(threadId)) : problem
+        const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${cut ? `${problem}. ${error}` : problem}`)
         let without = false
         function* question() {
+          const offered = yield* offers(label, roles.roles.tracker, role, { here: !provider })
+          if (cut) limits.push(`${role.instance} (${role.model}): ${error}`)
           const answer: { choice: string } = yield* patient(`tracker-failed-${label}`, offered.into(asked, provider ? forTheRun(role) : HERE))
           without = answer.choice === WITHOUT
           return without ? false : offered.picked(answer.choice)
@@ -644,6 +647,7 @@ workflow(
         } else {
           const other: Role | null | false = yield* question()
           if (other) {
+            listed(tracked.pr, role, other)
             tracked.instance = other.instance
             tracked.ref = null
           }
@@ -656,7 +660,7 @@ workflow(
 
       function* track(tracked: Tracking, slug: string, stage: string, names: string[], status: Status, url: string | null): Generator<unknown, Record<string, string>, any> {
         if (!trackedBy || tracked.off) return {}
-        const opened = () => open(`tracker-${slug}`, 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason, role, seen) => goOn(tracked, `${slug}-open`, reason, role, reason, seen), [], on(tracked.instance, roles.roles.tracker))
+        const opened = () => open(`tracker-${slug}`, 'tracker', roles.roles.tracker, repo.defaultBranch, repo.defaultBranch, (reason, role, seen, threadId) => goOn(tracked, `${slug}-open`, reason, role, reason, seen, threadId), [], on(tracked.instance, roles.roles.tracker))
         tracked.ref ??= yield* opened()
         if (!tracked.ref) return {}
         const label = `${slug}-${stage}`
@@ -671,12 +675,17 @@ workflow(
           tracked.ref ??= yield* opened()
           if (!tracked.ref) return {}
           const { thread, role } = tracked.ref
-          const { by } = yield* used(`seen-track-${label}`, role)
-          const result = yield* within(
+          const current: Ref = tracked.ref
+          const sent: Sent = yield* within(
             `outerkit-tracker-${work}`,
             { limit: 1 },
-            agent.try(name(`track-${label}`), { thread, brief: trackerBrief({ ...common(), setting: trackedBy, items }), returns: RETURNS.tracker, timeout: TIMEOUT.tracker }),
+            Effect.gen(() => onThread(current, () => agent.try(name(`track-${label}`), { thread, brief: trackerBrief({ ...common(), setting: trackedBy, items }), returns: RETURNS.tracker, timeout: TIMEOUT.tracker }))),
           )
+          if (sent.to) {
+            tracked.ref = null
+            continue
+          }
+          const { result, by } = sent
           let problem: string
           if (result.outcome !== 'done') problem = result.reason
           else {
@@ -692,7 +701,7 @@ workflow(
             if (wrong.length === 0) return keys
             problem = wrong.join('; ')
           }
-          if (!(yield* goOn(tracked, label, problem, role, result.outcome === 'failed' ? result.reason : null, by))) return {}
+          if (!(yield* goOn(tracked, label, problem, role, result.outcome === 'failed' ? result.reason : null, by, thread.threadId))) return {}
         }
       }
 
@@ -717,7 +726,7 @@ workflow(
 
       yield* title(`${short}: building ${grouping.length} pull request(s)`)
 
-      function* builderWork(job: { base: string; from: string; chunk: Chunk; heard: Heard; choice: Choosing; findings?: string; target?: string; soft?: boolean }): Generator<unknown, Work | { failed: string; ref: Ref }, any> {
+      function* builderWork(job: { base: string; from: string; chunk: Chunk; heard: Heard; choice: Choosing; wrote: Set<string>; findings?: string; target?: string; soft?: boolean }): Generator<unknown, Work | { failed: string; ref: Ref }, any> {
         const own: Answer[] = []
         let history: Attempt[] = []
         let ref: Ref | null = null
@@ -729,7 +738,7 @@ workflow(
           const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
             if (job.soft) return { failed: last, ref: ref as Ref }
-            const switched = yield* stuck(`stuck-${job.base}`, ref as Ref, `${work}: chunk ${job.chunk.name} "${job.chunk.title}" is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
+            const switched = yield* stuck(`stuck-${job.base}`, job.choice.pr, ref as Ref, `${work}: chunk ${job.chunk.name} "${job.chunk.title}" is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
             if (switched) {
               job.choice.instance = switched.instance
               ref = switched.ref
@@ -746,7 +755,7 @@ workflow(
             start = yield* io(`start-${job.base}`, text, () => headOf(worktree))
           }
           const brief = builderBrief({ ...common([...answers, ...own]), defaultBranch: repo.defaultBranch, chunk: job.chunk.name, chunkText: job.chunk.text, mockup, findings: job.findings, branch: job.target })
-          const result = yield* turn(ref, brief, RETURNS.build, TIMEOUT.build, { counted: true, pooled: true })
+          const result = yield* turn(ref, brief, RETURNS.build, TIMEOUT.build, { counted: true, pooled: true, wrote: job.wrote })
           ref = result.ref
           const value = result.value as BuilderResult | null
           if (value && value.questions.length > 0) {
@@ -771,7 +780,7 @@ workflow(
             const head: string = yield* io(`head-${job.base}`, text, () => headOf(worktree))
             const target = job.target
             const landed: boolean = head !== start && (!target || (yield* io(`landed-${job.base}`, flag, () => holds(repo.root, target, head))))
-            if (landed) return { sha: head, summary: value.summary || 'No summary was given.', tests: value.tests, level: level as Level, vendor: ref.role.vendor }
+            if (landed) return { sha: head, summary: value.summary || 'No summary was given.', tests: value.tests, level: level as Level }
           }
           history.push({ outcome: 'failed' })
         }
@@ -786,20 +795,17 @@ workflow(
         const names = pr.steps.flat()
         const heard: Heard = { answers: [], decisions: [] }
         let unfixed = ''
-        let gaveUp: Ref | null = null
-        const choice: Choosing = {}
+        const choice: Choosing = { pr: pr.slug }
         const together: Chunk = { ...chunkOf(names[0] as string), text: names.map((n) => chunkOf(n).text).join('\n\n') }
 
         function* fix(label: string, what: string) {
-          const fixed = yield* builderWork({ base: `fix-${pr.slug}-${label}`, from: branch, target: branch, chunk: together, findings: what, heard, choice, soft: true })
+          const fixed = yield* builderWork({ base: `fix-${pr.slug}-${label}`, from: branch, target: branch, chunk: together, findings: what, heard, choice, wrote: vendors, soft: true })
           if ('failed' in fixed) {
             unfixed = `the builder could not fix it: ${fixed.failed}`
-            gaveUp = fixed.ref
             return false
           }
           unfixed = ''
           levels.add(fixed.level)
-          vendors.add(fixed.vendor)
           return true
         }
 
@@ -812,7 +818,7 @@ workflow(
               chunksOfStep.map((chunkName, at) =>
                 Effect.gen(function* () {
                   try {
-                    return { name: chunkName, ...((yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName), heard: asked[at] as Heard, choice: chosen[at] as Choosing })) as Work) }
+                    return { name: chunkName, ...((yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName), heard: asked[at] as Heard, choice: chosen[at] as Choosing, wrote: vendors })) as Work) }
                   } catch (error) {
                     if (!(error instanceof Stopped)) throw error
                     return { stopped: `${chunkName}: ${error.message}` }
@@ -829,7 +835,6 @@ workflow(
               if ('stopped' in result) throw new Stopped(result.stopped)
               commits.push({ chunk: result.name, sha: result.sha })
               levels.add(result.level)
-              vendors.add(result.vendor)
               built.push({ name: result.name, text: chunkOf(result.name).text, summary: result.summary, tests: result.tests })
             }
             const merged: { conflicts: { chunk: string; sha: string }[] } = yield* within(
@@ -842,12 +847,15 @@ workflow(
                 yield* fix('conflict', `Merge commit ${conflict.sha} (the chunk ${conflict.chunk}) into your branch and solve the conflicts, keeping the intent of both sides.`)
                 const held: boolean = yield* io(`held-${pr.slug}`, flag, () => holds(repo.root, branch, conflict.sha))
                 if (held) break
-                const last = gaveUp as Ref | null
-                const offered = last && (yield* offersHere(`conflict-${pr.slug}`, last.seat, last.role))
-                const asked = retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`)
-                const reply = yield* put(`failed-conflict-${pr.slug}`, offered ? offered.into(asked, HERE) : asked)
-                const other = offered?.picked(reply.choice)
-                if (other) choice.instance = other.instance
+                const seat = roles.roles.builder as Role
+                const current: { role: Role } = yield* used(`conflict-${pr.slug}`, on(choice.instance, seat))
+                const offered = yield* offers(`conflict-${pr.slug}`, seat, current.role, { reviewer: roles.roles.codeReviewer as Role, here: true })
+                const reply = yield* put(`failed-conflict-${pr.slug}`, offered.into(retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`), HERE))
+                const other = offered.picked(reply.choice)
+                if (other) {
+                  listed(pr.slug, current.role, other)
+                  choice.instance = other.instance
+                }
               }
             }
           }
@@ -1013,7 +1021,7 @@ workflow(
         grouping.map((pr) =>
           Effect.gen(function* () {
             const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false, reviewed: false, tracker: null }
-            const tracked: Tracking = { off: false, note: null, ref: null }
+            const tracked: Tracking = { pr: pr.slug, off: false, note: null, ref: null }
             try {
               yield* buildPr(pr, report, tracked)
             } catch (error) {
@@ -1028,7 +1036,7 @@ workflow(
         { concurrency: 'unbounded' },
       )
       yield* title(`${short}: done`)
-      return { work, planPullRequest: planUrl, pullRequests: reports, limits: [...limits].sort(), switches: [...switches].sort(), untracked: [...untracked].sort() }
+      return { work, planPullRequest: planUrl, planCrossReviewed, pullRequests: reports, limits: [...limits].sort(), switches: [...switches].sort(), untracked: [...untracked].sort() }
     }
 
     try {

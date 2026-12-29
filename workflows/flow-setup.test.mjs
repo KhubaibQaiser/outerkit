@@ -633,7 +633,8 @@ test('the question after the last try of the setup builder offers the other prov
   });
   await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
-  assert.deepEqual(asked.choices.map((c) => c.value), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
+  assert.deepEqual(asked.choices.map((c) => c.value), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
+  assert.match(asked.choices[1].description, /Same company as the reviewer/);
   assert.match(asked.data.body, /for this pull request only/);
 });
 

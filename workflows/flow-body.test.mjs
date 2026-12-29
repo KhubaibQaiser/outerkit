@@ -586,7 +586,8 @@ test('the question after the last try of a builder offers the other providers, a
   const result = await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
   assert.match(asked.data.body, /for this pull request only/);
-  assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
+  assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
+  assert.match(asked.choices[1].description, /Same company as the reviewer/);
   assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two')).at(-1).model.instanceId, 'cursor');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
   assert.equal(result.pullRequests[1].state, 'yours to merge');
@@ -608,7 +609,8 @@ test('the question about a conflict the builder could not solve offers the other
   await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('failed-conflict'));
   assert.match(asked.data.body, /for this pull request only/);
-  assert.deepEqual(offered(asked), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
+  assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
+  assert.match(asked.choices[1].description, /Same company as the reviewer/);
 });
 
 test('a tracker step that fails offers another provider, and the tracker goes on there', async () => {
@@ -617,8 +619,10 @@ test('a tracker step that fails offers another provider, and the tracker goes on
     fails: (name, input, info) => (input.kind === 'tracker' && info.options.model.instanceId === 'claudeAgent' ? "the agent's turn was cut short: failed" : null),
     answer: (name, options) => (name.startsWith('tracker-failed') ? switchTo('gpt-6.3-astra')(name, options) : undefined),
   });
-  await flow.run();
+  const result = await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('tracker-failed'));
+  assert.match(shown(asked), /usage limit, resets at five/);
+  assert.deepEqual(result.limits, ['claudeAgent (haiku): usage limit, resets at five']);
   assert.match(asked.data.body, /in every later step of this run, reviews included/);
   assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor)', 'Go on without the tracker']);
   assert.equal(tracked(flow).at(-1).model.instanceId, 'cursor');
@@ -748,7 +752,8 @@ for (const { first, second, restart } of variants) {
         return fails ? { done: false, summary: 'no', tests: [], installs: [], questions: [] } : normal(input, dir);
       },
     });
-    await finish(flow, restart);
+    const result = await finish(flow, restart);
+    assert.deepEqual(result.switches, [`${first}: opus (claudeAgent) to big (cursor)`]);
     const on = (slug) => [...new Set(fixes(flow).filter((b) => b.name.startsWith(`fix-${slug}-`)).map((b) => b.model.model))];
     assert.deepEqual(on(first), ['gpt-6.3-astra', 'big']);
     assert.deepEqual(on(second), ['sonnet', 'opus']);
@@ -843,6 +848,9 @@ for (const restart of [false, true]) {
     });
     await finish(flow, restart);
     assert.equal(asked, 3);
+    const [first, back] = switchable(flow).map((q) => q.choices.find((c) => c.value.startsWith(`Continue on ${answers[0]} `) || c.value.startsWith(`Continue on ${answers[1]} `)).description ?? '');
+    assert.doesNotMatch(first, /brings it back/);
+    assert.match(back, /brings it back/);
     assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two-')).at(-1).model.instanceId, 'cursor');
     assert.deepEqual(chosenKeys(flow), ['claudeAgent/sonnet', 'cursor/gpt-6.3-astra']);
     assert.deepEqual(chosenKeys(flow).map((key) => flow.world.store.get(`outerkit-flow/instead/run-1/${key}`).to?.model ?? null), ['gpt-6.3-astra', null]);
@@ -922,6 +930,90 @@ for (const restart of [false, true]) {
     assert.deepEqual([...new Set(fixes(flow).filter((b) => b.name.startsWith('fix-one-')).map((b) => b.model.instanceId))], ['third']);
   });
 }
+
+test('a choice made while the same question is open is not undone by a reset of another model', async () => {
+  const asked = gate();
+  const taken = gate();
+  let cuts = 0;
+  let reviewCut = 0;
+  let waits = 0;
+  const flow = start({
+    hold: (name) => {
+      if (name.startsWith('code-one')) return asked.passed;
+      if (name.startsWith('open-code-one') && reviewCut) taken.open();
+      return undefined;
+    },
+    fails: (name, input, info) => {
+      if (name.startsWith('build-two-') && cuts < 2) return cuts++, "the agent's turn was cut short: failed";
+      if (input.kind === 'codeReview' && input.pr !== undefined && info.options.model.instanceId === 'cursor' && !reviewCut) return reviewCut++, "the agent's turn was cut short: failed";
+      return null;
+    },
+    answer: async (name, options) => {
+      if (name.startsWith('limit-cursor-')) return choose(options, 'sonnet');
+      if (!name.startsWith('limit-claudeAgent-')) return undefined;
+      if (!waits++) return 'Wait, then try again';
+      asked.open();
+      await taken.passed;
+      return choose(options, 'gpt-6.3-astra');
+    },
+  });
+  await flow.run();
+  assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two-')).at(-1).model.instanceId, 'cursor');
+});
+
+test('a thread that is already open moves before its next turn when its model was replaced for the run', async () => {
+  let cut = 0;
+  let changed = 0;
+  const flow = start({
+    setting: LINEAR_SETTING,
+    fails: (name) => (name.startsWith('track-one-review') && !cut++ ? "the agent's turn was cut short: failed" : null),
+    answer: (name, options) => {
+      if (name.startsWith('tracker-failed')) return switchTo('gpt-6.3-astra')(name, options);
+      return name.startsWith('handover-one') && !changed++ ? { choice: 'Change something', reason: 'rename it' } : undefined;
+    },
+  });
+  await flow.run();
+  const after = flow.seen.briefs.slice(flow.seen.briefs.findIndex((b) => b.name.startsWith('track-one-review')) + 1);
+  assert.ok(after.some((b) => b.input.kind === 'prHandler'));
+  assert.deepEqual(after.filter((b) => b.model.model === 'haiku').map((b) => b.name), []);
+});
+
+test('a pull request is not called cross-reviewed when the reviewer company wrote part of it in an abandoned thread', async () => {
+  let stuck = 0;
+  const flow = start({ answer: (name, options) => (name.startsWith('stuck-build-two') ? choose(options, stuck++ ? 'opus' : 'gpt-6.3-astra') : undefined) });
+  const normal = flow.replies.builder;
+  flow.use({
+    builder: (input, dir) => (input.chunk === CHUNK_OF.two && stuck < 2 ? { done: false, summary: 'no', tests: [], installs: [], questions: [] } : normal(input, dir)),
+  });
+  const result = await flow.run();
+  assert.equal(stuck, 2);
+  assert.deepEqual(result.pullRequests.map((pr) => pr.crossReviewed), [true, false]);
+});
+
+test('the result says whether the plan was cross-reviewed', async () => {
+  assert.equal((await start().run()).planCrossReviewed, true);
+  let cut = 0;
+  const flow = start({ fails: (name) => (name.startsWith('plan-reviewer') && !cut++ ? "the agent's turn was cut short: failed" : null), answer: switchTo('opus') });
+  assert.equal((await flow.run()).planCrossReviewed, false);
+});
+
+test('a conflict question offers another provider although no fix gave up', async () => {
+  const flow = start({
+    replies: {
+      builder: (input, dir) => {
+        if (!input.findings) put(join(dir, input.chunk === '03-c' ? '03-c.txt' : 'same.txt'), `${input.chunk}\n`);
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', input.chunk, '--allow-empty');
+        if (input.findings) git(dir, 'push', '-q', 'origin', `HEAD:${input.branch}`);
+        return { done: true, summary: 's', tests: ['t'], installs: [], questions: [] };
+      },
+    },
+    answer: (name) => (name.startsWith('failed-conflict') ? 'Stop' : undefined),
+  });
+  await flow.run();
+  const [asked] = asks(flow, 'failed-conflict');
+  assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
+});
 
 test('a run does not see the choice of another run, and removes its own when it ends', async () => {
   let cut = 0;

@@ -331,7 +331,7 @@ workflow(
         for (;;) {
           const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
-            const switched = yield* stuck('stuck-builder', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
+            const switched = yield* stuck('stuck-builder', 'setup', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
             if (switched) {
               instance = switched.instance
               builder = switched.ref
@@ -355,7 +355,7 @@ workflow(
             leftOut: leftOut.map(shownName),
             ...(prepared && prepared.clashes.length > 0 ? { clashes: { folder: prepared.folder, files: prepared.clashes } } : {}),
           })
-          const building: { ref: Ref; value: any } = yield* turn(builder, brief, RETURNS.build, TIMEOUT.build, { counted: true })
+          const building: { ref: Ref; value: any } = yield* turn(builder, brief, RETURNS.build, TIMEOUT.build, { counted: true, wrote: vendors })
           builder = building.ref
           const worktree = builder.worktree
           const value = building.value as BuilderResult | null
@@ -374,7 +374,6 @@ workflow(
             if (!wrong) {
               said.push(value.summary)
               levels.add(next)
-              vendors.add(builder.role.vendor)
               return builder
             }
             findings = wrong

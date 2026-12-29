@@ -35,6 +35,7 @@ export class Stopped extends Error {}
 
 export type Ref = { base: string; kind: string; seat: Role; role: Role; thread: { threadId: string }; worktree: string; branch: string; authors: readonly string[] }
 type Used = { role: Role; by: string | null }
+export type Sent = { to: Role } | { to: null; by: string | null; result: any }
 const ROLE = record({ instance: text, model: text, vendor: text, level: text })
 const USED = record({ role: ROLE, by: Schema.NullOr(text) })
 const INSTEAD = record({ to: Schema.NullOr(ROLE), by: text })
@@ -172,16 +173,24 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
   const on = (instance: string | undefined, seat: Role) =>
     (instance && instance !== seat.instance && providerChoices(roles, seat, consented).find((role) => role.instance === instance)) || seat
 
-  function offers(seat: Role, role: Role, authors: readonly string[] = [], replaced: readonly string[] = []) {
-    const providers = providerChoices(roles, { ...role, level: seat.level }, consented, authors)
+  type Offering = { authors?: readonly string[]; reviewer?: Role; here?: boolean }
+
+  function* offers(label: string, seat: Role, role: Role, { authors = [], reviewer, here = false }: Offering = {}) {
+    const replaced: string[] = yield* step(name(`replaced-${label}`), { returns: list(text) }, Effect.gen(function* () {
+      const entries = yield* T3.store.entries(choicesOf(run), INSTEAD)
+      return entries.filter(({ value }) => value.to).map(({ key }) => key.slice(choicesOf(run).length))
+    }))
+    const avoid: readonly string[] = reviewer ? [((yield* used(`reviewer-${label}`, reviewer)) as Used).role.vendor] : authors
+    const providers = providerChoices(roles, { ...role, level: seat.level }, consented, avoid)
       .map((other) => (other.instance === seat.instance ? seat : other))
-      .filter((other) => !replaced.includes(modelKey(other)))
+      .filter((other) => !here || !replaced.includes(modelKey(other)))
     const labels = providers.map((other, at) => {
       const same = other.level === seat.level
-      return `Continue on ${other.model} (${other.instance})${same ? ', same level' : ''}${at === 0 && same && !authors.includes(other.vendor) ? MARK : ''}`
+      return `Continue on ${other.model} (${other.instance})${same ? ', same level' : ''}${at === 0 && same && !avoid.includes(other.vendor) ? MARK : ''}`
     })
     const described = (other: Role) => [
-      authors.includes(other.vendor) ? 'Same company as the author, so the result is not cross-reviewed.' : '',
+      avoid.includes(other.vendor) ? `Same company as the ${reviewer ? 'reviewer' : 'author'}, so the result is not cross-reviewed.` : '',
+      replaced.includes(modelKey(other)) ? 'You replaced this model earlier in the run; picking it brings it back.' : '',
       other.instance === 'claudeAgent' ? '' : 'Work there runs without the Claude Code guard hooks, so guardrails may be missing.',
     ].filter(Boolean).join(' ')
     const moves: Choice[] = providers.map((other, at) => ({ value: labels[at] as string, ...(described(other) ? { description: described(other) } : {}) }))
@@ -196,19 +205,15 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     }
   }
 
-  function* offersHere(label: string, seat: Role, role: Role) {
-    const replaced: string[] = yield* step(name(`replaced-${label}`), { returns: list(text) }, Effect.gen(function* () {
-      const entries = yield* T3.store.entries(choicesOf(run), INSTEAD)
-      return entries.filter(({ value }) => value.to).map(({ key }) => key.slice(choicesOf(run).length))
-    }))
-    return offers(seat, role, [], replaced)
-  }
+  const listed = (where: string, from: Role, to: Role) => switches.push(`${where}: ${from.model} (${from.instance}) to ${to.model} (${to.instance})`)
 
-  function* stuck(base: string, ref: Ref, title: string): Generator<unknown, { instance: string; ref: Ref } | null, any> {
-    const offered = yield* offersHere(base, ref.seat, ref.role)
+  function* stuck(base: string, where: string, ref: Ref, title: string): Generator<unknown, { instance: string; ref: Ref } | null, any> {
+    const offered = yield* offers(base, ref.seat, ref.role, { reviewer: roles.roles.codeReviewer as Role, here: true })
     const reply = yield* put(base, offered.into(retryAsk(title), HERE))
     const other = offered.picked(reply.choice)
-    return other && { instance: other.instance, ref: yield* moved(ref, other) }
+    if (!other) return null
+    listed(where, ref.role, other)
+    return { instance: other.instance, ref: yield* moved(ref, other) }
   }
 
   function* failedOn(base: string, role: Role, seen: string | null, question: () => Generator<unknown, Role | null | false, any>): Generator<unknown, Role | null, any> {
@@ -231,7 +236,8 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
           const entry = insteadOf(run, role)
           if ((Option.getOrNull(yield* entry.get)?.by ?? null) !== seen) return
           yield* entry.set({ to: other, by: answered })
-          if (other && !Option.isNone(yield* insteadOf(run, other).get)) yield* insteadOf(run, other).set({ to: null, by: answered })
+          const prior = other ? Option.getOrNull(yield* insteadOf(run, other).get) : null
+          if (other && prior) yield* insteadOf(run, other).set({ to: null, by: prior.by })
         })))
         if (other) switches.push(`${role.model} (${role.instance}) to ${other.model} (${other.instance})`)
         return { role: other ?? role }
@@ -244,7 +250,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
   function* trouble(base: string, seat: Role, role: Role, authors: readonly string[], reason: string, threadId: string | null, seen: string | null): Generator<unknown, Role, any> {
     const error: string = threadId && cutShort(reason) ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
     return (yield* failedOn(base, role, seen, function* () {
-      const offered = offers(seat, role, authors)
+      const offered = yield* offers(`limit-${base}`, seat, role, { authors })
       if (cutShort(reason)) limits.push(`${role.instance} (${role.model}): ${error}`)
       const holder = Object.entries(roles.roles).find(([, each]) => each === seat)?.[0]
       const reply: { choice: string } = yield* put(`limit-${role.instance}-${base}`, offered.into({
@@ -256,7 +262,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     })) as Role
   }
 
-  function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string, role: Role, seen: string | null) => Generator<unknown, boolean, any>, authors: readonly string[] = [], wanted = seat): Generator<unknown, Ref | null, any> {
+  function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string, role: Role, seen: string | null, threadId: string | null) => Generator<unknown, boolean, any>, authors: readonly string[] = [], wanted = seat): Generator<unknown, Ref | null, any> {
     const { role, by }: Used = yield* used(`use-${base}`, wanted)
     const opened = yield* agent.try(name(`open-${base}`), {
       project: root,
@@ -268,7 +274,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
       timeout: OPEN_TIMEOUT,
     })
     if (opened.outcome !== 'done') {
-      if (again) return (yield* again(opened.reason, role, by)) ? yield* open(base, kind, seat, from, branch, again, authors, wanted) : null
+      if (again) return (yield* again(opened.reason, role, by, opened.thread?.threadId ?? null)) ? yield* open(base, kind, seat, from, branch, again, authors, wanted) : null
       yield* trouble(base, seat, role, authors, opened.reason, opened.thread?.threadId ?? null, by)
       return yield* open(base, kind, seat, from, branch, undefined, authors, wanted)
     }
@@ -291,27 +297,34 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     return yield* openSure(ref.base, ref.kind, ref.seat, from, ref.branch, ref.authors, role)
   }
 
-  function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
+  function* onThread(ref: Ref, send: () => unknown): Generator<unknown, Sent, any> {
+    const now: Used = yield* used(`seen-${ref.base}`, ref.role)
+    if (!sameModel(now.role, ref.role)) return { to: now.role }
+    return { to: null, by: now.by, result: yield* send() }
+  }
+
+  function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean; wrote?: Set<string> } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
     const { thread } = ref
     function* send(prompt: string) {
-      const sent = agent.try(name(ref.base), { thread, brief: prompt, returns, timeout })
-      const started = Effect.gen(function* () {
-        seen = ((yield* used(`seen-${ref.base}`, ref.role)) as Used).by
-        return yield* sent
-      })
-      return yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, started) : started
+      const started = Effect.gen(() => onThread(ref, () => agent.try(name(ref.base), { thread, brief: prompt, returns, timeout })))
+      const sent: Sent = yield* options.pooled ? within(POOL, { limit: roles.agentsAtOnce }, started) : started
+      if (!sent.to) options.wrote?.add(ref.role.vendor)
+      return sent
     }
-    let seen: string | null = null
-    const result = yield* send(brief)
+    const sent = yield* send(brief)
+    if (sent.to) return yield* turn(yield* moved(ref, sent.to), brief, returns, timeout, options)
+    const { result } = sent
     if (result.outcome === 'done') {
       if (!result.value.questions?.some(incomplete)) return { ref, value: result.value }
-      const again = yield* send(COMPLETE_BRIEF)
+      const resent = yield* send(COMPLETE_BRIEF)
+      if (resent.to) return yield* turn(yield* moved(ref, resent.to), brief, returns, timeout, options)
+      const again = resent.result
       const whole = again.outcome === 'done' && result.value.questions.every(({ question }: Question) => again.value.questions.some((q: Question) => q.question === question))
       return { ref, value: whole ? again.value : result.value }
     }
     if (options.counted && !providerFailed(result.reason)) return { ref, value: null }
-    const next = yield* trouble(ref.base, ref.seat, ref.role, ref.authors, result.reason, ref.thread.threadId, seen)
-    return yield* turn(sameModel(next, ref.role) ? ref : yield* moved(ref, next), brief, returns, timeout, options)
+    yield* trouble(ref.base, ref.seat, ref.role, ref.authors, result.reason, ref.thread.threadId, sent.by)
+    return yield* turn(ref, brief, returns, timeout, options)
   }
 
   function* reviewed(base: string, role: Role, from: string, authors: string[], brief: (answers: Answer[]) => string, returns: unknown = REVIEW_RETURNS.review) {
@@ -327,7 +340,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     }
   }
 
-  return { open, openSure, turn, review: reviewed, offers, offersHere, stuck, on, moved, used, failedOn, limits, switches, untracked }
+  return { open, openSure, turn, review: reviewed, offers, listed, stuck, on, moved, used, failedOn, onThread, limits, switches, untracked }
 }
 
 export function lineKeeper() {

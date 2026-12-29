@@ -150,7 +150,7 @@ When a provider fails during a run, outerkit asks you before it changes provider
 |---|---|
 | An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: continue on another provider, wait, or stop |
 | An agent can't be started, for example because you are signed out | The same question |
-| An agent takes too long, is stopped or gives no usable answer | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you, and that question offers the other providers too |
+| An agent takes too long, is stopped or gives no usable answer | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you, and that question offers the other providers too. A builder that is fixing something already built does not ask: the pull request says it could not be fixed, except after a merge conflict, where the run asks |
 | A reviewer takes too long or returns nothing | The same question |
 | A tracker step fails | The run asks: try again, continue on another provider, or go on without the tracker |
 | It suggests the matching model elsewhere | The model of the same level in `roles.json` comes first, marked "same level". It is not recommended when it is from the same company as the author of what is reviewed |
@@ -164,16 +164,17 @@ How far your choice reaches depends on the question, and the question says it in
 - A model failed: "A provider you continue on takes the place of <model> (<instance>) in every later
   step of this run, reviews included, and a review by the author's own company is marked "not
   cross-reviewed"." You are asked once for that model. If its replacement fails too, you are asked
-  about that one. The result names the switch, and each pull request there says whether it was
-  cross-reviewed. A thread that was already running on the failed model may try it once more before
-  it moves, without asking you again.
+  about that one, and a choice that would bring a replaced model back says so. A thread already open
+  on the failed model moves before its next turn.
 - A builder is stuck, a merge conflict is left, or the tracker agent ran but did not update the
   tracker: "A provider you continue on is used for this pull request only." If two parts of one step
   chose different providers, the later part in the plan's order wins. A model that you replaced for
-  the whole run is not offered here.
+  the whole run is not offered here. A choice from the reviewer's company says that the result will
+  not be cross-reviewed.
 
 Choosing "Wait, then try again" keeps the model, and a later failure asks again. No choice is carried
-into another run.
+into another run. The result lists every switch, and says for the plan and each pull request whether
+it was cross-reviewed.
 
 **In a normal thread**, without the workflow, you switch yourself: pick another provider in the same
 thread, and T3 Code
