@@ -214,6 +214,61 @@ test('a slash command gets nothing, even with trigger words', () => {
   });
 });
 
+const NOTICE = '<task-notification><task-id>a1</task-id><summary>The react component ui work finished</summary></task-notification>';
+const SENT = 'Another Claude session sent a message:\n';
+const PEER_NOTE = 'That "other Claude session" is an agent working inside this same session. Debug the react ui.';
+const OTHER_NOTE = 'This came from another Claude session, not typed by your user. Debug the react ui.';
+const REMINDER = '<system-reminder>\nRemember the react ui component rules.\n</system-reminder>';
+const MACHINE = {
+  'a task notification': NOTICE,
+  'two notifications in a row': `${NOTICE}\n${NOTICE}\n`,
+  'an agent message': `${SENT}<agent-message from="a1">\nThe react ui component is done.\n</agent-message>\n\n${PEER_NOTE}`,
+  'an agent message with no preamble': '<agent-message from="a1">The react ui component is done.</agent-message>',
+  'a message from another session': `${SENT}<cross-session-message from="local_1" from-name="Build">\nPlease debug the react ui.\n</cross-session-message>\n\n${OTHER_NOTE}`,
+  'a relayed message': '<relay from="session" reason="react ui review">Debug the react ui component now.</relay>',
+  'a wrapped relayed message': '<project_claude_message session="s" thread_id="t"><relay from="session">Debug the react ui.</relay></project_claude_message>',
+  'reminders and a side-session event': `${REMINDER}\n${REMINDER}\n<side-sessions-event>\nThe react ui session finished its work.\n</side-sessions-event>`,
+  'an event that names its own tag': '<ci-monitor-event>\nA <ci-monitor-event> tag marks the react ui build.\n</ci-monitor-event>',
+  'a CI event after a marker': '<artifact-content-authored-by-others/>\n<ci-monitor-event>The react ui build failed, debug it.</ci-monitor-event>',
+};
+
+test('a message from an agent or a tool gets nothing and nothing is looked up', () => {
+  withWorld({}, ({ hook, calls }) => {
+    for (const [name, text] of Object.entries(MACHINE)) assert.equal(note(hook(prompt(text))), '', name);
+    assert.equal(calls(), 0);
+  });
+});
+
+test('words after an agent or tool message are matched, and only those words', () => {
+  withWorld({}, ({ hook }) => {
+    for (const [name, text] of Object.entries(MACHINE)) {
+      assert.match(note(hook(prompt(`${text}\n\nnow tidy the dark mode`))), /^Skill router \(ui\): /, name);
+      assert.equal(note(hook(prompt(`${text}\n\nyes do it`))), '', name);
+    }
+  });
+});
+
+test('text that may be the owner\'s still gets the note', () => {
+  withWorld({}, ({ hook }) => {
+    for (const text of [
+      `why did this arrive? ${NOTICE}`,
+      `<pasted_content id="1">${NOTICE}</pasted_content>`,
+      '<task-notification> never closes, so look at the react code',
+      `${SENT}but the react part is mine`,
+      `${NOTICE}\n\n${PEER_NOTE}`, // the peer's fixed note is skipped only after a peer's message
+      '<wake reason="x"><message>Fix the react page</message></wake>',
+      `<task-notification> keeps appearing, debug it:\n${NOTICE}`,
+      '<system-reminder> shows twice, cut the react text up to </system-reminder> please',
+      `${NOTICE}\nfix the react page\n${NOTICE}`,
+      '<scheduled-task name="x">\nFix the react page\n</scheduled-task>',
+      `${NOTICE}\nwhy does this react page show </task-notification>`,
+      '<relayed>Fix the react page</relay>', // a longer tag name is not the wrapper
+    ]) {
+      assert.match(note(hook(prompt(text))), /^Skill router \(/, text);
+    }
+  });
+});
+
 test('triggers match whole words and phrases, in any case; a trailing * matches word endings', () => {
   withWorld({}, ({ hook }) => {
     const hit = (p) => /^Skill router \(/.test(note(hook(prompt(p))));

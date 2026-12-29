@@ -1,6 +1,6 @@
 ---
 name: pr-pipeline
-description: Khubaib's branch, PR, review and merge workflow. Use whenever starting a task that will end in a PR, creating a branch or worktree, opening, reviewing, fixing or merging a pull request, or cleaning up after a merge, in any of Khubaib's repositories, even if he only says "ship it", "open a PR" or "merge 55".
+description: Branch, PR, review and merge workflow. Use when starting any task that will end in a PR, creating a branch or worktree, opening, reviewing, fixing or merging a pull request, or post-merge cleanup, in Khubaib's repos, even just "ship it", "open a PR" or "merge 55".
 ---
 
 # PR pipeline

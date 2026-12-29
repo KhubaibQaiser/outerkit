@@ -1,6 +1,6 @@
 ---
 name: learn
-description: Turns a learning or ruling from Khubaib into a reviewed change to outerkit, so the harness improves over time. Use when he types /khubaib:learn <ruling>, or states a new rule, ruling or lesson such as "from now on", "new rule", "make it a rule" or "remember this", in any project. Finds the skill the rule belongs in (or proposes a new one), drafts it in the house style, adds or extends a guard where a script can check it, and opens a PR he merges.
+description: Turns Khubaib's learning or ruling into a reviewed outerkit change (skill, guard, PR). Use on /khubaib:learn <ruling>, or when he states a new rule, ruling or lesson such as "from now on", "new rule", "make it a rule" or "remember this", in any project.
 ---
 
 # Learn
