@@ -32,6 +32,7 @@ const full = {
   launcher: 't3-code',
   toolVersion: '2.1.345',
   layer: 'project',
+  weakened: 'ask',
 };
 
 test('a line round-trips with exactly the listed fields; any other key is dropped', () => {
@@ -281,4 +282,14 @@ test('a line with a layer outside the three is dropped', () => {
 
 test('the log knows the same layers as the resolver', () => {
   assert.deepEqual(LOG_LAYERS, LAYERS);
+});
+
+test('an ask the tool cannot do is logged as the deny that was written, marked weakened', () => {
+  const dir = tmp();
+  for (const tool of ['codex', 'claude']) {
+    record({ metaUrl: 'file:///x/summary-block.mjs', argv: ['--tool', tool], event: 'PreToolUse', decision: { kind: 'ask', text: 'R' } }, { OUTERKIT_STATE_DIR: dir });
+  }
+  const [codex, claude] = lines(dir);
+  assert.deepEqual([codex.decision, codex.weakened], ['deny', 'ask']);
+  assert.deepEqual([claude.decision, claude.weakened], ['ask', undefined]);
 });
