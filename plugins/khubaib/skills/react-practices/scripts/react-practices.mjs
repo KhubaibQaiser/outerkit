@@ -195,17 +195,30 @@ function entryMatches(dir, entry, abs) {
   return candidates.includes(target);
 }
 
+// Where the package.json and next.config files are read from: the disk, or an earlier commit.
+const DISK = { has: existsSync, read: (path) => readFileSync(path, 'utf8') };
+
+/** The same two reads, answered by the files of `rev` in the repository at `top`. */
+function committed(top, rev) {
+  let paths;
+  const has = (path) => {
+    paths ??= new Set(git(top, ['ls-tree', '-r', '-z', '--name-only', rev]).split('\0'));
+    return paths.has(relative(top, path).split(sep).join('/'));
+  };
+  return { has, read: (path) => git(top, ['cat-file', 'blob', `${rev}:${relative(top, path).split(sep).join('/')}`]) };
+}
+
 /**
  * Whether `abs` is the public entry of its nearest package: the file its package.json names in
  * main, module, types, typings, browser or exports. Stops at the first package.json above the file.
  */
-export function isPackageEntry(abs) {
+export function isPackageEntry(abs, files = DISK) {
   for (let dir = dirname(abs); ; dir = dirname(dir)) {
     const pkgPath = join(dir, 'package.json');
-    if (existsSync(pkgPath)) {
+    if (files.has(pkgPath)) {
       let pkg;
       try {
-        pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+        pkg = JSON.parse(files.read(pkgPath));
       } catch (error) {
         throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
       }
@@ -227,12 +240,12 @@ const NATIVE_FILE = /\.(native|ios|android)\.[cm]?[jt]sx?$/;
 const REANIMATED_IMPORT =
   /^[ \t]*(?:import\s+(?!type\b)(?:[^'";]*?\bfrom\s*)?|export\s+(?!type\b)[^'";]*?\bfrom\s*)['"]react-native-reanimated['"]|\b(?:require|import)\s*\(\s*['"]react-native-reanimated['"]/m;
 
-function depsAt(dir) {
+function depsAt(dir, files) {
   const pkgPath = join(dir, 'package.json');
-  if (!existsSync(pkgPath)) return null;
+  if (!files.has(pkgPath)) return null;
   let pkg;
   try {
-    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+    pkg = JSON.parse(files.read(pkgPath));
   } catch (error) {
     throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
   }
@@ -244,10 +257,10 @@ function depsAt(dir) {
  * react-native-web. The files of an Expo app itself (the nearest package.json depends on expo) are
  * native screens and are left alone.
  */
-export function buildsForWeb(abs) {
+export function buildsForWeb(abs, files = DISK) {
   let nearest = true;
   for (let dir = dirname(abs); ; dir = dirname(dir)) {
-    const deps = depsAt(dir);
+    const deps = depsAt(dir, files);
     if (deps) {
       if (nearest && deps.expo) return false;
       nearest = false;
@@ -258,18 +271,18 @@ export function buildsForWeb(abs) {
 }
 
 /** Every violation in one file's text, with its line. `abs`, when known, lets a package entry pass the barrel rule and turns on the Reanimated rule. */
-export function analyze(text, file = '', abs = null) {
+export function analyze(text, file = '', abs = null, files = DISK) {
   const violations = [];
   for (const h of arbitraryHits(text)) {
     violations.push({ rule: 'tailwind-arbitrary', key: `tailwind:${h.token}`, token: h.token, line: h.line });
   }
-  if (INDEX_FILE.test(basename(file)) && RE_EXPORT.test(stripComments(text)) && !(abs && isPackageEntry(abs))) {
+  if (INDEX_FILE.test(basename(file)) && RE_EXPORT.test(stripComments(text)) && !(abs && isPackageEntry(abs, files))) {
     violations.push({ rule: 'barrel-index', key: 'barrel-index', line: 1 });
   }
   if (abs && !NATIVE_FILE.test(basename(file))) {
     const bare = stripComments(text);
     const hit = REANIMATED_IMPORT.exec(bare);
-    if (hit && buildsForWeb(abs)) violations.push({ rule: 'reanimated-on-web', key: 'reanimated-on-web', line: lineOf(bare, hit.index + hit[0].search(/\S/)) });
+    if (hit && buildsForWeb(abs, files)) violations.push({ rule: 'reanimated-on-web', key: 'reanimated-on-web', line: lineOf(bare, hit.index + hit[0].search(/\S/)) });
   }
   const components = /\.ts$/.test(file) ? [] : componentHits(text);
   if (components.length > 1 && !STORY_FILE.test(file)) {
@@ -287,7 +300,7 @@ export function analyze(text, file = '', abs = null) {
 /** Violations in `after` that `before` did not already have. `before` null means a new file. */
 export function newViolations(file, before, after, abs = null, from = { file, abs }) {
   const counts = new Map();
-  if (before !== null) for (const v of analyze(before, from.file, from.abs)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
+  if (before !== null) for (const v of analyze(before, from.file, from.abs, from.files)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
   const added = [];
   for (const v of analyze(after, file, abs)) {
     const left = counts.get(v.key) ?? 0;
@@ -297,25 +310,25 @@ export function newViolations(file, before, after, abs = null, from = { file, ab
   return added;
 }
 
-export function isReactRepo(root) {
+export function isReactRepo(root, files = DISK) {
   const pkgPath = join(root, 'package.json');
-  if (existsSync(pkgPath)) {
+  if (files.has(pkgPath)) {
     let pkg;
     try {
-      pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      pkg = JSON.parse(files.read(pkgPath));
     } catch (error) {
       throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
     }
     const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies };
     if (deps.react || deps.next) return true;
   }
-  return ['js', 'mjs', 'cjs', 'ts'].some((ext) => existsSync(join(root, `next.config.${ext}`)));
+  return ['js', 'mjs', 'cjs', 'ts'].some((ext) => files.has(join(root, `next.config.${ext}`)));
 }
 
 /** Any package.json from the file's folder up to the git root says React or Next, so monorepo roots count. */
-function inReactProject(file, cache = new Map()) {
+function inReactProject(file, cache = new Map(), files = DISK) {
   for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (!cache.has(dir)) cache.set(dir, isReactRepo(dir));
+    if (!cache.has(dir)) cache.set(dir, isReactRepo(dir, files));
     if (cache.get(dir)) return true;
     if (existsSync(join(dir, '.git')) || dirname(dir) === dir) return false;
   }
@@ -475,6 +488,8 @@ const HARMLESS = new Set([
 const PROGRAM_PATH = /^[\w./-]*\/[\w.-]+$/; // a command named by its path is never a builtin
 // Expansions that can assign while a harmless command's words are read.
 const ASSIGNING_EXPANSION = /\(\(|\$\[|\$[=~^+#]*(?:\w+|[@*?$!#-])\[|\$\{(?!\w+\})|\{\w+\}[<>]/;
+// Forms the parser does not read the way the shell does.
+const UNREAD = /\$\$['"]|\$\{?[\w@*?$!#-]+\}?[^\s;&|<>$()]*\(/;
 
 /** Whether one parsed command leaves every variable in `values` as it is. */
 function leavesAlone(words, values) {
@@ -524,7 +539,7 @@ function literalPaths(command) {
   const rest = command.slice(at);
   const joined = rest.replace(/\\\n/g, ''); // the shell joins continued lines before it reads them
   // A lone & puts the whole && list, assignment included, in a background subshell.
-  const unknown = ASSIGNING_EXPANSION.test(joined) || (chained && /(?<![&<>|])&(?![&>])/.test(joined)) || !splitCommand(rest).every((words) => leavesAlone(words, values));
+  const unknown = ASSIGNING_EXPANSION.test(joined) || UNREAD.test(joined) || (chained && /(?<![&<>|])&(?![&>])/.test(joined)) || !splitCommand(rest).every((words) => leavesAlone(words, values));
   return unknown ? new Map() : values;
 }
 
@@ -696,7 +711,7 @@ export function splitCommand(command, values = new Map()) {
       continue;
     }
     if (c === '(' && word?.includes('$')) {
-      const end = arithmeticEnd(i); // zsh reads $R(:h) as one word, which stays unknown
+      const end = arithmeticEnd(i); // keeps the brackets in their word, so the word stays unknown
       add(command.slice(i, end + 1));
       i = end;
     } else if (c === '(') {
@@ -892,7 +907,7 @@ export function findCommits(command, cwd, start = known(cwd), follow = true) {
   const saved = [];
   let folder = start;
   let staged = false; // a command before the commit changed the index or the tree
-  let mayMakeRepo = /\bGIT_(DIR|WORK_TREE)=|--git-dir|--work-tree/.test(command); // git may then commit where no repository is now
+  let mayMakeRepo = false;
   const nested = (inner) => {
     commits.push(...findCommits(inner, cwd, folder, false).map((c) => ({ ...c, worktree: c.worktree || staged, ...(mayMakeRepo && { mayMakeRepo }) })));
     mayMakeRepo = true;
@@ -984,6 +999,8 @@ function commitViolations(commit) {
     const before = (e) => (parent && e.status !== 'A' && e.status !== 'C' && REGULAR_FILE.test(e.oldMode) ? e.oldSha : null);
     const blobs = readBlobs(top, entries.flatMap((e) => [e.newSha, before(e)].filter(Boolean)));
     const cache = new Map();
+    const was = parent && committed(top, parent);
+    const wasCache = new Map();
     const added = [];
     for (const e of entries) {
       const abs = join(top, e.path);
@@ -991,9 +1008,10 @@ function commitViolations(commit) {
       if (!isReactTarget(abs, after, () => inReactProject(abs, cache))) continue;
       const old = before(e);
       const fromAbs = join(top, e.oldPath);
-      // A renamed file's old text counts only where the old path was checked too, by that path's rules.
-      const counted = old && (e.status !== 'R' || isReactTarget(fromAbs, blobs.get(old), () => inReactProject(fromAbs, cache)));
-      added.push(...newViolations(shown(abs, dir), counted ? blobs.get(old) : null, after, abs, { file: shown(fromAbs, dir), abs: fromAbs }));
+      const renamed = e.status === 'R';
+      // A renamed file's old text counts only where the old path was checked too, by that path's rules as the commit before had them.
+      const counted = old && (!renamed || isReactTarget(fromAbs, blobs.get(old), () => inReactProject(fromAbs, wasCache, was)));
+      added.push(...newViolations(shown(abs, dir), counted ? blobs.get(old) : null, after, abs, { file: shown(fromAbs, dir), abs: fromAbs, files: renamed ? was : undefined }));
     }
     return added;
   } finally {
