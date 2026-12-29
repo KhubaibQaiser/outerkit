@@ -193,7 +193,9 @@ test('as a commit gate it judges a renamed file by the rules of its new path', (
     return spawnSync(process.execPath, [script, '--commit-hook'], { encoding: 'utf8', env, input: JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command } }) });
   };
   for (const from of ['price.test.tsx', 'price.config.ts', 'price.txt']) assert.match(decide(from, 'price.tsx').stdout, /price\.tsx:1 no-workaround/, from);
-  assert.equal(decide('a.ts', 'b.ts').stdout, '', 'an old line between two checked paths stays quiet');
+  const r = decide('a.ts', 'b.ts');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '', 'an old line between two checked paths stays quiet');
   const gone = decide('a.ts', 'b.ts', 'git -C not-yet commit -m x');
   assert.equal(gone.status, 2);
   assert.match(gone.stderr, /does not exist/);

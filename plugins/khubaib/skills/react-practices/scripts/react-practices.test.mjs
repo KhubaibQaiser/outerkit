@@ -1222,7 +1222,9 @@ test('gate: a commit is refused when its folder cannot be found', () => {
 test('gate: a folder that is not a repository yet is refused only when the commit could still work', () => {
   const plain = mkdtempSync(join(tmpdir(), 'rp-nogit-'));
   for (const command of ['git commit -m x', `cd "${plain}" && git commit -m x`, `git -C "${plain}" commit -m x`, 'git add -A && git commit -m x', 'D=/x; git commit -m x']) {
-    assert.equal(gate(plain, command).decision, 'allow', command);
+    const r = gate(plain, command);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.decision, 'allow', command);
   }
   for (const command of ['git init && git commit -m x', 'git clone /x . && git commit -m x', './setup.sh && git commit -m x', 'bash setup.sh && git commit -m x', "bash -c 'git init' && git commit -m x", ]) {
     const r = gate(plain, command);
@@ -1269,6 +1271,7 @@ test('gate: old lines stay quiet across a rename between two checked paths', () 
   const long = `${OLD_BAD}${'// line\n'.repeat(20)}`;
   for (const [from, to] of [['a.tsx', 'b.tsx'], ['a.tsx', 'sub/a.tsx'], ['a.tsx', 'A.tsx']]) {
     const r = renamed(from, to, { files: { [from]: long } });
+    assert.equal(r.status, 0, r.stderr);
     assert.equal(r.decision, 'allow', `${from} -> ${to}: ${r.reason}${r.stderr}`);
   }
   const edited = renamed('a.tsx', 'b.tsx', { files: { 'a.tsx': long }, edit: `${long}export const s = "gap-[3px]";\n` });
@@ -1299,7 +1302,9 @@ test('gate: a moved package keeps what its old lines were', () => {
   const classes = `export const s = "w-[1px]";\n${'// line\n'.repeat(20)}`;
   const files = (at) => ({ 'package.json': '{}', [`${at}/package.json`]: PKG, [`${at}/src/a.tsx`]: motion, [`${at}/src/b.ts`]: classes });
   for (const [from, to] of [['apps/old', 'apps/new'], ['apps/group/old', 'libs/deep/er/new']]) {
-    assert.equal(renamed(from, to, { files: files(from) }).decision, 'allow', `${from} -> ${to}`);
+    const quiet = renamed(from, to, { files: files(from) });
+    assert.equal(quiet.status, 0, quiet.stderr);
+    assert.equal(quiet.decision, 'allow', `${from} -> ${to}`);
     const root = gitRepo(files(from));
     mkdirSync(join(root, to, '..'), { recursive: true });
     git(root, 'mv', from, to);
@@ -1312,7 +1317,7 @@ test('gate: a moved package keeps what its old lines were', () => {
   }
 });
 
-test('gate: a command that names its repository is left to git where the folder is none', () => {
+test('gate: git options that name a repository are read', () => {
   const plain = mkdtempSync(join(tmpdir(), 'rp-nogit-'));
   for (const command of ['git --git-dir=/x/.git commit -m x', `git --git-dir=/x/.git --work-tree="${plain}" commit -m x`, 'GIT_DIR=/x/.git git commit -m x']) {
     const r = gate(plain, command);
