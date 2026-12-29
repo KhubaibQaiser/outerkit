@@ -16,7 +16,7 @@ import {
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
 import { CHANGE, MERGED, STOP, TAKE_OVER, approval, handover, mockupAsk, planMergeAsk, retryAsk, stopChoice, tooFew } from './outerkit-flow/questions.ts'
-import type { Ask, Choice } from './outerkit-flow/questions.ts'
+import type { Ask } from './outerkit-flow/questions.ts'
 import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
@@ -146,7 +146,7 @@ workflow(
       const reviewsFor = (writers: Level[]) => reviewPlan(roles, consented, writers)
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
-      const { open, openSure, turn, review, offers, keepFor, stuck, limits, untracked } = seats({ name, root: repo.root, work, roles, consented })
+      const { open, openSure, turn, review, offers, remember, stuck, limits, untracked } = seats({ name, root: repo.root, work, roles, consented })
       const reader = checksReader(name, repo.root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
@@ -630,11 +630,10 @@ workflow(
       function* goOn(tracked: Tracking, label: string, problem: string, role: Role) {
         const asked = trackerFailed(`${work}: the tracker step ${label} failed: ${problem}`)
         const offered = offers(roles.roles.tracker, role)
-        const [again, without] = asked.choices as [Choice, Choice]
-        const answer = yield* patient(`tracker-failed-${label}`, { ...asked, choices: offered.around([again], without) })
+        const answer = yield* patient(`tracker-failed-${label}`, offered.into(asked))
         const other = offered.picked(answer.choice)
         if (other) {
-          keepFor(roles.roles.tracker, other)
+          yield* remember(`tracker-${label}`, [roles.roles.tracker], other)
           tracked.ref = null
         }
         if (answer.choice !== WITHOUT) return true
@@ -828,10 +827,9 @@ workflow(
                 const last = gaveUp as Ref | null
                 const offered = last && offers(last.seat, last.role)
                 const asked = retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`)
-                const [again, end] = asked.choices as [Choice, Choice]
-                const reply = yield* put(`failed-conflict-${pr.slug}`, offered ? { ...asked, choices: offered.around([again], end) } : asked)
+                const reply = yield* put(`failed-conflict-${pr.slug}`, offered ? offered.into(asked) : asked)
                 const other = offered?.picked(reply.choice)
-                if (last && other) keepFor(last.seat, other)
+                if (other) yield* remember(`conflict-${pr.slug}`, [roles.roles.builder, roles.roles.builderUp].filter(Boolean) as Role[], other)
               }
             }
           }

@@ -630,6 +630,7 @@ test('the question after the last try of the setup builder offers the other prov
   await flow.run();
   const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
   assert.deepEqual(asked.choices.map((c) => c.value), ['Continue on gpt-6.3-astra (cursor), same level (recommended)', 'Try again', 'Stop']);
+  assert.match(asked.data.body, /keeps this role until the run ends/);
 });
 
 test('the workflow commits what the commands wrote before the builder starts', async () => {

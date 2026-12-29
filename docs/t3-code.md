@@ -35,7 +35,8 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
 To update later, run `git -C ~/outerkit pull` and the copy command again. The copy replaces
 `roles.json`, so save a copy of yours first, if you changed it.
 
-Let running runs end, or cancel them, before you update. The copy replaces the old version of each
+Let unfinished runs end, or cancel them, before you update: running, waiting for an answer or paused
+(`t3 workflow list` shows them). The copy replaces the old version of each
 workflow, and a run that started on it cannot go on with the new one. Keeping old versions installed
 is not built yet.
 
@@ -158,7 +159,8 @@ When a provider fails during a run, outerkit asks you before it changes provider
 Providers other than Claude are offered only if you answered Yes above. T3 Code does not tell a
 workflow whether a failure is a limit, an outage or another error, so read the error in the question.
 
-A provider you continue on keeps that role until the run ends.
+A provider you continue on keeps that role until the run ends. A review of code from that provider's
+company goes to the reviewer in `roles.json` again, and asks you if that one fails.
 
 **In a normal thread**, without the workflow, you switch yourself: pick another provider in the same
 thread, and T3 Code

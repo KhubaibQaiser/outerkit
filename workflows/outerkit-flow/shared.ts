@@ -143,6 +143,7 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
   const limits: string[] = []
   const untracked: string[] = []
   const kept = new Map<Role, Kept>()
+  let answers = 0
 
   const keptFor = (label: string, seat: Role) =>
     step(name(label), { returns: Schema.NullOr(KEPT) }, Effect.gen(function* () {
@@ -162,12 +163,24 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     const switches: Choice[] = providers.map((other, at) => ({ value: labels[at] as string, ...(described(other) ? { description: described(other) } : {}) }))
     const recommended = labels.some((label) => label.endsWith(MARK))
     return {
-      around: (own: Choice[], end: Choice) => (recommended ? [...switches, ...own, end] : [...own, ...switches, end]),
+      into(ask: Ask): Ask {
+        if (switches.length === 0) return ask
+        const choices = recommended ? [...switches, ...ask.choices] : [...ask.choices.slice(0, -1), ...switches, ...ask.choices.slice(-1)]
+        return { ...ask, body: [ask.body, 'A provider you continue on keeps this role until the run ends.'].filter(Boolean).join(' '), choices }
+      },
       picked: (value: string): Role | null => providers[labels.indexOf(value)] ?? null,
     }
   }
 
-  const keepFor = (seat: Role, other: Role) => void kept.set(seat, { count: (kept.get(seat)?.count ?? 0) + 1, other })
+  function* remember(label: string, seats: Role[], picked: Role | null) {
+    const entry = (yield* step(name(`keep-${label}`), { returns: KEPT }, Effect.gen(function* () {
+      return { count: ++answers, other: picked ?? kept.get(seats[0] as Role)?.other ?? null }
+    }))) as Kept
+    answers = Math.max(answers, entry.count)
+    for (const seat of seats) if (entry.count > (kept.get(seat)?.count ?? 0)) kept.set(seat, entry)
+  }
+
+  const allowed = (last: Kept | null, authors: readonly string[]) => (last?.other && !authors.includes(last.other.vendor) ? last.other : null)
 
   function* trouble(base: string, seat: Role, role: Role, authors: readonly string[], reason: string, threadId: string | null, seen: number): Generator<unknown, Role, any> {
     const error: string = threadId && cutShort(reason) ? yield* io(`error-${base}`, text, () => threadError(threadId)) : reason
@@ -176,25 +189,24 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
       { limit: 1 },
       Effect.gen(function* () {
         const last: Kept | null = yield* keptFor(`kept-limit-${base}`, seat)
-        if (last && ((last.other && !sameModel(last.other, role)) || last.count > seen)) return { other: last.other }
+        const moves = last?.other && !sameModel(last.other, role)
+        if (moves ? allowed(last, authors) : last && last.count > seen) return { other: allowed(last, authors) }
         const offered = offers(seat, role, authors)
-        const wait = 'Wait, then try again'
         if (cutShort(reason)) limits.push(`${role.instance} (${role.model}): ${error}`)
         const holder = Object.entries(roles.roles).find(([, each]) => each === seat)?.[0]
         let reply: { choice: string }
         try {
-          reply = yield* put(`limit-${role.instance}-${base}`, {
+          reply = yield* put(`limit-${role.instance}-${base}`, offered.into({
             title: `${work}, step ${base}: the ${holder} on ${role.model} (${role.instance}) ${failureOf(reason)}. ${error}`,
-            body: 'T3 Code does not tell a workflow whether this is a usage limit, an outage or another error. A provider you continue on keeps this role until the run ends.',
-            choices: offered.around([{ value: wait, description: 'Answer when the provider works again' }], stopChoice),
-          })
+            body: 'T3 Code does not tell a workflow whether this is a usage limit, an outage or another error.',
+            choices: [{ value: 'Wait, then try again', description: 'Answer when the provider works again' }, stopChoice],
+          }))
         } catch (error) {
           if (!(error instanceof Stopped)) throw error
           return { stopped: error.message }
         }
-        const other = offered.picked(reply.choice) ?? last?.other ?? null
-        const count = (last?.count ?? 0) + 1
-        if (count > (kept.get(seat)?.count ?? 0)) kept.set(seat, { count, other })
+        const other = offered.picked(reply.choice)
+        yield* remember(base, [seat], other)
         return { other }
       }),
     )
@@ -202,10 +214,10 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     return chosen.other ?? role
   }
 
-  function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string, role: Role) => Generator<unknown, boolean, any>, authors: readonly string[] = []): Generator<unknown, Ref | null, any> {
+  function* open(base: string, kind: string, seat: Role, from: string, branch = from, again?: (reason: string, role: Role) => Generator<unknown, boolean, any>, authors: readonly string[] = [], chosen?: Role): Generator<unknown, Ref | null, any> {
     const last: Kept | null = yield* keptFor(`kept-open-${base}`, seat)
     const seen = last?.count ?? 0
-    const role = last?.other ?? seat
+    const role = chosen ?? allowed(last, authors) ?? seat
     const opened = yield* agent.try(name(`open-${base}`), {
       project: root,
       model: { instanceId: role.instance, model: role.model },
@@ -217,35 +229,35 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     })
     if (opened.outcome !== 'done') {
       if (again) return (yield* again(opened.reason, role)) ? yield* open(base, kind, seat, from, branch, again) : null
-      yield* trouble(base, seat, role, authors, opened.reason, opened.thread?.threadId ?? null, seen)
-      return yield* open(base, kind, seat, from, branch, undefined, authors)
+      const next = yield* trouble(base, seat, role, authors, opened.reason, opened.thread?.threadId ?? null, seen)
+      return yield* open(base, kind, seat, from, branch, undefined, authors, next)
     }
     const worktree: string = yield* io(`worktree-${base}`, text, () => threadWorktree(opened.thread.threadId))
     yield* io(`marker-${base}`, Schema.Void, () => writeMarker(worktree, { planFolder: folder, role: kind, checkout: root }))
     return { base, kind, seat, role, thread: opened.thread, worktree, branch, authors }
   }
 
-  function* openSure(base: string, kind: string, role: Role, from: string, branch = from, authors: readonly string[] = []): Generator<unknown, Ref, any> {
-    return (yield* open(base, kind, role, from, branch, undefined, authors)) as Ref
+  function* openSure(base: string, kind: string, role: Role, from: string, branch = from, authors: readonly string[] = [], chosen?: Role): Generator<unknown, Ref, any> {
+    return (yield* open(base, kind, role, from, branch, undefined, authors, chosen)) as Ref
   }
 
-  function* moved(ref: Ref): Generator<unknown, Ref, any> {
+  function* moved(ref: Ref, role: Role): Generator<unknown, Ref, any> {
     let from = ref.branch
     if (!keep || (yield* keep(ref))) {
       from = handoverBranch(`${ref.branch}--${ref.base}`, Number(name(`handed-${ref.base}`).split('-').at(-1)))
       const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, from, folder))
       untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
     }
-    return yield* openSure(ref.base, ref.kind, ref.seat, from, ref.branch, ref.authors)
+    return yield* openSure(ref.base, ref.kind, ref.seat, from, ref.branch, ref.authors, role)
   }
 
   function* stuck(base: string, ref: Ref, title: string): Generator<unknown, Ref | null, any> {
     const offered = offers(ref.seat, ref.role, ref.authors)
-    const reply = yield* put(base, { title, choices: offered.around([{ value: AGAIN }], stopChoice) })
+    const reply = yield* put(base, offered.into({ title, choices: [{ value: AGAIN }, stopChoice] }))
     const other = offered.picked(reply.choice)
     if (!other) return null
-    keepFor(ref.seat, other)
-    return yield* moved(ref)
+    yield* remember(base, [ref.seat], other)
+    return yield* moved(ref, other)
   }
 
   function* turn(ref: Ref, brief: string, returns: unknown, timeout: string, options: { counted?: boolean; pooled?: boolean } = {}): Generator<unknown, { ref: Ref; value: any }, any> {
@@ -268,7 +280,7 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     }
     if (options.counted && !providerFailed(result.reason)) return { ref, value: null }
     const next = yield* trouble(ref.base, ref.seat, ref.role, ref.authors, result.reason, ref.thread.threadId, seen)
-    return yield* turn(sameModel(next, ref.role) ? ref : yield* moved(ref), brief, returns, timeout, options)
+    return yield* turn(sameModel(next, ref.role) ? ref : yield* moved(ref, next), brief, returns, timeout, options)
   }
 
   function* reviewed(base: string, role: Role, from: string, authors: string[], brief: (answers: Answer[]) => string, returns: unknown = REVIEW_RETURNS.review) {
@@ -284,7 +296,7 @@ export function seats({ name, root, work, roles, consented, keep }: Seating) {
     }
   }
 
-  return { open, openSure, turn, review: reviewed, offers, keepFor, stuck, limits, untracked }
+  return { open, openSure, turn, review: reviewed, offers, remember, stuck, limits, untracked }
 }
 
 export function lineKeeper() {
