@@ -1,6 +1,6 @@
 ---
 name: web-security
-description: Khubaib's security standard for web frontends. Use whenever starting, building or changing a web app, or touching its security headers or Content-Security-Policy, cookies or sign-in tokens, a public form (sign-up, sign-in, forgot password, contact), HTML built from data, or a third-party script, even for a "small form". Covers headers and CSP, XSS, CSRF, token storage, captcha and third-party scripts. A guard runs after edits and before an agent's git commit, and a script checks a running site's headers and cross-site answers.
+description: Web frontend security standard. Use when starting, building or changing a web app, or touching security headers, CSP, cookies, sign-in tokens, a public form (sign-up, sign-in, forgot password, contact), HTML built from data or a third-party script, even a "small form". XSS, CSRF, captcha, checking a live site's headers.
 ---
 
 # Web security
