@@ -458,13 +458,39 @@ const SUBST = '\u0001';
 const ASSIGNMENT = String.raw`[A-Za-z_]\w*=(?:"\/[\w./@+,-]*"|'\/[\w./@+,-]*'|\/[\w./@+,-]*)`;
 const ASSIGNING = new RegExp(String.raw`(${ASSIGNMENT}(?:[ \t]+${ASSIGNMENT})*)(?=[ \t]*(?:[;\n]|&&|$)|[ \t]+#)`, 'y');
 const BEFORE_ASSIGNING = /(?:[ \t\n;]+|&&|#[^\n]*|set(?:[ \t]+(?:-[eux]*o[ \t]+pipefail|-[eux]+))+(?=[ \t]*(?:[;\n]|&&)))/y;
-// These can set a variable without naming it.
-const HIDDEN_SETTER = /(?:^|[;&|({\n]|\b(?:then|do|else|elif|if|while|until|time|command|builtin|noglob|nocorrect)[ \t]|!)[ \t]*(?:\w+=\S*[ \t]+)*[\\"']*(?:eval|source|trap|\.)["']*[ \t]/;
-// Names the shell sets or guards itself, so `$NAME` may not be what was assigned.
-const SHELL_NAMES = /^(?:_|REPLY|RANDOM|SECONDS|LINENO|HISTCMD|PWD|OLDPWD|HOME|IFS|UID|EUID|GID|EGID|PPID|USERNAME|SHLVL|OPTIND|OPTARG|FUNCNAME|DIRSTACK|GROUPS|PIPESTATUS|SHELLOPTS|BASHOPTS|BASH\w*|EPOCH\w*|ZSH\w*|status|pipestatus|path|cdpath|fpath|manpath|module_path|argv|ARGC|MATCH|match|MBEGIN|MEND|LINES|COLUMNS|options|commands|functions|aliases|galiases|saliases|builtins|reswords|parameters|signals|history|historywords|widgets|keymaps|modules|dirstack|usernames|userdirs|nameddirs|jobstates|jobtexts|jobdirs|errnos|sysparams|termcap|terminfo|patchars|langinfo|psvar|watch|mailpath|zsh_eval_context|funcstack|functrace)$/;
+// Names the shell sets or guards itself, or reads as a number, where an assignment can do more than set text.
+const SHELL_NAMES = /^(?:_|REPLY|RANDOM|SECONDS|LINENO|HISTCMD|PWD|OLDPWD|HOME|IFS|UID|EUID|GID|EGID|PPID|USERNAME|SHLVL|OPTIND|OPTARG|FUNCNAME|DIRSTACK|GROUPS|PIPESTATUS|SHELLOPTS|BASHOPTS|BASH\w*|EPOCH\w*|ZSH\w*|status|pipestatus|path|cdpath|fpath|manpath|module_path|argv|ARGC|MATCH|match|MBEGIN|MEND|LINES|COLUMNS|HISTSIZE|SAVEHIST|TMOUT|KEYTIMEOUT|FUNCNEST|LISTMAX|MAILCHECK|LOGCHECK|DIRSTACKSIZE|ERRNO|TTYIDLE|BAUD|options|commands|functions|aliases|galiases|saliases|builtins|reswords|parameters|signals|history|historywords|widgets|keymaps|modules|dirstack|usernames|userdirs|nameddirs|jobstates|jobtexts|jobdirs|errnos|sysparams|termcap|terminfo|patchars|langinfo|psvar|watch|mailpath|zsh_eval_context|funcstack|functrace)$/;
 // `$NAME` or `${NAME}` used as is: in zsh `$R:h`, `$R[1]` and `$R(:h)` change the value, and a glob
 // after it picks a folder the gate can't.
 const REFERENCE = String.raw`\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(?=$|["'\s;&|)>]|\/[\w./@+,-]*(?=$|["'\s;&|)>$]))`;
+
+// The only commands a variable is followed beside: programs, which can't change the shell's variables,
+// and the few builtins that don't. Anything else may, so it leaves every variable unknown.
+const HARMLESS = new Set([
+  ':', 'awk', 'basename', 'bash', 'caffeinate', 'cat', 'cd', 'chmod', 'cp', 'curl', 'cut', 'date', 'diff', 'dirname', 'du', 'df', 'echo', 'env', 'false',
+  'find', 'gh', 'git', 'grep', 'gtimeout', 'head', 'jq', 'ln', 'ls', 'make', 'mkdir', 'mv', 'nice', 'node', 'nohup', 'npm', 'npx', 'pnpm', 'popd',
+  'pushd', 'pwd', 'python', 'python3', 'realpath', 'rg', 'rm', 'rmdir', 'sed', 'sh', 'shasum', 'sleep', 'sort', 'tail', 'tee', 'timeout', 'touch', 'tr',
+  'true', 'uniq', 'wc', 'xargs', 'yarn', 'zsh',
+]);
+const PROGRAM_PATH = /^[\w./-]*\/[\w.-]+$/; // a command named by its path is never a builtin
+// Expansions that can assign while a harmless command's words are read.
+const ASSIGNING_EXPANSION = /\(\(|\$\[|\$[=~^+#]*(?:\w+|[@*?$!#-])\[|\$\{(?!\w+\})|\{\w+\}[<>]/;
+
+/** Whether one parsed command leaves every variable in `values` as it is. */
+function leavesAlone(words, values) {
+  let i = 0;
+  for (; i < words.length; i += 1) {
+    const [, name, value] = /^([A-Za-z_]\w*)=(.*)$/s.exec(words[i]) ?? [];
+    if (name === undefined) break;
+    // A value holding =, ++ or -- is arithmetic to a numeric variable.
+    if (values.has(name) || SHELL_NAMES.test(name) || /=|\+\+|--/.test(value)) return false;
+  }
+  const [command, ...args] = words.slice(i);
+  if (command === undefined || command === '(' || command === ')') return true;
+  if (command === 'set') return args.every((a) => /^(-[eux]+|-[eux]*o|pipefail)$/.test(a));
+  if (command === 'exit') return args.every((a) => /^\d+$/.test(a));
+  return HARMLESS.has(command) || PROGRAM_PATH.test(command);
+}
 
 /** The `NAME=/literal/path` assignments that are certain to hold for the whole of `command`. */
 function literalPaths(command) {
@@ -492,16 +518,14 @@ function literalPaths(command) {
       values.set(name, value.replace(/^["']|["']$/g, ''));
     }
   }
+  if (values.has('IFS')) return new Map(); // it changes how an unquoted value is split
+  for (const name of values.keys()) if (repeated.has(name) || SHELL_NAMES.test(name)) values.delete(name);
+  if (values.size === 0) return values;
   const rest = command.slice(at);
+  const joined = rest.replace(/\\\n/g, ''); // the shell joins continued lines before it reads them
   // A lone & puts the whole && list, assignment included, in a background subshell.
-  if (HIDDEN_SETTER.test(rest) || values.has('IFS') || /\bIFS\b/.test(rest) || (chained && /(?<![&<>|])&(?![&>])/.test(rest))) return new Map();
-  // Any other mention of the name (NAME=, read NAME, ${NAME:=x}, printf -vNAME) may change it.
-  const others = rest.replace(new RegExp(REFERENCE, 'g'), ' ');
-  for (const name of values.keys()) {
-    const mention = new RegExp(String.raw`(?:(?<![\w/])|(?<=\s-[A-Za-z]+))${name}(?!\w)`);
-    if (repeated.has(name) || SHELL_NAMES.test(name) || mention.test(others)) values.delete(name);
-  }
-  return values;
+  const unknown = ASSIGNING_EXPANSION.test(joined) || (chained && /(?<![&<>|])&(?![&>])/.test(joined)) || !splitCommand(rest).every((words) => leavesAlone(words, values));
+  return unknown ? new Map() : values;
 }
 
 /**
@@ -863,18 +887,18 @@ function readCommitArgs(args) {
  * Find the `git commit` calls in a command, with the folder each runs in and how it picks its
  * content. Throws when a commit runs in a folder the gate can't know, as after `cd $DIR`.
  */
-export function findCommits(command, cwd, start = known(cwd)) {
+export function findCommits(command, cwd, start = known(cwd), follow = true) {
   const commits = [];
   const saved = [];
   let folder = start;
   let staged = false; // a command before the commit changed the index or the tree
   let mayMakeRepo = /\bGIT_(DIR|WORK_TREE)=|--git-dir|--work-tree/.test(command); // git may then commit where no repository is now
   const nested = (inner) => {
-    commits.push(...findCommits(inner, cwd, folder).map((c) => ({ ...c, worktree: c.worktree || staged, ...(mayMakeRepo && { mayMakeRepo }) })));
+    commits.push(...findCommits(inner, cwd, folder, false).map((c) => ({ ...c, worktree: c.worktree || staged, ...(mayMakeRepo && { mayMakeRepo }) })));
     mayMakeRepo = true;
     if (/\bgit\b/.test(inner)) staged = true;
   };
-  for (const raw of splitCommand(command, literalPaths(command))) {
+  for (const raw of splitCommand(command, follow ? literalPaths(command) : new Map())) {
     if (raw.length === 1 && raw[0] === '(') {
       saved.push(folder);
       continue;
