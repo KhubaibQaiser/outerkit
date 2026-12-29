@@ -179,3 +179,24 @@ test('the guard source passes its own check', () => {
   assert.deepEqual(analyze(readFileSync(script, 'utf8')), []);
   assert.equal(spawnSync(process.execPath, [script, '--files', script], { encoding: 'utf8' }).status, 0);
 });
+
+test('as a commit gate it judges a renamed file by the rules of its new path', () => {
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const decide = (from, to, command = 'git commit -m x') => {
+    const root = mkdtempSync(join(tmpdir(), 'nw-'));
+    const git = (...args) => assert.equal(spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { env }).status, 0, args.join(' '));
+    git('init', '-q');
+    writeFileSync(join(root, from), 'const a = x as any;\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'init');
+    git('mv', from, to);
+    return spawnSync(process.execPath, [script, '--commit-hook'], { encoding: 'utf8', env, input: JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command } }) });
+  };
+  for (const from of ['price.test.tsx', 'price.config.ts', 'price.txt']) assert.match(decide(from, 'price.tsx').stdout, /price\.tsx:1 no-workaround/, from);
+  const r = decide('a.ts', 'b.ts');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '', 'an old line between two checked paths stays quiet');
+  const gone = decide('a.ts', 'b.ts', 'git -C not-yet commit -m x');
+  assert.equal(gone.status, 2);
+  assert.match(gone.stderr, /does not exist/);
+});

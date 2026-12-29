@@ -5,7 +5,8 @@
 // A guard is { name, files(basename, path), analyze(text, abs), guidance, rules }.
 //   rules     every rule id analyze can report: the fixed set the decision log takes.
 //   files     says whether a file is one the guard reads.
-//   analyze   returns every violation in one file's text: { rule, key, line, detail }.
+//   analyze   returns every violation in one file's text: { rule, key, line, detail }. For a renamed file's old
+//             text its third argument reads the commit before, not the disk.
 //             `key` is what makes two violations "the same one" before and after a change.
 //
 // Modes (the script that calls run()):
@@ -19,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { findCommits } from '../skills/react-practices/scripts/react-practices.mjs';
+import { committed, findCommits, repositoryOf } from '../skills/react-practices/scripts/react-practices.mjs';
 import { GUARDRAILS } from './guardrail-registry.mjs';
 import { emit, fields, read, reply, toolFromArgs, withoutTool } from './host.mjs';
 import { hookName, record } from './log.mjs';
@@ -49,9 +50,9 @@ export function waiverLine(text, rule, fromLine, toLine = fromLine, needs = null
 }
 
 /** Violations in `after` that `before` did not already have. `before` null means a new file. */
-export function newViolations(guard, shownPath, before, after, abs) {
+export function newViolations(guard, shownPath, before, after, abs, fromAbs = abs, was = undefined) {
   const counts = new Map();
-  if (before !== null) for (const v of guard.analyze(before, abs)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
+  if (before !== null) for (const v of guard.analyze(before, fromAbs, was)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
   const added = [];
   for (const v of guard.analyze(after, abs)) {
     const left = counts.get(v.key) ?? 0;
@@ -109,7 +110,7 @@ function rawDiff(out) {
   for (let i = 0; i < parts.length - 1; ) {
     const [oldMode, newMode, oldSha, newSha, status] = parts[i].slice(1).split(' ');
     const two = status.startsWith('R') || status.startsWith('C');
-    entries.push({ oldMode, newMode, oldSha, newSha, status: status[0], path: two ? parts[i + 2] : parts[i + 1] });
+    entries.push({ oldMode, newMode, oldSha, newSha, status: status[0], oldPath: parts[i + 1], path: two ? parts[i + 2] : parts[i + 1] });
     i += two ? 3 : 2;
   }
   return entries;
@@ -135,10 +136,10 @@ function readBlobs(top, shas) {
   return blobs;
 }
 
-export function commitHolds({ dir, worktree, amend }) {
-  if (!existsSync(dir)) return null;
-  const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
-  if (!top) return null; // not a repo: git commit reports that itself
+export function commitHolds(commit) {
+  const { worktree, amend } = commit;
+  const top = repositoryOf(commit);
+  if (!top) return null;
   for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
     if (existsSync(resolve(top, git(top, ['rev-parse', '--git-path', head]).trim()))) return null; // the incoming side is not the agent's change
   }
@@ -174,10 +175,14 @@ function commitViolations(guard, commit) {
   const entries = held.entries.filter((e) => guard.files(basename(e.path), join(top, e.path)));
   const before = (e) => (parent && e.status !== 'A' && e.status !== 'C' && REGULAR_FILE.test(e.oldMode) ? e.oldSha : null);
   const blobs = readBlobs(top, entries.flatMap((e) => [e.newSha, before(e)].filter(Boolean)));
+  const was = parent ? committed(top, parent) : undefined;
   return entries.flatMap((e) => {
     const abs = join(top, e.path);
     const old = before(e);
-    return newViolations(guard, shown(abs, commit.dir), old ? blobs.get(old) : null, blobs.get(e.newSha), abs);
+    const fromAbs = join(top, e.oldPath);
+    // A renamed file's old text counts only where the old path was checked too, by that path's rules.
+    const counted = old && (e.status !== 'R' || guard.files(basename(fromAbs), fromAbs));
+    return newViolations(guard, shown(abs, commit.dir), counted ? blobs.get(old) : null, blobs.get(e.newSha), abs, fromAbs, e.status === 'R' ? was : undefined);
   });
 }
 
