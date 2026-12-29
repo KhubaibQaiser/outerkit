@@ -52,7 +52,7 @@ fresh() {
   stub_tools "$T/bin"
   export PATH="$T/bin:/usr/bin:/bin"
   # The state folder goes under the throwaway HOME, never a real one.
-  unset OUTERKIT_STATE_DIR XDG_STATE_HOME
+  unset OUTERKIT_STATE_DIR XDG_STATE_HOME CODEX_HOME
   S="$REPO/setup"
   # The managed install goes to a temp folder, never the system one. The space matches macOS.
   export OUTERKIT_MANAGED_DIR="$T/system dir/ClaudeCode"
@@ -1039,6 +1039,62 @@ mkdir -p "$HOME/.claude"
 ln -s "$REPO/home/commands" "$HOME/.claude/commands"
 "$S" uninstall >/dev/null
 check "the old commands link is gone" '[ ! -L "$HOME/.claude/commands" ]'
+
+echo "without Codex, nothing is written for it"
+fresh
+"$S" install >/dev/null
+check "no Codex folder appears" '[ ! -e "$HOME/.codex" ]'
+
+# The user's own entries, which setup must keep.
+codex_fresh() {
+  fresh
+  export CODEX_HOME="$T/codex home"
+  CH="$CODEX_HOME/hooks.json"
+  mkdir -p "$CODEX_HOME"
+  echo '{"description":"mine","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"true"}]}],"Stop":[{"hooks":[{"type":"command","command":"true"}]}]}}' >"$CH"
+  cp "$CH" "$T/mine.json"
+}
+codex_ours() { jq '[.hooks.PreToolUse[]?.hooks[] | select(.command | endswith("# outerkit"))] | length' "$CH"; }
+codex_baks() { find "$HOME/.claude-setup-backup" -path '*/codex/hooks.json' 2>/dev/null | wc -l | tr -d ' '; }
+
+echo "install adds the commit checks to Codex's hooks"
+codex_fresh
+out=$("$S" install 2>&1)
+check "six entries" '[ "$(codex_ours)" = 6 ]'
+check "the other entries are kept" 'diff <(jq -S . "$T/mine.json") <(jq -S "del(.hooks.PreToolUse[] | select(.hooks[0].command != \"true\"))" "$CH") >/dev/null'
+check "the old file is backed up" '[ "$(codex_baks)" = 1 ] && cmp -s "$T/mine.json" "$(find "$HOME/.claude-setup-backup" -path "*/codex/hooks.json")"'
+check "it says how to approve them" '<<<"$out" grep -q "/hooks"'
+cp "$CH" "$T/installed.json"
+"$S" install >/dev/null
+check "a second install changes nothing" 'cmp -s "$T/installed.json" "$CH" && [ "$(codex_baks)" = 1 ]'
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor passes and says no check has run in Codex yet" '[ "$code" -eq 0 ] && <<<"$out" grep -q "warn no commit check has run under Codex yet"'
+cmd=$(jq -r '[.hooks.PreToolUse[].hooks[].command | select(contains("no-workarounds"))][0]' "$CH")
+git -C "$T" -c init.defaultBranch=main init -q "$T/work"
+echo "export const x = JSON.parse('1') as any;" >"$T/work/a.ts"
+git -C "$T/work" add a.ts
+out=$(jq -n --arg cwd "$T/work" '{hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$cwd,tool_input:{command:"git commit -m x"}}' | PATH="$NODE_BIN:/usr/bin:/bin" sh -c "$cmd")
+check "the installed command denies a bad commit" '<<<"$out" grep -q "\"permissionDecision\":\"deny\""'
+out=$("$S" doctor 2>&1) || true # only the Codex line matters here
+check "doctor then shows when a check last ran in Codex" '<<<"$out" grep -q "ok   last commit check under Codex: 2"'
+jq '(.hooks.PreToolUse[].hooks[] | select(.command | endswith("# outerkit")) | .timeout) = 5' "$CH" >"$T/s.json" && cp "$T/s.json" "$CH"
+out=$("$S" doctor 2>&1) && code=0 || code=$?
+check "doctor fails on changed entries" '[ "$code" -ne 0 ] && <<<"$out" grep -q "differ from what this version writes"'
+"$S" install >/dev/null
+check "install puts them back" 'cmp -s "$T/installed.json" "$CH"'
+"$S" uninstall >/dev/null
+check "uninstall removes only ours" 'diff <(jq -S . "$T/mine.json") <(jq -S . "$CH") >/dev/null'
+rm "$CH"
+"$S" install >/dev/null
+"$S" uninstall >/dev/null
+check "a file that held only ours is removed" '[ ! -e "$CH" ]'
+
+echo "install leaves a Codex hooks file it cannot read"
+codex_fresh
+echo '{' >"$CH"
+out=$("$S" install 2>&1) && code=0 || code=$?
+check "it stops and changes nothing" '[ "$code" -ne 0 ] && [ "$(cat "$CH")" = "{" ] && <<<"$out" grep -q "hooks.json is not a JSON object"'
+unset CODEX_HOME
 
 echo
 echo "$pass passed, $fail failed"
