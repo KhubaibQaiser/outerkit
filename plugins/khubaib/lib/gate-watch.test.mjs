@@ -74,12 +74,13 @@ test('a refusal still reaches codex when the shell prints a line of its own firs
   refused(r, /as any/);
 });
 
-test('a watch that is told to stop refuses the commit', { timeout: 120_000 }, async () => {
+test('a watch that is told to stop refuses the commit', { timeout: 120_000 }, async (t) => {
   const gate = join(scratch, 'waits.mjs');
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     const pidFile = join(scratch, `${signal}.pid`);
-    writeFileSync(gate, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`);
+    writeFileSync(gate, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetTimeout(() => {}, 150_000);\n`);
     const child = spawn(process.execPath, [WATCH, '100', gate, ...FLAGS], { env: ENV });
+    t.after(() => child.kill('SIGKILL'));
     const err = [];
     child.stderr.on('data', (chunk) => err.push(chunk));
     const closed = new Promise((resolve) => child.on('close', resolve));
