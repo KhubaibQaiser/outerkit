@@ -564,6 +564,9 @@ interview ends.
 | O-S2-176 | What the first version of Codex support covers (KHU-277, 2026-12-29) | "Commit checks and safety guard (Recommended)" | The six commit checks and the safety guard, then a live test. The feedback after an edit, the router, the reply checks and the commands follow later |
 | O-S2-177 | How the commit checks judge a renamed file (2026-12-29) | "Yes, fix it now (Recommended)" | By the rules of its new path. Its old content counts as existing code only when the same rules applied to the old path |
 | O-S2-178 | A commit in a folder that can't be found when the check runs (2026-12-29) | "Yes, refuse it (Recommended)" | The commit is refused, and the message says to create the folder first and to commit in a second command |
+| O-S2-179 | `role-supports-aria-props` in Expo projects (KHU-265, 2026-12-29) | "Off, except in web files (Recommended)" | React Native [allows `aria-selected` with any role](https://reactnative.dev/docs/accessibility#aria-selected), and the rule takes no options. Off with `framework: 'expo'`, still on in `*.web.*` files |
+| O-S2-180 | The old `jsx-a11y/` rules of the same name (KHU-265, 2026-12-29) | "Switch the old ones off (Recommended)" | The shared config turns off each `jsx-a11y/` rule that a `jsx-a11y-x/` rule replaces, so a mistake is reported once |
+| O-S2-181 | Where `no-autofocus` forbids `autoFocus` (KHU-265, 2026-12-29) | "On the web, not in Expo (Recommended)" | With `framework: 'expo'` it skips your own components. Elsewhere it reports `autoFocus` on any component |
 
 ### The roles table (W3), as he corrected it
 

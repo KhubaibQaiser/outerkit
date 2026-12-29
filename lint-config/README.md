@@ -1,6 +1,6 @@
 # eslint-config-outerkit
 
-Outerkit's shared ESLint flat config: outerkit's own rules, plus rules of maintained plugins for React, TypeScript, imports and Tailwind CSS.
+Outerkit's shared ESLint flat config: outerkit's own rules, plus rules of maintained plugins for React, TypeScript, [accessibility](https://github.com/KhubaibQaiser/outerkit/blob/main/lint-plugin/docs/adopting.md#accessibility-rules), imports and Tailwind CSS.
 
 ```js
 import outerkit from 'eslint-config-outerkit'
