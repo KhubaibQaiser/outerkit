@@ -569,6 +569,7 @@ interview ends.
 | O-S2-181 | Where `no-autofocus` forbids `autoFocus` (KHU-265, 2026-12-29) | "On the web, not in Expo (Recommended)" | With `framework: 'expo'` it skips your own components. Elsewhere it reports `autoFocus` on any component |
 | O-S2-182 | How far an answer reaches when a provider fails (PR 184, 2026-12-29) | "That model, whole run (Recommended)" | One question for each failed model. Every later step of the run that would use this model takes his choice without asking, reviews included. The warning "not cross-reviewed" is shown once, in the question, and the result names each pull request it applies to. If the replacement fails too, he is asked about that one. A "wait" answer covers the steps that had already failed, and a later failure asks again. Refines O-S2-7, O-S2-94 and O-S2-169 |
 | O-S2-183 | How far a choice reaches for a stuck builder or a merge conflict (PR 184, 2026-12-29) | "Only this pull request (Recommended)" | The provider works there, only one task went badly, so the choice is not stored for the run. Each builder role keeps its own level. Refines O-S2-7 and O-S2-169 |
+| O-S2-184 | Whether the Codex commit checks can be installed alone (KHU-279, 2026-12-30) | "Yes, as a ticket for later (Recommended)" | The installer gets an option that writes only the Codex hooks and leaves the Claude Code files alone. It starts after the live test with a signed-in Codex has passed. Until then `./setup install` is the only way (O-S2-174) |
 
 ### The roles table (W3), as he corrected it
 
