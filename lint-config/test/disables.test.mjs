@@ -1,37 +1,27 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 
-import outerkit from '../../lint-plugin/index.mjs'
-import shared from '../index.mjs'
+import { install } from './project.mjs'
 
-const require = createRequire(new URL('../../lint-plugin/package.json', import.meta.url))
-const { ESLint } = require('eslint')
-const cli = join(dirname(require.resolve('eslint/package.json')), 'bin', 'eslint.js')
+const project = await install()
+after(project.remove)
 
-const rules = { 'no-debugger': 'error', 'no-undef': 'error', 'outerkit/one-component-per-file': 'error', 'outerkit/no-unnamed-effect': 'error' }
-const languageOptions = { parserOptions: { ecmaFeatures: { jsx: true } } }
-const eslint = new ESLint({ overrideConfigFile: true, overrideConfig: [...shared, { files: ['**/*.jsx', '**/use-*.ts'], plugins: { outerkit }, languageOptions, rules }] })
+const two = 'export function A() {}\nexport function B() {}\n'
+const config = `import outerkit from 'eslint-config-outerkit'
+export default [
+  ...outerkit({ tailwind: false }),
+  { files: ['**/*.ts'], languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } } },
+  { files: ['**/*.jsx', '**/use-*.ts'], rules: { 'no-debugger': 'error', 'no-undef': 'error' } },
+]
+`
 
-const folder = mkdtempSync(join(tmpdir(), 'disables-'))
-after(() => rmSync(folder, { recursive: true, force: true }))
-const url = (path) => new URL(path, import.meta.url).href
-writeFileSync(
-  join(folder, 'eslint.config.mjs'),
-  `import outerkit from '${url('../../lint-plugin/index.mjs')}'
-import shared from '${url('../index.mjs')}'
-export default [...shared, { files: ['**/*.jsx', '**/use-*.ts'], plugins: { outerkit }, languageOptions: ${JSON.stringify(languageOptions)}, rules: ${JSON.stringify(rules)} }]
-`,
-)
-
-const run = (code, name = 'a.jsx') =>
-  spawnSync(process.execPath, [cli, '--max-warnings', '0', '--stdin', '--stdin-filename', name], { cwd: folder, input: code, encoding: 'utf8' })
-
-const two = 'export function A() {}\nfunction B() {}\n'
+const lint = (code, name = 'a.jsx') => {
+  const folder = project.folderWith({ 'eslint.config.mjs': config, [name]: code })
+  const { status, stdout, stderr } = spawnSync(process.execPath, [project.cli, '--max-warnings', '0', '--format', 'json', name], { cwd: folder, encoding: 'utf8' })
+  assert.doesNotMatch(stderr, /Oops/)
+  return { status, stdout, messages: JSON.parse(stdout)[0].messages }
+}
 
 const traps = [
   ['eslint-disable-line', 'debugger // eslint-disable-line\n', 'no-debugger'],
@@ -48,24 +38,20 @@ const traps = [
 ]
 
 describe('the shared config refuses every inline lint comment', () => {
-  for (const [name, code, rule, file = 'a.jsx'] of traps) {
-    it(`still reports the violation under ${name}`, async () => {
-      const [result] = await eslint.lintText(code, { filePath: file })
-      const found = result.messages.filter((message) => message.ruleId === rule)
-      assert.deepEqual(found.map((message) => message.severity), [2])
-      assert.ok(result.warningCount > 0, 'the comment itself is reported')
-    })
-
-    it(`fails the lint run under ${name}`, () => {
-      assert.equal(run(code, file).status, 1)
+  for (const [name, code, rule, file] of traps) {
+    it(`still reports the violation under ${name} and fails the run`, () => {
+      const { status, messages } = lint(code, file)
+      assert.deepEqual(messages.filter((message) => message.ruleId === rule).map((message) => message.severity), [2])
+      assert.ok(messages.some((message) => message.severity === 1), 'the comment itself is reported')
+      assert.equal(status, 1)
     })
   }
 
   it('fails the run for a comment with nothing to report under it', () => {
-    const clean = run('export const a = 1\n')
-    assert.equal(clean.status, 0, clean.stdout + clean.stderr)
-    const commented = run('/* eslint-disable */\nexport const a = 1\n')
-    assert.equal(commented.status, 1, commented.stdout + commented.stderr)
+    const clean = lint('export const a = 1\n')
+    assert.equal(clean.status, 0, clean.stdout)
+    const commented = lint('/* eslint-disable */\nexport const a = 1\n')
+    assert.equal(commented.status, 1, commented.stdout)
     assert.match(commented.stdout, /noInlineConfig/)
   })
 })

@@ -175,7 +175,7 @@ test('no script but lib/host.mjs names a tool\'s field names or its variables', 
 });
 
 test('each guard mode behaves the same with and without --tool claude', () => {
-  const guards = ['react-practices', 'backend-quality-bar', 'postgres-quality-bar', 'no-workarounds'].map((n) => `skills/${n}/scripts/${n}.mjs`);
+  const guards = ['react-practices', 'backend-quality-bar', 'postgres-quality-bar', 'no-workarounds', 'web-security'].map((n) => `skills/${n}/scripts/${n}.mjs`);
   const clean = JSON.stringify({ hook_event_name: 'PostToolUse', cwd: '/', tool_name: 'Read', tool_input: {} });
   const run = (script, args, input) => {
     const r = spawnSync(process.execPath, [join(PLUGIN, script), ...args], { input, encoding: 'utf8' });

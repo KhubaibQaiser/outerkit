@@ -104,13 +104,13 @@ runs twice per call, in parallel.
 
 The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and the repo is its
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
-(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
+(`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `web-security`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
-Postgres quality bar and no-workarounds `PostToolUse` hooks, their commit gates on `PreToolUse`, the commit lint check and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
+Postgres quality bar, no-workarounds and web security `PostToolUse` hooks, their commit gates on `PreToolUse`, the lint checks after an edit and before a commit and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, `/khubaib:mode`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
-`khubaib:postgres-quality-bar`, `khubaib:no-workarounds`, `khubaib:design-doc`, `khubaib:learn`, `khubaib:pr-pipeline`,
+`khubaib:postgres-quality-bar`, `khubaib:no-workarounds`, `khubaib:web-security`, `khubaib:design-doc`, `khubaib:learn`, `khubaib:pr-pipeline`,
 `khubaib:ship-readiness-audit`. For example, `/khubaib:share-progress` reports progress for the
 session and each agent it started. It changes no file, starts no agent and sends no message.
 
@@ -154,17 +154,42 @@ shows when each plugin hook last fired, and when it last fired under T3 Code.
 A guardrail that is not held can be switched off in `guardrails.json`, either in your personal folder
 (`~/.config/outerkit/personal`) or in a project's `.outerkit/`, as
 `{"version": 1, "switches": {"summary-block": "off"}}`. The project file wins. The switchable hooks are
-`summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router` and `lint-commit`. A switched-off hook
+`summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-edit` and `lint-commit`. A switched-off hook
 lets everything through and logs one `switched-off` line. Held guardrails, the quality guards and
 `workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
 
+### Lint after an edit
+
+After an agent's `Edit` or `Write` of a JavaScript or TypeScript file, a hook runs the project's own
+`lint` script on that one file and gives any violations back to the agent, old ones in the file
+included. It runs for files of the session's own Git repository, its worktrees included; a submodule
+is a repository of its own. A session started outside a repository gets no such feedback. It runs the
+project's own lint setup, so the trust note under [Commit lint check](#commit-lint-check) applies to it
+too. It runs only when the script is one direct `eslint` command that names no file or folder:
+`eslint`, `eslint --max-warnings 0` or `eslint --config eslint.ci.mjs`. With `eslint .`, `eslint src`,
+`next lint`, a chain or a wrapper, the script would lint more than the edited file, so nothing runs
+after an edit; the commit check below still does. The same holds when the project also has a `prelint`
+or `postlint` script, which npm would run after every edit. The hook reads the script without running a
+shell over it, so it also stays quiet when an option value holds a space, or a `*`, `?`, `[`, `{` or `$`
+outside quotes around the whole value, when a flag is written with `=`, and for an option it does not
+know, such as `--fix` or `--output-file`. Since ESLint 9, with a flat config, `eslint` with no
+folder checks the same files as `eslint .`. The hook also needs an ESLint that accepts `--no-warn-ignored`: version 9 or later,
+or 8 with a flat config (checked on 8.57). It has 10 seconds; a lint that takes longer gives no feedback
+for that edit. A lint that can't run prints one line and blocks nothing. It is on by default; the id to
+switch it off is `lint-edit`.
+
 ### Commit lint check
+
+Both lint checks run the project's own lint setup, so use outerkit only in projects you trust, or
+switch `lint-commit` and `lint-edit` off.
 
 Before an agent's `git commit`, a hook runs the project's own `lint` script (`npm run lint --`, from
 the nearest `package.json`) on the JavaScript and TypeScript files the commit holds. It refuses the
 commit when lint fails or can't run, and refuses and names a file whose content on disk differs from
-what is staged. A project without a `lint` script is left alone. A commit from your own terminal is
+what is staged. When the `lint` script is one direct `eslint` command and the installed ESLint
+accepts `--no-warn-ignored`, the check adds it, so a staged file that ESLint ignores does not fail
+`--max-warnings 0`. A project without a `lint` script is left alone. A commit from your own terminal is
 never checked. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
 folder the session works in, also for a commit in another repository. A folder whose nearest
 `package.json` has no `lint` script is not checked, even when a folder above it has one.
@@ -195,6 +220,17 @@ check only. It blocks only the lines a change adds: `unstable_` names, `as any`,
 (ruling of 2026-12-20).
 A hand-written copy of a library feature, or code that steers around a library bug, needs
 judgement, so the reviewer in `khubaib:pr-pipeline` checks it.
+
+### Web security
+
+`khubaib:web-security` makes security part of every web app from its first release: headers and a
+Content-Security-Policy, no HTML from data, refusing changes from another site, tokens in cookies
+only, limits and a captcha on public forms, and a yes for each third-party script (Khubaib,
+2026-12-25). Two scripts enforce what code can check. The guard, on the same two hooks as the others,
+blocks added HTML built from data, a token in browser storage, and text run as code. It has no waiver
+and no project can switch it off.
+`check-site.mjs` is copied into a project and run in its CI: it fails when a running site lacks a
+header, or accepts a change from another site on a path it was given.
 
 ### Skill inventory and router
 
@@ -247,8 +283,8 @@ flagged line or of a hook command, only the file, the line number and the kind o
 pattern can tell every credential: open the file to read the line. A skill that is not installed here can't be vetted, so
 it is refused, unless it is marked built-in.
 
-The `api-auth` tag holds `security-review`, the built-in skill, for API and sign-in work. Its trigger
-words are specific on purpose (auth, authenticat*, authoriz*, sign-in, jwt, oauth, csrf, xss, cors,
+The `api-auth` tag holds `security-review`, the built-in skill, and `khubaib:web-security`, for API and sign-in work. Its trigger
+words are specific on purpose (auth, authenticat*, authoriz*, sign-in, jwt, oauth, csrf, xss, csp, captcha*, cors,
 endpoint*, password* and a few more), because words such as token, session and login also mean npm
 tokens, Claude sessions and plain screens. A subagent sees only the tag name when it starts, so the
 name carries the scope.
@@ -314,7 +350,68 @@ start a new session to be sure.
 
 ## Lint plugin
 
-Outerkit's custom ESLint rules live in [lint-plugin](lint-plugin/README.md). They are not published yet.
+Outerkit's custom ESLint rules live in [lint-plugin](lint-plugin/README.md), and the shared config
+in `lint-config/`. They are not published yet. [Adopting them](lint-plugin/docs/adopting.md) says how a
+project uses both.
+
+## File placement check
+
+`lint-plugin/placement/placement.mjs` reads a whole repository and checks where files sit, from who
+imports them: rules 4, 5, 7 and the lazy-code part of rule 9 of `khubaib:react-practices`, and the
+`components/` folder layout. It says nothing in a repository without React.
+
+To run it in another project's CI, on Node 24, install that project's dependencies first (tsconfig
+`extends` and workspace imports resolve through them), then check out outerkit outside the project
+folder and run:
+
+```bash
+npm ci --prefix "$OUTERKIT/lint-plugin"
+node "$OUTERKIT/lint-plugin/placement/placement.mjs" .
+```
+
+What it leaves out:
+
+- Tool files (`*.config.*`, `*.setup.*`, dot folders such as `.storybook/`, and a package's `scripts/`)
+  are neither judged nor counted as users.
+- Code in `__tests__/`, `__mocks__/`, or a package's own `test/`, `tests/` or `e2e/` folder is test code. A
+  mock may stay in its `__mocks__/` folder.
+- A file in `lib/`, `components/ui/` or `components/form/` may have one user.
+- App entries are not judged, and what they import is not moved into them: framework route files;
+  `main`, `index`, `App` or `app` at a package root or in `src/`; and any file that builds routes,
+  meaning it imports `Route`, `useRoutes` or a `create…Router`, `create…Route` or `create…Navigator`
+  function from a package with `router`, `navigation` or `wouter` in its name.
+
+It checks the whole repository that holds the folder you give it. Each finding is one line that ends in
+`move <file> to <path>, ...`: every file that moves, each with its full destination, so a unit moves
+whole. Apply all lines, then update the imports of the moved files. Moves that follow from another
+move are in the same run.
+
+It says `not judged`, and names no move, where a move is not safe:
+
+- the move would take a public or app entry, a file another package imports, or a file that a config,
+  manifest, HTML file, stylesheet, `/// <reference path>` in a `.d.ts`, `.mdx` import or path string names;
+- the file is a re-export file (nothing but imports and exports of other files, or an `index` file that
+  passes on what other files export), or is reached only through one;
+- the unit imports, by a relative path, a stylesheet, image or data file that would stay behind. Only
+  files with the unit's own name move with it, so loose assets and variants such as `icon@2x.png` keep
+  their unit in place;
+- the destination is behind a symbolic link;
+- the destination is taken or ignored by git, two moves would take one path, or the rules would move a file back and
+  forth;
+- an import that looks local does not resolve (an alias only a bundler knows, or a missing file). Then
+  no file in that package is judged by who imports it, so install the dependencies first.
+
+It exits 0 with nothing to do (lines about entries, other packages and named files may still print), 1
+with findings, an unsafe destination or an import that does not resolve, and 2 when it could not do the
+check, such as a file it cannot parse. To skip the `components/` layout check, put this in the
+repository's `.outerkit/guardrails.json`:
+
+```json
+{ "version": 1, "switches": { "folder-hierarchy": "off" } }
+```
+
+What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
+bundler's config, not in `tsconfig.json` or `jsconfig.json`.
 
 ## Workflow roles
 
@@ -328,7 +425,7 @@ through `cursor` reaches that service as well as the model's vendor.
 ## Tests
 
 ```bash
-bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs
+bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/web-security/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs
 ```
 
 CI runs them on Linux and macOS, plus shellcheck on Linux. CI also checks every
@@ -349,10 +446,12 @@ tracked file:
 
 On a pull request the job summary shows the byte change of each edited skill description and baseline
 rules file. To check the secrets scan itself, set `GITLEAKS` to a gitleaks 8.30.1 program and run
-`node --test .github/scripts/scan-secrets.proof.mjs`. To run the Linux job locally in Docker:
+`node --test .github/scripts/scan-secrets.proof.mjs`.
+
+To run the Linux job locally in Docker:
 
 ```bash
-docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
+docker run --rm -v "$PWD":/src:ro node:24-bookworm bash -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends jq rsync shellcheck >/dev/null && cp -r /src /w && cd /w && bash tests/run.sh && node --test agent-guard/guard.test.mjs plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/web-security/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs && shellcheck setup tests/run.sh agent-guard/run.sh'
 ```
 
 ## Status

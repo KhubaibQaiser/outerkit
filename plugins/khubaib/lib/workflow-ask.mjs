@@ -23,13 +23,19 @@ function worktreeRoot(cwd) {
   return dir;
 }
 
+export function gitFolderOf(root) {
+  const env = { ...process.env, GIT_DIR: undefined, GIT_COMMON_DIR: undefined, GIT_OBJECT_DIRECTORY: undefined };
+  const r = spawnSync('git', ['-C', root, 'rev-parse', '--resolve-git-dir', '.git', '--is-bare-repository'], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
+  if (r.status !== 0) return { why: r.error?.message ?? r.stderr.trim() };
+  return { folder: resolve(root, r.stdout.replace(/\n(true|false)\n$/, '')) };
+}
+
 function findMarker(cwd) {
   const root = worktreeRoot(cwd);
   if (root === null) return null;
-  const env = { ...process.env, GIT_DIR: undefined, GIT_COMMON_DIR: undefined, GIT_OBJECT_DIRECTORY: undefined };
-  const r = spawnSync('git', ['-C', root, 'rev-parse', '--resolve-git-dir', '.git', '--is-bare-repository'], { encoding: 'utf8', env, timeout: GIT_TIMEOUT_MS });
-  if (r.status !== 0) return { fault: `git can't say where outerkit keeps its marker for ${root}: ${r.error?.message ?? r.stderr.trim()}` };
-  const path = resolve(root, r.stdout.replace(/\n(true|false)\n$/, ''), MARKER);
+  const { folder, why } = gitFolderOf(root);
+  if (why !== undefined) return { fault: `git can't say where outerkit keeps its marker for ${root}: ${why}` };
+  const path = join(folder, MARKER);
   return lstatSync(path, { throwIfNoEntry: false }) ? { root, path } : null;
 }
 
