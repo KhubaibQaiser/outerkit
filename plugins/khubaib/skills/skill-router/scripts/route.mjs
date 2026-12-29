@@ -26,6 +26,25 @@ export function triggerRegex(trigger) {
   return new RegExp(`(?<!${WORD})${body}${prefix ? `${WORD}*` : `(?!${WORD})`}`, 'iu');
 }
 
+// Claude Code also runs the prompt hook on turns it starts itself, and no input field says which
+// (https://code.claude.com/docs/en/hooks), so their text is matched. These are the wrappers it writes.
+const MACHINE_TAGS = 'task-notification|agent-message|cross-session-message|relay|project_claude_message|side-sessions-event|ci-monitor-event|system-reminder';
+const MACHINE_BLOCK = new RegExp(`^(?:Another Claude session sent a message[^\\n]*:\\s*)?<(${MACHINE_TAGS})(?=[\\s>])[^>]*>[\\s\\S]*?</\\1>|^<artifact-content-authored-by-others/>`);
+// The fixed paragraph that follows another session's message.
+const PEER_NOTE = /^(?:That "other Claude session" is|This came from another Claude session)[^\n]*/;
+
+/** The prompt without the agent and tool messages it starts with. Anything not recognised is kept. */
+export function ownerText(prompt) {
+  let rest = prompt.trim();
+  let peer = false;
+  for (;;) {
+    const found = MACHINE_BLOCK.exec(rest) ?? (peer ? PEER_NOTE.exec(rest) : null);
+    if (!found) return rest;
+    peer = found[1] === 'agent-message' || found[1] === 'cross-session-message';
+    rest = rest.slice(found[0].length).trimStart();
+  }
+}
+
 /**
  * Returns the note to add, or null when there is nothing useful to say.
  * isInstalled() is asked only once a note is likely, so a bare "yes" or a slash command costs nothing.
@@ -48,7 +67,7 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
   if (input.event !== 'UserPromptSubmit') throw new Error(`unsupported hook event ${JSON.stringify(input.event)}`);
   if (typeof input.prompt !== 'string') throw new Error('UserPromptSubmit input has no prompt string');
 
-  const prompt = input.prompt.trim();
+  const prompt = ownerText(input.prompt);
   if (prompt.startsWith('/')) return null; // a slash command already names what to run
   const matched = inv.tags.filter((t) => t.triggers.some((g) => triggerRegex(g).test(prompt))).map((t) => t.tag);
   // "Looks like a task": at least fallbackMinWords words. A bare "yes" or "continue" gets nothing.
