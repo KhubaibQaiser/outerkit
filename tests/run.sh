@@ -1161,6 +1161,12 @@ printf '#!/bin/sh\nif [ "$*" = . ]; then printf "{"; kill -KILL "$PPID"; exit 1;
 chmod +x "$T/bin/jq"
 "$S" install >/dev/null 2>&1 && code=0 || code=$?
 check "the file is as it was" '[ "$code" -ne 0 ] && cmp -s "$T/mine.json" "$CH"'
+echo '{}' >"$CODEX_HOME/.hooks.json.tmp-mine12"
+rm "$T/bin/jq" && ln -s "$JQ" "$T/bin/jq"
+left() { find "$CODEX_HOME" -name '.hooks.json.outerkit-tmp-*' | wc -l | tr -d ' '; }
+check "the killed run left its temp file" '[ "$(left)" = 1 ]'
+"$S" install >/dev/null
+check "the next run removes it and no file of yours" '[ "$(left)" = 0 ] && [ -f "$CODEX_HOME/.hooks.json.tmp-mine12" ]'
 
 echo "a Codex hooks file without read access is reported"
 codex_fresh
@@ -1171,6 +1177,37 @@ check "install says it can't be read" '[ "$code" -ne 0 ] && <<<"$out" grep -q "c
 out=$("$S" uninstall 2>&1) && code=0 || code=$?
 check "uninstall stops instead of leaving the entries unsaid" '[ "$code" -ne 0 ] && <<<"$out" grep -q "can.t be read"'
 chmod 600 "$CH"
+
+# Each way the Codex file can be unusable: install must stop before it touches anything.
+codex_break() {
+  case $1 in
+    "not JSON") printf '{} // mine\n' >"$CH" ;;
+    "two values") echo '{} {}' >"$CH" ;;
+    unreadable) chmod 000 "$CH" ;;
+    "a link to nothing") rm "$CH" && ln -s "$T/gone/hooks.json" "$CH" ;;
+    "in a folder without write access") chmod 500 "$CODEX_HOME" ;;
+  esac
+}
+home_files() { find "$HOME" \( -type f -o -type l \) -exec ls -ld {} + | awk '{print $1, $NF}' | sort; }
+
+echo "install stops before any change when it can't write the Codex file"
+for how in "not JSON" "two values" unreadable "a link to nothing" "in a folder without write access"; do
+  codex_fresh
+  mkdir -p "$HOME/.claude"
+  echo mine >"$HOME/.claude/CLAUDE.md"
+  echo '{}' >"$HOME/.claude/settings.json"
+  codex_break "$how"
+  before=$(home_files)
+  out=$("$S" install 2>&1) && code=0 || code=$?
+  check "a first install, $how" '[ "$code" -ne 0 ] && [ "$(home_files)" = "$before" ] && [ "$(cat "$HOME/.claude/CLAUDE.md")" = mine ] && <<<"$out" grep -qi "nothing was changed"'
+  chmod 700 "$CODEX_HOME"
+done
+codex_fresh
+"$S" install >/dev/null
+rm "$HOME/.agent-guard"
+codex_break "not JSON"
+"$S" install >/dev/null 2>&1 && code=0 || code=$?
+check "an update, not JSON" '[ "$code" -ne 0 ] && [ ! -e "$HOME/.agent-guard" ]'
 
 echo "the installed commands work from a folder with a space, and after it moves"
 codex_fresh

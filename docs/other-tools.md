@@ -16,13 +16,22 @@ installed a different way ([below](#commit-checks-in-codex)).
 The six checks that stop a bad commit in Claude Code also work in Codex. They are not yet tested with
 a signed-in Codex.
 
-- `./setup install` adds them to your Codex hooks file (`~/.codex/hooks.json`, or in `$CODEX_HOME`).
-  That command is the author's [machine setup](owner-setup.md): it also replaces your
-  `~/.claude/CLAUDE.md` and `settings.json`, with a backup.
+**Read this first:** the only way to install them today is the author's
+[machine setup](owner-setup.md). `./setup install` replaces your `~/.claude/CLAUDE.md` and
+`settings.json` (with a backup) and links the safety guard into `~/.agent-guard`.
+
+- It runs from a clone of this repository, and the clone must stay where it is: Codex runs the checks
+  from there. If you move it, run `./setup install` again from the new folder. Until then commits in
+  Codex are refused.
+- `./setup install` adds the checks to your Codex hooks file (`~/.codex/hooks.json`, or in
+  `$CODEX_HOME`). Your own hooks there stay where they are.
 - Then approve them once: run `codex`, type `/hooks` and approve the outerkit entries. Codex skips
   a hook you haven't approved, without saying so.
 - `./setup doctor` checks the entries. It can't see whether you approved them; `/hooks` shows that.
-- `./setup uninstall` removes them. Your own hooks stay where they are.
+- `./setup uninstall` removes the checks and restores your `CLAUDE.md` and `settings.json`. Where a
+  hook of yours comes after outerkit's, a placeholder that does nothing keeps its position. Codex then
+  says that hooks need review, and `/hooks` lists the placeholders as "Unnamed hook". This is
+  harmless: you can approve them or leave them.
 
 ## If you use one of these now
 

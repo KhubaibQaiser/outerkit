@@ -116,3 +116,24 @@ test('a real commit that adds a violation is denied through the script, and a cl
     if (denied) assert.match(r.stderr, /as any/);
   }
 });
+
+function moved(command, cwd = scratch) {
+  const installed = entries()[0].command.replace('__PLUGIN__', `'${join(scratch, 'gone')}'`);
+  const r = spawnSync('/bin/sh', ['-c', installed], { input: input(command, cwd), encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+  return { status: r.status, stderr: r.stderr };
+}
+
+test('with outerkit moved away, a git commit is refused', () => {
+  for (const command of ['git commit -m x', 'git -C /a/b commit -qm "x y"', "sh -c 'git commit'", 'git add .\ngit commit', 'git \\\ncommit', '/usr/bin/git -c a=b commit', 'git commit;ls', `git 'commit'`]) {
+    const r = moved(command);
+    assert.equal(r.status, 2, JSON.stringify(command));
+    assert.match(r.stderr, /outerkit is missing.*setup install/);
+  }
+});
+
+test('with outerkit moved away, a command without a commit runs, whatever the folder is called', () => {
+  for (const command of ['echo commit', 'ls', 'git status', 'git -C /w/commit-tools status', 'git log -- commit-tools/a', 'git add commit.txt', 'git commit-tree x', 'cd /w/commit && git status']) {
+    assert.deepEqual(moved(command), { status: 0, stderr: '' }, command);
+  }
+  for (const cwd of ['/w/commit-tools', '/w/git commit']) assert.deepEqual(moved('git status', cwd), { status: 0, stderr: '' }, cwd);
+});

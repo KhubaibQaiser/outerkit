@@ -12,5 +12,5 @@ esac
 printf '%s' "$input" | node "$root/lib/gate-watch.mjs" "$limit" "$root/$gate" --tool codex --commit-hook
 status=$?
 case $status in 0 | 2) exit "$status" ;; esac
-echo "outerkit: the commit check $gate could not run (exit $status), so the commit is blocked. Run ./setup doctor in outerkit, or stop and ask Khubaib to commit from his own terminal." >&2
+echo "outerkit: the commit check $gate could not run (exit $status), so the commit is blocked. Run ./setup doctor in outerkit, or stop and ask the user to commit from their own terminal." >&2
 exit 2

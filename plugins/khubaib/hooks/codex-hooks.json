@@ -6,32 +6,32 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; case $(cat) in *commit*) echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2;; esac' __PLUGIN__/hooks/codex-gate.sh 40 skills/react-practices/scripts/react-practices.mjs # outerkit",
+            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; if grep -Eq \"\\\"command\\\": *\\\"([\\].|[^\\\"\\])*git([\\].|[^\\\"\\])*([\\][nt\\\"]|[^[:alnum:]_./-])commit([^[:alnum:]_./-]|\\$)\"; then echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2; fi' __PLUGIN__/hooks/codex-gate.sh 40 skills/react-practices/scripts/react-practices.mjs # outerkit",
             "timeout": 60
           },
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; case $(cat) in *commit*) echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2;; esac' __PLUGIN__/hooks/codex-gate.sh 40 skills/backend-quality-bar/scripts/backend-quality-bar.mjs # outerkit",
+            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; if grep -Eq \"\\\"command\\\": *\\\"([\\].|[^\\\"\\])*git([\\].|[^\\\"\\])*([\\][nt\\\"]|[^[:alnum:]_./-])commit([^[:alnum:]_./-]|\\$)\"; then echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2; fi' __PLUGIN__/hooks/codex-gate.sh 40 skills/backend-quality-bar/scripts/backend-quality-bar.mjs # outerkit",
             "timeout": 60
           },
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; case $(cat) in *commit*) echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2;; esac' __PLUGIN__/hooks/codex-gate.sh 40 skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs # outerkit",
+            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; if grep -Eq \"\\\"command\\\": *\\\"([\\].|[^\\\"\\])*git([\\].|[^\\\"\\])*([\\][nt\\\"]|[^[:alnum:]_./-])commit([^[:alnum:]_./-]|\\$)\"; then echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2; fi' __PLUGIN__/hooks/codex-gate.sh 40 skills/postgres-quality-bar/scripts/postgres-quality-bar.mjs # outerkit",
             "timeout": 60
           },
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; case $(cat) in *commit*) echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2;; esac' __PLUGIN__/hooks/codex-gate.sh 40 skills/no-workarounds/scripts/no-workarounds.mjs # outerkit",
+            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; if grep -Eq \"\\\"command\\\": *\\\"([\\].|[^\\\"\\])*git([\\].|[^\\\"\\])*([\\][nt\\\"]|[^[:alnum:]_./-])commit([^[:alnum:]_./-]|\\$)\"; then echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2; fi' __PLUGIN__/hooks/codex-gate.sh 40 skills/no-workarounds/scripts/no-workarounds.mjs # outerkit",
             "timeout": 60
           },
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; case $(cat) in *commit*) echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2;; esac' __PLUGIN__/hooks/codex-gate.sh 40 skills/web-security/scripts/web-security.mjs # outerkit",
+            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; if grep -Eq \"\\\"command\\\": *\\\"([\\].|[^\\\"\\])*git([\\].|[^\\\"\\])*([\\][nt\\\"]|[^[:alnum:]_./-])commit([^[:alnum:]_./-]|\\$)\"; then echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2; fi' __PLUGIN__/hooks/codex-gate.sh 40 skills/web-security/scripts/web-security.mjs # outerkit",
             "timeout": 60
           },
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; case $(cat) in *commit*) echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2;; esac' __PLUGIN__/hooks/codex-gate.sh 270 lib/lint-commit-hook.mjs # outerkit",
+            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; if grep -Eq \"\\\"command\\\": *\\\"([\\].|[^\\\"\\])*git([\\].|[^\\\"\\])*([\\][nt\\\"]|[^[:alnum:]_./-])commit([^[:alnum:]_./-]|\\$)\"; then echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2; fi' __PLUGIN__/hooks/codex-gate.sh 270 lib/lint-commit-hook.mjs # outerkit",
             "timeout": 300
           }
         ]

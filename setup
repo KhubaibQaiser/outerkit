@@ -81,6 +81,7 @@ remove_legacy_links() {
 CODEX=${CODEX_HOME:-$HOME/.codex}
 CODEX_HOOKS="$CODEX/hooks.json"
 CODEX_MARK="# outerkit"
+CODEX_TMP=".hooks.json.outerkit-tmp"
 
 # jq: puts the hooks of the groups $ours in the places ours have now, adding the rest at the end. With
 # no groups it removes ours. A hook of the user's keeps its place: an emptied group before another one
@@ -110,6 +111,25 @@ CODEX_PUT='def ours: (.command? // "") as $c | ($c | endswith($mark)) and (($c |
 
 has_codex() { [ -d "$CODEX" ] || command -v codex >/dev/null; }
 
+# The file a write replaces: the target of a symlink.
+codex_file() {
+  if [ -L "$CODEX_HOOKS" ]; then
+    readlink -f "$CODEX_HOOKS" || die "step codex: couldn't follow the link $CODEX_HOOKS"
+  else
+    echo "$CODEX_HOOKS"
+  fi
+}
+
+# Removes the temp files of a run that was killed. The name is this setup's own.
+codex_sweep() {
+  local file tmp
+  [ ! -L "$CODEX_HOOKS" ] || [ -e "$CODEX_HOOKS" ] || return 0
+  file=$(codex_file) || exit 1 # codex_file printed why
+  for tmp in "${file%/*}/$CODEX_TMP"-??????; do
+    if [ -f "$tmp" ] && [ ! -L "$tmp" ]; then rm "$tmp"; fi
+  done
+}
+
 codex_entries() {
   jq --arg plugin "$REPO/plugins/khubaib" '.hooks.PreToolUse | map(.hooks |= map(.command |= gsub("__PLUGIN__"; $plugin | @sh)))' \
     "$REPO/plugins/khubaib/hooks/codex-hooks.json" || die "step codex: couldn't read plugins/khubaib/hooks/codex-hooks.json"
@@ -123,10 +143,10 @@ same_json() { [ "$(printf '%s' "$1" | jq -S .)" = "$(printf '%s' "$2" | jq -S .)
 # Writes JSON $1 to the hooks file after a backup: through a temp file beside the real file, so a
 # symlink stays one, the mode is kept and an interrupted run leaves the old file whole.
 codex_write() {
-  local backup="" file="$CODEX_HOOKS" tmp
-  if [ -L "$file" ]; then file=$(readlink -f "$file") || die "step codex: couldn't follow the link $CODEX_HOOKS"; fi
+  local backup="" file tmp
+  file=$(codex_file) || exit 1 # codex_file printed why
   mkdir -p "$CODEX"
-  tmp=$(mktemp "${file%/*}/.hooks.json.tmp-XXXXXX") || die "step codex: couldn't make a temp file beside $file"
+  tmp=$(mktemp "${file%/*}/$CODEX_TMP-XXXXXX") || die "step codex: couldn't make a temp file beside $file"
   if [ -e "$file" ]; then
     backup="$BACKUPS/$(date +%Y%m%d-%H%M%S)-$$/codex"
     mkdir -p "$backup"
@@ -139,26 +159,40 @@ codex_write() {
   echo "wrote $CODEX_HOOKS"
 }
 
-codex_install() {
-  local cur ours json
+# Reads and checks all that codex_install needs, before install changes anything. Sets CODEX_CUR, the
+# file as it is, and CODEX_JSON, as it will be. Without jq it leaves the failure to codex_install.
+codex_plan() {
+  local ours dir
   has_codex || return 0
-  command -v jq >/dev/null || die "jq not found in $PATH"
+  command -v jq >/dev/null || return 0
   [ ! -L "$CODEX_HOOKS" ] || [ -e "$CODEX_HOOKS" ] ||
     die "$CODEX_HOOKS is a link to a file that isn't there. Fix it, then run this again; nothing was changed."
-  cur=$(hooks_current "$CODEX_HOOKS" "") || exit 1 # hooks_current printed why
-  ours=$(codex_entries) || exit 1                  # codex_entries printed why
-  json=$(codex_put "$cur" "$ours") ||
+  CODEX_CUR=$(hooks_current "$CODEX_HOOKS" "") || exit 1 # hooks_current printed why
+  ours=$(codex_entries) || exit 1                        # codex_entries printed why
+  CODEX_JSON=$(codex_put "$CODEX_CUR" "$ours") ||
     die "step codex: couldn't merge the hook entries into $CODEX_HOOKS. Nothing was changed."
-  if same_json "$json" "$cur"; then
+  same_json "$CODEX_JSON" "$CODEX_CUR" && return 0
+  dir=$(codex_file) || exit 1 # codex_file printed why
+  dir=${dir%/*}
+  [ ! -e "$dir" ] || { [ -d "$dir" ] && [ -w "$dir" ]; } ||
+    die "$dir isn't a folder that can be written, so $CODEX_HOOKS can't be. Fix it, then run this again; nothing was changed."
+}
+
+codex_install() {
+  has_codex || return 0
+  command -v jq >/dev/null || die "jq not found in $PATH"
+  codex_sweep
+  if same_json "$CODEX_JSON" "$CODEX_CUR"; then
     echo "Codex hooks already up to date"
   else
-    codex_write "$json"
+    codex_write "$CODEX_JSON"
   fi
   echo "Codex skips hooks until you approve them: run codex, type /hooks and approve the outerkit entries."
 }
 
 codex_uninstall() {
   local cur json
+  codex_sweep
   [ -f "$CODEX_HOOKS" ] || return 0
   [ -r "$CODEX_HOOKS" ] || die "$CODEX_HOOKS can't be read, so its outerkit entries can't be removed. Nothing was changed."
   # A file without the mark holds nothing of ours, so it is left unparsed.
@@ -172,6 +206,7 @@ codex_uninstall() {
 
 cmd_install() {
   local backup src dst rel
+  codex_plan
   backup="$BACKUPS/$(date +%Y%m%d-%H%M%S)-$$"
   mkdir -p "$CLAUDE"
   remove_legacy_links
@@ -587,7 +622,7 @@ JQ_STRIP="$JQ_OURS"'
 hooks_current() {
   [ -e "$1" ] || { echo '{}'; return 0; }
   [ -r "$1" ] || die "$1 can't be read. Fix that, then run this again; nothing was changed."
-  jq -e 'type == "object"' "$1" >/dev/null 2>&1 ||
+  jq -es 'length == 1 and (.[0] | type) == "object"' "$1" >/dev/null 2>&1 ||
     die "$1 is not a JSON object.$2 Fix or move it, then run this again; nothing was changed."
   jq -e '(.hooks == null or (.hooks | type) == "object") and (.hooks.PreToolUse == null or (.hooks.PreToolUse | type) == "array")
     and all(.hooks.PreToolUse[]?; type == "object" and (.hooks == null or (.hooks | type) == "array"))' "$1" >/dev/null ||
