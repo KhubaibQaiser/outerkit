@@ -285,9 +285,9 @@ export function analyze(text, file = '', abs = null) {
 }
 
 /** Violations in `after` that `before` did not already have. `before` null means a new file. */
-export function newViolations(file, before, after, abs = null) {
+export function newViolations(file, before, after, abs = null, from = { file, abs }) {
   const counts = new Map();
-  if (before !== null) for (const v of analyze(before, file, abs)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
+  if (before !== null) for (const v of analyze(before, from.file, from.abs)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
   const added = [];
   for (const v of analyze(after, file, abs)) {
     const left = counts.get(v.key) ?? 0;
@@ -671,7 +671,11 @@ export function splitCommand(command, values = new Map()) {
       i = resume;
       continue;
     }
-    if (c === '(') {
+    if (c === '(' && word?.includes('$')) {
+      const end = arithmeticEnd(i); // zsh reads $R(:h) as one word, which stays unknown
+      add(command.slice(i, end + 1));
+      i = end;
+    } else if (c === '(') {
       openGroup();
     } else if (c === ')') {
       endCommand(); // a stray ), as in a case pattern
@@ -864,8 +868,10 @@ export function findCommits(command, cwd, start = known(cwd)) {
   const saved = [];
   let folder = start;
   let staged = false; // a command before the commit changed the index or the tree
+  let mayMakeRepo = /\bGIT_(DIR|WORK_TREE)=|--git-dir|--work-tree/.test(command); // git may then commit where no repository is now
   const nested = (inner) => {
-    commits.push(...findCommits(inner, cwd, folder).map((c) => ({ ...c, worktree: c.worktree || staged })));
+    commits.push(...findCommits(inner, cwd, folder).map((c) => ({ ...c, worktree: c.worktree || staged, ...(mayMakeRepo && { mayMakeRepo }) })));
+    mayMakeRepo = true;
     if (/\bgit\b/.test(inner)) staged = true;
   };
   for (const raw of splitCommand(command, literalPaths(command))) {
@@ -893,25 +899,42 @@ export function findCommits(command, cwd, start = known(cwd)) {
     if (SHELLS.has(basename(words[0] ?? ''))) {
       const flag = words.findIndex((w, i) => i > 0 && /^-[a-z]*c[a-z]*$/.test(w));
       if (flag !== -1 && words[flag + 1] !== undefined) nested(words[flag + 1]);
+      mayMakeRepo = true; // a script file, too
       continue;
     }
     const g = readGit(words, folder);
-    if (!g) continue;
+    if (!g) {
+      mayMakeRepo ||= words.length > 0;
+      continue;
+    }
     if (g.sub === 'commit') {
       const { worktree, amend, dryRun } = readCommitArgs(g.args);
       if (!dryRun && g.folder.path === null) throw new Error(g.folder.why);
-      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend });
+      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend, ...(mayMakeRepo && { mayMakeRepo }) });
     }
+    if (['init', 'clone', 'worktree', 'submodule'].includes(g.sub)) mayMakeRepo = true;
     if (STAGING.has(g.sub) && !createsBranchAtHead(g)) staged = true;
   }
   return commits;
 }
 
-/** What one commit would add, as violations. Empty when it runs outside a repo or during a merge. */
-function commitViolations({ dir, worktree, amend }) {
-  if (!existsSync(dir)) return [];
+/**
+ * The top folder of the repository a commit runs in, or null when git commit will report there is none.
+ * Throws when the folder can't be checked yet but the commit could still work.
+ */
+export function repositoryOf({ dir, mayMakeRepo }) {
+  const later = 'so the gate cannot check this commit. Create it first, then commit in a second command';
+  if (!existsSync(dir)) throw new Error(`the folder ${dir} does not exist, ${later}`);
   const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
-  if (!top) return []; // not a repo: git commit reports that itself
+  if (!top && mayMakeRepo) throw new Error(`the folder ${dir} is not a Git repository, ${later}`);
+  return top || null;
+}
+
+/** What one commit would add, as violations. Empty when it runs outside a repo or during a merge. */
+function commitViolations(commit) {
+  const { dir, worktree, amend } = commit;
+  const top = repositoryOf(commit);
+  if (!top) return [];
   for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
     if (existsSync(resolve(top, git(top, ['rev-parse', '--git-path', head]).trim()))) return []; // the incoming side is not the agent's change
   }
@@ -943,7 +966,10 @@ function commitViolations({ dir, worktree, amend }) {
       const after = blobs.get(e.newSha);
       if (!isReactTarget(abs, after, () => inReactProject(abs, cache))) continue;
       const old = before(e);
-      added.push(...newViolations(shown(abs, dir), old ? blobs.get(old) : null, after, abs));
+      const fromAbs = join(top, e.oldPath);
+      // A renamed file's old text counts only where the old path was checked too, by that path's rules.
+      const counted = old && (e.status !== 'R' || isReactTarget(fromAbs, blobs.get(old), () => inReactProject(fromAbs, cache)));
+      added.push(...newViolations(shown(abs, dir), counted ? blobs.get(old) : null, after, abs, { file: shown(fromAbs, dir), abs: fromAbs }));
     }
     return added;
   } finally {

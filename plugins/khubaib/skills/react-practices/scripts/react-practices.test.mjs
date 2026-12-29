@@ -1111,3 +1111,94 @@ test('memo and forwardRef are read up to the opening bracket, whatever the type 
   }
   assert.deepEqual(findMultipleComponents('function A() {}\nconst B = React_memo(A);\n'), ['A']);
 });
+
+// ---- a renamed file, and a folder that cannot be found ----
+
+/** Commit `files`, rename `from` to `to` in the index, then ask the gate about a plain commit. */
+function renamed(from, to, { files = { [from]: OLD_BAD }, edit, command = 'git commit -m x' } = {}) {
+  const root = gitRepo({ 'package.json': REACT_PKG, ...files });
+  mkdirSync(join(root, to, '..'), { recursive: true });
+  git(root, 'mv', from, to);
+  if (edit) write(root, to, edit);
+  git(root, 'add', '-A');
+  return gate(root, command);
+}
+
+test('gate: a renamed file is judged by the rules of its new path', () => {
+  for (const [from, to] of [['a.test.tsx', 'a.tsx'], ['a.spec.tsx', 'b/a.tsx'], ['notes.txt', 'a.tsx']]) {
+    const r = renamed(from, to);
+    assert.equal(r.decision, 'deny', `${from} -> ${to}: ${r.stderr}`);
+    assert.match(r.reason, /tailwind-arbitrary/);
+  }
+  const two = 'export function A() { return <p />; }\nexport function B() { return <p />; }\n';
+  assert.equal(renamed('a.stories.tsx', 'a.tsx', { files: { 'a.stories.tsx': two } }).decision, 'deny', 'a rule that depends on the name');
+});
+
+test('gate: old lines stay quiet across a rename between two checked paths', () => {
+  const long = `${OLD_BAD}${'// line\n'.repeat(20)}`;
+  for (const [from, to] of [['a.tsx', 'b.tsx'], ['a.tsx', 'sub/a.tsx'], ['a.tsx', 'A.tsx']]) {
+    const r = renamed(from, to, { files: { [from]: long } });
+    assert.equal(r.decision, 'allow', `${from} -> ${to}: ${r.reason}${r.stderr}`);
+  }
+  const edited = renamed('a.tsx', 'b.tsx', { files: { 'a.tsx': long }, edit: `${long}export const s = "gap-[3px]";\n` });
+  assert.equal(edited.decision, 'deny');
+  assert.match(edited.reason, /gap-\[3px\]/);
+  assert.doesNotMatch(edited.reason, /w-\[1px\]/);
+});
+
+test('gate: a copy of a file counts as added', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'a.tsx': OLD_BAD });
+  write(root, 'b.tsx', OLD_BAD);
+  git(root, 'add', '-A');
+  assert.equal(gate(root, 'git commit -m x').decision, 'deny');
+});
+
+test('gate: a commit is refused when its folder cannot be found', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG });
+  const gone = join(root, 'not-yet');
+  for (const command of [
+    `git -C "${gone}" commit -m x`,
+    `cd "${gone}"; git commit -m x`,
+    `git worktree add "${gone}" && git -C "${gone}" commit -m x`,
+    `W=${gone}; mkdir -p $W && cd $W && git init && git commit -m x`,
+    `bash -c 'cd "${gone}" && git commit -m x'`,
+    'cd not-yet && git commit -m x',
+  ]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /does not exist.*commit in a second command/, command);
+  }
+});
+
+test('gate: a folder that is not a repository yet is refused only when the commit could still work', () => {
+  const plain = mkdtempSync(join(tmpdir(), 'rp-nogit-'));
+  for (const command of ['git commit -m x', `cd "${plain}" && git commit -m x`, `git -C "${plain}" commit -m x`, 'git add -A && git commit -m x', 'D=/x; git commit -m x']) {
+    assert.equal(gate(plain, command).decision, 'allow', command);
+  }
+  for (const command of ['git init && git commit -m x', 'git clone /x . && git commit -m x', './setup.sh && git commit -m x', 'bash setup.sh && git commit -m x', "bash -c 'git init' && git commit -m x", 'git --git-dir=/x/.git commit -m x', 'GIT_DIR=/x/.git git commit -m x']) {
+    const r = gate(plain, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /not a Git repository.*commit in a second command/, command);
+  }
+});
+
+test('gate: a relative folder, a link and a linked worktree are found', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'sub/a.tsx': CLEAN });
+  const other = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  symlinkSync(root, join(other, 'link'));
+  git(root, 'worktree', 'add', '-q', join(other, 'tree'), '-b', 'side');
+  for (const [cwd, command] of [[root, 'cd sub && git commit -m x'], [other, 'git -C link commit -m x'], [other, 'cd tree && git commit -m x']]) {
+    const r = gate(cwd, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', command);
+  }
+});
+
+test('gate: a folder in brackets after a variable stays unknown', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG });
+  for (const command of [`R=${root}; git -C $R(:h) commit -m x`, 'git -C "$R"(:h) commit -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+});
