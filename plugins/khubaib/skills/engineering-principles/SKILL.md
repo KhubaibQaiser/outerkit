@@ -1,6 +1,6 @@
 ---
 name: engineering-principles
-description: General engineering rules that apply to every project and every stack. Holds the no-comments rule (no comments in code until the project owner lifts it). A guard reads each JavaScript or TypeScript edit and each commit for an added comment. Use whenever writing or changing code, in any language.
+description: Use whenever writing or changing code, in any language or stack. General engineering rules, including no comments in code until the project owner lifts it.
 ---
 
 # Engineering principles

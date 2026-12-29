@@ -1,6 +1,6 @@
 ---
 name: ship-readiness-audit
-description: Recommend-only release readiness audit for Khubaib's projects. Use whenever he asks "is it ready", "ready to share", "final check", "final audit", "do a checkup", or before submitting a project, sharing it with reviewers, a client or a company, or cutting a release. Changes nothing, reports findings and asks about each one. Does not draft handoff emails.
+description: Recommend-only release readiness audit (changes nothing, asks per finding). Use when he asks "is it ready", "ready to share", "final check", "final audit" or "do a checkup", or before submitting, sharing with reviewers, a client or a company, or releasing. No handoff emails.
 ---
 
 # Ship readiness audit

@@ -1,6 +1,6 @@
 ---
 name: react-practices
-description: Khubaib's React and Next.js structure rules. Use when writing or changing React or Next.js code, in a repo that depends on react or next, or in a .tsx or .jsx file. Covers one React component per file, UI-only components with logic in use-*.ts hooks, native Tailwind classes only (no arbitrary values), a folder for anything with more than one related file, direct imports from the defining file and no barrel index files, named exports (default only where a framework or tool requires one), placing each file by who imports it, form building blocks in components/form, no import cycles, imports that run downhill, dead exports reported, shared hooks in the hooks folder, tailwind-merge for joining classes, and one motion engine per platform (Reanimated on native, CSS or the Web Animations API on web, split into .native files). A guard runs after edits and before an agent's git commit, and applies only to React or Next targets. Also covers cleaning up a codebase that already breaks the rules.
+description: React and Next.js structure rules. Use when writing, changing or cleaning up React or Next.js code (a repo depending on react or next, or a .tsx or .jsx file). Components, use-*.ts hooks, Tailwind classes (no arbitrary values), file and folder placement, imports (no barrels or cycles), exports, forms, motion (Reanimated, CSS).
 ---
 
 # react-practices
