@@ -76,14 +76,21 @@ test('reply refuses a decision it cannot write', () => {
   assert.throws(() => reply('grok', 'Stop', { kind: 'allow' }), /unknown tool "grok": known tools are claude, codex/);
 });
 
-test('codex writes an allow, a deny and a fault byte for byte as claude does', () => {
-  const rows = OUTPUT_TABLE.filter((row) => ['allow', 'deny', 'fault'].includes(row.decision.kind));
-  assert.ok(rows.some((row) => row.decision.kind === 'deny' && row.decision.newline));
+const REFUSAL = { stdout: '', stderr: 'R\n', exitCode: 2 };
+
+test('codex writes an allow and a fault byte for byte as claude does', () => {
+  const rows = OUTPUT_TABLE.filter((row) => ['allow', 'fault'].includes(row.decision.kind));
   for (const row of rows) assert.deepEqual(reply('codex', row.event, row.decision), reply('claude', row.event, row.decision), `${row.script}: ${row.case}`);
 });
 
-test('codex cannot ask, so an ask is written as a deny and marked weakened', () => {
-  assert.deepEqual(reply('codex', 'PreToolUse', { kind: 'ask', text: 'R' }), { stdout: DENY('R'), stderr: '', exitCode: 0, weakened: 'ask' });
+test('codex is refused with exit code 2 and the reason on stderr', () => {
+  assert.deepEqual(reply('codex', 'PreToolUse', { kind: 'deny', text: 'R' }), REFUSAL);
+  assert.deepEqual(reply('codex', 'PreToolUse', { kind: 'deny', text: 'R', newline: true }), REFUSAL);
+  assert.throws(() => reply('codex', 'PreToolUse', { kind: 'deny' }), /needs its text/);
+});
+
+test('codex cannot ask, so an ask is written as a refusal and marked weakened', () => {
+  assert.deepEqual(reply('codex', 'PreToolUse', { kind: 'ask', text: 'R' }), { ...REFUSAL, weakened: 'ask' });
   assert.equal(caps.codex.ask, false);
 });
 

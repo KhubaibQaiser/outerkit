@@ -144,6 +144,7 @@ export function reply(tool, event, decision) {
       return { stdout: json({ hookSpecificOutput: { hookEventName: event, additionalContext: needText(d) } }), stderr: notice, exitCode: 0 };
     case 'deny':
     case 'ask': {
+      if (tool === 'codex') return { stdout: '', stderr: line(needText(d)), exitCode: 2 };
       const out = json({ hookSpecificOutput: { hookEventName: event, permissionDecision: d.kind, permissionDecisionReason: needText(d) } });
       return { stdout: d.newline ? line(out) : out, stderr: '', exitCode: 0 };
     }
