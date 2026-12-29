@@ -1,16 +1,18 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 
 import eslintReact from '@eslint-react/eslint-plugin'
-import importX from 'eslint-plugin-import-x'
+import { importX } from 'eslint-plugin-import-x'
 import outerkitPlugin from 'eslint-plugin-outerkit'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 
+import { imports } from './imports.mjs'
+
 const require = createRequire(import.meta.url)
 
-const OPTIONS = ['files', 'tailwind', 'framework']
+const OPTIONS = ['files', 'tailwind', 'framework', 'root', 'chain']
 const FILE_PATTERN = /[*?{]|\.[cm]?[jt]sx?$/
 
 const SOURCE = '**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'
@@ -30,6 +32,15 @@ const NEXT_DEFAULT_EXPORTS = [
   '**/{middleware,proxy}.{js,ts}',
   '**/pages/**/*.{js,jsx,ts,tsx}',
 ]
+
+function frameworkDefaultExports(framework, root) {
+  if (framework === 'next') return NEXT_DEFAULT_EXPORTS
+  if (framework !== 'expo') return []
+
+  const srcApp = statSync(join(root ?? process.cwd(), 'src/app'), { throwIfNoEntry: false })
+  const routes = srcApp?.isDirectory() ? 'src/app' : 'app'
+  return [`${routes}/**/*.{js,jsx,ts,tsx}`]
+}
 
 const HOOK_RULES_LEFT_OFF = ['react-hooks/refs', 'react-hooks/set-state-in-effect']
 
@@ -54,8 +65,8 @@ function check(options) {
   if (typeof tailwind !== 'boolean') {
     throw new TypeError('outerkit: set tailwind: true or tailwind: false, to say whether this project uses Tailwind CSS')
   }
-  if (framework !== undefined && framework !== 'next') {
-    throw new TypeError(`outerkit: framework is 'next' or left out, not ${JSON.stringify(framework)}`)
+  if (framework !== undefined && framework !== 'next' && framework !== 'expo') {
+    throw new TypeError(`outerkit: framework must be 'next', 'expo', or left out. Received ${JSON.stringify(framework)}`)
   }
   if (files !== undefined && !(Array.isArray(files) && files.length > 0 && files.every(isFilePattern))) {
     throw new TypeError("outerkit: files is a list of file patterns such as ['apps/web/**'], with no negation")
@@ -80,8 +91,9 @@ const tailwindInstalled = {
 
 export default function outerkit(options = {}) {
   check(options)
-  const { files, tailwind, framework } = options
+  const { files, tailwind, framework, root, chain } = options
   const within = (pattern) => (files ? files.map((chosen) => [chosen, pattern]) : [pattern])
+  const importChecks = root !== undefined || chain !== undefined ? imports({ root, chain }) : []
 
   const config = [
     { name: 'outerkit/no-inline-config', ...(files && { files }), linterOptions: { noInlineConfig: true } },
@@ -98,6 +110,7 @@ export default function outerkit(options = {}) {
         'import-x': importX,
       },
       rules: {
+        'outerkit/effect-in-hook-file': 'error',
         'outerkit/effect-needs-outside-system': 'error',
         'outerkit/no-barrel-index': 'error',
         'outerkit/no-unnamed-effect': 'error',
@@ -111,9 +124,10 @@ export default function outerkit(options = {}) {
     {
       name: 'outerkit/named-exports',
       files: within(SOURCE),
-      ignores: [...TOOL_DEFAULT_EXPORTS, ...(framework === 'next' ? NEXT_DEFAULT_EXPORTS : [])],
+      ignores: [...TOOL_DEFAULT_EXPORTS, ...frameworkDefaultExports(framework, root)],
       rules: { 'import-x/no-default-export': 'error' },
     },
+    ...importChecks.map((entry) => ({ ...entry, files: within(SOURCE) })),
   ]
 
   if (tailwind) {
