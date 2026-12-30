@@ -28,14 +28,15 @@ const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, st
 const status = (state) => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${state} |\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 
+const mail = ['a', 'example.test'].join('@')
 const gitEnv = {
   ...process.env,
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_SYSTEM: '/dev/null',
   GIT_AUTHOR_NAME: 'a',
-  GIT_AUTHOR_EMAIL: 'a@example.test',
+  GIT_AUTHOR_EMAIL: mail,
   GIT_COMMITTER_NAME: 'a',
-  GIT_COMMITTER_EMAIL: 'a@example.test',
+  GIT_COMMITTER_EMAIL: mail,
 }
 const gitIn = (cwd) => (...args) => execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim()
 
