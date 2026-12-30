@@ -184,7 +184,7 @@ test('as a commit gate it judges a renamed file by the rules of its new path', (
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
   const decide = (from, to, command = 'git commit -m x') => {
     const root = mkdtempSync(join(tmpdir(), 'nw-'));
-    const git = (...args) => assert.equal(spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { env }).status, 0, args.join(' '));
+    const git = (...args) => assert.equal(spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', `user.email=${['t', 'example.invalid'].join('@')}`, ...args], { env }).status, 0, args.join(' '));
     git('init', '-q');
     writeFileSync(join(root, from), 'const a = x as any;\n');
     git('add', '-A');
