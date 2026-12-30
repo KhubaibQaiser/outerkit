@@ -8,8 +8,9 @@ the model you choose.
 > something small.
 
 **On this page:** [Set up once](#set-up-once) · [Prepare a project](#prepare-a-project) ·
-[Build a feature](#build-a-feature) · [Models per role](#models-per-role) ·
-[Limits and failures](#limits-and-failures)
+[Build a feature](#build-a-feature) · [Where your questions are](#where-your-questions-are) ·
+[Runs](#runs) ·
+[Models per role](#models-per-role) · [Limits and failures](#limits-and-failures)
 
 ## Set up once
 
@@ -32,13 +33,14 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
    mkdir -p ~/.t3/workflows && cp -R ~/outerkit/workflows/outerkit-flow ~/outerkit/workflows/outerkit-flow.ts ~/outerkit/workflows/outerkit-setup.ts ~/.t3/workflows/
    ```
 
-To update later, run `git -C ~/outerkit pull` and the copy command again. The copy replaces
-`roles.json`, so save a copy of yours first, if you changed it.
+### Update
 
-Let unfinished runs end, or cancel them, before you update: running, waiting for an answer or paused
-(`t3 workflow list` shows them). The copy replaces the old version of each
-workflow, and a run that started on it cannot go on with the new one. Keeping old versions installed
-is not built yet.
+1. Let unfinished runs end, or cancel them. `t3 workflow list` shows them as `running`, `waiting` or
+   `paused`. The copy replaces the old version of each workflow, and a run that started on it cannot
+   go on with the new one. Keeping old versions installed is not built yet.
+2. Save a copy of `~/.t3/workflows/outerkit-flow/roles.json`, if you changed it. The copy replaces it.
+3. Run `git -C ~/outerkit pull`, then the copy command above again.
+4. Quit T3 Code and open it again (`t3 service restart` if it runs as a background service).
 
 ## Prepare a project
 
@@ -60,7 +62,7 @@ t3 workflow start outerkit-setup --input '{"project":"/full/path/to/your/project
 
 `--key` names the run. To start setup again, use a new one, such as `setup-2`.
 
-Answer its questions [in the app](#in-the-app), under **Workflows**. It asks:
+Setup then waits for your answers, in one of [these places](#where-your-questions-are). It asks:
 
 - whether the project is new or existing
 - whether the code may go to the other companies whose models have a role. **No Grok Build? Answer
@@ -82,29 +84,52 @@ t3 workflow start outerkit-flow --input '{"project":"/full/path/to/your/project"
 questions for you → mockups → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
 ```
 
-### In the app
+T3 Code has no button to start a workflow, so the start is a command. Prefer not to use a terminal?
+In a T3 Code thread, ask an agent to run the start command above for you. This should work, but we
+have not tested it as a full path.
 
-T3 Code has no button to start a workflow, so the start is a command. Everything after it happens in
-the app:
+## Where your questions are
 
-1. Open the command palette and choose **Open workflows**.
-2. Runs that need you show a question. Pick an answer.
-3. Open a run to see its steps, and the thread of each agent.
+A run stops and waits until you answer. Its questions are **not in the thread list**, and the T3 Code
+mobile app has no Workflows screen among its tabs. Do not wait for a notification: look in one of
+these places.
 
-Prefer not to use a terminal? In a T3 Code thread, ask an agent to run the start command above for
-you. This should work, but we have not tested it as a full path.
+| Where | How |
+|---|---|
+| Desktop or web app | Press Cmd+K (Ctrl+K on Windows and Linux), choose **Open workflows**, then **Needs you** |
+| Phone | Open <https://app.t3.codes/workflows> in the browser |
+| Terminal | `t3 workflow questions` |
 
-### In the terminal
+For the phone, your computer must be awake and reachable: turn on **T3 Connect** under **Settings →
+Sharing & access** and sign in to the same account on the phone
+([remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md)).
+
+No **Open workflows** entry? **Workflows** is not turned on under **Settings → Labs**.
+
+In the app, open a run to answer it, and to see its steps and the thread of each agent. In a
+terminal, `t3 workflow questions` prints each question with its run id and its name. Answer with one
+of its choices, and add `"reason":"…"` for a choice that asks you to type:
+
+```bash
+t3 workflow signal '{"choice":"Existing project"}' --run <run id> --wait <name>
+```
+
+A question waits for 7 days. After that the run stops, and what was pushed stays. A question about a
+failed tracker step pauses the run instead, and resuming it asks again.
+
+## Runs
 
 | To | Run |
 |---|---|
 | List runs | `t3 workflow list` |
-| See open questions | `t3 workflow questions` |
 | Look at one run | `t3 workflow show <run id>` |
 | Continue a paused run | `t3 workflow resume <run id>` |
-| Stop a run | `t3 workflow cancel <run id>` |
+| Cancel a run | `t3 workflow cancel <run id>` |
 
-A question waits for 7 days. After that the run stops, and what was pushed stays.
+- **Paused:** a step failed. Read why with `show`, fix the cause, then resume.
+- **Stopped** or **cancelled:** the run is over and cannot be resumed. The line in `show` says why.
+  Start a new run with a new `--key`. It starts from the beginning. If setup left a pull request
+  open, merge or close it first.
 
 ## Models per role
 
