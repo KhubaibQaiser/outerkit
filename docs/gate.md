@@ -153,8 +153,8 @@ The job exits 0 on a pass, 1 on a failure and 2 when it could not do its job.
 ### The skipped line
 
 Both checks live in one workflow file, started by two events. Each run skips the job of the other
-event, so a pull request shows a grey `skipped` line for it. GitHub does not work out the name of a
-skipped job, so the line can read as the name's expression. It is expected and needs nothing: do not
+event, so a pull request shows a grey `skipped` line for each run. GitHub does not work out the name
+of a skipped job, so such a line can read as the name's expression. It is expected and needs nothing: do not
 require it in branch protection.
 
 ### outerkit's own repository
