@@ -1,10 +1,11 @@
 import '../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { workflowThread } from '../plugins/khubaib/lib/workflow-ask.mjs';
 import * as m from './outerkit-flow/machine.ts';
 
 const mail = (name) => [name, 'example.invalid'].join('@');
@@ -131,6 +132,14 @@ test('the marker is written in the git folder of the worktree', async () => {
   const path = join(git(dir, 'rev-parse', '--absolute-git-dir'), 'outerkit-work.json');
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { planFolder: 'docs/plans/w', role: 'builder', checkout: root });
   assert.equal(git(dir, 'status', '--porcelain'), '');
+});
+
+test('the hooks read the marker the workflow writes, before the plan folder exists', async () => {
+  const { root, worktree } = repo();
+  const dir = realpathSync(worktree('a'));
+  await m.writeMarker(dir, { planFolder: 'docs/plans/w', role: 'planner', checkout: root });
+  const { role, planFolder, checkout } = workflowThread(dir);
+  assert.deepEqual({ role, planFolder, checkout }, { role: 'planner', planFolder: join(dir, 'docs/plans/w'), checkout: root });
 });
 
 test('a file of a worktree is read, and a link out of it is refused', async () => {
