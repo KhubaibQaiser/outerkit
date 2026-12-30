@@ -1,6 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -14,30 +14,30 @@ const gitleaks = resolve(program);
 const { GITLEAKS_CONFIG, ...inherited } = process.env;
 const env = { ...inherited, GITLEAKS_CONFIG_TOML: '[extend]\nuseDefault = true\n' };
 
-function scan(args, run) {
+function scan(what, args, run) {
   const { status, error, stderr } = spawnSync(gitleaks, [...args, ...OPTIONS], { env, encoding: 'utf8', ...run });
-  if (status !== 0 && status !== LEAKS) throw new Error(`gitleaks did not finish (status ${status})`, { cause: error });
+  process.stderr.write(stderr ?? '');
+  if (status !== 0 && status !== LEAKS) throw new Error(`gitleaks did not finish on ${what} (status ${status})`, { cause: error });
   return { leaked: status === LEAKS, log: stderr };
 }
 
 const bytesRead = (log) => Number(/^\S+ INF scanned ~(\d+) bytes \(/m.exec(log)?.[1]);
 
-const content = (file) => (lstatSync(file).isSymbolicLink() ? readlinkSync(file, 'buffer') : readFileSync(file));
+const committed = (name) => execFileSync('git', ['-C', root, 'cat-file', 'blob', `:0:${name}`], { maxBuffer: Infinity });
 
 const work = mkdtempSync(join(tmpdir(), 'secrets-'));
 try {
   execFileSync('git', ['-C', root, 'checkout-index', '--all', `--prefix=${join(work, 'tree')}/`]);
-  let failed = scan(['dir', '.'], { cwd: work, stdio: 'inherit' }).leaked;
+  let failed = scan('the exported files', ['dir', '.'], { cwd: work, stdio: 'inherit' }).leaked;
   const tracked = execFileSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: Infinity });
   for (const name of tracked.split('\0').filter(Boolean)) {
-    const input = content(join(work, 'tree', name));
+    const input = committed(name);
     if (!isUtf8(input) || input.includes(0)) {
       console.log(`${name}: not plain text, so it cannot be checked`);
       failed = true;
       continue;
     }
-    const { leaked, log } = scan(['stdin', '--no-color'], { cwd: work, input, stdio: ['pipe', 'inherit', 'pipe'] });
-    process.stderr.write(log);
+    const { leaked, log } = scan(name, ['stdin', '--no-color'], { cwd: work, input, stdio: ['pipe', 'inherit', 'pipe'] });
     if (bytesRead(log) !== input.length) {
       console.log(`${name}: the scanner did not read it, so it cannot be checked`);
       failed = true;

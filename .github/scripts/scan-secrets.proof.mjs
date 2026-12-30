@@ -2,7 +2,7 @@ import '../../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -150,4 +150,19 @@ test('the scan fails when the scan program is missing or stops early', () => {
     assert.notEqual(r.status, 0, what);
     assert.match(r.output, /gitleaks did not finish/, what);
   }
+});
+
+test('the scan reads the committed content', () => {
+  const seen = join(mkdtempSync(join(tmpdir(), 'seen-')), 'input');
+  scan({ '.gitattributes': 'a.txt text eol=crlf\n', 'a.txt': 'one\ntwo\n' }, {}, program(`if [ "$1" = stdin ]; then cat >> '${seen}'; fi`));
+  const input = readFileSync(seen, 'utf8');
+  assert.ok(input.includes('one\ntwo\n'), JSON.stringify(input));
+});
+
+test('a failing scan program keeps its error text and the file is named', () => {
+  const failing = program(`if [ "$1" = stdin ]; then cat >/dev/null; echo 'no room left' >&2; exit 1; fi`);
+  const r = scan({ 'a.md': 'clean\n' }, {}, failing);
+  assert.notEqual(r.status, 0, r.output);
+  assert.equal(r.output.split('\n').filter((line) => line === 'no room left').length, 1, r.output);
+  assert.match(r.output, /gitleaks did not finish on a\.md/);
 });
