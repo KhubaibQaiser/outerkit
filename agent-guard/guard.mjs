@@ -134,11 +134,24 @@ const changesGitHubSettings = (seg) => {
   if (method ? method === 'GET' : !hasBody) return false;
   if (/\/branches\/[^\s'"]+\/protection\b|\b(?:repos|orgs)\/[^\s'"]+\/rulesets\b/.test(seg)) return true;
   if (/\/actions\/(?:workflows\/[^\s'"/]+\/disable|permissions)\b/.test(seg)) return true;
-  if (!/\brepos\/[^\s'"/]+\/[^\s'"/]+\/?(?=['"\s]|$)/.test(seg)) return false;
+  if (!/\brepos\/(?:[^\s'"/]+\/[^\s'"/]+|\$\{?\w+\}?)\/?(?=['"\s]|$)/.test(seg)) return false;
   return method === 'DELETE' || /\b(?:visibility|private)=|\s--input\b/.test(seg);
 };
 const GUARDING_MUTATION =
   /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b/;
+
+const API_REVIEW = /\/pulls\/[^\s'"]+\/reviews\b/;
+const APPROVE_FIELD = /\s(?:-[fF]|--(?:raw-)?field)[\s=]*['"]?event=['"]?APPROVE\b/;
+const APPROVE_MUTATION = /\b(?:addPullRequestReview|submitPullRequestReview)\b[\s\S]*\bAPPROVE\b/;
+
+const checkApiApproval = (cmd) => {
+  const joined = cmd.replace(/\\\n/g, ' ');
+  if (!GH_API.test(joined)) return undefined;
+  const found =
+    APPROVE_MUTATION.test(joined) ||
+    segments(joined).some((seg) => API_REVIEW.test(seg) && APPROVE_FIELD.test(seg));
+  return found ? ['deny', 'approving a pull request is for the user to do'] : undefined;
+};
 
 const checkGitHubSettings = (cmd) => {
   const joined = cmd.replace(/\\\n/g, ' ');
@@ -297,6 +310,8 @@ const decide = ({ command, paths, written, cwd }) => {
   if (rm?.[0] === 'deny') return rm;
   const push = checkPushToMain(command);
   if (push) return push;
+  const approval = checkApiApproval(command);
+  if (approval) return approval;
   for (const [re, why] of DENY) if (re.test(command)) return ['deny', why];
   const shellWrite = checkShellWrites(command, cwd);
   if (shellWrite?.[0] === 'deny') return shellWrite;

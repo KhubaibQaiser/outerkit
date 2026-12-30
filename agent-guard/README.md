@@ -15,15 +15,16 @@ the settings that run it. That covers `agent-guard/`, `home/settings.json`, ever
 `.cursor` folders themselves. `permissions.ask` rules in `home/settings.json` do the same for the
 file tools. Cursor runs no hook before its own file edits, so in Cursor only shell writes are
 checked. A deny anywhere in a command wins over an ask (Khubaib's call, 2026-11-28).
+
 Early warnings for the workflow's own controls (task 2.7 of
 `docs/plans/2026-12-19-stages-1-2-plan.md`):
 
 - Denies agent writes it can see to T3 Code's workflows folder (`.t3/workflows/`), to a work's
-  `docs/plans/<work>/mode` file and to the workflow marker `outerkit-work.json`. Reading them is
-  free. The workflow's own steps write these files without a tool call, so the guard does not
+  `docs/plans/<work>/mode` file and to the workflow marker `outerkit-work.json`. Reading them with
+  `cat` or a file tool is free. The workflow's own steps write these files without a tool call, so the guard does not
   stand in their way.
 - Denies `t3 workflow signal`, `withdraw`, `cancel` and `store`, and `gh pr review --approve`:
-  these are for the user. `t3 workflow show`, `list`, `questions`, `start` and `resume` are free.
+  these are for the user. So is an approval sent through `gh api`. `t3 workflow show`, `list`, `questions`, `start` and `resume` are free.
 - Asks before `gh repo edit --visibility`, `gh repo delete`, `gh workflow disable`,
   `gh pr merge --admin`, and a `gh api` call that changes branch protection, rulesets, visibility
   or Actions settings, or deletes a repository. Reading the same settings is free.

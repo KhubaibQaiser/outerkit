@@ -507,3 +507,21 @@ test('shell writes to a workflow control file are refused', () => {
     env,
   );
 });
+
+test('approving through the API is the user to do, and a repository named by a variable asks', () => {
+  denied([
+    'gh api repos/o/r/pulls/5/reviews -f event=APPROVE',
+    'gh api -X POST repos/{owner}/{repo}/pulls/5/reviews -F event="APPROVE" -f body=ok',
+    'gh api repos/o/r/pulls/5/reviews \\\n  --raw-field event=APPROVE',
+    'gh api repos/o/r/pulls/5/reviews/9/events -fevent=APPROVE',
+    `gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: "x", event: APPROVE}) { clientMutationId } }'`,
+  ]);
+  asked(['gh api -X DELETE repos/$REPO', 'gh api -X DELETE "repos/${REPO}"']);
+  allowed([
+    'gh api repos/o/r/pulls/5/reviews',
+    'gh api repos/o/r/pulls/5/reviews -f event=COMMENT -f body=ok',
+    'gh api repos/o/r/issues/5/comments -f body="never send event=APPROVE"',
+    'gh api repos/$REPO',
+    'gh api -X PATCH repos/$REPO -f description=x',
+  ]);
+});
