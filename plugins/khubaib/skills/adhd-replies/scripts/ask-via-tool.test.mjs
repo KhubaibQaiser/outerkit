@@ -1,7 +1,7 @@
 // Tests for the ask-via-tool Stop hook. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -136,17 +136,28 @@ const ASK_REPLY = 'Tests pass. Should I merge it now?';
 const runEnv = (input, env = {}) =>
   spawnSync(process.execPath, [script], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli', ...env } });
 
-test('hook: sends Stop hook feedback to Claude and a warning to the user, every time', () => {
-  for (const active of [false, true]) {
-    const r = runEnv(stop(ASK_REPLY, active));
-    assert.equal(r.status, 0, r.stderr);
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.decision, undefined, 'feedback, not a hook error');
-    assert.equal(out.hookSpecificOutput.hookEventName, 'Stop');
-    assert.match(out.hookSpecificOutput.additionalContext, /AskUserQuestion/);
-    assert.match(out.hookSpecificOutput.additionalContext, /Should I merge it now\?/);
-    assert.match(out.systemMessage, active ? /sent back again/ : /sent back/);
-    assert.match(out.systemMessage, /ask-via-tool\.mjs/, 'says where to tune it');
+test('hook: sends Stop hook feedback to Claude and a warning to the user', () => {
+  const r = runEnv(stop(ASK_REPLY));
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.decision, undefined, 'feedback, not a hook error');
+  assert.equal(out.hookSpecificOutput.hookEventName, 'Stop');
+  assert.match(out.hookSpecificOutput.additionalContext, /AskUserQuestion/);
+  assert.match(out.hookSpecificOutput.additionalContext, /Should I merge it now\?/);
+  assert.match(out.systemMessage, /sent back/);
+  assert.match(out.systemMessage, /ask-via-tool\.mjs/, 'says where to tune it');
+});
+
+test('hook: a plain-text ask is sent back once a turn, then stands with a notice naming the rule', () => {
+  for (const CLAUDE_CODE_ENTRYPOINT of ['claude-desktop', 't3-code']) {
+    const turn = { session_id: `once-${CLAUDE_CODE_ENTRYPOINT}`, prompt_id: 'p1' };
+    const first = JSON.parse(runEnv({ ...stop(ASK_REPLY, true), ...turn }, { CLAUDE_CODE_ENTRYPOINT }).stdout);
+    assert.ok(first.hookSpecificOutput, "another stop hook's send-back does not use up this check's one");
+    const second = JSON.parse(runEnv({ ...stop(ASK_REPLY, true), ...turn }, { CLAUDE_CODE_ENTRYPOINT }).stdout);
+    assert.equal(second.hookSpecificOutput, undefined);
+    assert.match(second.systemMessage, /already sent a reply back in this turn.*Should I merge it now\?/);
+    const logged = readFileSync(join(process.env.OUTERKIT_STATE_DIR, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((line) => line.sessionId === turn.session_id);
+    assert.deepEqual(logged.map((line) => `${line.decision} ${line.rule}`), ['sendback modal-i-we', 'stand modal-i-we']);
   }
 });
 

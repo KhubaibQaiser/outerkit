@@ -5,8 +5,6 @@
 // - A reply over THRESHOLD prose lines needs the block, and the block must come last and stay short:
 //   no heading after the label and at most MAX_AFTER_LABEL prose lines under it (his call, 2026-12-06).
 //   Shorter replies and headless runs are left alone.
-// - It sends the reply back every time, as Stop hook feedback. Claude Code ends a turn after 8
-//   stop-hook continuations in a row.
 // - Each send-back shows Khubaib a warning naming what was missing, so the rule can be tuned here.
 //   If the hook itself fails, it warns and lets the reply stand.
 // Input and output go through lib/host.mjs: the reply's text, whether a send-back is already active.
@@ -16,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
 import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
+import { sendbackGate, unkept } from './sendback-cap.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -124,13 +123,16 @@ export function check(input, env = process.env) {
           ? ['block-too-long', `a block that is too long (${block.prose} prose lines after the label, the most is ${MAX_AFTER_LABEL})`]
           : [undefined, null];
   if (!missing) return allow;
-  const again = input.stopActive === true ? ' again (a repeat in this turn)' : '';
+  const gate = sendbackGate('summary-block', input, env, new Date());
+  if (!gate.allowed) {
+    return { kind: 'stand', rule, attended: seen, notice: `summary-block guard already sent a reply back in this turn, so this one stands: ${lines} prose lines and ${missing}.${unkept(gate)}` };
+  }
   return {
     kind: 'sendback',
     rule,
     attended: seen,
     text: `Khubaib's rule: a reply over ${THRESHOLD} prose lines ends with an "At a glance" block, and the block comes last. It is the label (**At a glance**, ### At a glance or "At a glance:" on its own line), up to 3 short lines (what happened, what is risky or open, what comes next, each a statement, because questions go through AskUserQuestion) and one visual when one fits: a table for comparisons or status, an ASCII flow or tree in a code fence, a progress bar or done/blocked marks, a Mermaid diagram in a code fence, or a chart for numbers. This reply has ${lines} prose lines and ${missing}. Send only the block now, and don't repeat the body.`,
-    notice: `summary-block guard sent back${again} a reply: ${lines} prose lines and ${missing}. If that is wrong, tune the rule in ${SELF}.`,
+    notice: `summary-block guard sent back a reply: ${lines} prose lines and ${missing}. If that is wrong, tune the rule in ${SELF}.${unkept(gate)}`,
   };
 }
 

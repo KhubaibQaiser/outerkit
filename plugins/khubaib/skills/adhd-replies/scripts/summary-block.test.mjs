@@ -84,9 +84,23 @@ test('the last label decides', () => {
   assert.ok(silent(run(stop(`${lines(8)}\n**At a glance**\n\n${BLOCK}`))));
 });
 
-test('an active stop hook is still sent back, and the warning says it is a repeat', () => {
-  const out = JSON.parse(run(stop(lines(12), { stop_hook_active: true })).stdout);
-  assert.match(out.systemMessage, /sent back again \(a repeat in this turn\)/);
+test('a broken reply is sent back once a turn, then stands with a notice naming the rule, and both are logged', () => {
+  for (const CLAUDE_CODE_ENTRYPOINT of ['claude-desktop', 't3-code']) {
+    const turn = { session_id: `once-${CLAUDE_CODE_ENTRYPOINT}`, prompt_id: 'p1' };
+    assert.ok(sentBack(run(stop(lines(12), turn), { CLAUDE_CODE_ENTRYPOINT })));
+    const second = run(stop(lines(12), { ...turn, stop_hook_active: true }), { CLAUDE_CODE_ENTRYPOINT });
+    assert.equal(sentBack(second), false, second.stdout);
+    assert.match(JSON.parse(second.stdout).systemMessage, /already sent a reply back in this turn.*12 prose lines and no block/);
+    assert.ok(sentBack(run(stop(lines(12), { ...turn, prompt_id: 'p2' }), { CLAUDE_CODE_ENTRYPOINT })), 'a new turn');
+    const logged = readFileSync(join(process.env.OUTERKIT_STATE_DIR, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((line) => line.sessionId === turn.session_id);
+    assert.deepEqual(logged.map((line) => `${line.decision} ${line.rule}`), ['sendback no-block', 'stand no-block', 'sendback no-block']);
+  }
+});
+
+test("another stop hook's send-back does not use up this check's one", () => {
+  const out = JSON.parse(run(stop(lines(12), { session_id: 'other-hook', prompt_id: 'p1', stop_hook_active: true })).stdout);
+  assert.ok(out.hookSpecificOutput);
+  assert.doesNotMatch(out.systemMessage, /repeat|again/);
 });
 
 test('a headless run is left alone, because nobody reads a recap there', () => {
@@ -210,6 +224,7 @@ test('runs from a plain copy of the script, as in the plugin cache', () => {
     const copy = join(dir, 'skills', 'adhd-replies', 'scripts', 'summary-block.mjs');
     mkdirSync(join(dir, 'skills', 'adhd-replies', 'scripts'), { recursive: true });
     copyFileSync(script, copy);
+    copyFileSync(fileURLToPath(new URL('./sendback-cap.mjs', import.meta.url)), join(dir, 'skills', 'adhd-replies', 'scripts', 'sendback-cap.mjs'));
     cpSync(fileURLToPath(new URL('../../../lib/', import.meta.url)), join(dir, 'lib'), { recursive: true });
     const r = spawnSync(process.execPath, [copy], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli' } });
     assert.equal(r.status, 0);

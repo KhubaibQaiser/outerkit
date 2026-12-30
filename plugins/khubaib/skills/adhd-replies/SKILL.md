@@ -41,10 +41,10 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
      `AskUserQuestion`.
    - A Stop hook checks this (`scripts/summary-block.mjs`). If a longer reply has no block, a label
      with nothing under it, a heading after the label, or more than 5 prose lines under it (a summary
-     placed first has the body under it), the hook sends it back as Stop hook feedback, every time, and
-     shows him a warning naming what was wrong, so the rule can be tuned in the script. The send-back asks for the
-     block alone, so the summary arrives as a short message after the response. Claude Code ends a turn
-     after 8 stop-hook continuations in a row. The hook leaves headless runs alone
+     placed first has the body under it), the hook sends it back as Stop hook feedback, once per turn,
+     and shows him a warning naming what was wrong, so the rule can be tuned in the script. A second reply in
+     the same turn that still breaks the rule stands, with a warning that names it. The send-back asks for the
+     block alone, so the summary arrives as a short message after the response. The hook leaves headless runs alone
      (`CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, as `claude -p` sets). If it fails itself, it warns
      and lets the reply stand.
 4. **Visuals.** Pick the one that matches the content:
@@ -88,9 +88,9 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
    - The reply around it reports; it doesn't repeat the question in prose. Don't end a reply with a
      plain-text question, "your call", "let me know" or "if you want, I can…".
    - A Stop hook checks this (`scripts/ask-via-tool.mjs`). If the reply asks for input in plain text,
-     it sends the reply back as Stop hook feedback, every time, and shows him a warning naming the rule
-     and the sentence that matched, so a false positive can be tuned in its rules. Claude Code ends a
-     turn after 8 stop-hook continuations in a row.
+     it sends the reply back as Stop hook feedback, once per turn, and shows him a warning naming the rule
+     and the sentence that matched, so a false positive can be tuned in its rules. A second match in the
+     same turn lets the reply stand, with the same warning.
    - It only warns, and lets the reply stand, when the turn already asked through `AskUserQuestion`
      (read from the transcript) or the run is headless (`CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, as
      `claude -p` sets), because there is no question tool there. If the hook itself fails, it warns too.
@@ -127,6 +127,10 @@ check (Recommended)" (the migration can't be undone) and "Ship as is".
 
 ## Known limits
 
+- Each reply check keeps its own marker for the turn, under `sendback/` in outerkit's state folder.
+  When the marker can't be used (no session or prompt id, a broken file, a folder that can't be
+  written), the check follows the tool's `stop_hook_active` instead, which is one send-back a turn
+  for all stop hooks together, and its warning says why.
 - The brief guard checks that the brief exists and has the five sections filled. Any `.md` path the
   question names may be the brief. Only the five section headings start a section, so sub-headings
   and headings inside code blocks stay inside theirs. It doesn't check where the brief lives, how old
