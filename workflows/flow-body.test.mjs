@@ -1589,8 +1589,8 @@ test('a set-up repository without a stored tracker answer stops and names the fi
   assert.deepEqual(flow.seen.briefs, []);
 });
 
-test('the feature run is defined as version 3, so a run of an earlier version never reaches this code', () => {
-  assert.deepEqual([defined.name, defined.version], ['outerkit-flow', 3]);
+test('the feature run is defined as version 4, so a run of an earlier version never reaches this code', () => {
+  assert.deepEqual([defined.name, defined.version], ['outerkit-flow', 4]);
 });
 
 test('merges into the shared repository take turns, also across pull requests', async () => {
