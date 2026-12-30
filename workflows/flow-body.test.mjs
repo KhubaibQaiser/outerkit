@@ -588,7 +588,6 @@ test('the question after the last try of a builder offers the other providers, a
   assert.match(asked.data.body, /for this pull request only/);
   assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
   assert.match(asked.choices[1].description, /Same company as the reviewer/);
-  assert.equal(asked.choices[0].description, 'Runs on sonnet (claudeAgent).');
   assert.equal(flow.seen.briefs.filter((b) => b.name.startsWith('build-two')).at(-1).model.instanceId, 'cursor');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
   assert.equal(result.pullRequests[1].state, 'yours to merge');
@@ -612,7 +611,6 @@ test('the question about a conflict the builder could not solve offers the other
   assert.match(asked.data.body, /for this pull request only/);
   assert.deepEqual(offered(asked), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
   assert.match(asked.choices[1].description, /Same company as the reviewer/);
-  assert.equal(asked.choices[0].description, 'Runs on sonnet (claudeAgent).');
 });
 
 test('a tracker step that fails offers another provider, and the tracker goes on there', async () => {
@@ -1016,6 +1014,42 @@ for (const restart of [false, true]) {
     const after = flow.seen.briefs.filter((b) => b.name.startsWith('build-two-')).at(-1);
     assert.equal(after.model.instanceId, 'cursor');
     assert.deepEqual(after.input.answers.filter((a) => a.question.startsWith('Are ')).map((a) => a.answer), [`Yes, in ${installedIn}`]);
+  });
+}
+
+for (const [what, question] of [['a stuck builder', 'stuck-'], ['a conflict', 'failed-conflict']]) {
+  test(`without a builderUp role, ${what} of a chunk that names it is still asked about`, async (t) => {
+    const file = readFileSync(rolesFile(), 'utf8');
+    t.after(() => writeFileSync(rolesFile(), file));
+    const roles = JSON.parse(file);
+    delete roles.roles.builderUp;
+    writeFileSync(rolesFile(), JSON.stringify(roles));
+    const flow = start({ answer: (name) => (name.startsWith('stuck-') || name.startsWith('failed-conflict') ? 'Stop' : undefined) });
+    const { taskCreator } = flow.replies;
+    flow.use({
+      taskCreator: (input, dir) => {
+        const value = taskCreator(input, dir);
+        save(dir);
+        return value;
+      },
+      builder: (input, dir) => {
+        if (question === 'stuck-' || input.findings) return { done: false, summary: 'no', tests: [], installs: [], questions: [] };
+        put(join(dir, input.chunk === '03-c' ? '03-c.txt' : 'same.txt'), `${input.chunk}\n`);
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-qm', input.chunk);
+        return { done: true, summary: 's', tests: ['t'], installs: [], questions: [] };
+      },
+    });
+    function save(dir) {
+      const folder = join(dir, 'docs/plans');
+      for (const path of readdirSync(folder, { recursive: true }).filter((each) => /tasks\/.+\.md$/.test(each))) {
+        const task = join(folder, path);
+        writeFileSync(task, readFileSync(task, 'utf8').replace('Builder: builder', 'Builder: builderUp'));
+      }
+      git(dir, 'commit', '-qam', 'tasks for builderUp');
+    }
+    await flow.run();
+    assert.ok(asks(flow, question).length > 0, flow.world.asked.map((q) => q.name).join());
   });
 }
 

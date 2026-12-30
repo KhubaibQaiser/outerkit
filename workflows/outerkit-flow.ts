@@ -147,7 +147,7 @@ workflow(
       const reviewsFor = (writers: Level[]) => reviewPlan(roles, consented, writers)
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
-      const { open, openSure, turn, review, offers, listed, runsOn, stuck, on, used, failedOn, onThread, limits, switches, untracked } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
+      const { open, openSure, turn, review, offers, listed, stuck, on, used, failedOn, onThread, limits, switches, untracked } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
       const reader = checksReader(name, repo.root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
@@ -738,7 +738,7 @@ workflow(
           const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
             if (job.soft) return { failed: last, ref: ref as Ref }
-            const switched = yield* stuck(`stuck-${job.base}`, job.choice.pr, ref as Ref, `${work}: chunk ${job.chunk.name} "${job.chunk.title}" is not done after ${history.length} tries. The builder last said: ${last} Try again?`, on(job.choice.instance, roles.roles[line] as Role))
+            const switched = yield* stuck(`stuck-${job.base}`, job.choice.pr, ref as Ref, `${work}: chunk ${job.chunk.name} "${job.chunk.title}" is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
             if (switched) {
               job.choice.instance = switched.instance
               ref = switched.ref
@@ -850,7 +850,7 @@ workflow(
                 const seat = roles.roles.builder as Role
                 const current: { role: Role } = yield* used(`conflict-${pr.slug}`, on(choice.instance, seat))
                 const offered = yield* offers(`conflict-${pr.slug}`, seat, current.role, { reviewer: roles.roles.codeReviewer as Role, here: true })
-                const reply = yield* put(`failed-conflict-${pr.slug}`, offered.into(retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`, yield* runsOn(`again-conflict-${pr.slug}`, on(choice.instance, roles.roles[together.builder] as Role))), HERE))
+                const reply = yield* put(`failed-conflict-${pr.slug}`, offered.into(retryAsk(`${work}: ${conflict.chunk} is still not merged into ${branch}`), HERE))
                 const other = offered.picked(reply.choice)
                 if (other) {
                   listed(pr.slug, current.role, other)

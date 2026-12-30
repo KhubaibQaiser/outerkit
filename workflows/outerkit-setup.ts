@@ -331,7 +331,7 @@ workflow(
         for (;;) {
           const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
-            const switched = yield* stuck('stuck-builder', 'setup', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`, on(instance, roles.roles[line] as Role))
+            const switched = yield* stuck('stuck-builder', 'setup', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
             if (switched) {
               instance = switched.instance
               builder = switched.ref

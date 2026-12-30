@@ -86,4 +86,4 @@ export const handover = (title: string): Ask => ({
   choices: [{ value: TAKE_OVER, description: 'You review and merge it on GitHub' }, typed(CHANGE, 'Type what to change')],
 })
 
-export const retryAsk = (title: string, description?: string): Ask => ({ title, choices: [{ value: AGAIN, ...(description ? { description } : {}) }, stopChoice] })
+export const retryAsk = (title: string): Ask => ({ title, choices: [{ value: AGAIN }, stopChoice] })
