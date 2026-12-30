@@ -1096,7 +1096,7 @@ test('a run does not see the choice of another run, and removes its own when it 
   const other = 'outerkit-flow/instead/run-2/claudeAgent/sonnet';
   flow.world.store.set(other, { to: { instance: 'cursor', model: 'gpt-6.3-astra', vendor: 'openai', level: 'mid' }, by: 'x' });
   await flow.run();
-  assert.equal(flow.seen.briefs.find((b) => b.name.startsWith('build-one-')).model.instanceId, 'claudeAgent');
+  assert.equal(flow.seen.briefs.find((b) => b.name.startsWith('build-two-')).model.instanceId, 'claudeAgent');
   assert.equal(switchable(flow).length, 1);
   assert.ok([...flow.world.pools].some((pool) => pool.startsWith('outerkit-limit-run-1-')), [...flow.world.pools].join());
   assert.deepEqual(chosenKeys(flow), ['claudeAgent/sonnet']);
