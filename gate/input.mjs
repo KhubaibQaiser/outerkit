@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { branchOf, parseSteps, stepsFile, workflowBranch } from './steps.mjs'
 
 const workShape = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,150}$/u
-const chunkShape = /^\d{2}-[a-z0-9-]+$/u
 const commitId = /^[0-9a-f]{40}$/u
 const workOfPath = /^docs\/plans\/(?:status\/([^/]+)\.md$|([^/]+)\/)/u
 const rawChange = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) [AMDT]$/u
@@ -50,7 +50,8 @@ function readEvent(path) {
   if (!commitId.test(pr.head?.sha) || !commitId.test(pr.base?.sha)) throw new Fault('the event names no head and base commit')
   const main = event.repository?.default_branch
   if (typeof main !== 'string' || pr.base.ref !== main) throw new Fault('the pull request is not into the default branch')
-  return { number: pr.number, head: pr.head.sha, base: pr.base.sha }
+  if (typeof pr.head.ref !== 'string') throw new Fault('the event names no head branch')
+  return { number: pr.number, head: pr.head.sha, base: pr.base.sha, branch: pr.head.ref }
 }
 
 function mergeBase(base, head) {
@@ -191,53 +192,62 @@ function namedBy(record) {
     if (!(error instanceof SyntaxError)) throw error
     return {}
   }
-  const text = (shape, part) => (typeof part === 'string' && shape.test(part) ? part : undefined)
-  return { work: text(workShape, value?.work), chunk: text(chunkShape, value?.chunk) }
+  return { work: typeof value?.work === 'string' && workShape.test(value.work) ? value.work : undefined }
+}
+
+function ownSteps(files, branch) {
+  const own = files.find(({ path, head }) => {
+    const named = stepsFile.exec(path)
+    return head !== null && named !== null && branchOf(named[1], named[2]) === branch
+  })
+  if (own === undefined) {
+    if (!workflowBranch.test(branch)) return null
+    throw new Fault('the pull request holds no docs/plans/<work>/prs/<name>.json for its branch')
+  }
+  try {
+    return { work: stepsFile.exec(own.path)[1], chunks: parseSteps(own.head), path: own.path }
+  } catch (error) {
+    throw new Fault(`${own.path} is not a steps file`, { cause: error })
+  }
 }
 
 const pick = (fromFiles, fromRecord) => (fromFiles.includes(fromRecord) ? fromRecord : (fromFiles[0] ?? fromRecord ?? null))
 
 const unique = (values) => [...new Set(values)].sort()
 
-function identify(files, comment, base) {
+function identify(files, comment, base, own) {
   const named = namedBy(comment)
   const paths = files.map(({ path }) => path)
   const works = unique(paths.flatMap((path) => workOfPath.exec(path)?.slice(1).filter(Boolean) ?? []))
-  const work = pick(works.filter((name) => workShape.test(name)), named.work)
-  const none = { work: null, chunk: null, record: null, planRecord: null }
+  const work = own?.work ?? pick(works.filter((name) => workShape.test(name)), named.work)
+  const none = { work: null, chunks: [], stepsFile: null, record: null, planRecord: null }
   if (work === null) return none
 
   const planRecord = textAt(base, `docs/plans/${work}/record.json`)
-  if (planRecord === null) {
-    const own = files.find(({ path }) => path === `docs/plans/${work}/record.json`)
-    return { work, chunk: null, record: own?.head ?? null, planRecord }
-  }
-  const tasks = `docs/plans/${work}/tasks/`
-  const chunks = paths
-    .filter((path) => path.startsWith(tasks) && path.endsWith('.md'))
-    .map((path) => path.slice(tasks.length, -'.md'.length))
-  const chunk = pick(unique(chunks.filter((name) => chunkShape.test(name))), named.chunk)
-  return chunk === null ? { ...none, record: comment } : { work, chunk, record: comment, planRecord }
+  if (own !== null) return { work, chunks: own.chunks, stepsFile: own.path, record: comment, planRecord }
+  if (planRecord !== null) return { ...none, record: comment }
+  const planned = files.find(({ path }) => path === `docs/plans/${work}/record.json`)
+  return { ...none, work, record: planned?.head ?? null }
 }
 
 async function buildInput(env) {
-  const { number, head, base } = readEvent(env.GITHUB_EVENT_PATH)
+  const { number, head, base, branch } = readEvent(env.GITHUB_EVENT_PATH)
   git(['fetch', '--quiet', '--no-tags', 'origin', head])
   const files = filesOf(changesBetween(mergeBase(base, head), head))
+  const own = ownSteps(files, branch)
   const comment = await markedRecord(number, env)
-  const { work, chunk, record, planRecord } = identify(files, comment, base)
-  const planText = (path) => (chunk === null ? null : textAt(base, path))
+  const { work, chunks, stepsFile: listed, record, planRecord } = identify(files, comment, base, own)
   return {
     complete: true,
-    pr: { number, head, work, chunk },
+    pr: { number, head, work, chunks, stepsFile: listed },
     files,
     record,
     allowance: null,
     base: {
       record: planRecord,
-      notes: chunk === null ? [] : notesAt(base, work),
-      chunk: planText(`docs/plans/${work}/tasks/${chunk}.md`),
-      status: planText(`docs/plans/status/${work}.md`),
+      notes: chunks.length === 0 ? [] : notesAt(base, work),
+      chunks: chunks.map((chunk) => textAt(base, `docs/plans/${work}/tasks/${chunk}.md`)),
+      status: chunks.length === 0 ? null : textAt(base, `docs/plans/status/${work}.md`),
     },
   }
 }

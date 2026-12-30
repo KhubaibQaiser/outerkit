@@ -4,7 +4,8 @@
     "number": 7,
     "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "work": "2026-01-02-demo",
-    "chunk": null
+    "chunks": [],
+    "stepsFile": null
   },
   "files": [
     {
@@ -37,7 +38,7 @@
   "base": {
     "record": null,
     "notes": [],
-    "chunk": null,
+    "chunks": [],
     "status": null
   }
 }

@@ -106,16 +106,16 @@ const onBase = (pr, change) => ({ ...pr, base: { ...pr.base, ...change } })
 test('a chunk the base plan does not have, or one that is done there, is refused', () => {
   const pr = fixture('chunk-pass')
   for (const state of ['todo', 'building', 'in review', 'stopped']) {
-    assert.deepEqual(rulesOf(onBase(pr, { chunk: chunkText(state), status: statusFile(state) })), [], state)
+    assert.deepEqual(rulesOf(onBase(pr, { chunks: [chunkText(state)], status: statusFile(state) })), [], state)
   }
   for (const [label, change] of Object.entries({
-    'no chunk file': { chunk: null },
-    'done in both': { chunk: chunkText('done'), status: statusFile('done') },
-    'done in the chunk file': { chunk: chunkText('done') },
+    'no chunk file': { chunks: [null] },
+    'done in both': { chunks: [chunkText('done')], status: statusFile('done') },
+    'done in the chunk file': { chunks: [chunkText('done')] },
     'done in the status file': { status: statusFile('done') },
-    'no status line': { chunk: '# Login form\n' },
-    'two status lines': { chunk: `${chunkText('todo')}Status: todo\n` },
-    'an unknown status': { chunk: chunkText('finished') },
+    'no status line': { chunks: ['# Login form\n'] },
+    'two status lines': { chunks: [`${chunkText('todo')}Status: todo\n`] },
+    'an unknown status': { chunks: [chunkText('finished')] },
     'no status file': { status: null },
     'no table': { status: '| 01-login-form | todo |\n' },
     'no row': { status: '| Chunk | Status |\n| --- | --- |\n| 02-other | todo |\n' },
@@ -130,16 +130,16 @@ test('a chunk the base plan does not have, or one that is done there, is refused
 test('CRLF line endings are read like any other', () => {
   const pr = fixture('chunk-pass')
   const crlf = (text) => text.replaceAll('\n', '\r\n')
-  assert.deepEqual(rulesOf(onBase(pr, { chunk: crlf(chunkText('building')), status: statusFile('building') })), [])
-  assert.deepEqual(rulesOf(onBase(pr, { chunk: chunkText('building'), status: crlf(statusFile('building')) })), [])
-  for (const change of [{ chunk: crlf(chunkText('done')) }, { status: crlf(statusFile('done')) }]) {
+  assert.deepEqual(rulesOf(onBase(pr, { chunks: [crlf(chunkText('building'))], status: statusFile('building') })), [])
+  assert.deepEqual(rulesOf(onBase(pr, { chunks: [chunkText('building')], status: crlf(statusFile('building')) })), [])
+  for (const change of [{ chunks: [crlf(chunkText('done'))] }, { status: crlf(statusFile('done')) }]) {
     assert.match(detailsOf(onBase(pr, change)), /already done/u)
   }
-  const windows = { ...pr, files: pr.files.map((entry) => ({ ...entry, base: crlf(entry.base), head: crlf(entry.head) })) }
+  const windows = { ...pr, files: pr.files.map((entry) => ({ ...entry, base: entry.base && crlf(entry.base), head: crlf(entry.head) })) }
   assert.deepEqual(rulesOf(windows), [])
-  const [code, chunkFile, rows] = windows.files
+  const [code, chunkFile, rows, list] = windows.files
   const relined = { ...chunkFile, head: chunkFile.head.replace('done\r', 'done') }
-  assert.deepEqual(rulesOf({ ...windows, files: [code, relined, rows] }), ['path-outside-stage'])
+  assert.deepEqual(rulesOf({ ...windows, files: [code, relined, rows, list] }), ['path-outside-stage'])
 })
 
 test('a chunk PR needs a valid plan record on the base', () => {
@@ -173,7 +173,7 @@ test('a record that is not JSON, or repeats a key, is invalid', () => {
 
 test('a record on a PR that belongs to no work fails, and control paths are still checked', () => {
   const pr = fixture('chunk-pass')
-  const outsideFlow = { ...pr, pr: { ...pr.pr, work: null, chunk: null } }
+  const outsideFlow = { ...pr, pr: { ...pr.pr, work: null, chunks: [], stepsFile: null } }
   assert.deepEqual(rulesOf(outsideFlow), ['record-invalid'])
   assert.deepEqual(rulesOf({ ...withFiles(outsideFlow, file('gate/x.mjs')), record: null }), [
     'control-path-touched',
@@ -267,7 +267,7 @@ test('the command exits 1 with one line per failure and one log line per refusin
 
 test('a refusal outside any work is logged with the rule alone', () => {
   const pr = fixture('no-record')
-  const { status, lines } = runPr({ ...pr, pr: { ...pr.pr, work: null, chunk: null } })
+  const { status, lines } = runPr({ ...pr, pr: { ...pr.pr, work: null, chunks: [], stepsFile: null }, base: { ...pr.base, chunks: [] } })
   assert.equal(status, 1)
   assert.deepEqual(lines.map(({ rule }) => rule), ['no-record-no-allowance'])
 })
@@ -331,16 +331,16 @@ test('the command exits 2 for incomplete or malformed input, never a pass', () =
     'no pr number': { ...pr, pr: { ...pr.pr, number: '8' } },
     'short head': { ...pr, pr: { ...pr.pr, head: 'abc' } },
     'work not a plan id': { ...pr, pr: { ...pr.pr, work: '../x' } },
-    'chunk name': { ...pr, pr: { ...pr.pr, chunk: '../x' } },
+    'chunk name': { ...pr, pr: { ...pr.pr, chunks: ['../x'] } },
     'chunk without work': { ...pr, pr: { ...pr.pr, work: null } },
     'record not text': { ...pr, record: {} },
     'allowance not text': { ...pr, allowance: {} },
     'base record not text': { ...pr, base: { ...pr.base, record: {} } },
     'notes not texts': { ...pr, base: { ...pr.base, notes: [1] } },
-    'chunk text not text': onBase(pr, { chunk: {} }),
+    'chunk text not text': onBase(pr, { chunks: [{}] }),
     'status text not text': onBase(pr, { status: 1 }),
     'no chunk text': { ...pr, base: { record: pr.base.record, notes: [], status: pr.base.status } },
-    'no status text': { ...pr, base: { record: pr.base.record, notes: [], chunk: pr.base.chunk } },
+    'no status text': { ...pr, base: { record: pr.base.record, notes: [], chunks: pr.base.chunks } },
   })) {
     faulted(runPr(bad), label)
   }
@@ -526,4 +526,85 @@ test('a job or a step is given these values and no others', () => {
     'CODE_REPOSITORY: ${{ job.workflow_repository }}',
     'CODE_COMMIT: ${{ job.workflow_sha }}',
   ])
+})
+
+const stepsPath = `${folder}/prs/login.json`
+const second = '02-logout'
+const twoSteps = () => {
+  const pr = fixture('chunk-pass')
+  const list = { path: stepsPath, mode: '100644', base: null, head: `{"steps":["01-login-form","${second}"]}\n` }
+  const rows = (first, next) => `| Chunk | Status |\n| --- | --- |\n| 01-login-form | ${first} |\n| ${second} | ${next} |\n`
+  return {
+    ...pr,
+    pr: { ...pr.pr, chunks: ['01-login-form', second] },
+    files: [
+      pr.files[0],
+      pr.files[1],
+      file(`${folder}/tasks/${second}.md`, chunkText('building'), chunkText('done')),
+      file(`docs/plans/status/${work}.md`, rows('building', 'building'), rows('done', 'done')),
+      list,
+    ],
+    base: { ...pr.base, chunks: [chunkText('building'), chunkText('building')], status: rows('building', 'building') },
+  }
+}
+
+test('a PR of several steps may close each of them, and no other', () => {
+  const pr = twoSteps()
+  assert.deepEqual(checkPr(pr), { ok: true, failures: [] })
+  assert.deepEqual(checkPr(withRecord(pr, { chunk: second })), { ok: true, failures: [] })
+  assert.deepEqual(rulesOf(withRecord(pr, { chunk: '03-social' })), ['record-invalid'])
+  const other = file(`${folder}/tasks/03-social.md`, chunkText('building'), chunkText('done'))
+  assert.deepEqual(rulesOf(withFiles(pr, other)), ['path-outside-stage'])
+  const [code, chunkFile, secondFile, rows, list] = pr.files
+  const swapped = { ...rows, head: rows.head.replace(second, '01-login-form') }
+  assert.deepEqual(rulesOf({ ...pr, files: [code, chunkFile, secondFile, swapped, list] }), ['path-outside-stage'])
+})
+
+test('each step of a PR has to be open on the base', () => {
+  const pr = twoSteps()
+  for (const [text, reason] of [[null, /no such chunk/u], [chunkText('done'), /already done/u]]) {
+    const closed = { ...pr, base: { ...pr.base, chunks: [chunkText('building'), text] } }
+    assert.deepEqual(rulesOf(closed), ['chunk-not-open'])
+    assert.match(detailsOf(closed), reason)
+    assert.match(detailsOf(closed), /^02-logout: /u)
+  }
+})
+
+test('under the steps folders a PR may only add its own steps file', () => {
+  const pr = fixture('chunk-pass')
+  const added = (path) => ({ path, mode: '100644', base: null, head: '{"steps":["01-login-form"]}\n' })
+  for (const entry of [
+    added(`${folder}/prs/logout.json`),
+    added(`${folder}/prs/login.json.bak`),
+    added('docs/plans/2026-01-01-old/prs/login.json'),
+    added(`${folder}/PRS/logout.json`),
+    file(`${folder}/prs/logout.json`),
+    file(`${folder}/prs/logout.json`, 'a\n', null),
+  ]) {
+    assert.deepEqual(rulesOf(withFiles(pr, entry)), ['path-outside-stage'], JSON.stringify(entry))
+  }
+  const others = pr.files.filter(({ path }) => path !== stepsPath)
+  for (const entry of [file(stepsPath), file(stepsPath, 'a\n', null)]) {
+    assert.deepEqual(rulesOf({ ...pr, files: [...others, entry] }), ['path-outside-stage'])
+  }
+  assert.deepEqual(rulesOf(withFiles(fixture('plan-pass'), added(stepsPath))), ['path-outside-stage'])
+})
+
+test('a PR file whose steps do not fit together is a fault', () => {
+  const pr = fixture('chunk-pass')
+  const path = join(tmp(), 'pr.json')
+  for (const change of [
+    { pr: { ...pr.pr, chunks: '01-login-form' } },
+    { pr: { ...pr.pr, chunks: ['login'] } },
+    { pr: { ...pr.pr, chunks: ['01-login-form', '01-login-form'] } },
+    { pr: { ...pr.pr, stepsFile: null } },
+    { pr: { ...pr.pr, stepsFile: 'docs/plans/2026-01-01-old/prs/login.json' } },
+    { pr: { ...pr.pr, chunks: [] } },
+    { base: { ...pr.base, chunks: [] } },
+    { base: { ...pr.base, chunks: [1] } },
+  ]) {
+    writeFileSync(path, JSON.stringify({ ...pr, ...change }))
+    const { status, stderr } = run(['check', '--pr', path])
+    assert.equal(status, 2, `${JSON.stringify(change)} ${stderr}`)
+  }
 })

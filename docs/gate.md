@@ -14,12 +14,16 @@ Each blocks a merge only when branch protection requires it (task 3.9).
 | Rule | When |
 |---|---|
 | `no-record-no-allowance` | the PR has no stage record |
-| `record-invalid` | a record is malformed, or is for another work, chunk, kind, stage or pull request |
+| `record-invalid` | a record is malformed, or is for another work, kind, stage or pull request, or for a step the PR does not hold |
 | `approval-not-from-app` | a record lists an approval that was not answered in the app |
 | `path-outside-stage` | a file is outside what the PR's stage may change |
 | `control-path-touched` | a file of the check itself is changed: `gate/`, what it imports, and `.github/workflows/gate.yml` |
-| `chunk-not-open` | the base has no such chunk, the chunk is already done there, or its status cannot be read |
+| `chunk-not-open` | for any step of the PR: the base has no such chunk, the chunk is already done there, or its status cannot be read |
 | `mode-changed` | a work's `mode` file is changed outside its plan PR |
+
+A step is a chunk of the plan, and a PR holds one or several. A PR may add its own steps file (see
+"Which steps a pull request holds") and no other file under `docs/plans/<work>/prs/`; changing or
+removing one is `path-outside-stage`. A workflow's PR without its steps file is a fault.
 
 The check exits 0 on a pass, 1 on a refusal and 2 when it could not do its job. 1 and 2 both fail
 the check.
@@ -34,9 +38,11 @@ the check.
   the JSON. A comment counts when GitHub marks its author as owner, member or collaborator and
   GitHub's permission answer for that author is `write` or `admin`. The record names the PR's number
   in `pr`.
-- The plan record, the approved decision notes and the chunk's status of a chunk PR: the base branch.
-- Which work and chunk a PR belongs to: the files it changes, and the record when the files name
-  none. The branch name, title and description are not used.
+- The plan record, the approved decision notes and each step's chunk file and status of a chunk PR:
+  the base branch.
+- Which steps a PR holds: its steps file. The head branch's name says which file is its own.
+- Which work a PR belongs to: its steps file, else the files it changes, and the record when the
+  files name none. The title and description are not used.
 
 ## A chunk PR stays red until the answer
 
@@ -47,7 +53,7 @@ A push while the check runs cancels that run and starts one for the new commit.
 
 ## Finished chunks
 
-A chunk PR may set its own chunk to `done`. Once the base says `done`, in the chunk file or in the
+A chunk PR may set the chunks it holds to `done`. Once the base says `done`, in the chunk file or in the
 status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance
 (task 3.7).
 

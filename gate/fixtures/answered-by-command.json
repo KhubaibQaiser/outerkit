@@ -4,7 +4,10 @@
     "number": 8,
     "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "work": "2026-01-02-demo",
-    "chunk": "01-login-form"
+    "chunks": [
+      "01-login-form"
+    ],
+    "stepsFile": "docs/plans/2026-01-02-demo/prs/login.json"
   },
   "files": [
     {
@@ -24,6 +27,12 @@
       "mode": "100644",
       "base": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n",
       "head": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | done |\n"
+    },
+    {
+      "path": "docs/plans/2026-01-02-demo/prs/login.json",
+      "mode": "100644",
+      "base": null,
+      "head": "{\"steps\":[\"01-login-form\"]}\n"
     }
   ],
   "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"chunk\",\"pr\":8,\"chunk\":\"01-login-form\",\"stage\":\"build\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"t3 workflow signal\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"t3 workflow signal\",\"at\":\"2026-01-02T01:00:00Z\"},{\"what\":\"chunks\",\"answeredBy\":\"t3 workflow signal\",\"at\":\"2026-01-02T02:00:00Z\"},{\"what\":\"merge\",\"answeredBy\":\"t3 workflow signal\",\"at\":\"2026-01-02T03:00:00Z\"}],\"run\":\"run-1\"}",
@@ -31,7 +40,9 @@
   "base": {
     "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"plan\",\"stage\":\"tasks\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"}],\"run\":\"run-1\"}",
     "notes": [],
-    "chunk": "# Login form\n\nStatus: building\n",
+    "chunks": [
+      "# Login form\n\nStatus: building\n"
+    ],
     "status": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n"
   }
 }

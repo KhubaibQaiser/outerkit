@@ -123,6 +123,8 @@ const denyEveryStage = [
   ...configFolders,
 ]
 
+const stepsFolder = '^docs/plans/[^/]+/prs(/|$)'
+
 const denyBuild = ['^docs/plans/status/', '^docs/plans/STATUS\\.md$', '^docs/plans/\\d{4}-\\d{2}-\\d{2}-[^/]+/']
 
 function workOf(planFolder) {
@@ -175,13 +177,13 @@ const addsLink = ({ mode, head }) => head !== null && linkModes.includes(mode)
 
 const isEdit = ({ base, head }) => base !== null && head !== null
 
-function isOwnStatusRow(entry, chunk) {
-  if (!chunk || !isEdit(entry)) return false
+function isOwnStatusRow(entry, chunks) {
+  if (!isEdit(entry)) return false
   const base = entry.base.split('\n')
   const head = entry.head.split('\n')
   const isOwnRow = (line) => {
     const [before, first, , after, ...rest] = cells(line)
-    return before === '' && first === chunk && after === '' && rest.length === 0
+    return before === '' && chunks.includes(first) && after === '' && rest.length === 0
   }
   const hasTable = base.some(isStatusHeader)
   return (
@@ -189,7 +191,11 @@ function isOwnStatusRow(entry, chunk) {
     base.length === head.length &&
     base.every(
       (line, index) =>
-        line === head[index] || (isOwnRow(line) && isOwnRow(head[index]) && statuses.includes(cells(head[index])[2])),
+        line === head[index] ||
+        (isOwnRow(line) &&
+          isOwnRow(head[index]) &&
+          cells(line)[1] === cells(head[index])[1] &&
+          statuses.includes(cells(head[index])[2])),
     )
   )
 }
@@ -290,13 +296,13 @@ function nearestLockFolder(folder, lockFolders) {
   return nearestLockFolder(posix.dirname(folder), lockFolders)
 }
 
-export function checkPaths(stage, planFolder, files, { chunk, notes }) {
+export function checkPaths(stage, planFolder, files, { chunks, stepsFile, notes }) {
   const { allow, deny } = allowedPaths(stage, planFolder)
   if (!Array.isArray(files)) throw new Error('files must be a list of file entries')
   files.forEach(assertEntry)
   const approved = new Map(notes.map(approvedPackage))
   const statusFile = statusFileOf(planFolder)
-  const ownChunkFile = `${planFolder}/tasks/${chunk}.md`
+  const ownChunkFiles = chunks.map((chunk) => `${planFolder}/tasks/${chunk}.md`)
 
   const isDenied = (path) => isProtected(deny, path)
   const isDeniedBesidesManifests = (path) => isProtected(deny.filter((pattern) => pattern !== denyManifests), path)
@@ -327,11 +333,12 @@ export function checkPaths(stage, planFolder, files, { chunk, notes }) {
   const passes = (entry) => {
     const { path } = entry
     if (!isAllowed(entry)) return false
+    if (isProtected([stepsFolder], path)) return stage === 'build' && path === stepsFile && entry.base === null
     if (path === statusFile && stage === 'tasks') {
       return entry.base === null && entry.head !== null && isNewStatusFile(entry.head, chunkNames)
     }
-    if (path === statusFile && stage === 'build') return isOwnStatusRow(entry, chunk)
-    if (chunk && path === ownChunkFile && stage === 'build') return isOwnStatusLine(entry)
+    if (path === statusFile && stage === 'build') return isOwnStatusRow(entry, chunks)
+    if (ownChunkFiles.includes(path) && stage === 'build') return isOwnStatusLine(entry)
     if (name(entry) === manifestName) return !isDenied(path) || approvedManifest(entry)
     if (isApprovedLock(entry)) return !isDeniedBesidesManifests(path)
     return !isDenied(path)

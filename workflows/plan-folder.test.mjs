@@ -403,7 +403,7 @@ test('the gate accepts the files of a plan PR', () => {
     ...read.map(({ name }) => added(`${planFolder}/tasks/${name}.md`, chunkText())),
     added(statusPath, newStatusFile(read)),
   ]
-  assert.deepEqual(checkPaths('tasks', planFolder, files, { chunk: null, notes: [] }), { ok: true, outside: [] })
+  assert.deepEqual(checkPaths('tasks', planFolder, files, { chunks: [], stepsFile: null, notes: [] }), { ok: true, outside: [] })
 })
 
 test('the gate accepts the status changes of a chunk PR, for every status', () => {
@@ -414,7 +414,7 @@ test('the gate accepts the status changes of a chunk PR, for every status', () =
       entry(`${planFolder}/tasks/01-a.md`, text, setChunkStatus(text, status)),
       entry(statusPath, table, setStatusRow(table, '01-a', status)),
     ]
-    assert.deepEqual(checkPaths('build', planFolder, files, { chunk: '01-a', notes: [] }), { ok: true, outside: [] }, status)
+    assert.deepEqual(checkPaths('build', planFolder, files, { chunks: ['01-a'], stepsFile: null, notes: [] }), { ok: true, outside: [] }, status)
   }
 })
 

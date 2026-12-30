@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { append } from '../plugins/khubaib/lib/log.mjs'
 import { checkPaths, chunkStatus, rowStatus } from './paths.mjs'
 import { validateRecord } from './record.mjs'
+import { stepsFile } from './steps.mjs'
 
 export const GATE_IMPORTS = [
   'plugins/khubaib/lib/host.mjs',
@@ -44,7 +45,9 @@ function recordFailures(text, planFolder, expected, label) {
     problem.replace(/has the unknown key .*$/su, 'has an unknown key'),
   )
   if (record?.kind !== expected.kind) problems.push(`kind: must be ${expected.kind} for this PR`)
-  if (expected.chunk && record?.chunk !== expected.chunk) problems.push(`chunk: must be ${expected.chunk} for this PR`)
+  if (expected.chunks && !expected.chunks.includes(record?.chunk)) {
+    problems.push(`chunk: must be ${expected.chunks.join(' or ')} for this PR`)
+  }
   if (expected.number && record?.pr !== expected.number) problems.push(`pr: must be ${expected.number} for this PR`)
   return problems.map((problem) =>
     failure(notFromApp.test(problem) ? 'approval-not-from-app' : 'record-invalid', `${label}: ${problem}`),
@@ -52,8 +55,8 @@ function recordFailures(text, planFolder, expected, label) {
 }
 
 function stageFailures(pr, record, base, planFolder) {
-  const isChunk = pr.chunk !== null
-  const expected = isChunk ? { kind: 'chunk', chunk: pr.chunk, number: pr.number } : { kind: 'plan' }
+  const isChunk = pr.chunks.length > 0
+  const expected = isChunk ? { kind: 'chunk', chunks: pr.chunks, number: pr.number } : { kind: 'plan' }
   const own = recordFailures(record, planFolder, expected, 'record')
   if (isChunk) {
     if (base.record === null) return [...own, failure('record-invalid', 'base record: the base holds no plan record')]
@@ -82,7 +85,7 @@ function isControlPath(path) {
 function changesMode({ path, base }, pr) {
   const match = modeFile.exec(path.normalize('NFKC'))
   if (!match) return false
-  const addedByItsPlanPr = base === null && pr.chunk === null && path === `docs/plans/${pr.work}/mode`
+  const addedByItsPlanPr = base === null && pr.chunks.length === 0 && path === `docs/plans/${pr.work}/mode`
   return !addedByItsPlanPr
 }
 
@@ -99,16 +102,19 @@ export function checkPr({ pr, files, record, allowance, base }) {
       failures.push(failure('mode-changed', `${name}: only the plan PR of a work may add its mode file`))
     }
   }
-  const closed = pr.chunk === null ? null : closedReason(pr.chunk, base)
-  if (closed !== null) failures.push(failure('chunk-not-open', `${pr.chunk}: ${closed}`))
+  for (const [index, chunk] of pr.chunks.entries()) {
+    const closed = closedReason(chunk, { chunk: base.chunks[index], status: base.status })
+    if (closed !== null) failures.push(failure('chunk-not-open', `${chunk}: ${closed}`))
+  }
   if (pr.work === null) {
     if (record !== null) failures.push(failure('record-invalid', 'record: the PR belongs to no work'))
     return { ok: failures.length === 0, failures }
   }
 
   const planFolder = `docs/plans/${pr.work}`
-  const stage = pr.chunk === null ? 'tasks' : 'build'
-  const { outside } = checkPaths(stage, planFolder, files, { chunk: pr.chunk, notes: base.notes })
+  const stage = pr.chunks.length === 0 ? 'tasks' : 'build'
+  const context = { chunks: pr.chunks, stepsFile: pr.stepsFile, notes: base.notes }
+  const { outside } = checkPaths(stage, planFolder, files, context)
   for (const path of outside) {
     failures.push(failure('path-outside-stage', `${JSON.stringify(path)} is outside what the ${stage} stage may change`))
   }
@@ -151,7 +157,11 @@ function assertInput(input) {
       number: (value) => Number.isSafeInteger(value) && value > 0,
       head: (value) => isText(value) && commitId.test(value),
       work: matching(workId),
-      chunk: matching(chunkName),
+      chunks: (value) =>
+        Array.isArray(value) &&
+        value.every((chunk) => isText(chunk) && chunkName.test(chunk)) &&
+        new Set(value).size === value.length,
+      stepsFile: matching(stepsFile),
     },
     'pr',
   )
@@ -160,12 +170,17 @@ function assertInput(input) {
     {
       record: isTextOrNull,
       notes: (value) => Array.isArray(value) && value.every(isText),
-      chunk: isTextOrNull,
+      chunks: (value) => Array.isArray(value) && value.every(isTextOrNull),
       status: isTextOrNull,
     },
     'base',
   )
-  if (input.pr.chunk !== null && input.pr.work === null) throw new GateFault('pr.chunk needs pr.work')
+  const { chunks, stepsFile: listed, work } = input.pr
+  if (chunks.length > 0 && stepsFile.exec(listed ?? '')?.[1] !== work) {
+    throw new GateFault('pr.chunks needs the steps file of pr.work')
+  }
+  if ((chunks.length === 0) !== (listed === null)) throw new GateFault('pr.chunks and pr.stepsFile do not fit')
+  if (input.base.chunks.length !== chunks.length) throw new GateFault('base.chunks must hold one entry for each of pr.chunks')
 }
 
 function readInput(args) {
