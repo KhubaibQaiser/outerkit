@@ -1616,7 +1616,7 @@ test('two chunks of one pull request that are both handed over push to their own
   });
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
-  const handed = git(flow.at.origin, 'branch', '--list', '*handover*').split('\n').map((line) => line.trim());
+  const handed = git(flow.at.origin, 'branch', '--list', '*--build-one-*handover*').split('\n').map((line) => line.trim());
   assert.equal(new Set(handed).size, 2);
 });
 
