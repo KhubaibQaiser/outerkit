@@ -46,3 +46,5 @@ that. The tool tells you the limit is reached. [T3 Code](t3-code.md#limits-and-f
 can continue on a different provider.
 
 Want another tool supported? [Open an issue](https://github.com/KhubaibQaiser/outerkit/issues).
+
+Timing probe for KHU-269.
