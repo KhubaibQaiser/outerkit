@@ -9,7 +9,8 @@ const statusFile = new RegExp(`^docs/plans/status/(${workShape})\\.md$`, 'u')
 const commitId = /^[0-9a-f]{40}$/u
 const item = /^(?:[-*+]|\d+[.)]) +(.*)$/u
 const checkLine = /^\s*check:(.*)$/u
-const nearCheck = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?[`*_]*check\s*:/iu
+const nearCheck = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?[`*_]*checks?\s*:/iu
+const inlineCheck = /\s\**checks?:(?:\s|$)/iu
 const npmLocks = ['package-lock.json', 'npm-shrinkwrap.json']
 const otherLocks = ['yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
 const needsInstall = ['dependencies', 'devDependencies', 'optionalDependencies', 'workspaces']
@@ -35,8 +36,11 @@ const textAt = (commit, path) =>
   git('ls-tree', '--name-only', commit, '--', path) === '' ? null : git('cat-file', 'blob', `${commit}:${path}`)
 
 function commitsOf(path) {
-  const { base, head } = JSON.parse(readFileSync(path, 'utf8')).pull_request ?? {}
+  const event = JSON.parse(readFileSync(path, 'utf8'))
+  const { base, head } = event.pull_request ?? {}
   if (!commitId.test(base?.sha) || !commitId.test(head?.sha)) throw new Fault('the event names no head and base commit')
+  const main = event.repository?.default_branch
+  if (typeof main !== 'string' || base.ref !== main) throw new Fault('the pull request is not into the default branch')
   return { base: base.sha, head: head.sha }
 }
 
@@ -79,9 +83,10 @@ function parseCriteria(text, file) {
       if (!inside || criteria.length === 0) throw bad(index + 1, 'a check: line belongs under an acceptance criterion')
       if (command === '') throw bad(index + 1, 'the check: line is empty')
       if (command.startsWith('`') && command.endsWith('`')) throw bad(index + 1, 'write the command without backticks')
+      if (command.startsWith('#')) throw bad(index + 1, 'the check: line is only a comment')
       if (command.endsWith('\\')) throw bad(index + 1, 'the command must be on one line')
       criteria.at(-1).commands.push(command)
-    } else if (nearCheck.test(line)) {
+    } else if (nearCheck.test(line) || (inside && inlineCheck.test(line))) {
       throw bad(index + 1, 'write the line as "check: <command>"')
     } else if (/^#{1,2}(\s|$)/u.test(line)) {
       inside = /^## Acceptance criteria\s*$/u.test(line)

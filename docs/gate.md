@@ -87,7 +87,7 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
 ## Acceptance checks
 
 The job runs on `pull_request`, with `contents: read` only, no secrets and no token left in the
-checkout. It runs on the merge of the PR into its base. Its own code comes from the pinned outerkit
+checkout. It requires the default branch as base. It runs on the merge of the PR into its base. Its own code comes from the pinned outerkit
 commit, and in outerkit's own repository from the PR's base.
 
 ### Writing a check
@@ -103,9 +103,15 @@ A criterion of a chunk file may hold one or more commands, each on its own line:
 ```
 
 The line is `check:`, a space and the command, under a list item of `## Acceptance criteria`. The
-command is everything after `check:`, without backticks, on one line. An empty command, a `check:`
-line anywhere else, a line that nearly reads as one (`- check:`, `Check:`) and a chunk file with no
-criteria each fail the check, naming the file. A criterion without a command is listed as not re-run.
+command is everything after `check:`, without backticks, on one line. Each of these fails the check,
+naming the file:
+
+- an empty command, or one that is only a comment;
+- a `check:` line anywhere else, or a line that nearly reads as one (`- check:`, `Check:`, `checks:`);
+- `check:` or `checks:` as a word of its own inside the text of a criterion;
+- a chunk file with no criteria.
+
+A criterion without a command is listed as not re-run.
 
 ### What runs
 

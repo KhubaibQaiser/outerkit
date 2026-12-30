@@ -76,10 +76,10 @@ function repo(base, change) {
   return { cwd, base: baseId, head: git('rev-parse', 'HEAD') }
 }
 
-function run({ cwd, base, head }, { args = [], extra = {} } = {}) {
+function run({ cwd, base, head }, { args = [], extra = {}, node = [], into = 'main', repository = { default_branch: 'main' } } = {}) {
   const event = join(tmp(), 'event.json')
-  writeFileSync(event, JSON.stringify({ pull_request: { base: { sha: base }, head: { sha: head } } }))
-  const result = spawnSync(process.execPath, [checks, ...args], {
+  writeFileSync(event, JSON.stringify({ repository, pull_request: { base: { sha: base, ref: into }, head: { sha: head } } }))
+  const result = spawnSync(process.execPath, [...node, checks, ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 120000,
@@ -156,11 +156,58 @@ test('a check line that could be silently skipped or cut is a fault that names t
     'a capital letter': criteria('- a', '  Check: true'),
     'before the first criterion': criteria('check: true', '- a'),
     'outside the criteria': `${criteria('- a')}\n## Notes\n\ncheck: true\n`,
+    'only a comment': criteria('- a', '  check: # TODO write it'),
+    'on the criterion line': criteria('- x. check: false'),
+    'on a later line of a criterion': criteria('- x', '  and check: false'),
+    plural: criteria('- a', '  checks: false'),
+    'a plural on the criterion line': criteria('- x. Checks: false'),
   }
   for (const [name, text] of Object.entries(cases)) {
     const result = run(chunkPr(text))
     faulted(result, /01-login-form\.md/u)
     assert.doesNotMatch(result.out, /suite-ran/u, name)
+  }
+})
+
+test('a criterion that only mentions a check line, and a command with a # inside it, are read as written', () => {
+  const text = criteria('- the doc shows a `check:` line', '- the health-check: page loads', '  check: echo "a # b"')
+  const { status, out, err } = run(chunkPr(text))
+  assert.equal(status, 0, `${out}${err}`)
+  assert.match(out, /re-run, passed: echo "a # b"\n/u)
+})
+
+test('a command that a signal ends has failed', () => {
+  const { status, out } = run(chunkPr(checked('kill -9 $$')))
+  assert.equal(status, 1, out)
+  assert.match(out, /re-run, failed \(signal SIGKILL\): kill -9 \$\$\n/u)
+})
+
+test('without --time-limit each command has 10 minutes', () => {
+  const folder = tmp()
+  const seen = join(folder, 'timers')
+  const spy = join(folder, 'spy.mjs')
+  writeFileSync(
+    spy,
+    `import { appendFileSync } from 'node:fs'
+const real = globalThis.setTimeout
+globalThis.setTimeout = (run, ms, ...rest) => {
+  appendFileSync(${JSON.stringify(seen)}, ms + '\\n')
+  return real(run, ms, ...rest)
+}
+`,
+  )
+  const { status, out, err } = run(chunkPr(checked('true')), { node: ['--import', spy] })
+  assert.equal(status, 0, `${out}${err}`)
+  const limits = readFileSync(seen, 'utf8').trim().split('\n').filter((ms) => ms !== '5000')
+  assert.deepEqual(limits, ['600000', '600000', '600000'])
+})
+
+test('a PR that is not into the default branch is a fault and runs nothing', () => {
+  const pr = chunkPr(checked('true'))
+  for (const options of [{ into: 'feature/other' }, { repository: {} }]) {
+    const result = run(pr, options)
+    faulted(result, /not into the default branch/u)
+    assert.equal(result.out, '')
   }
 })
 
