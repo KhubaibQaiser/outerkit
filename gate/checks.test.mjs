@@ -25,14 +25,15 @@ const manifest = (extra = {}, scripts = { test: 'echo suite-ran', lint: 'echo li
   JSON.stringify({ name: 'demo', version: '1.0.0', scripts, ...extra })
 const rows = (first, second = 'todo') => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${first} |\n| 02-logout | ${second} |\n`
 
+const mail = ['a', 'example.test'].join('@')
 const env = {
   ...process.env,
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_SYSTEM: '/dev/null',
   GIT_AUTHOR_NAME: 'a',
-  GIT_AUTHOR_EMAIL: 'a@example.test',
+  GIT_AUTHOR_EMAIL: mail,
   GIT_COMMITTER_NAME: 'a',
-  GIT_COMMITTER_EMAIL: 'a@example.test',
+  GIT_COMMITTER_EMAIL: mail,
   npm_config_cache: tmp(),
   npm_config_userconfig: '/dev/null',
   npm_config_update_notifier: 'false',

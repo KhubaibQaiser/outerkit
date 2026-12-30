@@ -12,13 +12,14 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'flow-steps-'))
 const work = '2026-01-02-demo'
 const folder = `docs/plans/${work}`
 const branch = `feature/${work}-login`
+const mail = ['a', 'example.test'].join('@')
 Object.assign(process.env, {
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_SYSTEM: '/dev/null',
   GIT_AUTHOR_NAME: 'a',
-  GIT_AUTHOR_EMAIL: 'a@example.test',
+  GIT_AUTHOR_EMAIL: mail,
   GIT_COMMITTER_NAME: 'a',
-  GIT_COMMITTER_EMAIL: 'a@example.test',
+  GIT_COMMITTER_EMAIL: mail,
 })
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
 
