@@ -1,0 +1,15 @@
+{
+  "claudeAgent": {
+    "frontier": { "model": "opus", "vendor": "anthropic" },
+    "mid": { "model": "sonnet", "vendor": "anthropic" },
+    "low": { "model": "haiku", "vendor": "anthropic" },
+    "designer": {
+      "frontier": { "model": "fable", "vendor": "anthropic" },
+      "mid": { "model": "fable", "vendor": "anthropic" }
+    }
+  },
+  "cursor": {
+    "frontier": { "model": "gpt-6.3-astra", "vendor": "openai" },
+    "mid": { "model": "gpt-6.3-astra", "vendor": "openai" }
+  }
+}

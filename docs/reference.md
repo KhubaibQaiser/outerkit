@@ -318,6 +318,31 @@ Each role names a T3 Code provider `instance`, a `model`, the model's `vendor` a
 instance, such as `cursor` (shown as Grok Build), can serve models of several vendors. Code sent
 through `cursor` reaches that service as well as the model's vendor.
 
+### Roles per mode (not used by the workflow yet)
+
+A project's roles table is `.outerkit/config.json`. The workflow does not read it yet and still runs on
+`roles.json`. Copy
+[config.default.json](../workflows/outerkit-flow/config.default.json) to start.
+
+```json
+{ "version": 1,
+  "modes": { "standard": { "agentsAtOnce": 3,
+    "roles": { "planner": { "level": "frontier", "instance": "claudeAgent" } } } } }
+```
+
+The example is cut short: the file holds all four modes (`critical`, `standard`, `poc`, `yolo`), each
+with `planner`, `designer`, `taskCreator`, `builder`, `uiReviewer`, `codeReviewer`, `prHandler` and
+`tracker`. No key names a default mode.
+
+- `level` is `low`, `mid` or `frontier`. The two reviewers may also be `none`, without an `instance`.
+- `instance` is the provider's id in T3 Code.
+- There is no `builderUp` row: it is the level above the builder's on the same provider, and there is
+  none when the builder is `frontier`.
+
+[levels.json](../workflows/outerkit-flow/levels.json) says which model and vendor each level means for
+each provider. A provider's `designer` entry replaces the model for that role at the levels it lists.
+A level the file does not list for a provider is refused, not replaced by another one.
+
 ## Tests
 
 ```bash
