@@ -1,16 +1,13 @@
 // The host edge: the one place that knows each tool's hook field names, its output shapes and its
 // environment variables. Hook scripts call read() for their input and reply() for their output, so
 // they never name a tool's own fields. No dependencies.
-//
-// Today it knows one tool, `claude` (Claude Code). Its field names and output shapes are those the
-// hooks reference documents (https://code.claude.com/docs/en/hooks) and that the scripts wrote
-// before this file existed: reply() writes exactly those bytes.
 
 /** Outerkit's own signal that a run is unattended (ruling O3). Only outerkit's launchers set it. */
 const UNATTENDED_SIGNAL = 'OUTERKIT_UNATTENDED';
 // T3 Code sets these for every provider it starts (seen live for Claude Code and Grok Build, 2026-12-18).
 const T3_CODE_VARS = ['T3CODE_CLI_PATH', 'T3CODE_DESKTOP_HOST_SCOPE'];
 const HOOKS_DOC = 'https://code.claude.com/docs/en/hooks';
+const CODEX_DOC = 'https://learn.chatgpt.com/docs/hooks';
 
 /** Each tool's hook input field for each neutral name. */
 export const fields = {
@@ -30,6 +27,7 @@ export const fields = {
     transcriptPath: 'transcript_path',
   },
 };
+fields.codex = { ...fields.claude, promptId: 'turn_id' };
 
 /** What each tool's hooks can do. Every value names where it was learned. */
 export const caps = {
@@ -45,6 +43,18 @@ export const caps = {
       promptContext: `${HOOKS_DOC} (UserPromptSubmit and SubagentStart additionalContext)`,
       sendBack: `${HOOKS_DOC} (Stop hook output); live in the reply checks since 2026-12-06`,
       sendBackCap: `${HOOKS_DOC} (a turn ends after 8 stop-hook continuations in a row); read in the docs, not run`,
+    },
+  },
+  codex: {
+    ask: false,
+    rejectEdit: true,
+    promptContext: true,
+    sendBack: true,
+    source: {
+      ask: `${CODEX_DOC} (PreToolUse permissionDecision "ask" is not supported and the tool call continues)`,
+      rejectEdit: `${CODEX_DOC} (PreToolUse deny with the apply_patch, Edit or Write matcher); read in the docs, not run`,
+      promptContext: `${CODEX_DOC} (UserPromptSubmit and SubagentStart additionalContext); read in the docs, not run`,
+      sendBack: `${CODEX_DOC} (Stop decision "block" continues the turn); read in the docs, not run`,
     },
   },
 };
@@ -80,13 +90,17 @@ export function read(tool, stdinText) {
   return out;
 }
 
-// Which decision kinds each event can carry in Claude Code. allow and fault fit every event.
 const KINDS_BY_EVENT = {
-  UserPromptSubmit: ['context'],
-  SubagentStart: ['context'],
-  PreToolUse: ['deny', 'ask'],
-  PostToolUse: ['feedback'],
-  Stop: ['sendback', 'stand'],
+  claude: {
+    UserPromptSubmit: ['context'],
+    SubagentStart: ['context'],
+    PreToolUse: ['deny', 'ask'],
+    PostToolUse: ['feedback'],
+    Stop: ['sendback', 'stand'],
+  },
+  codex: {
+    PreToolUse: ['deny', 'ask'],
+  },
 };
 
 const line = (text) => `${text}\n`;
@@ -97,7 +111,7 @@ const needText = (d) => {
 
 /**
  * What the hook writes for a decision: { stdout, stderr, exitCode }, plus `weakened` when the tool
- * can't do the kind and a weaker one was written (never for claude).
+ * can't do the kind and a weaker one was written.
  *
  * decision: { kind, text?, notice?, rule?, how?, newline? }
  *   allow     nothing; a notice goes to stderr
@@ -118,10 +132,11 @@ export function reply(tool, event, decision) {
   const d = decision;
   if (d === null || typeof d !== 'object') throw new Error('a decision is an object');
   const notice = d.notice === undefined ? '' : line(d.notice);
-  if (d.kind !== 'allow' && d.kind !== 'fault' && !(KINDS_BY_EVENT[event] ?? []).includes(d.kind)) {
+  if (d.kind !== 'allow' && d.kind !== 'fault' && !(KINDS_BY_EVENT[tool][event] ?? []).includes(d.kind)) {
     throw new Error(`a ${d.kind} decision does not fit the ${event} event`);
   }
   const json = (value) => JSON.stringify(value);
+  if (d.kind === 'ask' && !caps[tool].ask) return { ...reply(tool, event, { ...d, kind: 'deny' }), weakened: 'ask' };
   switch (d.kind) {
     case 'allow':
       return { stdout: '', stderr: notice, exitCode: 0 };
@@ -129,6 +144,7 @@ export function reply(tool, event, decision) {
       return { stdout: json({ hookSpecificOutput: { hookEventName: event, additionalContext: needText(d) } }), stderr: notice, exitCode: 0 };
     case 'deny':
     case 'ask': {
+      if (tool === 'codex') return { stdout: '', stderr: line(needText(d)), exitCode: 2 };
       const out = json({ hookSpecificOutput: { hookEventName: event, permissionDecision: d.kind, permissionDecisionReason: needText(d) } });
       return { stdout: d.newline ? line(out) : out, stderr: '', exitCode: 0 };
     }
@@ -167,6 +183,12 @@ export function attended(tool, env = process.env, _event = undefined) {
   if (env[UNATTENDED_SIGNAL] === '1') return { state: 'unattended', source: 'outerkit_signal' };
   if (tool === 'claude' && (env.CLAUDE_CODE_ENTRYPOINT ?? '').startsWith('sdk')) return { state: 'unattended', source: 'sdk_prefix_fallback' };
   return { state: 'unknown', source: 'unknown' };
+}
+
+/** The folder the session started in, or undefined when the tool gave none. */
+export function sessionFolder(tool, env = process.env) {
+  entry(tool);
+  return (tool === 'claude' && env.CLAUDE_PROJECT_DIR) || undefined;
 }
 
 /**

@@ -146,6 +146,7 @@ entries are things a switch could touch. So each is named with where it is enfor
 | No claim without a check | Text only. No script can check it |
 | Review findings are shared with him | Text, and the review step's typed result reaching his question |
 | Security findings go to him privately | Text only |
+| A workflow agent returns its questions as data (O-S2-83) | A hook on each prompt and subagent start (it instructs, it cannot prevent) |
 
 "A project's own rules win where they are stricter" left the held list, since no script can
 judge it (O-6-9).
@@ -259,7 +260,7 @@ corrected one cell (the builder in `critical`) and called the rest "fine".
 | Ruling | What it says | Here |
 |---|---|---|
 | 13 | Every review by another provider; fall back to the same provider if the other is not available | Kept. All four modes |
-| 14 | On fallback, a fresh same-provider reviewer runs and the PR is marked "not cross-reviewed" | Kept (F4). For a usage or rate limit he is asked first (O-S2-8) |
+| 14 | On fallback, a fresh same-provider reviewer runs and the PR is marked "not cross-reviewed" | Kept (F4). For a reviewer that fails in any way he is asked first (O-S2-8, O-S2-169) |
 | 15 | Which phases are reviewed by the other provider, per mode (the design doc and the plan among them) | Kept. The plan's review by the other provider is a step before his approval |
 | 17 | Code goes to the other provider only from a repo he has allowed, asked once per repo | Kept (F4). The workflow asks once per repository and records the answer |
 

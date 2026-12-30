@@ -7,21 +7,23 @@ import { appendFileSync, existsSync, readFileSync, renameSync, statSync } from '
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { launcher, toolVersion, withoutTool } from './host.mjs';
+import { caps, launcher, toolVersion, withoutTool } from './host.mjs';
 import { stateDir, statePath } from './state.mjs';
 
-export const FIELDS = ['ts', 'tool', 'event', 'hook', 'decision', 'rule', 'sessionId', 'promptId', 'agentId', 'model', 'attended', 'attendedSource', 'launcher', 'toolVersion'];
+export const FIELDS = ['ts', 'tool', 'event', 'hook', 'decision', 'rule', 'sessionId', 'promptId', 'agentId', 'model', 'attended', 'attendedSource', 'launcher', 'toolVersion', 'layer', 'weakened'];
 // The host edge's decision kinds, plus `error` for a fault path. A later stage adds the values it first writes (O-C12).
-export const DECISIONS = ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error', 'stage-refused', 'allowance'];
+export const DECISIONS = ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error', 'stage-refused', 'allowance', 'switched-off', 'switch-off', 'switch-refused', 'layer-invalid', 'layer-conflict', 'control-changed'];
 export const MAX_BYTES = 5 * 1024 * 1024; // O10: 5 MB, then one older file
 const FILE = 'events.jsonl';
 const OLD = 'events.1.jsonl';
 const NAME = /^[a-z0-9-]+$/;
+export const LOG_LAYERS = ['baseline', 'personal', 'project'];
 const MAX_VALUE = 200; // keeps each line one short write
 
 /** The line to write, or null when the decision is not one of DECISIONS. */
 function clean(entry) {
   if (!DECISIONS.includes(entry?.decision)) return null;
+  if (entry.layer !== undefined && !LOG_LAYERS.includes(entry.layer)) return null;
   const line = {};
   for (const key of FIELDS) if (typeof entry[key] === 'string' && entry[key].length <= MAX_VALUE) line[key] = entry[key];
   if (line.rule !== undefined && /[/\s]/.test(line.rule)) delete line.rule; // guard descriptions hold file:line
@@ -65,13 +67,15 @@ export function record({ metaUrl, argv, event, decision, input }, env = process.
   try {
     const d = decision ?? {};
     const { named: tool, args } = withoutTool(argv);
+    const weakened = d.kind === 'ask' && caps[tool]?.ask === false;
     return append(
       {
         ts: new Date().toISOString(),
         tool,
         event,
         hook: hookName(metaUrl, args),
-        decision: d.kind === 'fault' ? 'error' : d.kind,
+        decision: d.kind === 'fault' ? 'error' : weakened ? 'deny' : d.kind,
+        weakened: weakened ? d.kind : undefined,
         rule: d.rule,
         sessionId: input?.sessionId,
         promptId: input?.promptId,

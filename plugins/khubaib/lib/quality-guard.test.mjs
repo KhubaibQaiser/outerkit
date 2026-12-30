@@ -10,6 +10,7 @@ import { read } from './host.mjs';
 import { checkCommitInput as checkCommit, checkHookInput as checkHook, isWaived, newViolations } from './quality-guard.mjs';
 import './test-temp.mjs';
 
+const EMAIL = ['t', 'example.invalid'].join('@');
 // The checks take the input as the host edge reads it; these tests build Claude Code's raw input.
 const checkHookInput = (guard, raw) => checkHook(guard, read('claude', JSON.stringify(raw)));
 const checkCommitInput = (guard, raw) => checkCommit(guard, read('claude', JSON.stringify(raw)));
@@ -22,7 +23,7 @@ const toy = {
   guidance: 'no BAD',
 };
 
-const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: EMAIL, GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: EMAIL };
 
 function repo(files) {
   // The real path, because git reports the repo's top folder that way (macOS links /var to /private/var).

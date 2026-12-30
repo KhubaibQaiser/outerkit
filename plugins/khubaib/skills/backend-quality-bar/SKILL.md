@@ -1,6 +1,6 @@
 ---
 name: backend-quality-bar
-description: Khubaib's backend quality bar for writing or reviewing server code. Use whenever adding or changing an API endpoint, route handler, middleware, webhook, background job, queue worker, cron task, cache, rate limit or a call to another service, or reviewing such a change, even for a "small endpoint". Covers authorization, input validation, injection, N+1 queries, pagination, idempotency, transactions, timeouts and retries, limits, error handling and logging. A guard runs after edits and before an agent's git commit, and blocks string-built SQL and swallowed errors.
+description: Server code quality bar. Use when adding, changing or reviewing an API endpoint, route handler, middleware, webhook, background job, queue worker, cron task, cache, rate limit or call to another service, even a "small endpoint". Authorization, validation, injection, N+1, pagination, idempotency, transactions, timeouts, retries, limits, errors, logging.
 ---
 
 # Backend quality bar

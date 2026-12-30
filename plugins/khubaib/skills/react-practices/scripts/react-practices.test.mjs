@@ -1,7 +1,7 @@
 // Tests for the React practices guard. Run: node --test plugins/khubaib/skills/react-practices/scripts/
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -333,10 +333,9 @@ test('the hook runs from a plain copy of the script, as in the plugin cache', ()
   // The plugin cache copies the whole plugin, so the copy keeps the host edge at its relative path.
   const dir = mkdtempSync(join(tmpdir(), 'rp-copy-'));
   mkdirSync(join(dir, 'skills', 'react-practices', 'scripts'), { recursive: true });
-  mkdirSync(join(dir, 'lib'));
   const copy = join(dir, 'skills', 'react-practices', 'scripts', 'react-practices.mjs');
   copyFileSync(script, copy);
-  for (const f of ['host.mjs', 'log.mjs', 'state.mjs']) copyFileSync(fileURLToPath(new URL(`../../../lib/${f}`, import.meta.url)), join(dir, 'lib', f));
+  cpSync(fileURLToPath(new URL('../../../lib/', import.meta.url)), join(dir, 'lib'), { recursive: true });
   const run = spawnSync(process.execPath, [copy, '--hook'], {
     input: JSON.stringify(writeCall(root, 'a.tsx', text, null)),
     encoding: 'utf8',
@@ -750,6 +749,97 @@ test('gate: a folder the gate cannot know blocks only when a commit runs there',
   assert.equal(gate(root, `cd $R; cd "${root}" && git commit -am x`).decision, 'deny', 'a later literal cd makes the folder known again');
 });
 
+test('gate: a folder set to a literal path earlier in the command is followed', () => {
+  const root = stagedCleanUnstagedBad();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  const dir = dirname(root);
+  const name = root.slice(dir.length + 1);
+  for (const command of [
+    `R=${root}; git -C $R commit -am x`,
+    `W=${root}\ncd $W\ngit add -A && git commit -q -m "x"`,
+    `W="${root}" && cd "$W" && git commit -am x`,
+    `W='${root}'; git -C "\${W}" commit -am x`,
+    `set -e; W=${root}\ncd $W; git commit -am x`,
+    `set -euo pipefail\n# the worktree\nW=${root}\ngit -C $W add -A && git -C $W commit -m x`,
+    `W=${root} S=${elsewhere}\nls $S && git -C $W commit -am x`,
+    `D=${dir}; git -C "$D/${name}" commit -am x`,
+    `W=${root}; git -C $W commit -q -F - <<'EOF' -a\nmsg\nEOF`,
+    `W=${root}; git -C $W add -A 2>&1 && git -C $W commit -m x`,
+  ]) {
+    const r = gate(elsewhere, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'deny', command);
+  }
+});
+
+test('gate: a folder variable that is not certain still blocks', () => {
+  const root = stagedCleanUnstagedBad();
+  const commit = 'git -C $R commit -m x';
+  for (const command of [
+    `R=$(pwd); ${commit}`,
+    `R=\`pwd\`; ${commit}`,
+    `R=${root}$X; ${commit}`,
+    `R="${root}"$(echo /x); ${commit}`,
+    `R=~/repo; ${commit}`,
+    `R=repo; ${commit}`,
+    `R=/tmp/*; ${commit}`,
+    `R="/tmp/a b"; ${commit}`,
+    `R=${root} ${commit}`,
+    `R=${root} true; ${commit}`,
+    `export R=${root}; ${commit}`,
+    `local R=${root}; ${commit}`,
+    `R+=${root}; ${commit}`,
+    `false && R=${root}; ${commit}`,
+    `true || R=${root}; ${commit}`,
+    `if true; then R=${root}; fi; ${commit}`,
+    `for i in 1; do R=${root}; done; ${commit}`,
+    `(R=${root}); ${commit}`,
+    `{ R=${root}; }; ${commit}`,
+    `f() { R=${root}; }; ${commit}`,
+    `x=$(R=${root}); ${commit}`,
+    `R=${root} | cat; ${commit}`,
+    `R=${root} & ${commit}`,
+    `R=${root} || true; ${commit}`,
+    `R=${root} && sleep 1 & ${commit}`,
+    `${commit}; R=${root}`,
+    `R=${root}; R=/tmp; ${commit}`,
+    `R=${root} R=/tmp; ${commit}`,
+    `R=${root}; R=$(pwd); ${commit}`,
+    `R=${root}; if true; then R=/tmp; fi; ${commit}`,
+    `R=${root}; unset R; ${commit}`,
+    `R=${root}; read R; ${commit}`,
+    `R=${root}; read -r "R" <<< /tmp; ${commit}`,
+    `R=${root}; printf -vR /tmp; ${commit}`,
+    `R=${root}; for R in /tmp; do ${commit}; done`,
+    `R=${root}; : \${R:=/tmp}; ${commit}`,
+    `R=${root}; ((R=1)); ${commit}`,
+    `R=${root}; source ./env.sh; ${commit}`,
+    `R=${root}; . ./env.sh; ${commit}`,
+    `R=${root}; eval "$SETUP"; ${commit}`,
+    `R=${root}; trap 'x' DEBUG; ${commit}`,
+    `R=${root}; git -C $R:h commit -m x`,
+    `R=${root}; git -C $R[1] commit -m x`,
+    `R=${root}; git -C '$R' commit -m x`,
+    `R=${root}; git -C \\$R commit -m x`,
+    `R=${root}; git -C $$R commit -m x`,
+    `R=${root}; git -C $RR commit -m x`,
+    `R=${root}; bash -c 'git -C $R commit -m x'`,
+    `UID=/tmp; git -C $UID commit -m x`,
+    `status=/tmp; git -C $status commit -m x`,
+    `cd /tmp && R=${root}; ${commit}`,
+    `R=${root}; cd $R(:h) && git commit -m x`,
+    `R=${root}; cd $R/wt-* && git commit -m x`,
+    `R=${root}; IFS=/; ${commit}`,
+    `R=${root}; FOO=1 source ./env.sh; ${commit}`,
+    `R=${root}; if . ./env.sh; then ${commit}; fi`,
+    `R=${root} && sleep 1 &| ${commit}`,
+  ]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, `${command}: ${r.stdout}`);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+});
+
 test('gate: (( )) arithmetic is not a heredoc', () => {
   const root = stagedCleanUnstagedBad();
   assert.equal(gate(root, '((x=1<<2))\ngit commit -am x').decision, 'deny');
@@ -1019,4 +1109,241 @@ test('memo and forwardRef are read up to the opening bracket, whatever the type 
     assert.deepEqual(findMultipleComponents(`function A() {}\n${declaration}\n`), ['A', 'B'], declaration);
   }
   assert.deepEqual(findMultipleComponents('function A() {}\nconst B = React_memo(A);\n'), ['A']);
+});
+
+// ---- a variable is followed only beside forms known to leave it alone ----
+
+test('gate: a form that is not on the known list leaves a folder variable unknown', () => {
+  const root = stagedCleanUnstagedBad();
+  const set = join(root, 'set.sh');
+  const commit = 'git -C "$W" commit -m x';
+  const after = (form) => `W=${root}; ${form}; ${commit}`;
+  for (const command of [
+    after(`case x in x) . ${set};; esac`),
+    after(`>/dev/null . ${set}`),
+    after(`2>/dev/null source ${set}`),
+    after(`X="a b" source ${set}`),
+    after(`X=$(echo 1 2) source ${set}`),
+    after(`x=source; $x ${set}`),
+    after(`source<${set} ${set}`),
+    after(`sour\\\nce ${set}`),
+    after(`e\\val $'\\x57=/tmp'`),
+    after(`'ev'al W=/tmp`),
+    after(`"source" ${set}`),
+    after(`\\. ${set}`),
+    after(`builtin -- source ${set}`),
+    after(`command -p . ${set}`),
+    after(`- source ${set}`),
+    after(`repeat 1 source ${set}`),
+    after(`() source ${set}`),
+    after(`emulate sh -c '. ${set}'`),
+    after(`export W''W=/tmp`),
+    after(`unset W\\W`),
+    after(`read W\\\nW <<< /tmp`),
+    after(`unset W""W`),
+    after(`n=$'\\x57'; export $n=/tmp`),
+    after(`unset -m '[V-X]'`),
+    after('export OTHER=1'),
+    after('printf %d W=5'),
+    after('[ W=1 -eq 1 ]'),
+    after('[[ W=1 -eq 1 ]]'),
+    after('let W=1'),
+    after('exit W=1'),
+    after('set -A W /tmp'),
+    after('SECONDS=W=5'),
+    after('HISTSIZE=W=5'),
+    after('other=W++'),
+    after('echo $((W=5))'),
+    after('echo $\\\n((W=5))'),
+    after('echo $[W=5]'),
+    after('echo $a[W=5]'),
+    after('echo $?[W=5]'),
+    after('set +e'),
+    after('echo ${W:-x}'),
+    `W=${root} && echo $((1)) ; ${commit}`,
+    `W=${root} && sleep 1 & ${commit}`,
+    `W=${root}; W=/tmp true; ${commit}`,
+    after('PWD=/tmp true'),
+    after('echo "${W::=/tmp}"'),
+    after('echo x {W}>/dev/null'),
+    after('if true; then :; fi'),
+    after('for f in a; do :; done'),
+    after('! true'),
+    after('time true'),
+    after('some-function'),
+    `W=${root}; IFS=/ true; ${commit}`,
+    `W=${root}; x=$IFS; IFS=$x; ${commit}`,
+    `W=${root}; "$W/tool"; ${commit}`,
+    `W=${root}; $(echo true); ${commit}`,
+  ]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, `${command}: ${r.stdout}`);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+});
+
+test('gate: a command run inside another never follows variables', () => {
+  const root = stagedCleanUnstagedBad();
+  for (const command of [`bash -c 'W=${root}; git -C "$W" commit -m x'`, `readonly W=/tmp; eval 'W=${root}\ngit -C "$W" commit -m x'`, `W=${root}; bash -c 'git -C "$W" commit -m x'`]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+  assert.equal(gate(root, `W=${root}; bash -c "git -C $W commit -am x"`).decision, 'deny', 'the outer shell expands this one');
+});
+
+test('gate: the known forms keep a folder variable followed', () => {
+  const root = stagedCleanUnstagedBad();
+  const commit = 'git -C "$W" commit -am x';
+  for (const form of ['ls "$W" | head -3', 'set -e', 'echo "$W: done" # W', 'S=$W/sub; mkdir -p "$S"', 'env -u A true', './tool.sh W', '(cd /tmp && true)', 'python3 - <<\'E\'\nW = 1\nE', 'x=$(git -C $W log -1)', 'exit 0']) {
+    const r = gate(root, `W=${root}; ${form}\n${commit}`);
+    assert.equal(r.status, 0, `${form}: ${r.stderr}`);
+    assert.equal(r.decision, 'deny', form);
+  }
+});
+
+test('gate: a commit is refused when its folder cannot be found', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG });
+  const gone = join(root, 'not-yet');
+  for (const command of [
+    `git -C "${gone}" commit -m x`,
+    `cd "${gone}"; git commit -m x`,
+    `git worktree add "${gone}" && git -C "${gone}" commit -m x`,
+    `W=${gone}; git -C ${root} worktree add $W; cd $W && git commit -m x`,
+    `bash -c 'cd "${gone}" && git commit -m x'`,
+    'cd not-yet && git commit -m x',
+  ]) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /does not exist.*commit in a second command/, command);
+  }
+});
+
+test('gate: a folder that is not a repository yet is refused only when the commit could still work', () => {
+  const plain = mkdtempSync(join(tmpdir(), 'rp-nogit-'));
+  for (const command of ['git commit -m x', `cd "${plain}" && git commit -m x`, `git -C "${plain}" commit -m x`, 'git add -A && git commit -m x', 'D=/x; git commit -m x']) {
+    const r = gate(plain, command);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.decision, 'allow', command);
+  }
+  for (const command of ['git init && git commit -m x', 'git clone /x . && git commit -m x', './setup.sh && git commit -m x', 'bash setup.sh && git commit -m x', "bash -c 'git init' && git commit -m x", ]) {
+    const r = gate(plain, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /not a Git repository.*commit in a second command/, command);
+  }
+});
+
+test('gate: a relative folder, a link and a linked worktree are found', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'sub/a.tsx': CLEAN });
+  const other = mkdtempSync(join(tmpdir(), 'rp-else-'));
+  symlinkSync(root, join(other, 'link'));
+  git(root, 'worktree', 'add', '-q', join(other, 'tree'), '-b', 'side');
+  for (const [cwd, command] of [[root, 'cd sub && git commit -m x'], [other, 'git -C link commit -m x'], [other, 'cd tree && git commit -m x']]) {
+    const r = gate(cwd, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', command);
+  }
+});
+
+// ---- a renamed file ----
+
+/** Commit `files`, rename `from` to `to` in the index, then ask the gate about a plain commit. */
+function renamed(from, to, { files = { [from]: OLD_BAD }, edit, command = 'git commit -m x' } = {}) {
+  const root = gitRepo({ 'package.json': REACT_PKG, ...files });
+  mkdirSync(join(root, to, '..'), { recursive: true });
+  git(root, 'mv', from, to);
+  if (edit) write(root, to, edit);
+  git(root, 'add', '-A');
+  return gate(root, command);
+}
+
+test('gate: a renamed file is judged by the rules of its new path', () => {
+  for (const [from, to] of [['a.test.tsx', 'a.tsx'], ['a.spec.tsx', 'b/a.tsx'], ['notes.txt', 'a.tsx']]) {
+    const r = renamed(from, to);
+    assert.equal(r.decision, 'deny', `${from} -> ${to}: ${r.stderr}`);
+    assert.match(r.reason, /tailwind-arbitrary/);
+  }
+  const two = 'export function A() { return <p />; }\nexport function B() { return <p />; }\n';
+  assert.equal(renamed('a.stories.tsx', 'a.tsx', { files: { 'a.stories.tsx': two } }).decision, 'deny', 'a rule that depends on the name');
+});
+
+test('gate: old lines stay quiet across a rename between two checked paths', () => {
+  const long = `${OLD_BAD}${'// line\n'.repeat(20)}`;
+  for (const [from, to] of [['a.tsx', 'b.tsx'], ['a.tsx', 'sub/a.tsx'], ['a.tsx', 'A.tsx']]) {
+    const r = renamed(from, to, { files: { [from]: long } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.decision, 'allow', `${from} -> ${to}: ${r.reason}${r.stderr}`);
+  }
+  const edited = renamed('a.tsx', 'b.tsx', { files: { 'a.tsx': long }, edit: `${long}export const s = "gap-[3px]";\n` });
+  assert.equal(edited.decision, 'deny');
+  assert.match(edited.reason, /gap-\[3px\]/);
+  assert.doesNotMatch(edited.reason, /w-\[1px\]/);
+});
+
+test('gate: a copy of a file counts as added', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG, 'a.tsx': OLD_BAD });
+  write(root, 'b.tsx', OLD_BAD);
+  git(root, 'add', '-A');
+  assert.equal(gate(root, 'git commit -m x').decision, 'deny');
+});
+
+test('gate: brackets after a variable are read as part of its word', () => {
+  const root = gitRepo({ 'package.json': REACT_PKG });
+  for (const command of [`R=${root}; git -C $R(:h) commit -m x`, 'git -C "$R"(:h) commit -m x']) {
+    const r = gate(root, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /cannot tell which folder/, command);
+  }
+});
+
+test('gate: a moved package keeps what its old lines were', () => {
+  const PKG = JSON.stringify({ dependencies: { react: '19.0.0', 'react-native-web': '0.19.0' } });
+  const motion = `import Animated from 'react-native-reanimated';\n${'// line\n'.repeat(20)}`;
+  const classes = `export const s = "w-[1px]";\n${'// line\n'.repeat(20)}`;
+  const files = (at) => ({ 'package.json': '{}', [`${at}/package.json`]: PKG, [`${at}/src/a.tsx`]: motion, [`${at}/src/b.ts`]: classes });
+  for (const [from, to] of [['apps/old', 'apps/new'], ['apps/group/old', 'libs/deep/er/new']]) {
+    const quiet = renamed(from, to, { files: files(from) });
+    assert.equal(quiet.status, 0, quiet.stderr);
+    assert.equal(quiet.decision, 'allow', `${from} -> ${to}`);
+    const root = gitRepo(files(from));
+    mkdirSync(join(root, to, '..'), { recursive: true });
+    git(root, 'mv', from, to);
+    write(root, `${to}/src/b.ts`, `${classes}export const t = "gap-[3px]";\n`);
+    git(root, 'add', '-A');
+    const r = gate(root, 'git commit -m x');
+    assert.equal(r.decision, 'deny', to);
+    assert.match(r.reason, /gap-\[3px\]/);
+    assert.doesNotMatch(r.reason, /w-\[1px\]|reanimated-on-web:|b\.ts:1 /);
+  }
+});
+
+test('gate: git options that name a repository are read', () => {
+  const plain = mkdtempSync(join(tmpdir(), 'rp-nogit-'));
+  for (const command of ['git --git-dir=/x/.git commit -m x', `git --git-dir=/x/.git --work-tree="${plain}" commit -m x`, 'GIT_DIR=/x/.git git commit -m x']) {
+    const r = gate(plain, command);
+    assert.equal(r.status, 0, `${command}: ${r.stderr}`);
+    assert.equal(r.decision, 'allow', command);
+  }
+  for (const before of ['set -e; ', 'echo hi && ', "bash -c 'echo hi' && "]) {
+    for (const command of [`git --git-dir=/x/.git --work-tree="${plain}" commit -m x`, 'git --git-dir /x/.git commit -m x', 'GIT_DIR=/x/.git git commit -m x']) {
+      const r = gate(plain, before + command);
+      assert.equal(r.status, 0, `${before}${command}: ${r.stderr}`);
+    }
+  }
+  assert.equal(gate(plain, `bash -c 'git --git-dir=/x/.git commit -m x'`).status, 0);
+  assert.equal(gate(plain, `echo hi && bash -c 'git --git-dir=/x/.git commit -m x'`).status, 0);
+  assert.equal(gate(plain, 'git init && git commit -m "about --git-dir"').status, 2, 'a message is not an option');
+});
+
+test('gate: more forms leave a folder variable unknown', () => {
+  const root = stagedCleanUnstagedBad();
+  const commit = 'git -C "$W" commit -m x';
+  for (const form of ["echo $$'a'", 'echo $$"a"', 'echo $HOME(N)', 'echo "$HOME"(N)', 'echo $=HOME(N)', 'echo $~HOME(N)', 'echo $^HOME(N)', 'echo $HOME/$(echo .)(N)', 'echo ${HOME}(N)', 'echo $HOME/*(N)', 'echo $\\\n{W::=/tmp}', 'ls; set -A W /tmp', 'ls; set -- a']) {
+    const r = gate(root, `W=${root}; ${form}; ${commit}`);
+    assert.equal(r.status, 2, `${form}: ${r.stdout}`);
+    assert.match(r.stderr, /cannot tell which folder/, form);
+  }
+  for (const form of ['ls; set -e', 'echo "$(pwd) (x)"', "awk '{print $2,length($3)}' /dev/null"]) {
+    assert.equal(gate(root, `W=${root}; ${form}; git -C "$W" commit -am x`).decision, 'deny', form);
+  }
 });

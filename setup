@@ -75,8 +75,138 @@ remove_legacy_links() {
   done < <(legacy_links)
 }
 
+# Codex: the commit checks in the user's own hooks file (https://learn.chatgpt.com/docs/hooks). The user
+# approves them in Codex with /hooks. Codex keys an approval by the hook's group and position, so no
+# hook of the user's may move. Ours end in CODEX_MARK and run codex-gate.sh, or hold a place with `true`.
+CODEX=${CODEX_HOME:-$HOME/.codex}
+CODEX_HOOKS="$CODEX/hooks.json"
+CODEX_MARK="# outerkit"
+CODEX_TMP=".hooks.json.outerkit-tmp"
+
+# jq: puts the hooks of the groups $ours in the places ours have now, adding the rest at the end. With
+# no groups it removes ours. A hook of the user's keeps its place: an emptied group before another one
+# stays, and so does a no-op before the user's hook.
+# shellcheck disable=SC2016 # jq variables, not shell ones
+CODEX_PUT='def ours: (.command? // "") as $c | ($c | endswith($mark)) and (($c | contains("/hooks/codex-gate.sh")) or $c == "true " + $mark);
+  [$ours[].hooks[]] as $new
+  | [(.hooks.PreToolUse // []) | to_entries[] | .key as $g | (.value.hooks // []) | to_entries[] | select(.value | ours) | [$g, .key]] as $at
+  | reduce range([$new, $at] | map(length) | min) as $i (.; .hooks.PreToolUse[$at[$i][0]].hooks[$at[$i][1]] = $new[$i])
+  | if ($new | length) > ($at | length) then
+      $new[($at | length):] as $rest
+      | ([$at[][0] as $g | select(.hooks.PreToolUse[$g].matcher == "Bash") | $g] | last) as $g
+      | if $g then .hooks.PreToolUse[$g].hooks += $rest
+        else .hooks.PreToolUse += [{matcher: "Bash", hooks: $rest}] end
+    elif ($at | length) > ($new | length) then
+      $at[($new | length):] as $drop
+      | reduce ([$drop[][0]] | unique[]) as $g (.;
+          [$drop[] | select(.[0] == $g) | .[1]] as $gone
+          | ([.hooks.PreToolUse[$g].hooks | keys[] | select(. as $k | $gone | index($k) | not)] | max // -1) as $last
+          | .hooks.PreToolUse[$g].hooks |= [to_entries[] | if (.key as $k | $gone | index($k)) == null then .value
+              elif .key < $last then {type: "command", command: ("true " + $mark)} else empty end])
+      | [$drop[][0] as $g | select(.hooks.PreToolUse[$g].hooks == []) | $g] as $empty
+      | until((.hooks.PreToolUse | length) as $n | $n == 0 or ($empty | index($n - 1)) == null; del(.hooks.PreToolUse[-1]))
+      | if .hooks.PreToolUse == [] then del(.hooks.PreToolUse) else . end
+      | if .hooks == {} then del(.hooks) else . end
+    else . end'
+
+has_codex() { [ -d "$CODEX" ] || command -v codex >/dev/null; }
+
+# The file a write replaces: the target of a symlink.
+codex_file() {
+  if [ -L "$CODEX_HOOKS" ]; then
+    readlink -f "$CODEX_HOOKS" || die "step codex: couldn't follow the link $CODEX_HOOKS"
+  else
+    echo "$CODEX_HOOKS"
+  fi
+}
+
+# Removes the temp files of a run that was killed. The name is this setup's own.
+codex_sweep() {
+  local file tmp
+  [ ! -L "$CODEX_HOOKS" ] || [ -e "$CODEX_HOOKS" ] || return 0
+  file=$(codex_file) || exit 1 # codex_file printed why
+  for tmp in "${file%/*}/$CODEX_TMP"-??????; do
+    if [ -f "$tmp" ] && [ ! -L "$tmp" ]; then rm "$tmp"; fi
+  done
+}
+
+codex_entries() {
+  jq --arg plugin "$REPO/plugins/khubaib" '.hooks.PreToolUse | map(.hooks |= map(.command |= gsub("__PLUGIN__"; $plugin | @sh)))' \
+    "$REPO/plugins/khubaib/hooks/codex-hooks.json" || die "step codex: couldn't read plugins/khubaib/hooks/codex-hooks.json"
+}
+
+# Hooks file contents $1 with the hook groups $2 in our places.
+codex_put() { printf '%s' "$1" | jq --arg mark "$CODEX_MARK" --argjson ours "$2" "$CODEX_PUT"; }
+
+same_json() { [ "$(printf '%s' "$1" | jq -S .)" = "$(printf '%s' "$2" | jq -S .)" ]; }
+
+# Writes JSON $1 to the hooks file after a backup: through a temp file beside the real file, so a
+# symlink stays one, the mode is kept and an interrupted run leaves the old file whole.
+codex_write() {
+  local backup="" file tmp
+  file=$(codex_file) || exit 1 # codex_file printed why
+  mkdir -p "$CODEX"
+  tmp=$(mktemp "${file%/*}/$CODEX_TMP-XXXXXX") || die "step codex: couldn't make a temp file beside $file"
+  if [ -e "$file" ]; then
+    backup="$BACKUPS/$(date +%Y%m%d-%H%M%S)-$$/codex"
+    mkdir -p "$backup"
+    cp -p "$file" "$backup/hooks.json"
+    echo "backed up $CODEX_HOOKS to $(short "$backup")"
+    cp -p "$file" "$tmp" || die "step codex: couldn't copy $file"
+  fi
+  printf '%s\n' "$1" | jq . >"$tmp" || die "step codex: couldn't write $tmp"
+  mv -f "$tmp" "$file" || die "step codex: couldn't move $tmp to $file"
+  echo "wrote $CODEX_HOOKS"
+}
+
+# Reads and checks all that codex_install needs, before install changes anything. Sets CODEX_CUR, the
+# file as it is, and CODEX_JSON, as it will be. Without jq it leaves the failure to codex_install.
+codex_plan() {
+  local ours dir
+  has_codex || return 0
+  command -v jq >/dev/null || return 0
+  [ ! -L "$CODEX_HOOKS" ] || [ -e "$CODEX_HOOKS" ] ||
+    die "$CODEX_HOOKS is a link to a file that isn't there. Fix it, then run this again; nothing was changed."
+  CODEX_CUR=$(hooks_current "$CODEX_HOOKS" "") || exit 1 # hooks_current printed why
+  ours=$(codex_entries) || exit 1                        # codex_entries printed why
+  CODEX_JSON=$(codex_put "$CODEX_CUR" "$ours") ||
+    die "step codex: couldn't merge the hook entries into $CODEX_HOOKS. Nothing was changed."
+  same_json "$CODEX_JSON" "$CODEX_CUR" && return 0
+  dir=$(codex_file) || exit 1 # codex_file printed why
+  dir=${dir%/*}
+  [ ! -e "$dir" ] || { [ -d "$dir" ] && [ -w "$dir" ]; } ||
+    die "$dir isn't a folder that can be written, so $CODEX_HOOKS can't be. Fix it, then run this again; nothing was changed."
+}
+
+codex_install() {
+  has_codex || return 0
+  command -v jq >/dev/null || die "jq not found in $PATH"
+  codex_sweep
+  if same_json "$CODEX_JSON" "$CODEX_CUR"; then
+    echo "Codex hooks already up to date"
+  else
+    codex_write "$CODEX_JSON"
+  fi
+  echo "Codex skips hooks until you approve them: run codex, type /hooks and approve the outerkit entries."
+}
+
+codex_uninstall() {
+  local cur json
+  codex_sweep
+  [ -f "$CODEX_HOOKS" ] || return 0
+  [ -r "$CODEX_HOOKS" ] || die "$CODEX_HOOKS can't be read, so its outerkit entries can't be removed. Nothing was changed."
+  # A file without the mark holds nothing of ours, so it is left unparsed.
+  grep -q "$CODEX_MARK" "$CODEX_HOOKS" || return 0
+  command -v jq >/dev/null || die "jq not found in $PATH"
+  cur=$(hooks_current "$CODEX_HOOKS" "") || exit 1 # hooks_current printed why
+  json=$(codex_put "$cur" '[]') ||
+    die "step codex: couldn't remove the hook entries from $CODEX_HOOKS. Nothing was changed."
+  if ! same_json "$json" "$cur"; then codex_write "$json"; fi
+}
+
 cmd_install() {
   local backup src dst rel
+  codex_plan
   backup="$BACKUPS/$(date +%Y%m%d-%H%M%S)-$$"
   mkdir -p "$CLAUDE"
   remove_legacy_links
@@ -91,6 +221,7 @@ cmd_install() {
     ln -s "$src" "$dst"
     echo "linked $(short "$dst")"
   done < <(links)
+  codex_install
   echo
   cmd_doctor
 }
@@ -237,11 +368,40 @@ check_log() {
   done <<<"$hooks"
 }
 
+check_codex() {
+  local cur ours json dir last
+  local -a logs
+  has_codex || return 0
+  echo "Codex"
+  command -v jq >/dev/null || return 0 # check_tools already reported jq missing
+  if ! cur=$(hooks_current "$CODEX_HOOKS" "" 2>&1) || ! ours=$(codex_entries 2>&1) || ! json=$(codex_put "$cur" "$ours" 2>&1); then
+    problem "the commit checks can't be compared with $CODEX_HOOKS" "jq . '$CODEX_HOOKS', then ./setup install"
+    return 0
+  fi
+  if ! same_json "$json" "$cur"; then
+    case $cur in
+      */hooks/codex-gate.sh*) problem "the entries in $CODEX_HOOKS differ from what this version writes" "./setup install, then approve them again with /hooks in codex" ;;
+      *) problem "Codex has no outerkit commit checks" "./setup install" ;;
+    esac
+    return 0
+  fi
+  good "the commit checks are in $CODEX_HOOKS"
+  dir=$(state_dir 2>/dev/null) || return 0 # check_log reports a bad state folder
+  logs=()
+  for last in "$dir/events.1.jsonl" "$dir/events.jsonl"; do [ -f "$last" ] && logs+=("$last"); done
+  [ ${#logs[@]} -gt 0 ] || logs=(/dev/null)
+  # A line that doesn't parse is skipped here: check_log reports it.
+  last=$(jq -rR 'fromjson? | select(.tool == "codex" and (.hook | tostring | endswith(":commit-hook"))) | .ts' "${logs[@]}" | sort | tail -n 1)
+  # No documented way reads the approval, and a past run doesn't prove it still holds.
+  last=${last%%T*}
+  warn "can't see whether Codex has approved them: run codex, type /hooks and check the outerkit entries (last commit check run under Codex: ${last:-none yet})"
+}
+
 check_tools() {
   local t v
   echo "Tools"
   for t in git gh jq rg gitleaks claude pnpm node; do
-    if command -v "$t" >/dev/null; then good "$t"; else problem "$t not found" "brew bundle --file $REPO/Brewfile (see README)"; fi
+    if command -v "$t" >/dev/null; then good "$t"; else problem "$t not found" "brew bundle --file $REPO/Brewfile (see docs/owner-setup.md)"; fi
   done
   if command -v node >/dev/null; then
     if ! v=$(node -v); then
@@ -457,18 +617,22 @@ JQ_STRIP="$JQ_OURS"'
     | if .hooks == {} then del(.hooks) else . end
   else . end'
 
-# Prints the current managed file, or {} when there is none. Stops on anything it can't merge into.
-managed_current() {
-  [ -e "$MFILE" ] || { echo '{}'; return 0; }
-  jq -e 'type == "object"' "$MFILE" >/dev/null 2>&1 ||
-    die "$MFILE is not a JSON object. Claude Code won't start with it either. Fix or move it, then run this again; nothing was changed."
+# Prints the hooks file $1, or {} when there is none. Stops on anything it can't merge into.
+# $2 ends the message about a file that isn't JSON.
+hooks_current() {
+  [ -e "$1" ] || { echo '{}'; return 0; }
+  [ -r "$1" ] || die "$1 can't be read. Fix that, then run this again; nothing was changed."
+  jq -es 'length == 1 and (.[0] | type) == "object"' "$1" >/dev/null 2>&1 ||
+    die "$1 is not a JSON object.$2 Fix or move it, then run this again; nothing was changed."
   jq -e '(.hooks == null or (.hooks | type) == "object") and (.hooks.PreToolUse == null or (.hooks.PreToolUse | type) == "array")
-    and all(.hooks.PreToolUse[]?; type == "object" and (.hooks == null or (.hooks | type) == "array"))' "$MFILE" >/dev/null ||
-    die "$MFILE has a hooks block this setup can't merge into. Nothing was changed."
-  jq -e 'all(.hooks.PreToolUse[]?.hooks[]?; type == "object" and (.command == null or (.command | type) == "string"))' "$MFILE" >/dev/null ||
-    die "$MFILE has a PreToolUse hook whose command is not a string. Fix it first; nothing was changed."
-  cat "$MFILE"
+    and all(.hooks.PreToolUse[]?; type == "object" and (.hooks == null or (.hooks | type) == "array"))' "$1" >/dev/null ||
+    die "$1 has a hooks block this setup can't merge into. Nothing was changed."
+  jq -e 'all(.hooks.PreToolUse[]?.hooks[]?; type == "object" and (.command == null or (.command | type) == "string"))' "$1" >/dev/null ||
+    die "$1 has a PreToolUse hook whose command is not a string. Fix it first; nothing was changed."
+  cat "$1"
 }
+
+managed_current() { hooks_current "$MFILE" " Claude Code won't start with it either."; }
 
 # chown 0:0 on exactly the paths given, never recursively.
 own() { if [ -n "$CHOWN" ]; then "$CHOWN" 0:0 "$@" || die "step owner: couldn't set the owner of $*"; fi; }
@@ -692,6 +856,7 @@ cmd_doctor() {
   check_links
   check_plugin
   check_log
+  check_codex
   check_tools
   check_settings
   check_managed
@@ -729,6 +894,7 @@ cmd_uninstall() {
   local d src dst rel from
   # Check the state folder setting first, so a bad value can't stop uninstall halfway.
   state_dir >/dev/null || exit 1
+  codex_uninstall
   while IFS=$TAB read -r src dst; do
     if ! is_ours "$src" "$dst"; then
       if [ -e "$dst" ]; then echo "left $(short "$dst"), it isn't a setup link"; fi

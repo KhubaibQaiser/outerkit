@@ -122,11 +122,13 @@ No knob and no override changes these.
 
 - The safety guard, and the secrets rules.
 - Security findings go to Khubaib privately, never into a public issue.
-- The quality guards on edit and on commit, the no-workarounds guard included (O-6-9, O-S2-41).
+- The quality guards on edit and on commit, the no-workarounds guard (O-6-9, O-S2-41) and the
+  web security guard (Khubaib, 2026-12-25) included.
 - Existing tests pass and CI is green before merge.
 - Merge needs his word, in every mode except `yolo` (O-yolo-merge).
 - No claim without a check. What was not checked is stated.
 - Review findings are shared with him, including the ones not fixed.
+- A workflow agent returns its questions as data (O-S2-83).
 
 ### A mode defers, it does not drop
 

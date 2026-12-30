@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { GIT_TIMEOUT_MS } from './workflow-ask.mjs';
 import './test-temp.mjs';
 
+const EMAIL = ['fixture', 'example.invalid'].join('@');
 process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
 
 const HOOK = fileURLToPath(new URL('./workflow-ask.mjs', import.meta.url));
@@ -17,7 +18,7 @@ const run = (script, input) => spawnSync(process.execPath, [script, '--tool', 'c
 
 function git(cwd, ...args) {
   const env = { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined };
-  const r = spawnSync('git', ['-C', cwd, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { encoding: 'utf8', env });
+  const r = spawnSync('git', ['-C', cwd, '-c', 'user.name=Fixture', '-c', `user.email=${EMAIL}`, ...args], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
 }
 

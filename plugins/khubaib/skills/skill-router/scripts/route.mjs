@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
+import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
 import { INVENTORY, installedPlugins, loadInventory, skillDir } from './inventory.mjs';
 
 export const MAX_SKILLS = 5; // a prompt that matches many tags still gets a short note
@@ -23,6 +24,27 @@ export function triggerRegex(trigger) {
   const prefix = trigger.endsWith('*');
   const body = (prefix ? trigger.slice(0, -1) : trigger).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   return new RegExp(`(?<!${WORD})${body}${prefix ? `${WORD}*` : `(?!${WORD})`}`, 'iu');
+}
+
+// Claude Code also runs the prompt hook on turns it starts itself, and no input field says which
+// (https://code.claude.com/docs/en/hooks), so their text is matched. These are the wrappers it writes.
+const MACHINE_TAGS = 'task-notification|agent-message|cross-session-message|relay|project_claude_message|side-sessions-event|ci-monitor-event|system-reminder';
+// A wrapper never opens again on a line of its own before it closes, and nothing follows it on its
+// closing line but another tag. Without both, a tag the owner only mentions would swallow their words.
+const MACHINE_BLOCK = new RegExp(`^(?:Another Claude session sent a message[^\\n]*:\\s*)?<(${MACHINE_TAGS})(?=[\\s>])[^>]*>(?:(?!\\n<\\1[\\s>])[\\s\\S])*?</\\1>(?=[^\\S\\n]*(?:\\n|<|$))|^<artifact-content-authored-by-others/>`);
+// The fixed paragraph that follows another session's message.
+const PEER_NOTE = /^(?:That "other Claude session" is|This came from another Claude session)[^\n]*/;
+
+/** The prompt without the agent and tool messages it starts with. Anything not recognised is kept. */
+export function ownerText(prompt) {
+  let rest = prompt.trim();
+  let peer = false;
+  for (;;) {
+    const found = MACHINE_BLOCK.exec(rest) ?? (peer ? PEER_NOTE.exec(rest) : null);
+    if (!found) return rest;
+    peer = found[1] === 'agent-message' || found[1] === 'cross-session-message';
+    rest = rest.slice(found[0].length).trimStart();
+  }
 }
 
 /**
@@ -47,7 +69,7 @@ export function route(input, inv, isInstalled, inventoryPath = INVENTORY) {
   if (input.event !== 'UserPromptSubmit') throw new Error(`unsupported hook event ${JSON.stringify(input.event)}`);
   if (typeof input.prompt !== 'string') throw new Error('UserPromptSubmit input has no prompt string');
 
-  const prompt = input.prompt.trim();
+  const prompt = ownerText(input.prompt);
   if (prompt.startsWith('/')) return null; // a slash command already names what to run
   const matched = inv.tags.filter((t) => t.triggers.some((g) => triggerRegex(g).test(prompt))).map((t) => t.tag);
   // "Looks like a task": at least fallbackMinWords words. A bare "yes" or "continue" gets nothing.
@@ -76,22 +98,26 @@ function main() {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
     input = read(tool, readFileSync(0, 'utf8'));
     event = input.event;
-    const inv = loadInventory();
-    let plugins;
-    const lookUp = () => {
-      // Which plugins are enabled depends on the folder, so the session's folder is passed on.
-      const found = installedPlugins(process.env, Date.now(), typeof input.cwd === 'string' ? input.cwd : process.cwd()).plugins;
-      if (!found.khubaib) notice = 'skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.';
-      return found;
-    };
-    const isInstalled = (name) => skillDir(name, homedir(), (plugins ??= lookUp())) !== null;
-    const note = route(input, inv, isInstalled);
-    decision = note ? { kind: 'context', text: note, notice } : { kind: 'allow', notice };
+    if (guardrailOn('skill-router', input)) {
+      const inv = loadInventory();
+      let plugins;
+      const lookUp = () => {
+        // Which plugins are enabled depends on the folder, so the session's folder is passed on.
+        const found = installedPlugins(process.env, Date.now(), typeof input.cwd === 'string' ? input.cwd : process.cwd()).plugins;
+        if (!found.khubaib) notice = 'skill-router: the khubaib plugin is not among the enabled plugins Claude Code lists, so its own skills are not suggested. Run /khubaib:skills-refresh.';
+        return found;
+      };
+      const isInstalled = (name) => skillDir(name, homedir(), (plugins ??= lookUp())) !== null;
+      const note = route(input, inv, isInstalled);
+      decision = note ? { kind: 'context', text: note, notice } : { kind: 'allow', notice };
+    } else {
+      decision = switchedOff('skill-router');
+    }
   } catch (err) {
     // Exit 1 shows the error and lets the prompt or subagent go ahead. Exit 2 would block a prompt, so it is never used.
     decision = { kind: 'fault', how: 'warn', text: `skill-router hook failed: ${err.message}`, notice };
   }
-  const out = reply(tool, event, decision);
+  const out = reply(tool, event, answerFor(decision));
   record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event, decision, input });
   emit(out);
 }

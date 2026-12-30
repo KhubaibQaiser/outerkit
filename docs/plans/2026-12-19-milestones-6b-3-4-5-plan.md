@@ -584,6 +584,9 @@ add the `knip` step to CI.
   chain `app -> features -> components -> hooks -> lib -> utils`, nothing imports upward; an option
   states the repo's own chain, which wins) come from a maintained import plugin as configured
   existing rules (O-6b-1, O-lint-shape). The config test runs a fixture of each.
+  A feature importing another feature is reported too; a package folder named after a layer counts
+  as one layer; test, end-to-end and script files are left out of the direction check (O-S2-142 to
+  O-S2-144).
 - Rule 12 (dead exports): `knip` runs in CI and reports dead exports without failing the build
   (O-call-6b-10: every ESLint rule fails the build; knip only reports).
 
@@ -607,19 +610,25 @@ The script also checks the folder layout of O-S2-57: subcomponents in `component
 component's folder. This task adds the id `folder-hierarchy` to `guardrail-registry.mjs`, not held
 (O-S2-58), and the script skips the layout check where the project switches it off (O-S2-59).
 
+A file in `components/ui/`, `components/form/` or `lib/` stays there while one place uses it (O-S2-90).
+
 - [ ] **Step 1: failing tests** with throwaway folders: one violation of each rule, and a clean
       repository, and the layout check switched off. **Steps 2 to 5** as task 6b.2.
 
 ## Task 6b.10: the shared config and the adoption docs
 
-Base: 6b.9.
+Base: `main` (O-S2-136: built before the import rules of task 6b.8, which join the config later).
 
-**Files:** modify `lint-config/index.mjs`; create `lint-plugin/docs/adopting.md`; modify
-`lint-plugin/README.md`.
+**Files:** modify `lint-config/index.mjs`, both `package.json` files and `lint-plugin.yml`; create
+`lint-plugin/docs/adopting.md` and tests; modify `lint-plugin/README.md`.
 
 - The config turns on every matched existing rule and the five custom rules, all at `error`
   (O-call-6b-10); the `linterOptions` of task 6b.7; an option `framework: 'next'` that enables
   Next's required-default overrides for the named-exports rule.
+- The config also turns on the four extra kinds of rules (O-S2-137), accepts ESLint 9 and 10
+  (O-S2-138), requires `tailwind: true` or `false` (O-S2-139) and can be limited to chosen folders
+  through ESLint's `files`, the block on disables included.
+- Neither package has a licence yet (O-S2-140).
 - No baseline and no suppression list exist (O-6b-10). The docs say that a project adopting the
   linter gets every violation reported, and that he is asked to have them fixed.
 - The docs show one `eslint.config` snippet, how a project turns a rule off in its own config
@@ -662,7 +671,7 @@ Base: 6b.11 and 6b.1.
 **Files:** create `plugins/khubaib/lib/lint-commit-hook.mjs` and its test. **Hand-off to lane A**
 (overlap 1): a new `PreToolUse` Bash entry in `hooks.json` with `"if": "Bash(git *)"` and
 `"onFailure": "block"`, as the other commit gates have, and the pin changes in `tests/run.sh`.
-This wiring is its own PR and waits for task 6.5 (O-S2-76). `lint-commit` can be switched off
+The wiring was its own PR, after task 6.5 (O-S2-76). `lint-commit` can be switched off
 (O-S2-77), and a partly staged file refuses the commit (O-S2-78).
 
 - The hook uses the host edge's `read` and `reply` (stage 1) and the existing commit finder of
@@ -675,11 +684,9 @@ This wiring is its own PR and waits for task 6.5 (O-S2-76). `lint-commit` can be
   hook, not a git hook), but a commit made by a script or from his terminal is never seen. CI is
   what decides (task 6b.14, and the gate in milestone 3), which is O-4-3's rule: the same check
   runs locally and in CI.
-- **Pins** (in the wiring PR): `hooks.json` gains one entry, so the pins at `tests/run.sh` lines 743
-  to 749 change: the count of commands, the path pattern (the script sits under `lib/`, not
-  `skills/`), and the `PreToolUse` indexes (this entry's command does not end `--commit-hook`, so
-  it cannot join group 0 as it stands). The wiring PR names each pin, quotes each old and new value
-  and asks for his approval.
+- **Pins** (in the wiring PR): `hooks.json` gains one entry in the commit-gate group, so the count of
+  commands pinned in `tests/run.sh` goes from fifteen to sixteen. The other pins hold as they are.
+  The wiring PR quotes each old and new value and asks for his approval.
 
 - [ ] **Step 1: failing tests** (a commit with a violating file is denied with the file and rule
       named; a clean commit passes; a lint fault blocks and names the cause; a repo with no lint
@@ -1156,6 +1163,8 @@ gave it (O-approval-identity), and `docs/gate.md` says so. What stays:
 - [ ] **Steps 2 to 5:** `node --test gate/allowance.test.mjs` FAIL, implement, PASS, PR. The live
       proof, including the re-run with no new commit, is task 3.10.
 
+**Added later (O-S2-118):** for a PR whose author is not the account that answers in the app, the allowance is an approving GitHub review from a person with write access, which the check reads from GitHub. For his own PRs O-R1 stands.
+
 ## Task 3.8: the git pre-commit script and ADR 0007
 
 Base: 3.3.
@@ -1193,6 +1202,10 @@ docs and a dated note.
 - [ ] After he has set it, a read-only call (`gh api repos/<owner>/<repo>/branches/main/protection`)
       is run by the builder and its relevant fields (required checks) are recorded in a dated note.
       Acceptance criterion 1 reads that note.
+- **How GitHub picks the check, tried on 2026-12-24** in a throwaway repository: two workflows on
+  `pull_request` each had a job with the required name, GitHub Actions being the source. A PR merged
+  only when both runs had passed. A failed or unfinished run of either one blocked the merge,
+  whichever finished first (four blocked cases, one merged).
 - [ ] Not covered, stated: an administrator who can bypass the rule, and a protection that is turned
       off later (no check watches for that; **future work**).
 
@@ -1755,10 +1768,11 @@ store half (`FILE`, `projectRoot`, `resolve(root)`, `planSet`, `writePlan`, `--w
 - `MODES = ['critical', 'standard', 'poc', 'yolo']`; `sprint` is gone everywhere. `--deadline` and
   `--plan-file` are accepted only with `yolo` ("Confirmed 2026-12-17, 'Sprint only, else an error'",
   renamed by W2 and P1).
-- The knob list is the table above (O-call-5-1, O-call-5-2). `HELD` is the seven lines of the
-  delivery mode's "Held in every mode" that remain after O-6-9, which removed "A project's own
-  `AGENTS.md` or `CLAUDE.md` wins where it is stricter" since no script can judge it. One more
-  change: the line "merge needs his word" reads "in every mode except `yolo`" (O-yolo-merge). The
+- The knob list is the table above (O-call-5-1, O-call-5-2). `HELD` is the eight lines of the
+  delivery mode's "Held in every mode": the seven that remain after O-6-9, which removed "A project's
+  own `AGENTS.md` or `CLAUDE.md` wins where it is stricter" since no script can judge it, and the one
+  O-S2-83 added. One more change: the line "merge needs his word" reads "in every mode except `yolo`"
+  (O-yolo-merge). The
   held rules are to be fixed in one place in code (V4): milestone 6's task 6.2 creates that place,
   and `mode.mjs` then imports its list instead of keeping its own. `ADVICE` per mode stays, with `yolo` for `sprint`.
 - One `modes.json` in the repository holds the preset values. It is copied beside the installed
@@ -1896,6 +1910,9 @@ read from `modes.json` (task 5.1), so the table is data and the function has no 
 - [ ] **Steps 2 to 5.**
 
 ## Task 5.4a: the Design stage (moved from stage 8)
+
+A first version ships in stage 2 (O-S2-100). This task adds the levels per mode and the mock checks, and uses
+`docs/plans/<work>/mockups/` instead of `.outerkit/design/` for mocks.
 
 Base: 5.4. He moved the Design stage forward to this milestone (O-5-2). **Hand-off to lane A**
 (overlap 2): the designer exception in `agent-guard/guard.mjs`.

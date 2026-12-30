@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
+import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
 import { inWorkflowThread } from '../../../lib/workflow-ask.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -199,12 +200,12 @@ function main() {
   try {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
     input = read(tool, readFileSync(0, 'utf8'));
-    decision = check(input);
+    decision = guardrailOn('ask-via-tool', input) ? check(input) : switchedOff('ask-via-tool');
   } catch (err) {
     // A broken check must not trap the agent, but the gap must be visible: warn and let the reply stand.
     decision = { kind: 'fault', how: 'notice', text: `ask-via-tool guard failed, so this reply was not checked: ${err.message}` };
   }
-  const out = reply(tool, 'Stop', decision);
+  const out = reply(tool, 'Stop', answerFor(decision));
   record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event: 'Stop', decision, input });
   emit(out);
 }

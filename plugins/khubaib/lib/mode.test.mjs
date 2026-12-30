@@ -215,6 +215,7 @@ test('the held rules', () => {
     'Merge needs his word, in every mode except `yolo`.',
     'No claim without a check. What was not checked is stated.',
     'Review findings are shared with him, including the ones not fixed.',
+    'A workflow agent returns its questions as data.',
   ]);
 });
 
