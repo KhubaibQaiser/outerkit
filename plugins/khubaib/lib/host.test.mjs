@@ -7,7 +7,7 @@ import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { attended, caps, fields, launcher, read, reply, toolFromArgs } from './host.mjs';
+import { attended, caps, fields, launcher, read, reply, sessionFolder, toolFromArgs, toolVersion } from './host.mjs';
 import './test-temp.mjs';
 
 // Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
@@ -73,7 +73,64 @@ test('reply refuses a decision it cannot write', () => {
   assert.throws(() => reply('claude', 'Stop', { kind: 'fault', text: 'x' }), /needs how/);
   assert.throws(() => reply('claude', 'Stop', { kind: 'stand' }), /needs its notice/);
   assert.throws(() => reply('claude', 'Stop', { kind: 'sendback', text: 'T' }), /needs its notice/);
-  assert.throws(() => reply('codex', 'Stop', { kind: 'allow' }), /unknown tool "codex": known tools are claude/);
+  assert.throws(() => reply('grok', 'Stop', { kind: 'allow' }), /unknown tool "grok": known tools are claude, codex/);
+});
+
+const REFUSAL = { stdout: '', stderr: 'R\n', exitCode: 2 };
+
+test('codex writes an allow and a fault byte for byte as claude does', () => {
+  const rows = OUTPUT_TABLE.filter((row) => ['allow', 'fault'].includes(row.decision.kind));
+  for (const row of rows) assert.deepEqual(reply('codex', row.event, row.decision), reply('claude', row.event, row.decision), `${row.script}: ${row.case}`);
+});
+
+test('codex is refused with exit code 2 and the reason on stderr', () => {
+  assert.deepEqual(reply('codex', 'PreToolUse', { kind: 'deny', text: 'R' }), REFUSAL);
+  assert.deepEqual(reply('codex', 'PreToolUse', { kind: 'deny', text: 'R', newline: true }), REFUSAL);
+  assert.throws(() => reply('codex', 'PreToolUse', { kind: 'deny' }), /needs its text/);
+});
+
+test('codex cannot ask, so an ask is written as a refusal and marked weakened', () => {
+  assert.deepEqual(reply('codex', 'PreToolUse', { kind: 'ask', text: 'R' }), { ...REFUSAL, weakened: 'ask' });
+  assert.equal(caps.codex.ask, false);
+});
+
+test('codex refuses the decision kinds outerkit does not write for it yet', () => {
+  for (const [event, kind] of [['UserPromptSubmit', 'context'], ['PostToolUse', 'feedback'], ['Stop', 'sendback']]) {
+    assert.throws(() => reply('codex', event, { kind, text: 'T', notice: 'N' }), /does not fit/, kind);
+  }
+});
+
+test('read gives the neutral fields of each recorded codex input, with turn_id as the prompt id', () => {
+  for (const event of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop']) {
+    const text = readFileSync(join(LIB, 'fixtures', 'codex', `${event}.json`), 'utf8');
+    const raw = JSON.parse(text);
+    const h = read('codex', text);
+    assert.equal(h.event, event);
+    assert.equal(h.promptId, raw.turn_id);
+    assert.ok(h.promptId, event);
+    assert.equal(h.sessionId, raw.session_id);
+    assert.equal(h.cwd, '/project');
+  }
+  const bash = read('codex', readFileSync(join(LIB, 'fixtures', 'codex', 'PreToolUse.json'), 'utf8'));
+  assert.equal(bash.toolName, 'Bash');
+  assert.equal(bash.toolInput.command, 'ls');
+  const patch = read('codex', readFileSync(join(LIB, 'fixtures', 'codex', 'PreToolUse-apply_patch.json'), 'utf8'));
+  assert.equal(patch.toolName, 'apply_patch');
+  assert.match(patch.toolInput.command, /^\*\*\* Begin Patch\n\*\*\* Add File: notes\.txt\n/);
+});
+
+test('codex takes the unattended signal, but no claude variable', () => {
+  assert.deepEqual(attended('codex', { OUTERKIT_UNATTENDED: '1' }), { state: 'unattended', source: 'outerkit_signal' });
+  assert.deepEqual(attended('codex', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }), { state: 'unknown', source: 'unknown' });
+  assert.equal(launcher('codex', { CLAUDE_CODE_ENTRYPOINT: 'cli' }), undefined);
+  assert.equal(launcher('codex', { T3CODE_CLI_PATH: 'x' }), 't3-code');
+  assert.equal(sessionFolder('codex', { CLAUDE_PROJECT_DIR: '/p' }), undefined);
+  assert.equal(sessionFolder('claude', { CLAUDE_PROJECT_DIR: '/p' }), '/p');
+  assert.equal(toolVersion('codex', { AI_AGENT: 'claude-code_2-1-345_agent' }), undefined);
+});
+
+test('every value in caps.codex has a non-empty source', () => {
+  for (const key of Object.keys(caps.codex).filter((k) => k !== 'source')) assert.ok(caps.codex.source[key]?.length > 0, key);
 });
 
 const EVENTS = ['UserPromptSubmit', 'SubagentStart', 'Stop', 'PreToolUse', 'PostToolUse'];
@@ -101,7 +158,7 @@ test('read leaves a missing field undefined and gives non-object JSON back as ra
 
 test('read throws for input that is not JSON, an unknown tool, and another tool\'s field names', () => {
   assert.throws(() => read('claude', 'not json'), SyntaxError);
-  assert.throws(() => read('codex', '{}'), /unknown tool "codex": known tools are claude/);
+  assert.throws(() => read('grok', '{}'), /unknown tool "grok": known tools are claude, codex/);
   assert.throws(() => read('claude', '{"hookEventName":"Stop"}'), /hookEventName, which is not a claude field \(claude sends hook_event_name\)/);
 });
 
@@ -130,7 +187,7 @@ test('toolFromArgs reads --tool right after the script and leaves the mode flag 
   assert.deepEqual(toolFromArgs(['--commit-hook']), { tool: 'claude', rest: ['--commit-hook'] });
   assert.deepEqual(toolFromArgs([]), { tool: 'claude', rest: [] });
   assert.throws(() => toolFromArgs(['--tool']), /--tool needs a tool name/);
-  assert.throws(() => toolFromArgs(['--tool', 'codex']), /unknown tool "codex"/);
+  assert.throws(() => toolFromArgs(['--tool', 'grok']), /unknown tool "grok"/);
 });
 
 test('every value in caps.claude has a non-empty source', () => {
@@ -141,12 +198,13 @@ test('every value in caps.claude has a non-empty source', () => {
 });
 
 test('no fixture holds a local path or an id other than the fixed dummy values', () => {
-  const ids = new Set(['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'a0000000000000001', 'toolu_00000000000000000000001']);
-  for (const name of readdirSync(FIXTURES)) {
-    const text = readFileSync(join(FIXTURES, name), 'utf8');
+  const ids = new Set(['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'a0000000000000001', 'toolu_00000000000000000000001', 'call_00000000000000000000001']);
+  const files = Object.keys(fields).flatMap((tool) => readdirSync(join(LIB, 'fixtures', tool)).map((name) => join(LIB, 'fixtures', tool, name)));
+  for (const name of files) {
+    const text = readFileSync(name, 'utf8');
     assert.doesNotMatch(text, /\/Users\/|\/home\/|\/private\/|\/var\/folders\//, name);
     const raw = JSON.parse(text);
-    for (const key of ['session_id', 'prompt_id', 'agent_id', 'tool_use_id']) if (key in raw) assert.ok(ids.has(raw[key]), `${name}: ${key}`);
+    for (const key of ['session_id', 'prompt_id', 'agent_id', 'tool_use_id', 'turn_id']) if (key in raw) assert.ok(ids.has(raw[key]), `${name}: ${key}`);
     for (const key of ['prompt', 'last_assistant_message']) if (key in raw) assert.match(raw[key], /^Fixture /, `${name}: ${key}`);
     if ('model' in raw) assert.equal(raw.model, 'fixture-model', `${name}: no vendor model name outside the tiers file`);
   }

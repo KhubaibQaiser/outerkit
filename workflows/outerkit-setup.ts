@@ -10,7 +10,7 @@ import { nextAttempt } from './outerkit-flow/retry.ts'
 import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
-import { REVIEW_RETURNS, Stopped, attempt, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
+import { REVIEW_RETURNS, Stopped, forget, attempt, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
 import type { Ref } from './outerkit-flow/shared.ts'
 import { setupBuilderBrief, setupPlanBrief, setupPrBrief, setupReviewBrief } from './outerkit-flow/setup-briefs.ts'
 import {
@@ -57,8 +57,8 @@ type Approved = { packageManager: string; commands: string[]; scripts: string[] 
 
 workflow(
   'outerkit-setup',
-  { version: 2, payload: record({ project: text, request: Schema.optional(text) }) },
-  Effect.fn(function* (input: { project: string; request?: string }) {
+  { version: 3, payload: record({ project: text, request: Schema.optional(text) }), onEnd: forget },
+  Effect.fn(function* (input: { project: string; request?: string }, run: { id: string }) {
     const name = namer()
     const { io, put, settle } = basics(name)
     let scratch = ''
@@ -99,7 +99,7 @@ workflow(
       }
 
       const { roles, consented } = yield* consent(name, remote, configured)
-      const reviewerRole = (allowedOut: boolean, writers: Level[]) => roles.roles[reviewPlan(roles, allowedOut, writers).code.role] as Role
+      const reviewerRole = (writers: Level[]) => roles.roles[reviewPlan(roles, consented, writers).code.role] as Role
 
       let setting: Setting | null = null
       const { choice: tracker } = yield* put('tracker-choice', trackerAsk(start.name))
@@ -145,7 +145,7 @@ workflow(
         untracked.push(ref.worktree)
         return false
       }
-      const { openSure, turn, review, limits, untracked } = seats({ name, root, work, roles, consented, keep })
+      const { openSure, turn, review, stuck, on, limits, switches, untracked } = seats({ name, run: run.id, root, work, roles, consented, keep })
       const reader = checksReader(name, root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       const fence = (language: string, content: string) => `\`\`\`${language}\n${content.replace(/\n$/u, '')}\n\`\`\``
@@ -319,6 +319,8 @@ workflow(
       const levels = new Set<Level>()
       const vendors = new Set<string>()
       let history: Attempt[] = []
+      let line: Level = 'builder'
+      let instance: string | undefined
       const said: string[] = []
 
       function* build(problem: string | undefined): Generator<unknown, Ref, any> {
@@ -327,14 +329,20 @@ workflow(
         const open: Ref | null = builder
         const since: string = problem === undefined || !open ? (prepared as Prepared).head : yield* io('since', text, () => headOf(open.worktree))
         for (;;) {
-          const next = nextAttempt(history, roles.roles, 'builder') as Level | 'ask'
+          const next = nextAttempt(history, roles.roles, line) as Level | 'ask'
           if (next === 'ask') {
-            yield* put('stuck-builder', retryAsk(`${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`))
+            const switched = yield* stuck('stuck-builder', 'setup', builder as Ref, `${work}: the setup is not done after ${history.length} tries. The builder last said: ${last} Try again?`)
+            if (switched) {
+              instance = switched.instance
+              builder = switched.ref
+              line = level as Level
+            }
             history = []
             continue
           }
           if (!builder || level !== next) {
-            builder = yield* openSure('builder', 'builder', roles.roles[next] as Role, branch)
+            const seat = roles.roles[next] as Role
+            builder = yield* openSure('builder', 'builder', seat, branch, branch, [], on(instance, seat))
             level = next
           }
           const brief = setupBuilderBrief({
@@ -347,7 +355,7 @@ workflow(
             leftOut: leftOut.map(shownName),
             ...(prepared && prepared.clashes.length > 0 ? { clashes: { folder: prepared.folder, files: prepared.clashes } } : {}),
           })
-          const building: { ref: Ref; value: any } = yield* turn(builder, brief, RETURNS.build, TIMEOUT.build, { counted: true })
+          const building: { ref: Ref; value: any } = yield* turn(builder, brief, RETURNS.build, TIMEOUT.build, { counted: true, wrote: vendors })
           builder = building.ref
           const worktree = builder.worktree
           const value = building.value as BuilderResult | null
@@ -357,7 +365,7 @@ workflow(
           }
           if (value && value.installs.length > 0) {
             yield* put('install', { title: `${work}: install ${value.installs.join(', ')} in ${worktree}, then answer`, choices: [{ value: 'Installed' }, stopChoice] })
-            answers.push({ question: `Are ${value.installs.join(', ')} installed?`, answer: 'Yes, in your worktree' })
+            answers.push({ question: `Are ${value.installs.join(', ')} installed?`, answer: `Yes, in ${worktree}` })
             continue
           }
           if (value) last = value.summary || last
@@ -366,7 +374,6 @@ workflow(
             if (!wrong) {
               said.push(value.summary)
               levels.add(next)
-              vendors.add(builder.role.vendor)
               return builder
             }
             findings = wrong
@@ -422,7 +429,7 @@ workflow(
         const commit: string = yield* head('reviewed')
         const since = reviewedAt ? { reviewedBefore: reviewedAt } : {}
         const code = yield* review(
-          'reviewer', reviewerRole(consented, writers), reviewerRole(false, writers), branch,
+          'reviewer', reviewerRole(writers), branch,
           vendors.size > 0 ? [...vendors] : [roles.roles.builder.vendor],
           (own) => setupReviewBrief({ ...common(), answers: [...answers, ...own], commands: approved.commands, scripts: approved.scripts, defaultBranch, branch, ...since }),
           REVIEW_RETURNS.codeReview,
@@ -558,6 +565,7 @@ workflow(
         crossReviewed: crossReviewed && !stale,
         notes: [...notes, lines.note].filter(Boolean),
         limits: [...limits].sort(),
+        switches: [...switches].sort(),
         untracked: [...untracked].sort(),
         next: `Review and merge the pull request yourself. Then the feature run can start. Branch protection is what makes the checks required: switch it on at https://github.com/${start.name}/settings/branches, and ${required}.`,
       }

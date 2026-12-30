@@ -136,20 +136,19 @@ export function analyze(text, usesRowSecurity = false) {
  * Whether another .sql file near this one enables row security: in its folder, or, inside a git
  * repository, in a folder beside it (for layouts with one folder per migration).
  */
-export function repoUsesRowSecurity(abs) {
+export function repoUsesRowSecurity(abs, files = { read: (path) => readFileSync(path, 'utf8'), list: (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) }) {
   const here = dirname(abs);
   const folders = [here];
   const up = dirname(here);
   // Never look above the repository: outside one, or at its top folder, only this folder is read.
   const inRepo = (dir) => existsSync(join(dir, '.git')) || (dirname(dir) !== dir && inRepo(dirname(dir)));
-  if (existsSync(up) && !existsSync(join(here, '.git')) && inRepo(up)) {
-    for (const e of readdirSync(up, { withFileTypes: true })) if (e.isDirectory() && join(up, e.name) !== here) folders.push(join(up, e.name));
+  if (!existsSync(join(here, '.git')) && inRepo(up)) {
+    for (const e of files.list(up)) if (e.isDirectory() && join(up, e.name) !== here) folders.push(join(up, e.name));
   }
   for (const folder of folders) {
-    if (!existsSync(folder)) continue;
-    for (const e of readdirSync(folder, { withFileTypes: true })) {
+    for (const e of files.list(folder)) {
       const file = join(folder, e.name);
-      if (e.isFile() && e.name.endsWith('.sql') && file !== abs && ENABLES_RLS.test(mask(readFileSync(file, 'utf8')))) return true;
+      if (e.isFile() && e.name.endsWith('.sql') && file !== abs && ENABLES_RLS.test(mask(files.read(file)))) return true;
     }
   }
   return false;
@@ -159,7 +158,7 @@ export const guard = {
   name: 'khubaib:postgres-quality-bar',
   rules: ['constraint-without-not-valid', 'index-not-concurrent', 'table-without-row-security', 'volatile-default', ...TYPES.map(([rule]) => rule)],
   files: (name) => name.endsWith('.sql'),
-  analyze: (text, abs) => analyze(text, repoUsesRowSecurity(abs)),
+  analyze: (text, abs, was) => analyze(text, repoUsesRowSecurity(abs, was)),
   guidance: [
     '- index-not-concurrent, constraint-without-not-valid, volatile-default: on a table that already holds rows these block writes or rewrite the table. Use the form named on each line.',
     '- timestamp-without-time-zone, serial-column, money-type: use timestamptz, an identity column and numeric.',

@@ -1,6 +1,6 @@
 ---
 name: no-workarounds
-description: Khubaib's "No workarounds, ever" rule for code. Use whenever fixing a bug, working around a limit in a library or framework, or reaching for an unstable or experimental API, a type cast such as `as any`, or a suppression such as `@ts-ignore` or `eslint-disable`, in any of his JavaScript or TypeScript projects. A guard runs after edits and before an agent's git commit, and blocks those lines.
+description: The "No workarounds, ever" rule. Use when fixing a bug, working around a library or framework limit, or reaching for an unstable or experimental API, a cast such as `as any`, or a suppression such as `@ts-ignore` or `eslint-disable`, in his JavaScript or TypeScript projects.
 ---
 
 # No workarounds, ever

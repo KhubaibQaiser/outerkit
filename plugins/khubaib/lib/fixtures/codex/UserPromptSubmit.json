@@ -1,0 +1,10 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "turn_id": "00000000-0000-4000-8000-000000000002",
+  "transcript_path": "/transcripts/session.jsonl",
+  "cwd": "/project",
+  "hook_event_name": "UserPromptSubmit",
+  "model": "fixture-model",
+  "permission_mode": "default",
+  "prompt": "Fixture prompt"
+}

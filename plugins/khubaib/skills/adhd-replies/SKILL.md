@@ -1,6 +1,6 @@
 ---
 name: adhd-replies
-description: Scannable replies for a reader with ADHD. Applies to every reply to the user, in every project and for every kind of answer. Covers a one-line lead, a full response of any length, a closing "At a glance" block (a short summary plus a visual where one fits) on any reply over 6 prose lines, and every request for his input asked through the interactive question tool, never in plain text. Does not apply to files, PR bodies, commit messages, code comments or notes between agents.
+description: Scannable replies for a reader with ADHD. Use for every reply to the user, in every project, and every question that needs his input (asked with the question tool, never plain text). One-line lead, full answer, and an "At a glance" summary or visual over 6 prose lines. Not for files, PR bodies, commit messages, code comments or agent notes.
 ---
 
 # adhd-replies

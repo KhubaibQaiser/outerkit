@@ -12,6 +12,7 @@ const versions = {
   'typescript-eslint': process.env.OUTERKIT_TYPESCRIPT_ESLINT ?? '8.77.0',
   '@eslint-react/eslint-plugin': '5.30.10',
   'eslint-plugin-import-x': '4.20.4',
+  'eslint-plugin-jsx-a11y-x': '0.2.1',
   'eslint-plugin-react-hooks': '7.1.1',
 }
 

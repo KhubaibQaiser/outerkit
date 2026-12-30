@@ -39,7 +39,7 @@ jobs:
       - run: node --test agent-guard/guard.test.mjs
       - run: node --test plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/web-security/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs
       - if: runner.os == 'Linux'
-        run: shellcheck setup tests/run.sh agent-guard/run.sh
+        run: shellcheck setup tests/run.sh agent-guard/run.sh plugins/khubaib/hooks/codex-gate.sh
   secrets:
     runs-on: ubuntu-latest
     permissions:
