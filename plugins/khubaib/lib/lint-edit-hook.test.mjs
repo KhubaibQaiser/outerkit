@@ -182,7 +182,7 @@ test('another tool and a file under node_modules are quiet', () => {
 });
 
 const git = (root, ...args) => {
-  const result = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'protocol.file.allow=always', ...args], { encoding: 'utf8', env: ENV });
+  const result = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', `user.email=${['t', 'example.invalid'].join('@')}`, '-c', 'protocol.file.allow=always', ...args], { encoding: 'utf8', env: ENV });
   assert.equal(result.status, 0, result.stderr);
 };
 

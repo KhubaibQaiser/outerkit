@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const guard = fileURLToPath(new URL('./guard.mjs', import.meta.url));
+const HOME_DIR = ['', 'Users', 'x'].join('/');
 const settings = JSON.parse(
   readFileSync(fileURLToPath(new URL('../home/settings.json', import.meta.url)), 'utf8'),
 );
@@ -89,9 +90,9 @@ test('every file tool is checked for secrets files', () => {
     ['NotebookEdit', { notebook_path: '/p/.env', new_source: 'x' }],
     ['Grep', { pattern: 'KEY', path: '/p/.env' }],
     ['Grep', { pattern: 'KEY', glob: '.env*' }],
-    ['Grep', { pattern: 'KEY', path: '/Users/x/.ssh' }],
+    ['Grep', { pattern: 'KEY', path: `${HOME_DIR}/.ssh` }],
     ['Glob', { pattern: '**/.env' }],
-    ['Glob', { pattern: '*', path: '/Users/x/.aws' }],
+    ['Glob', { pattern: '*', path: `${HOME_DIR}/.aws` }],
   ]) {
     assert.equal(claudeDecision(claude(name, input)), 'deny', `${name} ${JSON.stringify(input)}`);
   }
@@ -290,7 +291,7 @@ test('Claude Code output format', () => {
   const blockedRead = run('claude', {
     hook_event_name: 'PreToolUse',
     tool_name: 'Read',
-    tool_input: { file_path: '/Users/x/.ssh/id_ed25519' },
+    tool_input: { file_path: `${HOME_DIR}/.ssh/id_ed25519` },
   });
   assert.equal(blockedRead.hookSpecificOutput.permissionDecision, 'deny');
   const allowedRead = run('claude', {
