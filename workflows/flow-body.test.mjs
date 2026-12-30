@@ -1617,7 +1617,9 @@ test('two chunks of one pull request that are both handed over push to their own
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
   const handed = git(flow.at.origin, 'branch', '--list', '*--build-one-*handover*').split('\n').map((line) => line.trim());
-  assert.equal(new Set(handed).size, 2);
+  const handovers = [...flow.world.claimed].map((step) => /^hand-(build-one-.+)-(\d+)$/.exec(step)).filter(Boolean);
+  assert.deepEqual(handed.map((branch) => branch.slice(branch.indexOf('--build-one-') + 2)).sort(), handovers.map(([, chunk, n]) => `${chunk}--handover-${n}`).sort());
+  assert.deepEqual([...new Set(handovers.map(([, chunk]) => chunk))].sort(), ['build-one-01-a', 'build-one-02-b']);
 });
 
 for (const [said, answer] of [['Stop', 'Stop'], ['nothing', null]]) {
