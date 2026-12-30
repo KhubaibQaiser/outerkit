@@ -4,15 +4,16 @@ import { join } from 'node:path';
 
 const NAME = /[\p{L}\p{N}._-]+/u.source;
 const PATH_START = /(?:(?<![\p{L}\p{N}_.*)}\]~-]|\$\w+")|(?<=(?<![\p{L}\p{N}-])-[A-Za-z]))/u.source;
-const SERVICE_FOLDERS = /(?!(?:runner\/work|node\/app)(?![\p{L}\p{N}_-]))/u.source;
+const SERVICE_FOLDERS = /(?!(?:runner|node|linuxbrew)(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}]))/u.source;
 const HOME_PATHS = [
   `${PATH_START}/(?:Users|home)/${SERVICE_FOLDERS}${NAME}`,
+  `${PATH_START}(?:/mnt/[A-Za-z]/[Uu][Ss][Ee][Rr][Ss]|/[A-Za-z]/Users)/${NAME}`,
   String.raw`(?<![\p{L}\p{N}])[A-Za-z]:[\\/]+[Uu][Ss][Ee][Rr][Ss][\\/]+${NAME}`,
   String.raw`(?<=^|[\s"'${'`'}(=])-Users-[\p{L}\p{N}]`,
   String.raw`(?<=[\\/])-(?:Users|home)-[\p{L}\p{N}]`,
 ];
 const EMAIL = [
-  /(?<![\p{L}\p{N}._%+-])(?<!:\/\/(?:[^\s/@]*:)?)/u.source,
+  /(?<![\p{L}\p{N}._%+-])(?<!:\/\/(?:[^\s/@]*:)?)(?!git@)/u.source,
   /[\p{L}\p{N}._%+-]+@(?!\d+(?:\.\d+)?x\.)/u.source,
   /[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/u.source,
   /(?![A-Za-z0-9-]|\.[A-Za-z0-9]|:[\w~./])/u.source,

@@ -85,9 +85,9 @@ test('home paths are flagged after a command flag, in any letter case on Windows
     `projects/${dashed('Users', 'someone', 'work')}`,
     `projects/${dashed('home', 'someone', 'work')}`,
     `see ${dashed('Users', 'someone', 'work')}`,
-    ['', 'home', 'runner', 'other'].join('/'),
-    ['', 'home', 'node', 'notes'].join('/'),
-    ['', 'home', 'node', 'apps'].join('/'),
+    home('home', 'nodes'),
+    home('home', 'node.smith'),
+    home('home', 'linuxbrewer'),
     `log >${['', 'home', 'someone', 'x'].join('/')}`,
     home('home', 'runner-two'),
   ];
@@ -101,6 +101,11 @@ test('home paths are flagged after a command flag, in any letter case on Windows
 test('ordinary text that only looks like a path or an address passes', () => {
   const ordinary = [
     'git clone git@github.com:org/repo.git',
+    `ssh -T ${address('git', 'github.com')}`,
+    ['', 'home', 'runner', '.npm'].join('/'),
+    ['', 'home', 'node', '.npm'].join('/'),
+    ['', 'home', 'linuxbrew', '.linuxbrew', 'bin'].join('/'),
+    `cd ${['', 'home', 'runner'].join('/')}.`,
     'git remote add origin ssh://git@github.com/org/repo.git',
     'curl https://user:pass@host.example.com/x',
     'src/assets/icon@2x.png logo@3x.webp mark@1.5x.png',
@@ -118,7 +123,7 @@ test('ordinary text that only looks like a path or an address passes', () => {
 });
 
 test('an address is still flagged before a full stop, after a colon and with letters of any alphabet', () => {
-  for (const text of [`mail ${address('some.one', 'example.org')}.`, `to:${address('some.one', 'mail.example.org')}: hi`, address('\u00e9lodie', 'example.org')]) {
+  for (const text of [`mail ${address('some.one', 'example.org')}.`, `to:${address('some.one', 'mail.example.org')}: hi`, address('\u00e9lodie', 'example.org'), address('some.git', 'example.org'), address('gitx', 'example.org')]) {
     const r = scan({ 'a.md': `${text}\n` });
     assert.equal(r.status, 1, text);
     assert.match(r.stderr, /^a\.md:1: email address$/m);
@@ -143,5 +148,24 @@ test('a home path right after a tag or placeholder is flagged unless it names a 
 
 test('a sentence may end after a placeholder path to a tracked file', () => {
   const r = scan({ 'a.md': `see <repo>${['', 'home', 'settings.json'].join('/')}.\n`, 'home/settings.json': '{}\n' });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('Windows home folders in WSL and Git Bash form are flagged', () => {
+  const planted = [
+    ['', 'mnt', 'c', 'Users', 'someone'].join('/'),
+    ['', 'mnt', 'd', 'users', 'someone', 'x'].join('/'),
+    `cd "${['', 'c', 'Users', 'someone'].join('/')}"`,
+    `file://${['', 'C', 'Users', 'someone'].join('/')}`,
+  ];
+  for (const text of planted) {
+    const r = scan({ 'a.md': `${text}\n` });
+    assert.equal(r.status, 1, text);
+    assert.match(r.stderr, /^a\.md:1: home folder path$/m);
+  }
+});
+
+test('a web route with a one-letter part passes', () => {
+  const r = scan({ 'a.md': "router.get('/v/users/list')\nsee src/c/Users/table.tsx\n" });
   assert.equal(r.status, 0, r.stderr);
 });
