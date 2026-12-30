@@ -61,9 +61,30 @@ for (const name of KINDS) {
   });
 }
 
-test('a secret in a compressed file is reported', () => {
-  const token = made();
-  reported('notes.txt.gz', token, scan({ 'notes.txt.gz': gzipSync(line(token)) }));
+const bytes = (...parts) => Buffer.concat(parts.map((part) => Buffer.from(part)));
+const NOT_TEXT = {
+  'paper.pdf': (text) => bytes('%PDF-1.7\n%', [0xe2, 0xe3, 0xcf, 0xd3], `\n${text}`),
+  'data.sqlite': (text) => bytes('SQLite format 3', [0], text),
+  'photo.png': (text) => bytes([0x89], 'PNG\r\n', [0x1a, 0x0a, 0, 0, 0, 0x0d], text),
+  'notes.txt.gz': (text) => gzipSync(text),
+  'wide.txt': (text) => bytes([0xff, 0xfe], Buffer.from(text, 'utf16le')),
+  'wide-unmarked.txt': (text) => Buffer.from(text, 'utf16le'),
+  'latin1.txt': (text) => bytes([0x63, 0x61, 0x66, 0xe9, 0x0a], text),
+};
+
+for (const [name, write] of Object.entries(NOT_TEXT)) {
+  test(`${name} fails the scan as not plain text`, () => {
+    const token = made();
+    const r = scan({ [name]: write(line(token)) });
+    assert.equal(r.status, 1, r.output);
+    assert.ok(r.output.split('\n').includes(`${name}: not plain text, so it cannot be checked`), r.output);
+    assert.ok(!r.output.includes(token), 'the value is not printed');
+  });
+}
+
+test('text in any alphabet passes, with or without a byte order mark', () => {
+  const r = scan({ 'a.md': 'caf\u00e9 \u65e5\u672c \u{1f600}\n', 'b.md': '\ufeffclean\n' });
+  assert.equal(r.status, 0, r.output);
 });
 
 test('a secret in the target of a link is reported', () => {
