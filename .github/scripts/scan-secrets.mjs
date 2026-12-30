@@ -14,18 +14,20 @@ const gitleaks = resolve(program);
 const { GITLEAKS_CONFIG, ...inherited } = process.env;
 const env = { ...inherited, GITLEAKS_CONFIG_TOML: '[extend]\nuseDefault = true\n' };
 
-function leaks(args, run) {
-  const { status, error } = spawnSync(gitleaks, [...args, ...OPTIONS], { env, ...run });
+function scan(args, run) {
+  const { status, error, stderr } = spawnSync(gitleaks, [...args, ...OPTIONS], { env, encoding: 'utf8', ...run });
   if (status !== 0 && status !== LEAKS) throw new Error(`gitleaks did not finish (status ${status})`, { cause: error });
-  return status === LEAKS;
+  return { leaked: status === LEAKS, log: stderr };
 }
+
+const bytesRead = (log) => Number(/^\S+ INF scanned ~(\d+) bytes \(/m.exec(log)?.[1]);
 
 const content = (file) => (lstatSync(file).isSymbolicLink() ? readlinkSync(file, 'buffer') : readFileSync(file));
 
 const work = mkdtempSync(join(tmpdir(), 'secrets-'));
 try {
   execFileSync('git', ['-C', root, 'checkout-index', '--all', `--prefix=${join(work, 'tree')}/`]);
-  let failed = leaks(['dir', '.'], { cwd: work, stdio: 'inherit' });
+  let failed = scan(['dir', '.'], { cwd: work, stdio: 'inherit' }).leaked;
   const tracked = execFileSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: Infinity });
   for (const name of tracked.split('\0').filter(Boolean)) {
     const input = content(join(work, 'tree', name));
@@ -34,7 +36,13 @@ try {
       failed = true;
       continue;
     }
-    if (!leaks(['stdin'], { cwd: work, input, stdio: ['pipe', 'inherit', 'inherit'] })) continue;
+    const { leaked, log } = scan(['stdin', '--no-color'], { cwd: work, input, stdio: ['pipe', 'inherit', 'pipe'] });
+    process.stderr.write(log);
+    if (bytesRead(log) !== input.length) {
+      console.log(`${name}: the scanner did not read it, so it cannot be checked`);
+      failed = true;
+    }
+    if (!leaked) continue;
     console.log(`secret found in ${name}`);
     failed = true;
   }

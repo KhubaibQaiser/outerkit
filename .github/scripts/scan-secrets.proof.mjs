@@ -87,6 +87,34 @@ test('text in any alphabet passes, with or without a byte order mark', () => {
   assert.equal(r.status, 0, r.output);
 });
 
+const unread = (name, r) => {
+  assert.equal(r.status, 1, r.output);
+  assert.ok(r.output.split('\n').includes(`${name}: the scanner did not read it, so it cannot be checked`), r.output);
+};
+
+test('a file the scanner did not read fails the scan', () => {
+  const token = made();
+  const r = scan({ 'notes.txt': `%PDF-1.7\n${line(token)}` });
+  unread('notes.txt', r);
+  assert.ok(!r.output.includes(token), 'the value is not printed');
+});
+
+test('the scan fails when the scan program does not say it read the whole file', () => {
+  const says = (text) => program(`cat >/dev/null 2>&1; echo '${text}' >&2`);
+  const programs = {
+    silent: program('exit 0'),
+    'worded differently': says('1:00PM INF read 6 bytes (6 bytes)'),
+    'read in part': says('1:00PM INF scanned ~5 bytes (5 bytes) in 1ms'),
+    'stopped early': says('1:00PM WRN scanned ~6 bytes (6 bytes)'),
+  };
+  for (const path of Object.values(programs)) unread('a.md', scan({ 'a.md': 'clean\n' }, {}, path));
+});
+
+test('a long file is read whole and passes', () => {
+  const r = scan({ 'a.txt': 'caf\u00e9 and text\n'.repeat(40000), 'b.txt': 'word '.repeat(100000), 'c.txt': 'x'.repeat(300000) });
+  assert.equal(r.status, 0, r.output);
+});
+
 test('a secret in the target of a link is reported', () => {
   const token = made();
   reported('link', token, scan({ 'a.md': 'clean\n' }, { link: `token=${token}` }));
