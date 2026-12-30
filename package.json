@@ -1,0 +1,8 @@
+{
+  "name": "outerkit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bash tests/run.sh && node --test agent-guard/guard.test.mjs && node --test plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/web-security/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs && npm ci --prefix lint-plugin && node --test lint-plugin/placement/*.test.mjs && node --test lint-plugin/test/*.test.mjs && node --test lint-config/test/*.test.mjs"
+  }
+}

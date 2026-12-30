@@ -73,4 +73,4 @@ jobs:
           node-version: 24
       - name: Run the acceptance checks
         working-directory: repository
-        run: node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs"
+        run: node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs" --time-limit "${{ job.workflow_repository == github.repository && 1800 || 600 }}"

@@ -495,10 +495,10 @@ test('the gate job runs only the gate', () => {
 test('the checks job runs the runner in the PR checkout, as its last step', () => {
   assert.deepEqual(valuesOf('run', checksJob), [
     'test -n "$CODE_REPOSITORY" && test -n "$CODE_COMMIT"',
-    'node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs"',
+    'node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs" --time-limit "${{ job.workflow_repository == github.repository && 1800 || 600 }}"',
   ])
   assert.deepEqual(valuesOf('working-directory', checksJob), ['repository'])
-  assert.ok(checksJob.endsWith('run: node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs"'))
+  assert.ok(checksJob.endsWith('run: node "$GITHUB_WORKSPACE/outerkit/gate/checks.mjs" --time-limit "${{ job.workflow_repository == github.repository && 1800 || 600 }}"'))
 })
 
 const envEntries = () =>
