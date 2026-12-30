@@ -25,6 +25,8 @@ changed unless he approved the change. No secrets, personal data or local paths 
 
 ## At a glance
 
+**Production ready** means that every milestone in this table is done, and Codex support with it (O-S2-185).
+
 | # | Milestone | What he gets at the end | Depends on |
 |---|---|---|---|
 | 1 | Foundations | Nothing new to use; outerkit can now see and record what its hooks do, under T3 Code too | nothing |
