@@ -350,3 +350,160 @@ test('run.sh gives the ON_GUARD_ERROR answer when no Node is found', (t) => {
   assert.equal(decision(runSh('cursor')), ON_GUARD_ERROR);
   assert.equal(claudeDecision(runSh('claude')), ON_GUARD_ERROR);
 });
+
+const denied = (commands, env, cwd) => {
+  for (const command of commands) {
+    assert.equal(decision(shell(command, env, cwd)), 'deny', command);
+  }
+};
+const allowed = (commands, env, cwd) => {
+  for (const command of commands) {
+    assert.equal(decision(shell(command, env, cwd)), 'allow', command);
+  }
+};
+const asked = (commands) => {
+  for (const command of commands) assert.equal(decision(shell(command)), 'ask', command);
+};
+
+test('t3 commands that answer, end or change a workflow run are the user to run', () => {
+  denied([
+    `t3 workflow signal '{"choice":"Yes"}' --run r1 --wait ask-1`,
+    't3 workflow withdraw --run r1',
+    't3 workflow cancel r1',
+    't3 workflow store list outerkit-flow/consent-to/',
+    't3 workflow store set k v',
+    't3 workflow store delete k',
+    'cd /p && t3 --log-level debug workflow cancel r1',
+    'T3CODE_HOME=/h/.t3 /h/.local/bin/t3 workflow signal 1',
+  ]);
+  assert.match(shell('t3 workflow cancel r1').agent_message, /the user/);
+  assert.equal(claudeDecision(claudeBash('t3 workflow cancel r1')), 'deny');
+});
+
+test('reading, starting and resuming workflow runs stays free, as does naming a command', () => {
+  allowed([
+    't3 workflow show r1',
+    't3 workflow list',
+    't3 workflow questions',
+    't3 workflow resume r1',
+    `t3 workflow start outerkit-flow --input '{"request":"Add a cancel button"}' --key cancel`,
+    'git commit -m "docs: say when to run t3 workflow cancel"',
+    'gh pr create --title x --body "Stop a run with t3 workflow cancel"',
+    'grep -rn "t3 workflow signal" docs',
+  ]);
+});
+
+test('approving a pull request is the user to do; other reviews are free', () => {
+  denied([
+    'gh pr review 5 --approve',
+    'gh pr review --approve',
+    'gh pr review 5 -a',
+    'gh -R o/r pr review 5 -b ok --approve',
+  ]);
+  allowed([
+    'gh pr review 5 --comment -b "looks right"',
+    'gh pr review 5 --request-changes -F notes.md',
+    'gh pr view 5 --json reviews',
+  ]);
+});
+
+test('GitHub settings that guard merging, visibility or workflows ask first', () => {
+  asked([
+    'gh repo edit o/r --visibility public --accept-visibility-change-consequences',
+    'gh repo delete o/r --yes',
+    'gh workflow disable ci.yml',
+    'gh pr merge 5 --merge --admin',
+    'gh api -X DELETE repos/o/r',
+    'gh api -X PATCH repos/o/r -f visibility=public',
+    'gh api repos/{owner}/{repo} -F private=false',
+    'gh api -X PATCH repos/o/r --input body.json',
+    'gh api -X PUT repos/o/r/branches/main/protection --input p.json',
+    'gh api --method=DELETE "repos/o/r/branches/main/protection/required_status_checks"',
+    'gh api repos/o/r/rulesets --input rules.json',
+    'gh api -XDELETE repos/o/r/rulesets/12',
+    'gh api orgs/o/rulesets/3 -X PUT -f enforcement=disabled',
+    'gh api -X PUT repos/o/r/actions/workflows/ci.yml/disable',
+    'gh api -X PUT repos/o/r/actions/permissions -F enabled=false',
+    'gh api \\\n  -X DELETE \\\n  repos/o/r/branches/main/protection',
+    `gh api graphql -f query='mutation { deleteBranchProtectionRule(input: {}) { clientMutationId } }'`,
+  ]);
+});
+
+test('reading the same GitHub settings stays free', () => {
+  allowed([
+    'gh api repos/o/r',
+    'gh api repos/o/r --jq .visibility',
+    'gh api repos/o/r/branches/main/protection',
+    'gh api repos/o/r/rulesets',
+    'gh api -X GET repos/o/r/rulesets -f per_page=100',
+    'gh api repos/o/r/actions/permissions',
+    'gh api repos/o/r/pulls -f title=x -f head=b -f base=main',
+    'gh api -X PATCH repos/o/r -f description=x',
+    `gh api graphql -f query='{ repository(owner: "o", name: "r") { branchProtectionRules(first: 1) { totalCount } } }'`,
+    'gh repo view o/r --json visibility',
+    'gh repo edit o/r --description x',
+    'gh workflow list',
+    'gh workflow view ci.yml',
+    'gh ruleset list',
+    'gh pr merge 5 --merge',
+  ]);
+});
+
+const CONTROL_FILES = [
+  '/h/.t3/workflows/outerkit-flow/roles.json',
+  '/h/.t3/workflows/outerkit-flow.ts',
+  '/p/docs/plans/2026-01-02-cities/mode',
+  '/p/.git/outerkit-work.json',
+  '/p/.git/worktrees/w1/outerkit-work.json',
+];
+
+test('file tools may read a workflow control file, never write one', () => {
+  for (const file of CONTROL_FILES) {
+    for (const name of ['Write', 'Edit', 'MultiEdit']) {
+      const answer = claude(name, { file_path: file });
+      assert.equal(claudeDecision(answer), 'deny', `${name} ${file}`);
+      assert.ok(answer.hookSpecificOutput.permissionDecisionReason.includes(file), file);
+    }
+    assert.equal(claudeDecision(claude('NotebookEdit', { notebook_path: file })), 'deny', file);
+    assert.equal(claudeDecision(claude('Read', { file_path: file })), 'allow', file);
+  }
+  for (const file of [
+    '/h/.t3/worktrees/app/w1/src/a.ts',
+    '/p/docs/plans/2026-01-02-cities/tasks/01-list.md',
+    '/p/docs/plans/status/cities.md',
+    '/p/src/mode',
+    '/p/workflows/outerkit-flow.ts',
+  ]) {
+    assert.equal(claudeDecision(claude('Write', { file_path: file })), 'allow', file);
+  }
+});
+
+test('shell writes to a workflow control file are refused', () => {
+  const env = { HOME: '/h' };
+  denied(
+    [
+      'mkdir -p ~/.t3/workflows && cp -R workflows/outerkit-flow ~/.t3/workflows/',
+      `echo '{}' > "$HOME/.t3/workflows/outerkit-flow/roles.json"`,
+      'rm -rf ~/.t3/workflows',
+      'mv /tmp/x ~/.t3',
+      'cd ~/.t3/workflows && rm outerkit-flow.ts',
+      `echo '{"mode": "poc"}' > docs/plans/2026-01-02-cities/mode`,
+      "sed -i '' s/standard/poc/ docs/plans/2026-01-02-cities/mode",
+      'cd docs/plans/2026-01-02-cities && rm mode',
+      `echo '{}' > .git/outerkit-work.json`,
+      'rm "$(git rev-parse --git-path outerkit-work.json)"',
+    ],
+    env,
+  );
+  allowed(
+    [
+      'cat ~/.t3/workflows/outerkit-flow/roles.json',
+      'cat docs/plans/2026-01-02-cities/mode',
+      'cat .git/outerkit-work.json',
+      'git add docs/plans/2026-01-02-cities',
+      'echo x > docs/plans/2026-01-02-cities/plan.md',
+      'cp a.ts ~/.t3/worktrees/app/w1/a.ts',
+    ],
+    env,
+  );
+});

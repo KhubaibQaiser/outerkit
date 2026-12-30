@@ -84,7 +84,17 @@ const sensitivePath = (p) => {
   return false;
 };
 
+const CALL = String.raw`(?:^|[;&|(\n])\s*(?:(?:[A-Za-z_]\w*=\S*|env|command|nohup|time|npx)\s+)*(?:[^\s'"]*\/)?`;
+const FLAGS = String.raw`(?:\s+-[^\s;&|]+(?:\s+[^-\s;&|][^\s;&|]*)?)*?`;
+const cli = (name, ...subcommands) =>
+  CALL + name + subcommands.map((s) => String.raw`${FLAGS}\s+(?:${s})(?![\w-])`).join('');
+const T3_CONTROL = new RegExp(cli('t3', 'workflow', 'signal|withdraw|cancel|store'));
+const PR_APPROVE = new RegExp(cli('gh', 'pr', 'review') + String.raw`[^;&|\n]*\s(?:--approve|-a)(?![\w-])`);
+const GH_API = new RegExp(cli('gh', 'api'));
+
 const DENY = [
+  [T3_CONTROL, 't3 workflow signal, withdraw, cancel and store are for the user to run'],
+  [PR_APPROVE, 'approving a pull request is for the user to do'],
   [
     /\bgit\s+push\b[^;&|\n]*(\s--force(?!-with-lease)(\s|=|$)|\s-f(\s|$))/,
     'force push (use --force-with-lease, and only on your own branch)',
@@ -113,7 +123,31 @@ const ASK = [
   [/\bgh\s+(repo|release)\s+delete\b/, 'deleting a GitHub repo or release'],
   [/\bvercel\b[^;&|\n]*--prod\b/, 'production deploy'],
   [/\bdrop\s+(table|database|schema)\b/i, 'SQL DROP'],
+  [new RegExp(cli('gh', 'repo', 'edit') + String.raw`[^;&|\n]*\s--visibility\b`), 'changing repository visibility'],
+  [new RegExp(cli('gh', 'workflow', 'disable')), 'switching a GitHub workflow off'],
+  [new RegExp(cli('gh', 'pr', 'merge') + String.raw`[^;&|\n]*\s--admin\b`), 'merging past the required checks'],
 ];
+
+const changesGitHubSettings = (seg) => {
+  const method = /\s(?:-X|--method)(?:\s+|=)?['"]?([a-z]+)/i.exec(seg)?.[1].toUpperCase();
+  const hasBody = /\s(?:-[fF]|--(?:raw-)?field\b|--input\b)/.test(seg);
+  if (method ? method === 'GET' : !hasBody) return false;
+  if (/\/branches\/[^\s'"]+\/protection\b|\b(?:repos|orgs)\/[^\s'"]+\/rulesets\b/.test(seg)) return true;
+  if (/\/actions\/(?:workflows\/[^\s'"/]+\/disable|permissions)\b/.test(seg)) return true;
+  if (!/\brepos\/[^\s'"/]+\/[^\s'"/]+\/?(?=['"\s]|$)/.test(seg)) return false;
+  return method === 'DELETE' || /\b(?:visibility|private)=|\s--input\b/.test(seg);
+};
+const GUARDING_MUTATION =
+  /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b/;
+
+const checkGitHubSettings = (cmd) => {
+  const joined = cmd.replace(/\\\n/g, ' ');
+  if (!GH_API.test(joined)) return undefined;
+  const found =
+    GUARDING_MUTATION.test(joined) ||
+    segments(joined).some((seg) => GH_API.test(seg) && changesGitHubSettings(seg));
+  return found ? ['ask', 'changing GitHub merge protection, visibility or workflow settings'] : undefined;
+};
 
 const checkRm = (cmd) => {
   for (const m of cmd.matchAll(/(?:^|[;&|(]\s*|\s)rm\s+([^;&|\n]*)/g)) {
@@ -219,7 +253,21 @@ const writes = (toks) => {
     (names.includes('git') && has(/^(checkout|restore)$/))
   );
 };
-const checkGuardEdit = (cmd, cwd) => {
+const CONTROL_FILES = [
+  [/(^|\/)\.t3(\/workflows(\/|$)|\/?$)/i, "T3 Code's workflows folder"],
+  [/(^|\/)docs\/plans\/[^/]+\/mode$/i, "a work's mode file"],
+  [/(^|\/)outerkit-work\.json$/i, 'the workflow marker file'],
+];
+const checkControlWrite = (paths) => {
+  for (const path of paths) {
+    const what = CONTROL_FILES.find(([re]) => re.test(path))?.[1];
+    if (what) return ['deny', `writing ${path} (${what}). That change is for the user to make`];
+  }
+  return undefined;
+};
+
+const checkShellWrites = (cmd, cwd) => {
+  let ask;
   let dir = cwd;
   const at = (t) =>
     resolve(dir, t.replace(/^['"]|['"]$/g, '').replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME));
@@ -230,15 +278,18 @@ const checkGuardEdit = (cmd, cwd) => {
       continue;
     }
     const targets = [...seg.matchAll(/>\|?\s*([^\s;&|<>()]+)/g)].map((m) => m[1]);
-    if ([...targets, ...(writes(toks) ? toks : [])].some((t) => guardFile(at(t)))) {
-      return ['ask', 'changing agent-guard or the settings that run it'];
-    }
+    const written = [...targets, ...(writes(toks) ? toks : [])].map(at);
+    const control = checkControlWrite(written);
+    if (control) return control;
+    if (written.some(guardFile)) ask = ['ask', 'changing agent-guard or the settings that run it'];
   }
-  return undefined;
+  return ask;
 };
 
-const decide = ({ command, paths, cwd }) => {
+const decide = ({ command, paths, written, cwd }) => {
   if (paths.some(sensitivePath)) return ['deny', SECRETS];
+  const control = checkControlWrite(written.map((p) => resolve(cwd, p)));
+  if (control) return control;
   if (!command) return ['allow'];
   if (touchesSecrets(command)) return ['deny', SECRETS];
   // Every deny rule runs before any ask rule.
@@ -247,7 +298,9 @@ const decide = ({ command, paths, cwd }) => {
   const push = checkPushToMain(command);
   if (push) return push;
   for (const [re, why] of DENY) if (re.test(command)) return ['deny', why];
-  const early = checkInstall(command) ?? rm ?? checkGuardEdit(command, cwd);
+  const shellWrite = checkShellWrites(command, cwd);
+  if (shellWrite?.[0] === 'deny') return shellWrite;
+  const early = checkInstall(command) ?? rm ?? shellWrite ?? checkGitHubSettings(command);
   if (early) return early;
   for (const [re, why] of ASK) if (re.test(command)) return ['ask', why];
   return ['allow'];
@@ -292,10 +345,13 @@ const PATH_FIELDS = {
   Glob: ['path', 'pattern'],
 };
 
+const FILE_WRITERS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+
 try {
   const input = readInput();
   let command = '';
   const paths = [];
+  let written = [];
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
   if (tool === 'cursor') {
     if (typeof input.command === 'string') command = input.command;
@@ -311,8 +367,9 @@ try {
     for (const field of PATH_FIELDS[input.tool_name] ?? []) {
       if (typeof toolInput[field] === 'string') paths.push(toolInput[field]);
     }
+    if (FILE_WRITERS.has(input.tool_name)) written = paths;
   }
-  const [decision, why] = decide({ command, paths, cwd });
+  const [decision, why] = decide({ command, paths, written, cwd });
   respond(decision, why);
 } catch (error) {
   const cause = error instanceof Error ? error.message : String(error);
