@@ -26,6 +26,7 @@ const PLUGIN_COMMANDS = {
   'web-security-commit': skill('web-security', ' --commit-hook'),
   'lint-edit': script('lib/lint-edit-hook', ' --hook'),
   'lint-commit': script('lib/lint-commit-hook', ' --commit-hook'),
+  'lint-disable-edit': script('lib/lint-disable-hook'),
   'ask-evidence': script('skills/adhd-replies/scripts/ask-evidence'),
   'ask-via-tool': script('skills/adhd-replies/scripts/ask-via-tool'),
   'summary-block': script('skills/adhd-replies/scripts/summary-block'),

@@ -67,6 +67,7 @@ const UNHELD = {
   'ask-via-tool': ['skills/adhd-replies/scripts/ask-via-tool.mjs', (w) => stop(w, 'Should I merge it?')],
   'ask-evidence': ['skills/adhd-replies/scripts/ask-evidence.mjs', (w) => base(w, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Merge it?', options: [{ label: 'Yes' }] }] } })],
   'skill-router': ['skills/skill-router/scripts/route.mjs', prompt],
+  'lint-disable-edit': ['lib/lint-disable-hook.mjs', (w) => base(w, { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(w.root, 'a.js'), content: '/* eslint-disable */\n' } })],
   'lint-edit': [
     'lib/lint-edit-hook.mjs',
     (w) => {
