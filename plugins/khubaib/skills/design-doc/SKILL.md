@@ -1,6 +1,6 @@
 ---
 name: design-doc
-description: Khubaib's rules for writing a per-screen design doc that a builder can implement pixel for pixel, motion included. Use whenever writing, reviewing or updating a design doc, screen spec or handoff doc for one screen or flow, or folding a ruling or a build-log gap back into one, in any project.
+description: Use when writing, reviewing or updating a design doc, screen spec or handoff doc for one screen or flow (buildable pixel for pixel, motion included), or folding a ruling or build-log gap back into one, in any project.
 ---
 
 # Per-screen design doc

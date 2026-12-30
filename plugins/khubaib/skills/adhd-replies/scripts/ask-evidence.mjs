@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
+import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
 import { inWorkflowThread } from '../../../lib/workflow-ask.mjs';
 
 // The rule id this hook logs when it sends a question back.
@@ -130,11 +131,11 @@ function main() {
   try {
     ({ tool } = toolFromArgs(process.argv.slice(2)));
     input = read(tool, readFileSync(0, 'utf8'));
-    decision = check(input) ?? { kind: 'allow' };
+    decision = guardrailOn('ask-evidence', input) ? (check(input) ?? { kind: 'allow' }) : switchedOff('ask-evidence');
   } catch (err) {
     decision = { kind: 'fault', how: 'warn', text: `ask-evidence: guard could not check this question, so it goes through unchecked: ${err.message}` };
   }
-  const out = reply(tool, 'PreToolUse', decision);
+  const out = reply(tool, 'PreToolUse', answerFor(decision));
   record({ metaUrl: import.meta.url, argv: process.argv.slice(2), event: 'PreToolUse', decision, input });
   emit(out);
 }

@@ -25,10 +25,12 @@ changed unless he approved the change. No secrets, personal data or local paths 
 
 ## At a glance
 
+**Production ready** means that every milestone in this table is done, and Codex support with it (O-S2-185).
+
 | # | Milestone | What he gets at the end | Depends on |
 |---|---|---|---|
 | 1 | Foundations | Nothing new to use; outerkit can now see and record what its hooks do, under T3 Code too | nothing |
-| 2 | First usable flow | He runs a real feature from idea to merged PRs through one T3 Code workflow, answering each approval question in the app | nothing |
+| 2 | First usable flow | He runs a real feature from idea to reviewed PRs through one T3 Code workflow, answering each question in the app, and merges them himself (O-S2-96) | nothing |
 | 3 | The gate | Nothing reaches `main` that skipped a step or lacks a stage record; required CI checks decide | 2, branch protection on (CI checks only) |
 | 4 | Grok Build guardrails | The same guardrails hold when an agent runs on Grok Build in T3 Code; where Grok cannot ask, a gate denies with the reason | 1 |
 | 5 | Modes and the roles table | He picks a mode per piece of work, sets which model does each role, and gets the Design stage with mocks | 2 |
@@ -39,8 +41,8 @@ changed unless he approved the change. No secrets, personal data or local paths 
 | 9 | Visibility and learning | A dashboard of the project's state, evals that prove enforcement, lessons that stop repeat mistakes | 3, 5, 6; follows 8 in its lane |
 
 Beside the main line: the router's measured test set, two sizes of brief, `setup doctor --live`,
-a release only he approves. Later, when he uses them: Codex and OpenCode in T3 Code,
-a Notion copy of lessons.
+a release only he approves. Codex guardrails come next
+after Claude Code, before milestone 4 (O-S2-168). Later: OpenCode in T3 Code, a Notion copy of lessons.
 
 ## Proposed for his review: lanes, so it is usable sooner and built in parallel
 
@@ -59,7 +61,8 @@ What each milestone needs, from the design and the stage 1-2 review:
 | 2 First usable flow | nothing: its code (the workflow and its helpers) uses nothing from stage 1 |
 | 6b Lint plugin | stage 2 done (his ruling L3) and stage 1 merged, since its hooks go through the host edge |
 | 3 Gate | stage 2 (the stage record and approvals it checks); branch protection on, requiring CI checks only (O-approval-identity) |
-| 4 Grok Build guardrails | stage 1 (the host edge) |
+| Codex guardrails | stage 1 (the host edge); its plan is still to be written (O-S2-168) |
+| 4 Grok Build guardrails | stage 1 (the host edge); after Codex (O-S2-168) |
 | 5 Modes and roles | stage 2 (the flow it configures) |
 | 6 Layers | stage 1 (state folder, host edge); stage 5 (the project config format); stage 4, which lane A builds first (F6); its own first task, a version number (O-call-C6-10) |
 | 7 Setup | stages 5, 6 and 6b (it writes the roles table, the layers, the lock and the lint config) |
@@ -69,7 +72,7 @@ What each milestone needs, from the design and the stage 1-2 review:
 Order within each lane (F6); the table above says what each milestone needs.
 
 ```
-Lane A (hooks)   1 Foundations ---> 4 Grok Build guardrails ---------> 6 Layers --+
+Lane A (hooks)   1 Foundations ---> Codex ---> 4 Grok Build ---------> 6 Layers --+
 Lane B (flow)    2 First flow ---> 3 Gate ---> 5 Modes and roles ------^          +--> 7 Setup --> 8 Widen --> 9 Visibility
 Lane C (lint)                 \--> 6b Lint plugin --------------------------------+
 ```
@@ -133,7 +136,7 @@ in one file by hand.
       desktop notification arrives; a restart kills the running command and the run survives;
       T3 Code follows a link in its workflows folder (design, section on T3 Code workflows).
       Still to check: every open box under task 2.0 in the stage 1 and 2 plan.
-- [ ] One live run on a real piece of work he chooses, from Align to merged PRs, with every
+- [ ] One live run on a real piece of work he chooses, from Align to PRs he merges himself, with every
       approval question answered by him in the app. A dated note records each step, approval, PR,
       review and merge.
 - [ ] A merge happens only after his "merge" answer to that PR's question in the app, which the
@@ -151,6 +154,10 @@ in one file by hand.
 - [ ] When a provider reaches its limit, the workflow pauses that work and asks him; it never
       switches provider by itself, reviewers included, and the limit does not count as a failed
       try (O-S2-7, O-S2-8).
+- [ ] The same question comes for an outage or an API error, and also when an agent can't start or
+      takes too long. It suggests a model of the same level at another provider, and lists the
+      providers available (O-S2-169). Built for the providers of
+      `roles.json`; a builder keeps its tries first. Finding the available providers is not built.
 - [ ] The workflow writes the plan folder's path and the thread's role into a marker
       file in the worktree's git folder (O-S2-61), and the guard stops agents editing it; a hook that finds no
       marker treats the thread as not part of a workflow (O-R11, O-F5).
@@ -512,7 +519,7 @@ that prove the rules are enforced; lessons that stop a mistake happening twice.
 
 ## Not on this roadmap yet
 
-- Codex and OpenCode in T3 Code: when he uses them there.
+- OpenCode in T3 Code: when he uses it there.
 - A Notion copy of lessons.
 - A publisher for UI evidence images, as its own later milestone (O-5-6).
 - Workflows by task type: decided after he has used the flow on real work (O-5-9).

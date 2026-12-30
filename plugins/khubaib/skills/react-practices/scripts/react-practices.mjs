@@ -17,13 +17,14 @@
 //                    denies the call if the commit would add a violation, compared with the last
 //                    commit. It fails closed: when the gate itself fails it exits 2, which blocks.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { emit, fields, read, reply, toolFromArgs, withoutTool } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
+import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
 
 // Every rule id this check reports: the fixed set the decision log takes.
 export const RULES = ['one-component-per-file', 'logic-hook-in-component', 'barrel-index', 'tailwind-arbitrary', 'reanimated-on-web'];
@@ -194,17 +195,38 @@ function entryMatches(dir, entry, abs) {
   return candidates.includes(target);
 }
 
+// Where the package.json and next.config files are read from: the disk, or an earlier commit.
+const DISK = { has: existsSync, read: (path) => readFileSync(path, 'utf8'), list: (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) };
+
+/** The same reads, answered by the files of `rev` in the repository at `top`. */
+export function committed(top, rev) {
+  let paths;
+  const inRev = (path) => relative(top, path).split(sep).join('/');
+  const all = () => (paths ??= new Set(git(top, ['ls-tree', '-r', '-z', '--name-only', rev]).split('\0').filter(Boolean)));
+  const list = (dir) => {
+    const prefix = inRev(dir) && `${inRev(dir)}/`;
+    const entries = new Map();
+    for (const path of all()) {
+      if (!path.startsWith(prefix)) continue;
+      const [name, ...rest] = path.slice(prefix.length).split('/');
+      entries.set(name, { name, isDirectory: () => rest.length > 0, isFile: () => rest.length === 0 });
+    }
+    return [...entries.values()];
+  };
+  return { has: (path) => all().has(inRev(path)), read: (path) => git(top, ['cat-file', 'blob', `${rev}:${inRev(path)}`]), list };
+}
+
 /**
  * Whether `abs` is the public entry of its nearest package: the file its package.json names in
  * main, module, types, typings, browser or exports. Stops at the first package.json above the file.
  */
-export function isPackageEntry(abs) {
+export function isPackageEntry(abs, files = DISK) {
   for (let dir = dirname(abs); ; dir = dirname(dir)) {
     const pkgPath = join(dir, 'package.json');
-    if (existsSync(pkgPath)) {
+    if (files.has(pkgPath)) {
       let pkg;
       try {
-        pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+        pkg = JSON.parse(files.read(pkgPath));
       } catch (error) {
         throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
       }
@@ -226,12 +248,12 @@ const NATIVE_FILE = /\.(native|ios|android)\.[cm]?[jt]sx?$/;
 const REANIMATED_IMPORT =
   /^[ \t]*(?:import\s+(?!type\b)(?:[^'";]*?\bfrom\s*)?|export\s+(?!type\b)[^'";]*?\bfrom\s*)['"]react-native-reanimated['"]|\b(?:require|import)\s*\(\s*['"]react-native-reanimated['"]/m;
 
-function depsAt(dir) {
+function depsAt(dir, files) {
   const pkgPath = join(dir, 'package.json');
-  if (!existsSync(pkgPath)) return null;
+  if (!files.has(pkgPath)) return null;
   let pkg;
   try {
-    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+    pkg = JSON.parse(files.read(pkgPath));
   } catch (error) {
     throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
   }
@@ -243,10 +265,10 @@ function depsAt(dir) {
  * react-native-web. The files of an Expo app itself (the nearest package.json depends on expo) are
  * native screens and are left alone.
  */
-export function buildsForWeb(abs) {
+export function buildsForWeb(abs, files = DISK) {
   let nearest = true;
   for (let dir = dirname(abs); ; dir = dirname(dir)) {
-    const deps = depsAt(dir);
+    const deps = depsAt(dir, files);
     if (deps) {
       if (nearest && deps.expo) return false;
       nearest = false;
@@ -257,18 +279,18 @@ export function buildsForWeb(abs) {
 }
 
 /** Every violation in one file's text, with its line. `abs`, when known, lets a package entry pass the barrel rule and turns on the Reanimated rule. */
-export function analyze(text, file = '', abs = null) {
+export function analyze(text, file = '', abs = null, files = DISK) {
   const violations = [];
   for (const h of arbitraryHits(text)) {
     violations.push({ rule: 'tailwind-arbitrary', key: `tailwind:${h.token}`, token: h.token, line: h.line });
   }
-  if (INDEX_FILE.test(basename(file)) && RE_EXPORT.test(stripComments(text)) && !(abs && isPackageEntry(abs))) {
+  if (INDEX_FILE.test(basename(file)) && RE_EXPORT.test(stripComments(text)) && !(abs && isPackageEntry(abs, files))) {
     violations.push({ rule: 'barrel-index', key: 'barrel-index', line: 1 });
   }
   if (abs && !NATIVE_FILE.test(basename(file))) {
     const bare = stripComments(text);
     const hit = REANIMATED_IMPORT.exec(bare);
-    if (hit && buildsForWeb(abs)) violations.push({ rule: 'reanimated-on-web', key: 'reanimated-on-web', line: lineOf(bare, hit.index + hit[0].search(/\S/)) });
+    if (hit && buildsForWeb(abs, files)) violations.push({ rule: 'reanimated-on-web', key: 'reanimated-on-web', line: lineOf(bare, hit.index + hit[0].search(/\S/)) });
   }
   const components = /\.ts$/.test(file) ? [] : componentHits(text);
   if (components.length > 1 && !STORY_FILE.test(file)) {
@@ -284,9 +306,9 @@ export function analyze(text, file = '', abs = null) {
 }
 
 /** Violations in `after` that `before` did not already have. `before` null means a new file. */
-export function newViolations(file, before, after, abs = null) {
+export function newViolations(file, before, after, abs = null, from = { file, abs }) {
   const counts = new Map();
-  if (before !== null) for (const v of analyze(before, file, abs)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
+  if (before !== null) for (const v of analyze(before, from.file, from.abs, from.files)) counts.set(v.key, (counts.get(v.key) ?? 0) + 1);
   const added = [];
   for (const v of analyze(after, file, abs)) {
     const left = counts.get(v.key) ?? 0;
@@ -296,25 +318,25 @@ export function newViolations(file, before, after, abs = null) {
   return added;
 }
 
-export function isReactRepo(root) {
+export function isReactRepo(root, files = DISK) {
   const pkgPath = join(root, 'package.json');
-  if (existsSync(pkgPath)) {
+  if (files.has(pkgPath)) {
     let pkg;
     try {
-      pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+      pkg = JSON.parse(files.read(pkgPath));
     } catch (error) {
       throw new Error(`${pkgPath} is not valid JSON (${error.message})`, { cause: error });
     }
     const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies };
     if (deps.react || deps.next) return true;
   }
-  return ['js', 'mjs', 'cjs', 'ts'].some((ext) => existsSync(join(root, `next.config.${ext}`)));
+  return ['js', 'mjs', 'cjs', 'ts'].some((ext) => files.has(join(root, `next.config.${ext}`)));
 }
 
 /** Any package.json from the file's folder up to the git root says React or Next, so monorepo roots count. */
-function inReactProject(file, cache = new Map()) {
+function inReactProject(file, cache = new Map(), files = DISK) {
   for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (!cache.has(dir)) cache.set(dir, isReactRepo(dir));
+    if (!cache.has(dir)) cache.set(dir, isReactRepo(dir, files));
     if (cache.get(dir)) return true;
     if (existsSync(join(dir, '.git')) || dirname(dir) === dir) return false;
   }
@@ -452,15 +474,94 @@ function scanAll(cwd) {
 // Stands in for the unknown text a $(...) or backtick substitution produces, inside the outer word.
 const SUBST = '\u0001';
 
+// A variable is followed only when bash and zsh both must read it as the text written: a value with
+// nothing to split, glob or expand, set by the command's first statements.
+const ASSIGNMENT = String.raw`[A-Za-z_]\w*=(?:"\/[\w./@+,-]*"|'\/[\w./@+,-]*'|\/[\w./@+,-]*)`;
+const ASSIGNING = new RegExp(String.raw`(${ASSIGNMENT}(?:[ \t]+${ASSIGNMENT})*)(?=[ \t]*(?:[;\n]|&&|$)|[ \t]+#)`, 'y');
+const BEFORE_ASSIGNING = /(?:[ \t\n;]+|&&|#[^\n]*|set(?:[ \t]+(?:-[eux]*o[ \t]+pipefail|-[eux]+))+(?=[ \t]*(?:[;\n]|&&)))/y;
+// Names the shell sets or guards itself, or reads as a number, where an assignment can do more than set text.
+const SHELL_NAMES = /^(?:_|REPLY|RANDOM|SECONDS|LINENO|HISTCMD|PWD|OLDPWD|HOME|IFS|UID|EUID|GID|EGID|PPID|USERNAME|SHLVL|OPTIND|OPTARG|FUNCNAME|DIRSTACK|GROUPS|PIPESTATUS|SHELLOPTS|BASHOPTS|BASH\w*|EPOCH\w*|ZSH\w*|status|pipestatus|path|cdpath|fpath|manpath|module_path|argv|ARGC|MATCH|match|MBEGIN|MEND|LINES|COLUMNS|HISTSIZE|SAVEHIST|TMOUT|KEYTIMEOUT|FUNCNEST|LISTMAX|MAILCHECK|LOGCHECK|DIRSTACKSIZE|ERRNO|TTYIDLE|BAUD|options|commands|functions|aliases|galiases|saliases|builtins|reswords|parameters|signals|history|historywords|widgets|keymaps|modules|dirstack|usernames|userdirs|nameddirs|jobstates|jobtexts|jobdirs|errnos|sysparams|termcap|terminfo|patchars|langinfo|psvar|watch|mailpath|zsh_eval_context|funcstack|functrace)$/;
+// `$NAME` or `${NAME}` used as is: in zsh `$R:h`, `$R[1]` and `$R(:h)` change the value, and a glob
+// after it picks a folder the gate can't.
+const REFERENCE = String.raw`\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))(?=$|["'\s;&|)>]|\/[\w./@+,-]*(?=$|["'\s;&|)>$]))`;
+
+// The only commands a variable is followed beside: programs, which can't change the shell's variables,
+// and the few builtins that don't. Anything else may, so it leaves every variable unknown.
+const HARMLESS = new Set([
+  ':', 'awk', 'basename', 'bash', 'caffeinate', 'cat', 'cd', 'chmod', 'cp', 'curl', 'cut', 'date', 'diff', 'dirname', 'du', 'df', 'echo', 'env', 'false',
+  'find', 'gh', 'git', 'grep', 'gtimeout', 'head', 'jq', 'ln', 'ls', 'make', 'mkdir', 'mv', 'nice', 'node', 'nohup', 'npm', 'npx', 'pnpm', 'popd',
+  'pushd', 'pwd', 'python', 'python3', 'realpath', 'rg', 'rm', 'rmdir', 'sed', 'sh', 'shasum', 'sleep', 'sort', 'tail', 'tee', 'timeout', 'touch', 'tr',
+  'true', 'uniq', 'wc', 'xargs', 'yarn', 'zsh',
+]);
+const PROGRAM_PATH = /^[\w./-]*\/[\w.-]+$/; // a command named by its path is never a builtin
+// Expansions that can assign while a harmless command's words are read.
+const ASSIGNING_EXPANSION = /\(\(|\$\[|\$[=~^+#]*(?:\w+|[@*?$!#-])\[|\$\{(?!\w+\})|\{\w+\}[<>]/;
+// Forms that leave variables unknown.
+const DOLLARS_BEFORE_QUOTE = /\$\$['"]/;
+
+/** Whether one parsed command leaves every variable in `values` as it is. */
+function leavesAlone(words, values) {
+  let i = 0;
+  for (; i < words.length; i += 1) {
+    const [, name, value] = /^([A-Za-z_]\w*)=(.*)$/s.exec(words[i]) ?? [];
+    if (name === undefined) break;
+    // A value holding =, ++ or -- is arithmetic to a numeric variable.
+    if (values.has(name) || SHELL_NAMES.test(name) || /=|\+\+|--/.test(value)) return false;
+  }
+  const [command, ...args] = words.slice(i);
+  if (command === undefined || command === '(' || command === ')') return true;
+  if (command === 'set') return args.every((a) => /^(-[eux]+|-[eux]*o|pipefail)$/.test(a));
+  if (command === 'exit') return args.every((a) => /^\d+$/.test(a));
+  return HARMLESS.has(command) || PROGRAM_PATH.test(command);
+}
+
+/** The `NAME=/literal/path` assignments that are certain to hold for the whole of `command`. */
+function literalPaths(command) {
+  const values = new Map();
+  const repeated = new Set();
+  let at = 0;
+  let chained = false;
+  const take = (pattern) => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(command);
+    if (match) at = pattern.lastIndex;
+    return match?.[0];
+  };
+  for (;;) {
+    const skipped = take(BEFORE_ASSIGNING);
+    if (skipped !== undefined) {
+      chained ||= skipped === '&&';
+      continue;
+    }
+    const statement = take(ASSIGNING);
+    if (statement === undefined) break;
+    for (const [assignment] of statement.matchAll(new RegExp(ASSIGNMENT, 'g'))) {
+      const [name, value] = assignment.split(/=(.*)/s);
+      if (values.has(name)) repeated.add(name);
+      values.set(name, value.replace(/^["']|["']$/g, ''));
+    }
+  }
+  if (values.has('IFS')) return new Map(); // it changes how an unquoted value is split
+  for (const name of values.keys()) if (repeated.has(name) || SHELL_NAMES.test(name)) values.delete(name);
+  if (values.size === 0) return values;
+  const rest = command.slice(at);
+  const joined = rest.replace(/\\\n/g, ''); // the shell joins continued lines before it reads them
+  // A lone & puts the whole && list, assignment included, in a background subshell.
+  const commands = splitCommand(rest);
+  const unknown = ASSIGNING_EXPANSION.test(joined) || DOLLARS_BEFORE_QUOTE.test(joined) || commands.bracketAfterVariable || (chained && /(?<![&<>|])&(?![&>])/.test(joined)) || !commands.every((words) => leavesAlone(words, values));
+  return unknown ? new Map() : values;
+}
+
 /**
  * Split a shell command into simple commands, each a list of words. Splits on unquoted ;, &, |
  * and line breaks. A subshell, `$(...)` (also inside double quotes) and backticks open with a `(`
  * command and close with a `)` command, so a caller can scope `cd` to them. A substitution leaves
  * SUBST in the outer word, and the outer command carries on after it. Redirection targets, heredoc
- * bodies, `#` comments and arithmetic are dropped. Throws on a quote, bracket or backtick that
+ * bodies, `#` comments and arithmetic are dropped. A variable in `values` is replaced by its path
+ * where the shell would expand it. Throws on a quote, bracket or backtick that
  * never closes, because then the command can't be read.
  */
-export function splitCommand(command) {
+export function splitCommand(command, values = new Map()) {
   const len = command.length;
   const commands = [];
   const stack = []; // open contexts: { ctx: '"' | '$(' | '`' | '(', outer?: saved state of the outer command }
@@ -521,7 +622,8 @@ export function splitCommand(command) {
     }
     throw unclosed('((');
   };
-  /** At `$((`, `$(` or a backtick, open it and return the index to go on from. -1 when none starts here. */
+  const reference = new RegExp(REFERENCE, 'y');
+  /** At `$((`, `$(`, a backtick or a known variable, read it and return the index to go on from. -1 when none starts here. */
   const expansion = (i) => {
     if (command[i] === '$' && command[i + 1] === '(' && command[i + 2] === '(') {
       add(SUBST);
@@ -534,6 +636,13 @@ export function splitCommand(command) {
     if (command[i] === '`') {
       openSubstitution('`');
       return i;
+    }
+    reference.lastIndex = i;
+    const match = reference.exec(command);
+    const value = values.get(match?.[1] ?? match?.[2]);
+    if (value !== undefined) {
+      add(value);
+      return reference.lastIndex - 1;
     }
     return -1;
   };
@@ -610,7 +719,12 @@ export function splitCommand(command) {
       i = resume;
       continue;
     }
-    if (c === '(') {
+    if (c === '(' && word?.includes('$')) {
+      const end = arithmeticEnd(i); // keeps the brackets in their word, so the word stays unknown
+      add(command.slice(i, end + 1));
+      i = end;
+      commands.bracketAfterVariable = true;
+    } else if (c === '(') {
       openGroup();
     } else if (c === ')') {
       endCommand(); // a stray ), as in a case pattern
@@ -742,15 +856,17 @@ function readGit(words, folder) {
   if (words.length === 0 || basename(words[0]) !== 'git') return null;
   let at = folder;
   let i = 1;
+  let namesRepo = false;
   for (; i < words.length && words[i].startsWith('-'); i += 1) {
     const [name, value] = words[i].split(/=(.*)/s);
+    namesRepo ||= name === '--git-dir';
     if (name === '-C' || name === '--work-tree') {
       const target = value ?? words[i + 1] ?? '.';
       at = moveTo(at, target, `git ${name} ${target}`);
     }
     if (GIT_VALUE_OPTS.has(name) && value === undefined) i += 1;
   }
-  return { folder: at, sub: words[i] ?? '', args: words.slice(i + 1) };
+  return { folder: at, sub: words[i] ?? '', args: words.slice(i + 1), namesRepo };
 }
 
 /** `git checkout -b x` and `git switch -c x` make a branch at HEAD and change neither the index nor the tree. */
@@ -798,16 +914,18 @@ function readCommitArgs(args) {
  * Find the `git commit` calls in a command, with the folder each runs in and how it picks its
  * content. Throws when a commit runs in a folder the gate can't know, as after `cd $DIR`.
  */
-export function findCommits(command, cwd, start = known(cwd)) {
+export function findCommits(command, cwd, start = known(cwd), follow = true) {
   const commits = [];
   const saved = [];
   let folder = start;
   let staged = false; // a command before the commit changed the index or the tree
+  let mayMakeRepo = false;
   const nested = (inner) => {
-    commits.push(...findCommits(inner, cwd, folder).map((c) => ({ ...c, worktree: c.worktree || staged })));
+    commits.push(...findCommits(inner, cwd, folder, false).map((c) => ({ ...c, worktree: c.worktree || staged, ...(mayMakeRepo && { mayMakeRepo }) })));
+    mayMakeRepo = true;
     if (/\bgit\b/.test(inner)) staged = true;
   };
-  for (const raw of splitCommand(command)) {
+  for (const raw of splitCommand(command, follow ? literalPaths(command) : new Map())) {
     if (raw.length === 1 && raw[0] === '(') {
       saved.push(folder);
       continue;
@@ -832,25 +950,43 @@ export function findCommits(command, cwd, start = known(cwd)) {
     if (SHELLS.has(basename(words[0] ?? ''))) {
       const flag = words.findIndex((w, i) => i > 0 && /^-[a-z]*c[a-z]*$/.test(w));
       if (flag !== -1 && words[flag + 1] !== undefined) nested(words[flag + 1]);
+      mayMakeRepo = true; // a script file, too
       continue;
     }
     const g = readGit(words, folder);
-    if (!g) continue;
+    if (!g) {
+      mayMakeRepo ||= words.length > 0;
+      continue;
+    }
     if (g.sub === 'commit') {
       const { worktree, amend, dryRun } = readCommitArgs(g.args);
       if (!dryRun && g.folder.path === null) throw new Error(g.folder.why);
-      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend });
+      const namesRepo = g.namesRepo || raw.slice(0, -words.length).some((w) => w.startsWith('GIT_DIR='));
+      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend, ...(mayMakeRepo && { mayMakeRepo }), ...(namesRepo && { namesRepo }) });
     }
+    if (['init', 'clone', 'worktree', 'submodule'].includes(g.sub)) mayMakeRepo = true;
     if (STAGING.has(g.sub) && !createsBranchAtHead(g)) staged = true;
   }
   return commits;
 }
 
-/** What one commit would add, as violations. Empty when it runs outside a repo or during a merge. */
-function commitViolations({ dir, worktree, amend }) {
-  if (!existsSync(dir)) return [];
+/**
+ * The top folder of the repository a commit runs in, or null when git commit will report there is none.
+ * Throws when the folder can't be checked yet but the commit could still work.
+ */
+export function repositoryOf({ dir, mayMakeRepo, namesRepo }) {
+  const later = 'so the gate cannot check this commit. Create it first, then commit in a second command';
+  if (!existsSync(dir)) throw new Error(`the folder ${dir} does not exist, ${later}`);
   const top = git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true })?.trim();
-  if (!top) return []; // not a repo: git commit reports that itself
+  if (!top && mayMakeRepo && !namesRepo) throw new Error(`the folder ${dir} is not a Git repository, ${later}`);
+  return top || null;
+}
+
+/** What one commit would add, as violations. Empty when it runs outside a repo or during a merge. */
+function commitViolations(commit) {
+  const { dir, worktree, amend } = commit;
+  const top = repositoryOf(commit);
+  if (!top) return [];
   for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
     if (existsSync(resolve(top, git(top, ['rev-parse', '--git-path', head]).trim()))) return []; // the incoming side is not the agent's change
   }
@@ -876,13 +1012,19 @@ function commitViolations({ dir, worktree, amend }) {
     const before = (e) => (parent && e.status !== 'A' && e.status !== 'C' && REGULAR_FILE.test(e.oldMode) ? e.oldSha : null);
     const blobs = readBlobs(top, entries.flatMap((e) => [e.newSha, before(e)].filter(Boolean)));
     const cache = new Map();
+    const was = parent && committed(top, parent);
+    const wasCache = new Map();
     const added = [];
     for (const e of entries) {
       const abs = join(top, e.path);
       const after = blobs.get(e.newSha);
       if (!isReactTarget(abs, after, () => inReactProject(abs, cache))) continue;
       const old = before(e);
-      added.push(...newViolations(shown(abs, dir), old ? blobs.get(old) : null, after, abs));
+      const fromAbs = join(top, e.oldPath);
+      const renamed = e.status === 'R';
+      // A renamed file's old text counts only where the old path was checked too, by that path's rules as the commit before had them.
+      const counted = old && (!renamed || isReactTarget(fromAbs, blobs.get(old), () => inReactProject(fromAbs, wasCache, was)));
+      added.push(...newViolations(shown(abs, dir), counted ? blobs.get(old) : null, after, abs, { file: shown(fromAbs, dir), abs: fromAbs, files: renamed ? was : undefined }));
     }
     return added;
   } finally {
@@ -934,6 +1076,8 @@ async function hookDecision(mode, tool, seen) {
     if (!(error instanceof SyntaxError)) throw error;
     throw new Error(`could not read the tool call on stdin (${error.message})`, { cause: error });
   }
+  const id = mode === '--hook' ? 'react-practices-edit' : 'react-practices-commit';
+  if (!guardrailOn(id, input)) return switchedOff(id);
   if (mode === '--hook') {
     const result = checkHookInput(input);
     if (result.violations.length === 0) return { kind: 'allow' };
@@ -976,7 +1120,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   // Only a hook run is logged; --files and --all are command-line runs.
   const hookRun = ['--hook', '--commit-hook'].includes(withoutTool(argv).args[0]);
   const answer = (event, decision) => {
-    const out = reply(tool, event, decision);
+    const out = reply(tool, event, answerFor(decision));
     if (hookRun) record({ metaUrl: import.meta.url, argv, event, decision, input: seen.input });
     emit(out);
   };

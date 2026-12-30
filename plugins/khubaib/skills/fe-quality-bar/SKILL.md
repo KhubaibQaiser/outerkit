@@ -1,6 +1,6 @@
 ---
 name: fe-quality-bar
-description: Khubaib's frontend quality bar for building or fixing UI. Use whenever writing or changing components, pages, forms, tables, loading skeletons, empty or error states, styling, or fixing a visual or layout bug such as a layout shift, jump or flicker, in any of Khubaib's web projects, even for a "small UX tweak".
+description: Frontend UI quality bar. Use when writing or changing components, pages, forms, tables, loading skeletons, empty or error states or styling, or fixing a visual or layout bug (layout shift, jump, flicker), in any of Khubaib's web projects, even a "small UX tweak".
 ---
 
 # Frontend quality bar

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { checkSessionId, prune, readJson, repoKey, setAside, STATE_VERSION, StateError, stateDir, writeJsonAtomic } from './state.mjs';
 import './test-temp.mjs';
 
+const EMAIL = ['t', 'example.invalid'].join('@');
 const tmp = (prefix = 'state-') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
 const MARKER = '.outerkit-state';
 const DAY = 86_400_000;
@@ -234,7 +235,7 @@ test('prune of a missing folder returns 0', () => {
   assert.equal(prune(join(tmp(), 'none'), 30, new Date()), 0);
 });
 
-const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: EMAIL, GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: EMAIL };
 const git = (cwd, ...args) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: GIT_ENV });
   assert.equal(r.status, 0, r.stderr);

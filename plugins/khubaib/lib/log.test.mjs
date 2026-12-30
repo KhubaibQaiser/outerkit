@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { append, DECISIONS, FIELDS, hookName, lastSeen, MAX_BYTES, record } from './log.mjs';
+import { LAYERS } from './layers.mjs';
+import { append, DECISIONS, FIELDS, hookName, lastSeen, LOG_LAYERS, MAX_BYTES, record } from './log.mjs';
 import './test-temp.mjs';
 
 const tmp = (prefix = 'log-') => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -30,6 +31,8 @@ const full = {
   attendedSource: 'unknown',
   launcher: 't3-code',
   toolVersion: '2.1.345',
+  layer: 'project',
+  weakened: 'ask',
 };
 
 test('a line round-trips with exactly the listed fields; any other key is dropped', () => {
@@ -44,7 +47,7 @@ test('a decision outside the list drops the line; error is in the list, as are t
   const dir = tmp();
   assert.equal(append({ ...full, decision: 'sendback-capped' }, { OUTERKIT_STATE_DIR: dir }), false);
   assert.ok(!existsSync(join(dir, 'events.jsonl')));
-  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error']) assert.ok(DECISIONS.includes(d), d);
+  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error', 'switched-off']) assert.ok(DECISIONS.includes(d), d);
   assert.ok(!DECISIONS.includes('store-set-aside'));
 });
 
@@ -261,4 +264,32 @@ test('the gate kinds are in the list and reach the log', () => {
   const dir = tmp();
   for (const decision of ['stage-refused', 'allowance']) assert.equal(append({ ...full, decision }, { OUTERKIT_STATE_DIR: dir }), true, decision);
   assert.deepEqual(lines(dir).map((line) => line.decision), ['stage-refused', 'allowance']);
+});
+
+test('the layer values are in the list and reach the log with each of the three layers', () => {
+  const dir = tmp();
+  const values = ['switch-off', 'switch-refused', 'layer-invalid', 'layer-conflict', 'control-changed'];
+  for (const decision of values) assert.equal(append({ ...full, decision }, { OUTERKIT_STATE_DIR: dir }), true, decision);
+  for (const layer of ['baseline', 'personal']) assert.equal(append({ ...full, layer }, { OUTERKIT_STATE_DIR: dir }), true, layer);
+  assert.deepEqual(lines(dir).map((line) => `${line.decision} ${line.layer}`), [...values.map((value) => `${value} project`), 'sendback baseline', 'sendback personal']);
+});
+
+test('a line with a layer outside the three is dropped', () => {
+  const dir = tmp();
+  for (const layer of ['team', 'Project', '', 3]) assert.equal(append({ ...full, layer }, { OUTERKIT_STATE_DIR: dir }), false, String(layer));
+  assert.ok(!existsSync(join(dir, 'events.jsonl')));
+});
+
+test('the log knows the same layers as the resolver', () => {
+  assert.deepEqual(LOG_LAYERS, LAYERS);
+});
+
+test('an ask the tool cannot do is logged as the deny that was written, marked weakened', () => {
+  const dir = tmp();
+  for (const tool of ['codex', 'claude']) {
+    record({ metaUrl: 'file:///x/summary-block.mjs', argv: ['--tool', tool], event: 'PreToolUse', decision: { kind: 'ask', text: 'R' } }, { OUTERKIT_STATE_DIR: dir });
+  }
+  const [codex, claude] = lines(dir);
+  assert.deepEqual([codex.decision, codex.weakened], ['deny', 'ask']);
+  assert.deepEqual([claude.decision, claude.weakened], ['ask', undefined]);
 });

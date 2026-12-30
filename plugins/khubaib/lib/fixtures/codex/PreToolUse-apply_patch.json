@@ -1,0 +1,17 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "turn_id": "00000000-0000-4000-8000-000000000002",
+  "transcript_path": "/transcripts/session.jsonl",
+  "cwd": "/project",
+  "hook_event_name": "PreToolUse",
+  "model": "fixture-model",
+  "permission_mode": "default",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: notes.txt\n+Fixture line\n*** End Patch"
+  },
+  "tool_use_id": "call_00000000000000000000001",
+  "parent_tool_use_id": "call_00000000000000000000001",
+  "workspace_cwd": "/project",
+  "tool_target_is_remote": false
+}

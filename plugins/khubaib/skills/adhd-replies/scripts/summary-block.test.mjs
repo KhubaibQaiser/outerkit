@@ -1,7 +1,7 @@
 // Tests for the summary-block Stop hook. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ import '../../../lib/test-temp.mjs';
 
 // Hooks log each decision (lib/log.mjs): keep a test run's lines out of the real state folder.
 process.env.OUTERKIT_STATE_DIR = mkdtempSync(join(tmpdir(), 'outerkit-state-'));
+process.env.XDG_CONFIG_HOME = process.env.OUTERKIT_STATE_DIR;
 
 const script = fileURLToPath(new URL('./summary-block.mjs', import.meta.url));
 const lines = (n) => Array.from({ length: n }, (_, i) => `Line ${i + 1} of prose.`).join('\n');
@@ -208,9 +209,8 @@ test('runs from a plain copy of the script, as in the plugin cache', () => {
     // The plugin cache copies the whole plugin, so the copy keeps the host edge at its relative path.
     const copy = join(dir, 'skills', 'adhd-replies', 'scripts', 'summary-block.mjs');
     mkdirSync(join(dir, 'skills', 'adhd-replies', 'scripts'), { recursive: true });
-    mkdirSync(join(dir, 'lib'));
     copyFileSync(script, copy);
-    for (const f of ['host.mjs', 'log.mjs', 'state.mjs']) copyFileSync(fileURLToPath(new URL(`../../../lib/${f}`, import.meta.url)), join(dir, 'lib', f));
+    cpSync(fileURLToPath(new URL('../../../lib/', import.meta.url)), join(dir, 'lib'), { recursive: true });
     const r = spawnSync(process.execPath, [copy], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli' } });
     assert.equal(r.status, 0);
     assert.ok(sentBack(r));
