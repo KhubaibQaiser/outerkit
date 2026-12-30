@@ -52,7 +52,9 @@ function readMarker({ root, path }) {
   if (!ROLE.test(marker.role)) throw new Error(`the marker file ${path} has a role that is not one plain name`);
   const checkout = resolve(root, marker.checkout);
   if (!statSync(checkout, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`the marker file ${path} names a checkout that is not a folder: ${checkout}`);
-  return { root, path, role: marker.role, planFolder: resolve(root, marker.planFolder), checkout };
+  const planFolder = resolve(root, marker.planFolder);
+  if (statSync(planFolder, { throwIfNoEntry: false })?.isDirectory() === false) throw new Error(`the marker file ${path} names a plan folder that is not a folder: ${planFolder}`);
+  return { root, path, role: marker.role, planFolder, checkout };
 }
 
 export function workflowThread(cwd) {

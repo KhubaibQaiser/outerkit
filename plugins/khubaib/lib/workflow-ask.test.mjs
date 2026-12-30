@@ -221,6 +221,10 @@ test('a marker above the worktree root does not count', () => {
 
 for (const [name, marker] of [
   ['names a missing main checkout', { checkout: '/nonexistent/checkout' }],
+  ['names a file as its main checkout', { checkout: process.execPath }],
+  ['names a file as its plan folder', { planFolder: '.git/HEAD' }],
+  ['lacks a main checkout', { checkout: '' }],
+  ['lacks a plan folder', { planFolder: '' }],
   ['lacks a role', { role: '' }],
   ['has a role that is not one plain name', { role: 'builder\nmore text' }],
   ['is not JSON', '{'],
