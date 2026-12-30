@@ -7,6 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import * as m from './outerkit-flow/machine.ts';
 
+const mail = (name) => [name, 'example.invalid'].join('@');
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 const put = (dir, file, text) => {
   mkdirSync(join(dir, file, '..'), { recursive: true });
@@ -25,7 +26,7 @@ function repo() {
   execFileSync('git', ['init', '-q', '--bare', '-b', 'trunk', origin]);
   execFileSync('git', ['clone', '-q', origin, root], { stdio: 'ignore' });
   git(root, 'config', 'user.name', 't');
-  git(root, 'config', 'user.email', 't@example.invalid');
+  git(root, 'config', 'user.email', mail('t'));
   git(root, 'checkout', '-qb', 'trunk');
   commit(root, 'a.txt', 'one\n');
   git(root, 'push', '-q', 'origin', 'trunk');
@@ -321,6 +322,6 @@ test('a user name and password in the address of origin are left out', async () 
   git(root, 'config', 'core.sshCommand', ssh);
   git(root, 'remote', 'set-url', 'origin', `ssh://tester:not-a-real-pass@example.invalid${origin}`);
   assert.equal((await m.repository(root)).remote, `ssh://example.invalid${origin}`);
-  git(root, 'remote', 'set-url', 'origin', `tester@example.invalid:${origin}`);
+  git(root, 'remote', 'set-url', 'origin', `${mail('tester')}:${origin}`);
   assert.equal((await m.repository(root)).remote, `example.invalid:${origin}`);
 });

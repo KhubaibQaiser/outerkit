@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+const mail = (name) => [name, 'example.invalid'].join('@');
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const put = (path, text) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -88,7 +89,11 @@ globalThis.T3 = {
   store: { entry: (key) => ({
     get: effect(async () => (world.store.has(key) ? some(world.store.get(key)) : none)),
     set: (value) => effect(async () => { world.store.set(key, value); }),
-  }) },
+    delete: effect(async () => { world.store.delete(key); }),
+  }),
+    entries: (prefix) => effect(async () => [...world.store].filter(([key]) => key.startsWith(prefix)).sort().map(([key, value]) => ({ key, value }))),
+    transaction: (inner) => inner,
+  },
   pullRequests: { wait: (name) => claim(name, async () => some(world.checks(name))) },
 };
 
@@ -157,7 +162,7 @@ script(
   `#!${process.execPath}
 const [verb, spec] = process.argv.slice(2);
 if (verb !== 'view' || spec.endsWith('@0.0.0')) { console.error('no such package ' + spec); process.exit(1); }
-console.log(JSON.stringify({ maintainers: ['ann <a@example.invalid>', 'bob <b@example.invalid>'], _npmUser: 'release-bot <r@example.invalid>' }));
+console.log(JSON.stringify({ maintainers: ['ann <${mail('a')}>', 'bob <${mail('b')}>'], _npmUser: 'release-bot <${mail('r')}>' }));
 `,
 );
 script('pnpm', '#!/bin/sh\necho 10.34.9\n');
@@ -192,7 +197,7 @@ function repo(files, links = {}) {
   execFileSync('git', ['init', '-q', '--bare', '-b', 'trunk', origin]);
   execFileSync('git', ['clone', '-q', origin, root], { stdio: 'ignore' });
   git(root, 'config', 'user.name', 't');
-  git(root, 'config', 'user.email', 't@example.invalid');
+  git(root, 'config', 'user.email', mail('t'));
   git(root, 'config', `url.${origin}.insteadOf`, 'https://github.com/o/r.git');
   git(root, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git');
   git(root, 'checkout', '-qb', 'trunk');
@@ -267,7 +272,7 @@ function start(options = {}) {
       return call.choices[0].value;
     },
   };
-  const run = () => body({ project: options.project ?? at.root, request: 'a weather page' }).run();
+  const run = () => body({ project: options.project ?? at.root, request: 'a weather page' }, { id: 'run-1' }).run();
   const ran = () => (existsSync(join(bin, 'ran')) ? readFileSync(join(bin, 'ran'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
   return { at, world, seen, run, ran, threadDirs: threadInfo };
 }
@@ -534,7 +539,7 @@ async function restartedAfterEachStep(flow) {
 const outcome = (flow, result) => ({
   result,
   asked: flow.world.asked.map((q) => q.name),
-  turns: JSON.parse(JSON.stringify(flow.seen.map((s) => [s.name, { ...s.input, clashes: s.input.clashes?.files }])).replace(/\b[0-9a-f]{12,40}\b/g, 'a commit')),
+  turns: JSON.parse(JSON.stringify(flow.seen.map((s) => [s.name, { ...s.input, clashes: s.input.clashes?.files }])).replace(/\b[0-9a-f]{12,40}\b/g, 'a commit').replace(/\/[^" ]*\/t\d+\b/g, 'a worktree')),
   commands: flow.ran().length,
   files: branchFiles(flow),
   commits: git(flow.at.origin, 'log', '--format=%s', 'setup/outerkit'),
@@ -611,6 +616,27 @@ const oneFinding = () => {
   let reviews = 0;
   return () => ({ findings: ++reviews === 1 ? [{ where: 'a', problem: 'p', example: 'e', fix: 'f' }] : [], summary: 's', questions: [] });
 };
+
+test('the question after the last try of the setup builder offers the other providers, and the chosen one builds', async () => {
+  const flow = start({
+    replies: {
+      setupBuilder: (input, dir) => {
+        if (flow.world.opened.at(-1) !== 'cursor') return { done: false, summary: 'stuck', tests: [], installs: [], questions: [] };
+        builds(dir, 1);
+        return built('s');
+      },
+    },
+    answer: (name, options) => {
+      if (name.startsWith('consent')) return 'Yes';
+      return name.startsWith('stuck-') ? (options.choices.find((c) => c.value.startsWith('Continue on gpt-6.3-astra'))?.value ?? 'Stop') : undefined;
+    },
+  });
+  await flow.run();
+  const [asked] = flow.world.asked.filter((q) => q.name.startsWith('stuck-'));
+  assert.deepEqual(asked.choices.map((c) => c.value), ['Try again', 'Continue on gpt-6.3-astra (cursor), same level', 'Stop']);
+  assert.match(asked.choices[1].description, /Same company as the reviewer/);
+  assert.match(asked.data.body, /for this pull request only/);
+});
 
 test('the workflow commits what the commands wrote before the builder starts', async () => {
   let first = null;
@@ -1172,8 +1198,8 @@ test('a restart after any step with a cut short turn and a late review takes the
   });
 });
 
-test('setup is version 2, so a run of an earlier version never reaches this code', () => {
-  assert.deepEqual([defined.name, defined.version], ['outerkit-setup', 2]);
+test('setup is version 3, so a run of an earlier version never reaches this code', () => {
+  assert.deepEqual([defined.name, defined.version], ['outerkit-setup', 3]);
 });
 
 const trackerAnswers = (tool, texts, checks = []) => (name) => {

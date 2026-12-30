@@ -35,6 +35,11 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
 To update later, run `git -C ~/outerkit pull` and the copy command again. The copy replaces
 `roles.json`, so save a copy of yours first, if you changed it.
 
+Let unfinished runs end, or cancel them, before you update: running, waiting for an answer or paused
+(`t3 workflow list` shows them). The copy replaces the old version of each
+workflow, and a run that started on it cannot go on with the new one. Keeping old versions installed
+is not built yet.
+
 ## Prepare a project
 
 Once per repository. It must be on GitHub, with at least one commit, and you need write access.
@@ -139,19 +144,38 @@ Outerkit's guards run only on Claude agents today. Read work from other provider
 
 ## Limits and failures
 
-When a provider fails during a run, outerkit asks you before it changes provider. The one exception is
-a reviewer that takes too long or returns nothing.
+When a provider fails during a run, outerkit asks you before it changes provider.
 
 | What happens | Today |
 |---|---|
-| An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: wait, continue on another provider from `roles.json`, or stop. Providers other than Claude are offered only if you answered Yes above |
-| An agent can't be started, for example because you are signed out | The run asks whether to try again. No other provider is offered yet |
-| An agent takes too long or is stopped | A builder tries again, then the stronger builder tries, then the run asks you. Other roles ask you straight away. No other provider is offered yet |
-| A reviewer takes too long or returns nothing | The review moves to the builder's own provider without asking, and the pull request says "not cross-reviewed" |
-| It suggests the matching model elsewhere, such as Astra for Fable | **Not supported yet** |
+| An agent's turn fails: a usage or rate limit, an outage, an API error | The run shows the error and asks: continue on another provider, wait, or stop |
+| An agent can't be started, for example because you are signed out | The same question |
+| An agent takes too long, is stopped or gives no usable answer | The same question. A builder is the exception: it tries again, then the stronger builder tries, then the run asks you, and that question offers the other providers too. In a feature run, a builder that is fixing something already built does not ask: the pull request says it could not be fixed, except after a merge conflict, where the run asks |
+| A reviewer takes too long or returns nothing | The same question |
+| A tracker step fails | The run asks: try again, continue on another provider, or go on without the tracker |
+| It suggests the matching model elsewhere | The model of the same level in `roles.json` comes first, marked "same level". It is not recommended when it is from the same company as the author of what is reviewed |
 | It finds the providers you are signed in to | **Not supported yet.** It knows only those in `roles.json` |
 
-A provider you continue on keeps that role until the run ends.
+Providers other than Claude are offered only if you answered Yes above. T3 Code does not tell a
+workflow whether a failure is a limit, an outage or another error, so read the error in the question.
+
+How far your choice reaches depends on the question, and the question says it in one of two sentences:
+
+- A model failed: "A provider you continue on takes the place of <model> (<instance>) in every later
+  step of this run, reviews included, and a review by the author's own company is marked "not
+  cross-reviewed"." You are asked once for that model. If its replacement fails too, you are asked
+  about that one, and a choice that would bring a replaced model back says so. A thread already open
+  on the failed model moves before its next turn.
+- A builder is stuck, a merge conflict is left, or the tracker agent ran but did not update the
+  tracker: "A provider you continue on is used for this pull request only." If two parts of one step
+  chose different providers, the later part in the plan's order wins. A model that you replaced for
+  the whole run is not offered here. A choice from the reviewer's company says that the result will
+  not be cross-reviewed.
+
+Choosing "Wait, then try again" keeps the model, and a later failure asks again. No choice is carried
+into another run. The result lists every switch, and says for the plan and each pull request whether
+it was cross-reviewed. For that, every builder thread that was sent work counts as a writer, also one
+that failed or was abandoned.
 
 **In a normal thread**, without the workflow, you switch yourself: pick another provider in the same
 thread, and T3 Code
