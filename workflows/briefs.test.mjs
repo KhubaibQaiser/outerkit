@@ -352,6 +352,14 @@ test('a note written to the brief passes the merge check, and the forbidden form
   assert.throws(() => check(body));
 });
 
+test('the task creator is told how a check line is written', () => {
+  has(section(make('taskCreatorBrief'), 'Rules'), 'one command on one line, without backticks')
+})
+
+test('the reviewers are told that the steps file is the workflow\'s', () => {
+  for (const kind of ['codeReviewBrief', 'uiReviewBrief']) has(section(make(kind), 'Rules'), `docs/plans/${work}/prs/`)
+})
+
 test('the task creator writes chunk files the plan folder can read', () => {
   const text = make('taskCreatorBrief');
   has(text, 'NN-<slug>.md', '## Acceptance criteria', '`check:` line', 'indented under its criterion', 'Builder: builder',

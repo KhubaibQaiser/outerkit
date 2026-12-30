@@ -1,10 +1,11 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { basename, join } from 'node:path'
+import { parseCriteria } from './check-lines.ts'
 
 type Status = 'todo' | 'building' | 'in review' | 'done' | 'stopped'
 type Builder = 'builder' | 'builderUp'
-type Chunk = { name: string; title: string; criteria: string[]; status: Status | null; builder: Builder; issue: string | null }
+type Chunk = { name: string; title: string; criteria: string[]; commands: string[]; status: Status | null; builder: Builder; issue: string | null }
 type State = {
   work: string
   title: string
@@ -83,7 +84,9 @@ function parseChunk(name: string, text: string, tracker: boolean): Chunk {
   const status = tracker ? null : (oneLine(lines, 'Status:', statusLine) as Status)
   const issue = tracker ? oneLine(lines, 'issue:', issueLine) : null
   const builder = oneLine(lines, 'Builder:', builderLine) as Builder
-  return { name, title, criteria: criteriaOf(lines), status, builder, issue }
+  const criteria = criteriaOf(lines)
+  const commands = parseCriteria(text).flatMap((criterion) => criterion.commands)
+  return { name, title, criteria, commands, status, builder, issue }
 }
 
 function assertKind(path: string, isKind: (stats: Stats) => boolean, kind: string) {

@@ -76,9 +76,9 @@ function repo(base, change) {
   return { cwd, base: baseId, head: git('rev-parse', 'HEAD') }
 }
 
-function run({ cwd, base, head }, { args = [], extra = {}, node = [], into = 'main', repository = { default_branch: 'main' } } = {}) {
+function run({ cwd, base, head }, { args = [], extra = {}, node = [], into = 'main', from = 'topic', repository = { default_branch: 'main' } } = {}) {
   const event = join(tmp(), 'event.json')
-  writeFileSync(event, JSON.stringify({ repository, pull_request: { base: { sha: base, ref: into }, head: { sha: head } } }))
+  writeFileSync(event, JSON.stringify({ repository, pull_request: { base: { sha: base, ref: into }, head: { sha: head, ref: from } } }))
   const result = spawnSync(process.execPath, [...node, checks, ...args], {
     cwd,
     encoding: 'utf8',
@@ -402,4 +402,52 @@ test('the check is a fault, never a pass, when it cannot do its job', () => {
   faulted(run({ ...pr, base: '0'.repeat(40) }), /git/u)
   faulted(run(pr, { args: ['--time-limit', '0'] }), /usage/u)
   faulted(run(chunkPr(checked('true'), { files: { 'package.json': '{' } })), /package\.json/u)
+})
+
+const stepsFile = `${folder}/prs/login.json`
+const workflowBranch = `feature/${work}-login`
+const stepsOf = (...steps) => `${JSON.stringify({ steps })}\n`
+const planned = (files = {}) => ({ 'package.json': manifest(), [recordFile]: '{}', [chunkFile]: checked('echo first-ran'), [otherFile]: checked('false'), ...files })
+
+test('a pull request has the checks of every step its steps file names run, whether or not it touches their files', () => {
+  const pr = repo(planned(), { [stepsFile]: stepsOf(chunk, '02-logout'), 'src/a.txt': 'a\n' })
+  const { status, out, err } = run(pr, { from: workflowBranch })
+  assert.equal(status, 1, `${out}${err}`)
+  assert.match(out, /01-login-form criterion 1: item 1\n  re-run, passed: echo first-ran\n/u)
+  assert.match(out, /02-logout criterion 1: item 1\n  re-run, failed \(exit code 1\): false\n/u)
+})
+
+test('a workflow pull request without its own steps file is a fault', () => {
+  const cases = {
+    'no file': { 'src/a.txt': 'a\n' },
+    'the file of another pull request': { [`${folder}/prs/logout.json`]: stepsOf(chunk) },
+    'only a chunk file': { [chunkFile]: done(checked('echo first-ran')) },
+  }
+  for (const [name, change] of Object.entries(cases)) {
+    const result = run(repo(planned(), change), { from: workflowBranch })
+    faulted(result, /holds no docs\/plans\/<work>\/prs\/<name>\.json/u)
+    assert.equal(result.out, '', name)
+  }
+})
+
+test('a steps file that cannot be read as written is a fault that names it', () => {
+  for (const text of ['{', '[]', 'null', '{}', '{"steps":[]}', '{"steps":"01-login-form"}', '{"steps":["login"]}', `{"steps":["${chunk}","${chunk}"]}`, `{"steps":["${chunk}"],"more":1}`]) {
+    faulted(run(repo(planned(), { [stepsFile]: text }), { from: workflowBranch }), /prs\/login\.json/u)
+  }
+})
+
+test('a step named by a steps file must have its chunk file on the base', () => {
+  const pr = repo({ 'package.json': manifest() }, { [stepsFile]: stepsOf(chunk) })
+  faulted(run(pr, { from: workflowBranch }), /01-login-form\.md is missing on the base/u)
+})
+
+test('package.json of this repository runs every test command of its CI', () => {
+  const root = join(dirname(checks), '..')
+  const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.test
+  const commands = ['ci.yml', 'lint-plugin.yml']
+    .flatMap((file) => readFileSync(join(root, '.github/workflows', file), 'utf8').match(/(?<=- run: )(?:bash tests|node --test|npm ci).*$/gmu))
+  assert.ok(commands.length > 5)
+  for (const command of commands) {
+    for (const word of command.split(' ')) assert.ok(script.split(' ').includes(word), word)
+  }
 })

@@ -11,7 +11,7 @@ import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
   checkoutLatest, createBranch, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
-  threadError, unsaved,
+  threadError, unsaved, writeSteps,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
@@ -85,7 +85,7 @@ const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
 workflow(
   'outerkit-flow',
-  { version: 3, payload: record({ project: text, request: text }), onEnd: forget },
+  { version: 4, payload: record({ project: text, request: text }), onEnd: forget },
   Effect.fn(function* (input: { project: string; request: string }, run: { id: string }) {
     const name = namer()
     const { io, shown, put, settle } = basics(name)
@@ -811,6 +811,11 @@ workflow(
 
         function* buildSteps() {
           yield* io(`branch-${pr.slug}`, text, () => createBranch(repo.root, branch, repo.defaultBranch))
+          yield* within(
+            `outerkit-merge-${repo.remote}`,
+            { limit: 1 },
+            io(`steps-${pr.slug}`, Schema.Void, () => writeSteps(repo.root, branch, work, pr.slug, names)),
+          )
           for (const chunksOfStep of pr.steps) {
             const asked: Heard[] = chunksOfStep.map(() => ({ answers: [], decisions: [] }))
             const chosen: Choosing[] = chunksOfStep.map(() => ({ ...choice }))

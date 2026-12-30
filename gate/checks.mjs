@@ -1,16 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { findLint } from '../plugins/khubaib/lib/project-lint.mjs'
+import { parseCriteria } from '../workflows/outerkit-flow/check-lines.ts'
+import { branchOf, parseSteps, stepsFile, workflowBranch } from './steps.mjs'
 
 const workShape = '\\d{4}-\\d{2}-\\d{2}-[a-z0-9-]{1,150}'
 const chunkShape = /^\d{2}-[a-z0-9-]+$/u
 const taskFile = new RegExp(`^docs/plans/(${workShape})/tasks/(\\d{2}-[a-z0-9-]+)\\.md$`, 'u')
 const statusFile = new RegExp(`^docs/plans/status/(${workShape})\\.md$`, 'u')
 const commitId = /^[0-9a-f]{40}$/u
-const item = /^(?:[-*+]|\d+[.)]) +(.*)$/u
-const checkLine = /^\s*check:(.*)$/u
-const nearCheck = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?[`*_]*checks?\s*:/iu
-const inlineCheck = /\s\**checks?:(?:\s|$)/iu
 const npmLocks = ['package-lock.json', 'npm-shrinkwrap.json']
 const otherLocks = ['yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
 const needsInstall = ['dependencies', 'devDependencies', 'optionalDependencies', 'workspaces']
@@ -41,7 +39,17 @@ function commitsOf(path) {
   if (!commitId.test(base?.sha) || !commitId.test(head?.sha)) throw new Fault('the event names no head and base commit')
   const main = event.repository?.default_branch
   if (typeof main !== 'string' || base.ref !== main) throw new Fault('the pull request is not into the default branch')
-  return { base: base.sha, head: head.sha }
+  return { base: base.sha, head: head.sha, branch: head.ref }
+}
+
+function stepsAt(head, path) {
+  const text = textAt(head, path)
+  if (text === null) return []
+  try {
+    return parseSteps(text)
+  } catch (error) {
+    throw new Fault(`${path}: ${error.message}`, { cause: error })
+  }
 }
 
 function rowsOf(text) {
@@ -53,12 +61,22 @@ function rowsOf(text) {
   return rows
 }
 
-function touchedChunks({ base, head }) {
+function chunksOf({ base, head, branch }) {
   const from = git('merge-base', base, head).trim()
   const paths = git('diff-tree', '-r', '-z', '--name-only', '--no-renames', from, head).split('\0')
   const chunks = new Map()
-  const add = (work, chunk) => chunks.set(`${work}/${chunk}`, { work, chunk })
+  const add = (work, chunk, listed = false) => {
+    const key = `${work}/${chunk}`
+    chunks.set(key, { work, chunk, listed: listed || chunks.get(key)?.listed === true })
+  }
+  const branches = new Set()
   for (const path of paths) {
+    const named = stepsFile.exec(path)
+    if (named) {
+      const steps = stepsAt(head, path)
+      if (steps.length > 0) branches.add(branchOf(named[1], named[2]))
+      for (const step of steps) add(named[1], step, true)
+    }
     const task = taskFile.exec(path)
     if (task) add(task[1], task[2])
     const status = statusFile.exec(path)
@@ -69,46 +87,32 @@ function touchedChunks({ base, head }) {
       if (before.get(chunk) !== after.get(chunk)) add(status[1], chunk)
     }
   }
+  if (workflowBranch.test(branch) && !branches.has(branch)) {
+    throw new Fault(`this branch is a workflow's and the pull request holds no docs/plans/<work>/prs/<name>.json for it`)
+  }
   return [...chunks.keys()].sort().map((key) => chunks.get(key))
 }
 
-function parseCriteria(text, file) {
-  const criteria = []
-  let inside = false
-  const bad = (number, what) => new Fault(`${file} line ${number}: ${what}`)
-  for (const [index, line] of text.split(/\r\n|\r|\n/u).entries()) {
-    const check = checkLine.exec(line)
-    if (check) {
-      const command = check[1].trim()
-      if (!inside || criteria.length === 0) throw bad(index + 1, 'a check: line belongs under an acceptance criterion')
-      if (command === '') throw bad(index + 1, 'the check: line is empty')
-      if (command.startsWith('`') && command.endsWith('`')) throw bad(index + 1, 'write the command without backticks')
-      if (command.startsWith('#')) throw bad(index + 1, 'the check: line is only a comment')
-      if (command.endsWith('\\')) throw bad(index + 1, 'the command must be on one line')
-      criteria.at(-1).commands.push(command)
-    } else if (nearCheck.test(line) || (inside && inlineCheck.test(line))) {
-      throw bad(index + 1, 'write the line as "check: <command>"')
-    } else if (/^#{1,2}(\s|$)/u.test(line)) {
-      inside = /^## Acceptance criteria\s*$/u.test(line)
-    } else if (inside) {
-      const found = item.exec(line)
-      if (found) criteria.push({ text: found[1].trim(), commands: [] })
-      else if (criteria.length > 0 && line.trim() !== '') criteria.at(-1).text += ` ${line.trim()}`
-    }
+function criteriaIn(text, file) {
+  let criteria
+  try {
+    criteria = parseCriteria(text)
+  } catch (error) {
+    throw new Fault(`${file} ${error.message}`, { cause: error })
   }
   if (criteria.length === 0) throw new Fault(`${file} has no acceptance criteria`)
   return criteria
 }
 
 function criteriaOnBase(commits) {
-  return touchedChunks(commits).flatMap(({ work, chunk }) => {
+  return chunksOf(commits).flatMap(({ work, chunk, listed }) => {
     const file = `docs/plans/${work}/tasks/${chunk}.md`
     const text = textAt(commits.base, file)
     if (text === null) {
-      if (textAt(commits.base, `docs/plans/${work}/record.json`) === null) return []
+      if (!listed && textAt(commits.base, `docs/plans/${work}/record.json`) === null) return []
       throw new Fault(`${file} is missing on the base, though its work is planned there`)
     }
-    return parseCriteria(text, file).map((criterion, index) => ({ ...criterion, name: `${chunk} criterion ${index + 1}` }))
+    return criteriaIn(text, file).map((criterion, index) => ({ ...criterion, name: `${chunk} criterion ${index + 1}` }))
   })
 }
 

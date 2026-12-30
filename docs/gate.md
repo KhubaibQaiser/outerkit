@@ -73,8 +73,6 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
 - It checks which files change, not what the code in them does.
 - A PR can still change what the acceptance checks do, by editing the tests or the `package.json`
   scripts they run. The job runs the PR's code, so its result is only as good as that code.
-- A chunk PR that changes neither its chunk file nor its status row has none of its `check:` commands
-  run.
 - The workflow file of a `pull_request` run is the PR's own. In outerkit's repository `outerkit-gate`
   refuses a change to it.
 - The acceptance job has Node 24 and what the GitHub runner holds, and no secrets or services.
@@ -111,12 +109,26 @@ naming the file:
 - `check:` or `checks:` as a word of its own inside the text of a criterion;
 - a chunk file with no criteria.
 
-A criterion without a command is listed as not re-run.
+A criterion without a command is listed as not re-run. The workflow reads chunk files with the same
+rules, so a line that would fail here is refused before the plan's pull request.
+
+### Which steps a pull request holds
+
+The workflow writes `docs/plans/<work>/prs/<name>.json` into each pull request it builds, on the
+branch `feature/<work>-<name>`:
+
+```json
+{ "steps": ["01-login-form", "02-invoice-export"] }
+```
+
+It names one or several steps, each once, with and without a tracker. A pull request from such a
+branch without its own file fails the check. Builders may not write the file.
 
 ### What runs
 
-The chunk file is read from the base, never from the PR. A chunk is one whose file, or whose row in
-the work's status file, the PR changes. Then, in the repository's root folder:
+The chunk file is read from the base, never from the PR. A chunk is one that the PR's steps file
+names, or whose file, or row in the work's status file, the PR changes. Then, in the repository's
+root folder:
 
 1. `npm ci`, when there is a `package-lock.json` or an `npm-shrinkwrap.json`.
 2. The full test suite: `npm test`, the `test` script of the root `package.json`.
@@ -129,14 +141,27 @@ instead, is refused before anything runs. A monorepo is run from its root: a com
 changes into its folder itself.
 
 A PR with no chunk on the base, such as a plan PR, has the suite and lint run and no `check:` command.
-A chunk file that is missing on the base of a planned work fails the check. In a repository with a
-tracker the commands are read the same way.
+A chunk file that is missing on the base fails the check when a steps file names it, or when its work
+is planned there.
 
-Each command has 10 minutes and the job 60. A command gets no input. Processes it leaves behind are
+Each command has 10 minutes, 30 in outerkit's own repository, and the job 60. A command gets no input. Processes it leaves behind are
 stopped. Files it writes stay for the commands after it. The log holds the last 64 KiB of each
 command's output, and ends with every criterion as re-run, with its result, or not re-run.
 
 The job exits 0 on a pass, 1 on a failure and 2 when it could not do its job.
+
+### The skipped line
+
+Both checks live in one workflow file, started by two events. Each run skips the job of the other
+event, so a pull request shows a grey `skipped` line for it. GitHub does not work out the name of a
+skipped job, so the line can read as the name's expression. It is expected and needs nothing: do not
+require it in branch protection.
+
+### outerkit's own repository
+
+Its root `package.json` has no dependencies. `npm test` runs what its CI runs, and installs
+`lint-plugin` for that. It has no `lint` script yet, so `outerkit-acceptance` reports the lint as
+failed here.
 
 ## Calling it from another repository
 

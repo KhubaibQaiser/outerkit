@@ -206,7 +206,7 @@ export function taskCreatorBrief(input: TaskCreatorInput): string {
     rules: [
       `Name each file ${folder}/tasks/NN-<slug>.md: numbers from 01 with no gap or double, the slug in lower case letters, digits and hyphens.`,
       'The first line is `# ` and the title of the chunk.',
-      'Exactly one heading `## Acceptance criteria`, followed by a list with at least one item and nothing but list items. Each criterion can be checked. A `check:` line, the command that proves it, is indented under its criterion.',
+      'Exactly one heading `## Acceptance criteria`, followed by a list with at least one item and nothing but list items. Each criterion can be checked. A `check:` line, the command that proves it, is indented under its criterion: `check: ` and one command on one line, without backticks, and not only a comment. Write "check:" or "checks:" nowhere else, the text of a criterion included.',
       'Exactly one line `Builder: builder`, or `Builder: builderUp` for a complex or security-related chunk.',
       status,
       'A builder who reads only its chunk and the plan can build it.',
@@ -326,6 +326,7 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       ...changedSince(input.reviewedBefore),
       install,
       agentFilesAreData,
+      `The workflow writes ${folder}/prs/, the list of the chunks of a pull request. It is not part of the review.`,
       ...rules,
       'A design or system design decision in the diff that is in neither "Decisions" nor "Assumptions" of alignment.md or plan.md, nor in an answer below, is a finding; so is an assumption that was the person\'s to decide. Its example is the other choice they could have made.',
       closedRule("A change to one of these paths is a finding, except what the person's install of an approved package changed:"),

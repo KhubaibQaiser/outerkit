@@ -68,11 +68,27 @@ export async function holds(root: string, branch: string, sha: string): Promise<
   return Number(await git(root, 'rev-list', '--count', `${head}..${sha}`)) === 0
 }
 
-export async function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {
+async function inBranch<T>(root: string, branch: string, use: (worktree: string) => Promise<T>): Promise<T> {
   const parent = await mkdtemp(join(tmpdir(), 'outerkit-merge-'))
   const worktree = join(parent, basename(parent))
   try {
     await git(root, 'worktree', 'add', '--detach', worktree, await fetched(root, branch))
+    return await use(worktree)
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+    await git(root, 'worktree', 'prune')
+  }
+}
+
+export async function writeSteps(root: string, branch: string, work: string, slug: string, steps: readonly string[]): Promise<void> {
+  await inBranch(root, branch, async (worktree) => {
+    await commitFile(worktree, `docs/plans/${work}/prs/${slug}.json`, `${JSON.stringify({ steps })}\n`, 'chore: list the steps of this pull request')
+    await pushHead(worktree, branch)
+  })
+}
+
+export function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {
+  return inBranch(root, branch, async (worktree) => {
     const conflicts: Commit[] = []
     for (const commit of commits) {
       try {
@@ -85,10 +101,7 @@ export async function mergeChunks(root: string, branch: string, commits: readonl
     }
     await pushHead(worktree, branch)
     return { conflicts }
-  } finally {
-    await rm(parent, { recursive: true, force: true })
-    await git(root, 'worktree', 'prune')
-  }
+  })
 }
 
 export async function handOver(worktree: string, branch: string, folder: string): Promise<string[]> {

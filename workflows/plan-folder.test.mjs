@@ -52,8 +52,8 @@ test('a folder reads its chunks in number order', () => {
     '.DS_Store': 'x',
   })
   assert.deepEqual(readChunks(folder), [
-    { name: '01-a', title: 'First', criteria: ['It renders.', 'It submits.'], status: 'todo', builder: 'builder', issue: null },
-    { name: '02-b', title: 'Second', criteria: ['It renders.', 'It submits.'], status: 'in review', builder: 'builderUp', issue: null },
+    { name: '01-a', title: 'First', criteria: ['It renders.', 'It submits.'], commands: [], status: 'todo', builder: 'builder', issue: null },
+    { name: '02-b', title: 'Second', criteria: ['It renders.', 'It submits.'], commands: [], status: 'in review', builder: 'builderUp', issue: null },
   ])
 })
 
@@ -63,6 +63,17 @@ test('criteria are kept as written, with their indented lines, up to the next se
     '[ ] It renders `a  b`.\n  check: npm test\n\n  More about it.',
     'It submits.',
   ])
+})
+
+test('the check commands of a chunk are read in order', () => {
+  const criteria = '- It renders.\n  check: npm test -- a\n  check: npm test -- b\n- It looks right.\n'
+  assert.deepEqual(readOne(chunkText({ criteria }))[0].commands, ['npm test -- a', 'npm test -- b'])
+})
+
+test('a check line that the acceptance checks would refuse is refused here, naming the file', () => {
+  for (const line of ['  check:', '  check: `npm test`', '  check: true \\', '  check: # later', '  Check: true', '  - check: true']) {
+    assert.throws(() => readOne(chunkText({ criteria: `- It renders.\n${line}\n` })), /01-login-form\.md: line \d+: /u, line)
+  }
 })
 
 test('spaces after the list marker are not part of a criterion', () => {
