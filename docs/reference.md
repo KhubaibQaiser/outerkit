@@ -61,9 +61,21 @@ A guardrail that is not held can be switched off in `guardrails.json`, either in
 (`~/.config/outerkit/personal`) or in a project's `.outerkit/`, as
 `{"version": 1, "switches": {"summary-block": "off"}}`. The project file wins. The switchable hooks are
 `summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-edit` and `lint-commit`. A switched-off hook
-lets everything through and logs one `switched-off` line. Held guardrails, the quality guards and
+lets everything through and logs one `switched-off` line. Held guardrails, the quality guards, the lint disable check and
 `workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
+
+### What the layers changed
+
+On each prompt and subagent start a hook (`layer-line`) adds one line naming every guardrail that is
+switched off, with its layer, every refused switch and every invalid `guardrails.json`. On the first
+prompt of a session the line also says which control files were added, changed or removed since the
+last session in this working copy, which skills marked `always` are off, which rule files replace
+another, and whether the project lock names another version. A working copy seen for the first time
+lists the project's control files instead. At most ten changed files are named. The first line is also
+sent as a `systemMessage`, the hook field meant for you; whether the app shows it has not been checked.
+Later lines go to the agent only. A run that says it is unattended does not use up the change notes.
+The hook reports and never blocks, and it has no switch.
 
 ### Lint after an edit
 
@@ -317,6 +329,33 @@ Each role names a T3 Code provider `instance`, a `model`, the model's `vendor` a
 (`low`, `mid` or `frontier`). `builderUp` is optional. The vendor is stored per role because one
 instance, such as `cursor` (shown as Grok Build), can serve models of several vendors. Code sent
 through `cursor` reaches that service as well as the model's vendor.
+
+### Roles per mode (not used by the workflow yet)
+
+A project's roles table is `.outerkit/config.json`. The workflow does not read it yet and still runs on
+`roles.json`. Copy
+[config.default.json](../workflows/outerkit-flow/config.default.json) to start.
+
+```json
+{ "version": 1,
+  "modes": { "standard": { "agentsAtOnce": 3,
+    "roles": { "planner": { "level": "frontier", "instance": "claudeAgent" } } } } }
+```
+
+The example is cut short: the file holds all four modes (`critical`, `standard`, `poc`, `yolo`), each
+with `planner`, `designer`, `taskCreator`, `builder`, `uiReviewer`, `codeReviewer`, `prHandler` and
+`tracker`. No key names a default mode.
+
+- `level` is `low`, `mid` or `frontier`. `uiReviewer` may also be `none`, without an `instance`. The code reviewer always runs.
+- `instance` is the provider's id in T3 Code.
+- There is no `builderUp` row: it is the level above the builder's on the same provider, and there is
+  none when the builder is `frontier`.
+
+[levels.json](../workflows/outerkit-flow/levels.json) says which model and vendor each level means for
+each provider. A provider's `designer` entry replaces the model for that role at the levels it lists:
+the designer is Fable on Claude at every level, and GPT Astra on `cursor`, which is what a run offers
+when Fable fails. It asks before it switches.
+A level the file does not list for a provider is refused, not replaced by another one.
 
 ## Setup interview and project profile
 
