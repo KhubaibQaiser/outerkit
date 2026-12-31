@@ -334,7 +334,7 @@ The example is cut short: the file holds all four modes (`critical`, `standard`,
 with `planner`, `designer`, `taskCreator`, `builder`, `uiReviewer`, `codeReviewer`, `prHandler` and
 `tracker`. No key names a default mode.
 
-- `level` is `low`, `mid` or `frontier`. The two reviewers may also be `none`, without an `instance`.
+- `level` is `low`, `mid` or `frontier`. `uiReviewer` may also be `none`, without an `instance`. The code reviewer always runs.
 - `instance` is the provider's id in T3 Code.
 - There is no `builderUp` row: it is the level above the builder's on the same provider, and there is
   none when the builder is `frontier`.

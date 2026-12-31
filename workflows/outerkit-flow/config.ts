@@ -2,7 +2,6 @@ import { LEVELS, ROWS, reader } from './roles.ts';
 import type { Level, ModeRoles, Role, RoleRow } from './roles.ts';
 
 const MODES = ['critical', 'standard', 'poc', 'yolo'] as const;
-const REVIEWERS: readonly RoleRow[] = ['codeReviewer', 'uiReviewer'];
 
 export type Mode = (typeof MODES)[number];
 export type Choice = { level: Level; instance: string } | { level: 'none'; instance?: string };
@@ -17,7 +16,7 @@ const levelsFile = reader('levels file');
 
 function checkChoice(value: unknown, field: string, name: RoleRow): void {
   const choice = config.object(value, field, ['level', 'instance']);
-  config.level(choice.level, `${field}.level`, REVIEWERS.includes(name) ? [...LEVELS, 'none'] : LEVELS);
+  config.level(choice.level, `${field}.level`, name === 'uiReviewer' ? [...LEVELS, 'none'] : LEVELS);
   if (choice.level !== 'none' || 'instance' in choice) config.words(choice, field, ['instance']);
 }
 
@@ -52,23 +51,24 @@ export function readLevels(text: string): Levels {
   return file as Levels;
 }
 
-function seat(levels: Levels, instance: string, level: Level, name: RoleRow | 'builderUp'): Role {
-  if (!Object.hasOwn(levels, instance)) levelsFile.fail(instance, 'is missing: the config names this provider');
+function seat(levels: Levels, instance: string, level: Level, name: RoleRow | 'builderUp', field: string): Role {
+  if (!Object.hasOwn(levels, instance)) config.fail(field, `is ${instance}, which the levels file does not list`);
   const entry = levels[instance];
   const found = (name === 'designer' ? entry.designer?.[level] : undefined) ?? entry[level];
-  if (!found) levelsFile.fail(`${instance}.${level}`, 'is missing: the config needs this level');
+  if (!found) config.fail(field, `needs ${instance}.${level}, which the levels file does not list`);
   return { instance, model: found.model, vendor: found.vendor, level };
 }
 
 export function resolveRoles({ modes }: Config, levels: Levels, mode: Mode): ModeRoles {
   if (!MODES.includes(mode)) throw new Error(`unknown mode: ${mode}`);
   const { agentsAtOnce, roles } = modes[mode];
+  const field = (name: RoleRow) => `modes.${mode}.roles.${name}.instance`;
   const seats: [string, Role][] = ROWS.flatMap((name) => {
     const { level, instance } = roles[name];
-    return level === 'none' ? [] : [[name, seat(levels, instance as string, level, name)]];
+    return level === 'none' ? [] : [[name, seat(levels, instance as string, level, name, field(name))]];
   });
   const builder = roles.builder as { level: Level; instance: string };
   const up = LEVELS[LEVELS.indexOf(builder.level) + 1];
-  if (up) seats.push(['builderUp', seat(levels, builder.instance, up, 'builderUp')]);
+  if (up) seats.push(['builderUp', seat(levels, builder.instance, up, 'builderUp', field('builder'))]);
   return { mode, agentsAtOnce, roles: Object.fromEntries(seats) as ModeRoles['roles'] };
 }

@@ -4,6 +4,7 @@ export const ROWS = ['planner', 'taskCreator', 'builder', 'codeReviewer', 'uiRev
 const OPTIONAL = ['builderUp'] as const;
 export const LEVELS = ['low', 'mid', 'frontier'] as const;
 const MAX_AGENTS = 8;
+const KEYS_AND_BRACES = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}\[\]]/g;
 
 export type RoleName = (typeof ROWS)[number] | (typeof OPTIONAL)[number];
 export type Level = (typeof LEVELS)[number];
@@ -19,7 +20,7 @@ type ReviewerName = 'codeReviewer' | 'uiReviewer';
 export type ModeRoles = {
   mode: string;
   agentsAtOnce: number;
-  roles: Record<Exclude<RoleRow, ReviewerName>, Role> & Partial<Record<ReviewerName | (typeof OPTIONAL)[number], Role>>;
+  roles: Record<Exclude<RoleRow, 'uiReviewer'>, Role> & Partial<Record<'uiReviewer' | (typeof OPTIONAL)[number], Role>>;
 };
 
 export function reader(label: string) {
@@ -33,12 +34,29 @@ export function reader(label: string) {
     return value as Record<string, unknown>;
   }
 
+  function refuseDuplicateKeys(json: string): void {
+    const open: Set<string>[] = [];
+    for (const [token, key, colon] of json.matchAll(KEYS_AND_BRACES)) {
+      if (token === '{' || token === '[') open.push(new Set());
+      else if (token === '}' || token === ']') open.pop();
+      else if (colon) {
+        const name: string = JSON.parse(key);
+        const keys = open[open.length - 1];
+        if (keys.has(name)) throw new Error(`${label}: duplicate key ${JSON.stringify(name)}`);
+        keys.add(name);
+      }
+    }
+  }
+
   function parse(text: string): unknown {
+    let value: unknown;
     try {
-      return JSON.parse(text);
+      value = JSON.parse(text);
     } catch (cause) {
       throw new Error(`${label}: not valid JSON`, { cause });
     }
+    refuseDuplicateKeys(text);
+    return value;
   }
 
   function words(entry: Record<string, unknown>, field: string, keys: readonly string[]): void {
@@ -86,8 +104,7 @@ export function readRoles(text: string): Roles {
 
 type Author = 'planner' | Builder;
 
-function review({ roles }: ModeRoles, writers: readonly Author[], first: ReviewerName, consented: boolean): Review | null {
-  if (!roles[first]) return null;
+function review({ roles }: ModeRoles, writers: readonly Author[], first: ReviewerName, consented: boolean): Review {
   const second: ReviewerName = first === 'codeReviewer' ? 'uiReviewer' : 'codeReviewer';
   const reviewers = [first, second].flatMap((name) => (roles[name] ? [{ name, role: roles[name] }] : []));
   const authors = writers.map((name) => roles[name] as Role);
@@ -108,7 +125,7 @@ function checkWriters({ roles }: ModeRoles, writers: readonly Builder[]): void {
   }
 }
 
-type Reviews<T> = { plan: T; code: T; ui: T };
+type Reviews<Ui> = { plan: Review; code: Review; ui: Ui };
 
 export function reviewPlan(roles: Roles, consented: boolean, writers: readonly Builder[]): Reviews<Review>;
 export function reviewPlan(roles: ModeRoles, consented: boolean, writers: readonly Builder[]): Reviews<Review | null>;
@@ -118,6 +135,6 @@ export function reviewPlan(roles: ModeRoles, consented: boolean, writers: readon
   return {
     plan: review(roles, ['planner'], 'codeReviewer', consented),
     code: review(roles, writers, 'codeReviewer', consented),
-    ui: review(roles, writers, 'uiReviewer', consented),
+    ui: roles.roles.uiReviewer ? review(roles, writers, 'uiReviewer', consented) : null,
   };
 }

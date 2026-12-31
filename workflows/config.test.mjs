@@ -57,6 +57,8 @@ test('builderUp is the next level above the builder on the same provider, and no
   assert.deepEqual(resolved('standard').roles.builderUp, { instance: 'claudeAgent', model: 'opus', vendor: 'anthropic', level: 'frontier' });
   const low = resolved('standard', (v) => (v.modes.standard.roles.builder.level = 'low'));
   assert.deepEqual(low.roles.builderUp, { instance: 'claudeAgent', model: 'sonnet', vendor: 'anthropic', level: 'mid' });
+  const moved = resolved('standard', (v) => (v.modes.standard.roles.builder.instance = 'cursor'));
+  assert.equal(moved.roles.builderUp.instance, 'cursor');
   const twice = [{ outcome: 'failed' }, { outcome: 'failed' }];
   assert.equal(nextAttempt(twice, resolved('critical').roles, 'builder'), 'ask');
 });
@@ -69,8 +71,22 @@ test('a reviewer set to none is left out, and its review is null', () => {
     code: { role: 'codeReviewer', crossReviewed: true },
     ui: null,
   });
-  const noCode = resolved('standard', (v) => (v.modes.standard.roles.codeReviewer = { level: 'none' }));
-  assert.deepEqual(reviewPlan(noCode, true, ['builder']), { plan: null, code: null, ui: { role: 'uiReviewer', crossReviewed: true } });
+});
+
+test('the code reviewer cannot be none', () => {
+  assert.throws(() => config((v) => (v.modes.standard.roles.codeReviewer = { level: 'none' })), /modes\.standard\.roles\.codeReviewer\.level /);
+});
+
+test('without a UI reviewer, a code reviewer of the author vendor reviews, marked not cross-reviewed', () => {
+  const roles = resolved('poc', (v) => (v.modes.poc.roles.codeReviewer.instance = 'claudeAgent'));
+  assert.deepEqual(reviewPlan(roles, true, ['builder']).code, { role: 'codeReviewer', crossReviewed: false });
+});
+
+test('a duplicate key in any of the three files is refused', () => {
+  const twice = file('config.default.json').replace('"tracker": {', '"codeReviewer": { "level": "low", "instance": "cursor" }, "tracker": {');
+  assert.throws(() => readConfig(twice), /config file: duplicate key "codeReviewer"/);
+  assert.throws(() => readLevels('{"a":{},"a":{}}'), /levels file: duplicate key "a"/);
+  assert.throws(() => readRoles('{"mode":"standard","mode":"standard"}'), /roles file: duplicate key "mode"/);
 });
 
 test('a config that is not JSON or not version 1 throws', () => {
@@ -102,6 +118,7 @@ test('an unknown key, a mode key and builderUp throw', () => {
 test('a level outside the list, or none on a role that is not a reviewer, throws', () => {
   assert.throws(() => config((v) => (v.modes.poc.roles.builder.level = 'high')), /roles\.builder\.level /);
   assert.throws(() => config((v) => (v.modes.poc.roles.builder = { level: 'none' })), /roles\.builder\.level /);
+  assert.throws(() => config((v) => (v.modes.poc.roles.uiReviewer = { level: 'none', instance: 5 })), /roles\.uiReviewer\.instance /);
 });
 
 test('agentsAtOnce accepts 1 to 8 and nothing else', () => {
@@ -120,12 +137,13 @@ test('a damaged levels file throws with the entry named', () => {
   assert.throws(() => levels((v) => delete v.claudeAgent.mid.model), /levels file: claudeAgent\.mid\.model /);
   assert.throws(() => levels((v) => (v.claudeAgent.mid.vendor = 'One')), /claudeAgent\.mid\.vendor /);
   assert.throws(() => levels((v) => (v.claudeAgent.high = v.claudeAgent.mid)), /claudeAgent\.high is not a known field/);
+  assert.throws(() => levels((v) => (v.claudeAgent.mid.effort = 'x')), /claudeAgent\.mid\.effort is not a known field/);
   assert.throws(() => levels((v) => (v.claudeAgent.designer.high = v.claudeAgent.mid)), /claudeAgent\.designer\.high is not a known field/);
 });
 
 test('a level or provider the levels file does not map throws, and so does an unknown mode', () => {
-  assert.throws(() => resolved('standard', (v) => (v.modes.standard.roles.planner.instance = 'codex')), /levels file: codex /);
-  assert.throws(() => resolved('standard', (v) => (v.modes.standard.roles.codeReviewer.level = 'low')), /levels file: cursor\.low /);
+  assert.throws(() => resolved('standard', (v) => (v.modes.standard.roles.planner.instance = 'codex')), /config file: modes\.standard\.roles\.planner\.instance .*codex/);
+  assert.throws(() => resolved('standard', (v) => (v.modes.standard.roles.codeReviewer.level = 'low')), /modes\.standard\.roles\.codeReviewer\.instance .*cursor\.low/);
   assert.throws(() => resolveRoles(config(), shippedLevels(), 'fast'), /unknown mode: fast/);
 });
 
