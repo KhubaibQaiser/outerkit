@@ -12,7 +12,7 @@ The workflow is one Claude Code plugin, `khubaib`, in `plugins/khubaib/`, and th
 marketplace (`.claude-plugin/marketplace.json`, named `outerkit`). It carries the skills
 (`adhd-replies`, `react-practices`, `fe-quality-bar`, `backend-quality-bar`, `postgres-quality-bar`, `no-workarounds`, `web-security`, `design-doc`, `learn`, `pr-pipeline`, `ship-readiness-audit`), the
 commands and the hooks: the summary-block and ask-via-tool `Stop` hooks, the ask-evidence `PreToolUse` guard on `AskUserQuestion`, the React practices, backend quality bar and
-Postgres quality bar, no-workarounds and web security `PostToolUse` hooks, their commit gates on `PreToolUse`, the lint checks after an edit and before a commit and the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart`.
+Postgres quality bar, no-workarounds and web security `PostToolUse` hooks, their commit gates on `PreToolUse`, the lint checks after an edit and before a commit, the skill router and workflow-ask on `UserPromptSubmit` and `SubagentStart` and workflow-permission on `PermissionRequest`.
 Every name is prefixed with the plugin's: `/khubaib:audit`, `/khubaib:share-progress`,
 `/khubaib:ship-pr`, `/khubaib:ui-check`, `/khubaib:react-cleanup`, `/khubaib:mode`, and the skills `khubaib:adhd-replies`,
 `khubaib:react-practices`, `khubaib:fe-quality-bar`, `khubaib:backend-quality-bar`,
@@ -33,6 +33,18 @@ worktree root, or absolute; it may not exist yet), `role` and `checkout`, the ma
 the marker, the workflow-ask hook tells the agent to return its questions as data for the workflow to
 ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file. When git
 can't say where the marker is, the workflow-ask hook warns and the two ask guards work as usual.
+
+A workflow thread also cannot be given a permission: nobody sees the request. When Claude Code is about
+to ask for one in such a thread or its subagents, the workflow-permission hook refuses it and tells the
+agent to stop trying and to return it in `questions`, or a chosen package in `installs`. This covers
+`AskUserQuestion` and plan prompts too. The hook looks for the marker in the session's folder and in the
+folder the agent works in. It never approves anything, and without a marker it says and decides nothing.
+When it cannot read its input or a marker, it warns and leaves the request as it was
+([hook reference](https://code.claude.com/docs/en/hooks#permissionrequest)).
+
+Because the plugin has a `PermissionRequest` hook, the prompt for a dangerous `rm` command stays on in
+`bypassPermissions` mode, even for a session started with the
+[variable that turns it off](https://code.claude.com/docs/en/permission-modes#turn-off-the-critical-path-removal-prompt-in-bypasspermissions-mode).
 
 ### Backend quality bar
 
@@ -61,8 +73,8 @@ A guardrail that is not held can be switched off in `guardrails.json`, either in
 (`~/.config/outerkit/personal`) or in a project's `.outerkit/`, as
 `{"version": 1, "switches": {"summary-block": "off"}}`. The project file wins. The switchable hooks are
 `summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-edit` and `lint-commit`. A switched-off hook
-lets everything through and logs one `switched-off` line. Held guardrails, the quality guards, the lint disable check and
-`workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
+lets everything through and logs one `switched-off` line. Held guardrails, the quality guards, the lint disable check,
+`workflow-ask` and `workflow-permission` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
 
 ### What the layers changed
