@@ -157,7 +157,7 @@ test('hook: a plain-text ask is sent back once a turn, then stands with a notice
     assert.equal(second.hookSpecificOutput, undefined);
     assert.match(second.systemMessage, /already sent a reply back in this turn.*Should I merge it now\?/);
     const logged = readFileSync(join(process.env.OUTERKIT_STATE_DIR, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((line) => line.sessionId === turn.session_id);
-    assert.deepEqual(logged.map((line) => `${line.decision} ${line.rule}`), ['sendback modal-i-we', 'stand modal-i-we']);
+    assert.deepEqual(logged.map((line) => `${line.decision} ${line.rule}`), ['sendback modal-i-we', 'sendback-capped modal-i-we']);
   }
 });
 

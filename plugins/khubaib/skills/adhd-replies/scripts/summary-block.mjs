@@ -125,7 +125,7 @@ export function check(input, env = process.env) {
   if (!missing) return allow;
   const gate = sendbackGate('summary-block', input, env, new Date());
   if (!gate.allowed) {
-    return { kind: 'stand', rule, attended: seen, notice: `summary-block guard already sent a reply back in this turn, so this one stands: ${lines} prose lines and ${missing}.${unkept(gate)}` };
+    return { kind: 'stand', capped: true, rule, attended: seen, notice: `summary-block guard already sent a reply back in this turn, so this one stands: ${lines} prose lines and ${missing}.${unkept(gate)}` };
   }
   return {
     kind: 'sendback',

@@ -93,7 +93,7 @@ test('a broken reply is sent back once a turn, then stands with a notice naming 
     assert.match(JSON.parse(second.stdout).systemMessage, /already sent a reply back in this turn.*12 prose lines and no block/);
     assert.ok(sentBack(run(stop(lines(12), { ...turn, prompt_id: 'p2' }), { CLAUDE_CODE_ENTRYPOINT })), 'a new turn');
     const logged = readFileSync(join(process.env.OUTERKIT_STATE_DIR, 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((line) => line.sessionId === turn.session_id);
-    assert.deepEqual(logged.map((line) => `${line.decision} ${line.rule}`), ['sendback no-block', 'stand no-block', 'sendback no-block']);
+    assert.deepEqual(logged.map((line) => `${line.decision} ${line.rule}`), ['sendback no-block', 'sendback-capped no-block', 'sendback no-block']);
   }
 });
 

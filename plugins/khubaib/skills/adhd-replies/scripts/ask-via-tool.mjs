@@ -184,7 +184,7 @@ export function check(input, env = process.env) {
   }
   const gate = sendbackGate('ask-via-tool', input, env, new Date());
   if (!gate.allowed) {
-    return { kind: 'stand', rule: hit.rule, attended: seen, notice: `ask-via-tool guard already sent a reply back in this turn, so this one stands: ${matched}.${transcriptNote}${unkept(gate)}` };
+    return { kind: 'stand', capped: true, rule: hit.rule, attended: seen, notice: `ask-via-tool guard already sent a reply back in this turn, so this one stands: ${matched}.${transcriptNote}${unkept(gate)}` };
   }
   return {
     kind: 'sendback',

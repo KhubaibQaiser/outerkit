@@ -174,17 +174,20 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   the label, or more than 5 prose lines under it (fences and table rows are free), is wrong too, so a
   summary placed first is caught. A reply with no block, or a wrong one, is sent back as Stop hook
   feedback asking for the block alone, with next-step lines as statements. It
-  sends back every time, deliberately ignoring `stop_hook_active`, and each send-back shows him a
-  warning naming what was missing so the rule can be tuned. Claude Code's 8-continuation cap ends a
-  stuck turn. It leaves headless runs alone, and when the hook itself fails it warns and lets the
+  sends a reply back once per turn (O4: one send-back per check per turn), and each send-back shows
+  him a warning naming what was missing so the rule can be tuned. A second broken reply in the same
+  turn stands, with a warning, and is logged as `sendback-capped`. Each check keeps a marker under
+  `sendback/` in the state folder; when it can't use the marker it follows `stop_hook_active` and
+  says why. It leaves headless runs alone, and when the hook itself fails it warns and lets the
   reply stand. There is no `KHUBAIB_REPLY_CAP` any more.
 - **Ask-via-tool hook.** A second `khubaib:adhd-replies` `Stop` hook, after the summary-block one.
   If the reply asks Khubaib for input in plain text (a question to him, "your call", "let me know",
   "if you want, I can…"), it sends the reply back as Stop hook feedback telling Claude to ask through
   `AskUserQuestion`. It skips code, quotes, tables, link text and self-answered questions. Ruled on
-  2026-12-04: it sends back every time, not once, deliberately ignoring `stop_hook_active`, and each
-  match shows him a warning naming the rule and sentence so false positives can be tuned. Claude Code's
-  8-continuation cap ends a stuck turn. It only warns when the turn already used `AskUserQuestion` or
+  2026-12-17 (O4), replacing the every-time rule of 2026-12-04: it sends a reply back once per turn,
+  with its own marker, separate from the summary block hook's, and each match shows him a warning
+  naming the rule and sentence so false positives can be tuned. A second match in the same turn
+  stands and is logged as `sendback-capped`. It only warns when the turn already used `AskUserQuestion` or
   the run is headless, and when the hook itself fails.
 - **Brief before every question.** Ruled on 2026-12-13 (`khubaib:adhd-replies` rule 5): before any
   `AskUserQuestion`, the agent sends a brief file with five filled sections (problem and evidence,

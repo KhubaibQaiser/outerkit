@@ -45,9 +45,9 @@ test('a line round-trips with exactly the listed fields; any other key is droppe
 
 test('a decision outside the list drops the line; error is in the list, as are the host edge kinds', () => {
   const dir = tmp();
-  assert.equal(append({ ...full, decision: 'sendback-capped' }, { OUTERKIT_STATE_DIR: dir }), false);
+  assert.equal(append({ ...full, decision: 'no-such-decision' }, { OUTERKIT_STATE_DIR: dir }), false);
   assert.ok(!existsSync(join(dir, 'events.jsonl')));
-  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error', 'switched-off']) assert.ok(DECISIONS.includes(d), d);
+  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'sendback-capped', 'stand', 'fault', 'error', 'switched-off']) assert.ok(DECISIONS.includes(d), d);
   assert.ok(!DECISIONS.includes('store-set-aside'));
 });
 
@@ -140,6 +140,12 @@ test('record builds the line from the host edge input: ids and names only', () =
   assert.match(line.ts, /^\d{4}-\d\d-\d\dT/);
   const text = readFileSync(join(dir, 'events.jsonl'), 'utf8');
   for (const word of ['the reply text', 'model text', 'user notice']) assert.ok(!text.includes(word), word);
+});
+
+test('record logs a capped send-back as sendback-capped', () => {
+  const dir = tmp();
+  record({ metaUrl: 'file:///x/summary-block.mjs', argv: [], event: 'Stop', decision: { kind: 'stand', capped: true, rule: 'no-block', notice: 'n' }, input: {} }, { OUTERKIT_STATE_DIR: dir });
+  assert.equal(lines(dir)[0].decision, 'sendback-capped');
 });
 
 test('record logs a fault as error', () => {
