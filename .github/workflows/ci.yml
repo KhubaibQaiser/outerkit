@@ -61,7 +61,7 @@ jobs:
         if: needs.systems.outputs.scope == 'docs'
         run: node --test plugins/khubaib/lib/held.test.mjs
       - if: runner.os == 'Linux'
-        run: shellcheck setup tests/run.sh agent-guard/run.sh plugins/khubaib/hooks/codex-gate.sh
+        run: shellcheck setup tests/run.sh agent-guard/run.sh plugins/khubaib/hooks/codex-gate.sh gate/pre-commit.sh
   secrets:
     runs-on: ubuntu-latest
     permissions:

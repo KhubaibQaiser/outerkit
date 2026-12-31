@@ -110,7 +110,7 @@ function violationReason(failed) {
 
 const deny = (rule, text) => ({ kind: 'deny', rule, text });
 
-function decide(input) {
+export function decide(input) {
   const commits = commitsOf(input);
   if (commits.length > 0 && !guardrailOn('lint-commit', input)) return switchedOff('lint-commit');
   const groups = byPackage(filesOf(commits));
