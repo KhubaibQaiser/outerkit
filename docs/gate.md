@@ -125,7 +125,10 @@ A push while the check runs cancels that run and starts one for the new commit.
 
 ## Finished chunks
 
-A chunk PR may set the chunks it holds to `done`. Once the base says `done`, in the chunk file or in the
+A chunk PR may set the chunks it holds to `done`, and the workflow does so before it opens the
+PR: its own chunks and their entries in the status file, no other. A chunk with no status line is
+left as it is. The workflow writes status lines in a repository with a tracker too today, so those
+chunks are set as well. Once the base says `done`, in the chunk file or in the
 status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance.
 
 ## What it does not cover
@@ -136,8 +139,8 @@ status file, no further PR passes for that chunk: a later fix needs a new chunk 
 - Editing or deleting the record comment starts no run, so the last result stays until the next one.
 - A re-run uses the event it was started with, so its base commit is the old one. When the plan record
   reached the base after that event, the re-run refuses until the PR gets a new event.
-- A repository that uses a tracker writes no status in its chunk files. For a chunk whose file on the
-  base has an `issue:` line and no status line, the check skips the status part (O-S2-92): a chunk the
+- For a chunk whose file on the base has an `issue:` line and no status line, the form for a
+  repository with a tracker, the check skips the status part (O-S2-92): a chunk the
   plan does not have is still refused, but a second PR for a finished chunk is not.
 - A comment from someone with write access whom GitHub does not mark as owner, member or collaborator
   is not counted.

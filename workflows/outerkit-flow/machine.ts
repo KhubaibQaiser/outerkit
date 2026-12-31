@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { newStatusFile } from './plan-folder.ts'
+import { newStatusFile, setChunkStatus, setStatusRow } from './plan-folder.ts'
 
 const exec = promisify(execFile)
 
@@ -84,6 +85,20 @@ async function inBranch<T>(root: string, branch: string, use: (worktree: string)
 export async function writeSteps(root: string, branch: string, work: string, slug: string, steps: readonly string[]): Promise<void> {
   await inBranch(root, branch, async (worktree) => {
     await commitFile(worktree, `docs/plans/${work}/prs/${slug}.json`, `${JSON.stringify({ steps })}\n`, 'chore: list the steps of this pull request')
+    await pushHead(worktree, branch)
+  })
+}
+
+export async function markDone(root: string, branch: string, work: string, chunks: readonly string[]): Promise<void> {
+  await inBranch(root, branch, async (worktree) => {
+    const status = `docs/plans/status/${work}.md`
+    for (const chunk of chunks) {
+      const file = `docs/plans/${work}/tasks/${chunk}.md`
+      const text = await readIn(worktree, file)
+      if (!/^Status:/mu.test(text)) continue
+      await commitFile(worktree, status, setStatusRow(await readIn(worktree, status), chunk, 'done'), `chore: set ${chunk} to done in the status file`)
+      await commitFile(worktree, file, setChunkStatus(text, 'done'), `chore: set ${chunk} to done`)
+    }
     await pushHead(worktree, branch)
   })
 }
@@ -201,6 +216,21 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     failing: [...new Set(latest.filter((each) => each.failed).map((each) => each.name))],
     latest,
   }
+}
+
+export async function removeMarkers(worktrees: readonly string[], planFolder: string): Promise<string[]> {
+  const failed: string[] = []
+  for (const worktree of worktrees.filter((each) => existsSync(each))) {
+    try {
+      const path = resolve(worktree, await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json'))
+      if (!existsSync(path)) continue
+      const marker = JSON.parse(await readFile(path, 'utf8')) as { planFolder?: unknown }
+      if (marker.planFolder === planFolder) await rm(path)
+    } catch (error) {
+      failed.push(`${worktree}: ${String(error)}`)
+    }
+  }
+  return failed
 }
 
 export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {
