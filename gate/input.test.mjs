@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import '../plugins/khubaib/lib/test-temp.mjs'
+import { createBranch, writePlanLists, writeSteps } from '../workflows/outerkit-flow/machine.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const tmp = () => mkdtempSync(join(tmpdir(), 'gate-input-'))
@@ -64,6 +65,7 @@ const planChange = {
   [`${folder}/plan.md`]: '# Plan\n',
   [chunkFile]: chunkText('todo'),
   [statusFile]: status('todo'),
+  [`${folder}/pull-requests.json`]: `{"login":["${chunk}"]}\n`,
 }
 const stepsPath = `${folder}/prs/login.json`
 const stepsOf = (...steps) => `${JSON.stringify({ steps })}\n`
@@ -587,4 +589,42 @@ test('the list of pull requests is read from the base, never from the PR', async
   assert.equal(input.base.grouping, listed)
   assert.equal(status, 1)
   assert.match(stdout, /^steps-not-planned: /mu)
+})
+
+test('the plan PR and a chunk PR as the workflow writes them pass the gate', async () => {
+  Object.assign(process.env, gitEnv)
+  const origin = tmp()
+  const inOrigin = gitIn(origin)
+  inOrigin('init', '-q', '-b', 'main')
+  write(origin, planBase)
+  inOrigin('add', '-A')
+  inOrigin('commit', '-qm', 'base')
+  const author = tmp()
+  const inAuthor = gitIn(author)
+  inAuthor('clone', '-q', `file://${origin}`, '.')
+  const gateClone = tmp()
+  gitIn(gateClone)('clone', '-q', '--single-branch', '--branch', 'main', `file://${origin}`, '.')
+  const judged = (ref, head, options) => {
+    gitIn(gateClone)('pull', '-q', 'origin', 'main')
+    return gateOn({ clone: gateClone, ref, head, base: inOrigin('rev-parse', 'main') }, options)
+  }
+
+  inAuthor('checkout', '-qb', 'work/demo')
+  write(author, { [`${folder}/plan.md`]: '# Plan\n', [`${folder}/record.json`]: planRecord, [chunkFile]: chunkText('todo') })
+  inAuthor('add', '-A')
+  inAuthor('commit', '-qm', 'plan')
+  const planHead = await writePlanLists(author, 'work/demo', work, [{ slug: 'login', steps: [[chunk]] }])
+  const plan = await judged('work/demo', planHead)
+  assert.equal(plan.status, 0, plan.stdout)
+
+  inOrigin('merge', '-q', '--no-ff', '--no-edit', 'work/demo')
+  await createBranch(author, workflowRef, 'main')
+  await writeSteps(author, workflowRef, work, 'login', [chunk])
+  inAuthor('fetch', '-q', 'origin')
+  inAuthor('checkout', '-q', '-B', workflowRef, `origin/${workflowRef}`)
+  write(author, { 'src/login.ts': 'new\n' })
+  inAuthor('commit', '-qam', 'build')
+  inAuthor('push', '-q', 'origin', `HEAD:${workflowRef}`)
+  const built = await judged(workflowRef, inAuthor('rev-parse', 'HEAD'), { comments: [marked(chunkRecord)] })
+  assert.equal(built.status, 0, built.stdout)
 })

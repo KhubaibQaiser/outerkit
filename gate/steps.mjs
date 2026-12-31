@@ -21,8 +21,9 @@ export function parseGrouping(text) {
   const value = JSON.parse(text)
   const isList = typeof value === 'object' && value !== null && !Array.isArray(value)
   const names = isList ? Object.keys(value) : []
-  if (names.length === 0 || !names.every((name) => /^[a-z0-9-]+$/u.test(name) && areSteps(value[name]))) {
-    throw new Error('it must be { "<pull request>": ["01-name", ...] }')
+  const shaped = names.length > 0 && names.every((name) => /^[a-z0-9-]+$/u.test(name) && areSteps(value[name]))
+  if (!shaped || !areSteps(names.flatMap((name) => value[name]))) {
+    throw new Error('it must be { "<pull request>": ["01-name", ...] }, each step once')
   }
   return value
 }

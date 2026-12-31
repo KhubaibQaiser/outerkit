@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { newStatusFile } from './plan-folder.ts'
 
 const exec = promisify(execFile)
 
@@ -90,8 +91,10 @@ export async function writeSteps(root: string, branch: string, work: string, slu
 export const groupingText = (pullRequests: readonly { slug: string; steps: readonly string[][] }[]) =>
   `${JSON.stringify(Object.fromEntries(pullRequests.map(({ slug, steps }) => [slug, steps.flat()])))}\n`
 
-export async function writeGrouping(worktree: string, branch: string, folder: string, pullRequests: readonly { slug: string; steps: readonly string[][] }[]): Promise<string> {
-  await commitFile(worktree, `${folder}/pull-requests.json`, groupingText(pullRequests), 'chore: list the pull requests of this plan')
+export async function writePlanLists(worktree: string, branch: string, work: string, pullRequests: readonly { slug: string; steps: readonly string[][] }[]): Promise<string> {
+  const chunks = pullRequests.flatMap(({ steps }) => steps.flat()).sort().map((name) => ({ name }))
+  await commitFile(worktree, `docs/plans/${work}/pull-requests.json`, groupingText(pullRequests), 'chore: list the pull requests of this plan')
+  await commitFile(worktree, `docs/plans/status/${work}.md`, newStatusFile(chunks), 'chore: add the status file of this plan')
   return pushHead(worktree, branch)
 }
 

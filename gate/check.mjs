@@ -68,6 +68,8 @@ function stageFailures(pr, record, base, planFolder) {
 
 function closedReason(chunk, { chunk: file, status }) {
   if (file === null) return 'the plan on the base has no such chunk'
+  const lines = file.split('\n')
+  if (lines.some((line) => line.startsWith('issue:')) && !lines.some((line) => line.startsWith('Status:'))) return null
   const states = [chunkStatus(file), status === null ? null : rowStatus(status, chunk)]
   if (states.includes('done')) return 'it is already done on the base'
   return states.includes(null) ? 'it has no readable status on the base' : null
@@ -85,6 +87,23 @@ function plannedProblem(pr, grouping) {
   if (!Object.hasOwn(planned, name)) return `the plan lists no pull request ${name}`
   const same = JSON.stringify(planned[name]) === JSON.stringify(pr.chunks)
   return same ? null : `the plan lists ${planned[name].join(', ')} for ${name}`
+}
+
+function listProblem(planFolder, files) {
+  const tasks = `${planFolder}/tasks/`
+  const chunks = files
+    .filter(({ path, head }) => head !== null && path.startsWith(tasks) && path.endsWith('.md'))
+    .map(({ path }) => path.slice(tasks.length, -'.md'.length))
+  const list = files.find(({ path }) => path === `${planFolder}/pull-requests.json`)?.head ?? null
+  if (list === null) return chunks.length === 0 ? null : 'the plan adds chunks and no pull-requests.json'
+  let listed
+  try {
+    listed = Object.values(parseGrouping(list)).flat()
+  } catch {
+    return 'pull-requests.json is not a list of pull requests that names each step once'
+  }
+  const same = JSON.stringify(listed.sort()) === JSON.stringify(chunks.sort())
+  return same ? null : 'pull-requests.json does not hold exactly the chunks of the plan'
 }
 
 function isControlPath(path) {
@@ -129,6 +148,8 @@ export function checkPr({ pr, files, record, allowance, base }) {
 
   const planFolder = `docs/plans/${pr.work}`
   const stage = pr.chunks.length === 0 ? 'tasks' : 'build'
+  const unlisted = stage === 'tasks' ? listProblem(planFolder, files) : null
+  if (unlisted !== null) failures.push(failure('steps-not-planned', unlisted))
   const context = { chunks: pr.chunks, stepsFile: pr.stepsFile, notes: base.notes }
   const { outside } = checkPaths(stage, planFolder, files, context)
   for (const path of outside) {

@@ -11,7 +11,7 @@ import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
   checkoutLatest, createBranch, changedFiles, headOf, remoteHead, groupingText, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
-  threadError, unsaved, writeGrouping, writeSteps,
+  threadError, unsaved, writePlanLists, writeSteps,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
@@ -466,7 +466,7 @@ workflow(
             if (!problem) {
               chunks = found.chunks
               grouping = tasked.value.pullRequests
-              return yield* io('grouping', text, () => writeGrouping(tasked.ref.worktree, planBranch, folder, grouping))
+              return yield* io('grouping', text, () => writePlanLists(tasked.ref.worktree, planBranch, work, grouping))
             }
             refused.push({ question: 'The chunk files or the pull requests you returned were refused. Fix them.', answer: problem })
             if (refused.length > MAX_ROUNDS) yield* put('failed-tasks', retryAsk(`${work}: the chunk files are still refused: ${problem}`))

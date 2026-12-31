@@ -18,7 +18,7 @@ Each blocks a merge only when branch protection requires it (task 3.9).
 | `approval-not-from-app` | a record lists an approval that was not answered in the app |
 | `path-outside-stage` | a file is outside what the PR's stage may change |
 | `control-path-touched` | a file of the check itself is changed: `gate/`, what it imports, and `.github/workflows/gate.yml` |
-| `steps-not-planned` | the PR's steps file differs from the plan's list of pull requests on the base, names a pull request the list does not hold, or the base holds no list |
+| `steps-not-planned` | a plan PR's list of pull requests does not hold each of its chunks once; or a chunk PR's steps file differs from the list on the base, names a pull request the list does not hold, or the base holds no list |
 | `chunk-not-open` | for any step of the PR: the base has no such chunk, the chunk is already done there, or its status cannot be read |
 | `mode-changed` | a work's `mode` file is changed outside its plan PR |
 
@@ -87,7 +87,9 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
 - Editing or deleting the record comment starts no run, so the last result stays until the next one.
 - A re-run uses the event it was started with, so its base commit is the old one. When the plan record
   reached the base after that event, the re-run refuses until the PR gets a new event.
-- A repository that uses a tracker writes no status in its chunk files, so its chunk PRs are refused.
+- A repository that uses a tracker writes no status in its chunk files. For a chunk whose file on the
+  base has an `issue:` line and no status line, the check skips the status part (O-S2-92): a chunk the
+  plan does not have is still refused, but a second PR for a finished chunk is not.
 - A comment from someone with write access whom GitHub does not mark as owner, member or collaborator
   is not counted.
 - Until branch protection requires it, a failing check does not stop a merge.
@@ -95,8 +97,7 @@ A PR made outside a workflow has no record. Allowances are task 3.7: until then 
   job takes its check name only for its own event, so that a skipped job does not report under a
   required name.
 - It checks which files change, not what the code in them does.
-- A PR can still change what the acceptance checks do, by editing the tests or the `package.json`
-  scripts they run. The job runs the PR's code, so its result is only as good as that code.
+- The acceptance job runs the PR's own code and tests, so its result is only as good as that code.
 - The workflow file of a `pull_request` run is the PR's own. In outerkit's repository `outerkit-gate`
   refuses a change to it.
 - The acceptance job has Node 24 and what the GitHub runner holds, and no secrets or services.

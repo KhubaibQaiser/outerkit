@@ -640,5 +640,47 @@ test('a chunk PR cannot change the list of pull requests, and the plan PR adds i
   for (const entry of [file(path, list, `${list} `), file(path, list, null), file(path, null, list)]) {
     assert.deepEqual(rulesOf(withFiles(fixture('chunk-pass'), entry)), ['path-outside-stage'])
   }
-  assert.deepEqual(checkPr(withFiles(fixture('plan-pass'), { path, mode: '100644', base: null, head: list })), { ok: true, failures: [] })
+  assert.deepEqual(checkPr(fixture('plan-pass')), { ok: true, failures: [] })
+})
+
+test('a plan PR lists each of its chunks in one pull request, once', () => {
+  const pr = fixture('plan-pass')
+  const path = `${folder}/pull-requests.json`
+  const others = pr.files.filter((entry) => entry.path !== path)
+  const listed = (head) => ({ ...pr, files: [...others, { path, mode: '100644', base: null, head }] })
+  const second = file(`${folder}/tasks/02-logout.md`, null, chunkText('todo'))
+  const two = (head) => {
+    const rows = others.map((entry) => (entry.path.includes('/status/') ? { ...entry, head: `${entry.head}| 02-logout | todo |\n` } : entry))
+    return { ...pr, files: [...rows, second, { path, mode: '100644', base: null, head }] }
+  }
+  assert.deepEqual(checkPr(two('{"login":["01-login-form"],"out":["02-logout"]}')), { ok: true, failures: [] })
+  for (const [label, bad] of Object.entries({
+    'no list': { ...pr, files: others },
+    'not JSON': listed('SECRET'),
+    'another shape': listed('[]'),
+    'a chunk that is not in the plan': listed('{"login":["01-login-form","02-logout"]}'),
+    'a chunk left out': two('{"login":["01-login-form"]}'),
+    'a chunk in two pull requests': two('{"login":["01-login-form","02-logout"],"out":["02-logout"]}'),
+  })) {
+    assert.deepEqual(rulesOf(bad), ['steps-not-planned'], label)
+    assert.doesNotMatch(detailsOf(bad), /SECRET/u, label)
+  }
+})
+
+test('a chunk with an issue line and no status line is not judged by a status', () => {
+  const pr = fixture('chunk-pass')
+  const on = (text, status = null) => ({ ...pr, base: { ...pr.base, chunks: [text], status } })
+  const done = pr.base.status.replace('building', 'done')
+  const tracked = '# Login form\n\nissue: DEMO-1\n'
+  for (const status of [null, pr.base.status, done]) {
+    assert.deepEqual(checkPr(on(tracked, status)), { ok: true, failures: [] })
+  }
+  for (const [label, bad] of Object.entries({
+    'no such chunk': on(null),
+    'neither line': on('# Login form\n', pr.base.status),
+    'a done status beside the issue': on(`${tracked}Status: done\n`, pr.base.status),
+    'a status beside the issue and no status file': on(`${tracked}Status: todo\n`),
+  })) {
+    assert.deepEqual(rulesOf(bad), ['chunk-not-open'], label)
+  }
 })
