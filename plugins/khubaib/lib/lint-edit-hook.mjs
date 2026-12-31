@@ -11,7 +11,6 @@ import { GIT_TIMEOUT_MS } from './workflow-ask.mjs';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const DEPENDENCY = /[\\/]node_modules[\\/]/;
-const NPM_ECHO = /^\n?(?:> .*\n)+\n/;
 const MAX_LINES = 30;
 const MAX_CHARS = 4000;
 const MAX_FAULT = 600;
@@ -51,7 +50,7 @@ function lintOf(tool, path) {
   const inside = relative(root, file);
   const result = runLint(dirname(file), [file], { onlyNamedFiles: true });
   if (result === null || result.ok) return { kind: 'allow' };
-  const report = firstOf(result.output.replace(NPM_ECHO, '').trim(), `Run npm run lint -- ${quoted(inside)} in ${root} to see the rest`);
+  const report = firstOf(result.output.trim(), `Run npm run lint -- ${quoted(inside)} in ${root} to see the rest`);
   return { kind: 'feedback', rule: 'lint', text: `The project's lint fails on ${inside}, counting problems that were there before this edit. Fix them before you go on, or stop and ask Khubaib.\n${report}` };
 }
 
