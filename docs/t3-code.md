@@ -8,8 +8,10 @@ the model you choose.
 > something small.
 
 **On this page:** [Set up once](#set-up-once) · [Prepare a project](#prepare-a-project) ·
-[Build a feature](#build-a-feature) · [Models per role](#models-per-role) ·
-[Limits and failures](#limits-and-failures)
+[Build a feature](#build-a-feature) · [Where your questions are](#where-your-questions-are) ·
+[Runs](#runs) ·
+[Models per role](#models-per-role) · [Limits and failures](#limits-and-failures) ·
+[What is checked today](#what-is-checked-today) · [Uninstall](#uninstall)
 
 ## Set up once
 
@@ -22,23 +24,43 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
    Claude agents in T3 Code use it too.
 3. In T3 Code, open **Settings → Providers** and sign in to each provider you have.
 4. Open **Settings → Labs** and turn on **Workflows**.
-5. Add outerkit's workflows:
+5. Leave **Settings → Threads → Resume after usage limits** off, as it is by default. At a limit
+   outerkit asks you what to do. A thread that also resumes by itself could then work on the same
+   branch as its replacement.
+6. Add outerkit's workflows:
 
    ```bash
    git clone https://github.com/KhubaibQaiser/outerkit ~/outerkit
    ```
 
    ```bash
-   mkdir -p ~/.t3/workflows && cp -R ~/outerkit/workflows/outerkit-flow ~/outerkit/workflows/outerkit-flow.ts ~/outerkit/workflows/outerkit-setup.ts ~/outerkit/workflows/outerkit-allow.ts ~/.t3/workflows/
+   node ~/outerkit/plugins/khubaib/lib/t3-install.mjs
    ```
 
-To update later, run `git -C ~/outerkit pull` and the copy command again. The copy replaces
-`roles.json`, so save a copy of yours first, if you changed it.
+   Keep T3 Code open: the command asks the running app for unfinished runs. It copies the workflows
+   into `~/.t3/workflows/` (or `$T3CODE_HOME/workflows/`). It does not support `T3CODE_WORKFLOWS`.
 
-Let unfinished runs end, or cancel them, before you update: running, waiting for an answer or paused
-(`t3 workflow list` shows them). The copy replaces the old version of each
-workflow, and a run that started on it cannot go on with the new one. Keeping old versions installed
-is not built yet.
+### Update
+
+1. Run `git -C ~/outerkit pull`, then the install command again. Don't start a run while it works.
+2. Update the plugin too, so both are from the same version
+   ([two commands](claude-code.md#update-or-remove)).
+
+The command replaces nothing while a run of `outerkit-flow` or `outerkit-setup` is unfinished
+(`running`, `waiting` or `paused`), or when it can't tell, for example because T3 Code is closed or
+**Workflows** is off. It names each run: finish it, or cancel it, then run the command again.
+
+An update overwrites your own edits to any other file that outerkit installed.
+
+If T3 Code lists no workflow runs at all, the command asks you to look under **Open workflows**. When
+nothing is open there, run it again with `--no-open-runs`.
+
+A `roles.json` that you changed is kept. If the new version ships a different one, the command stops
+and tells you what to do. It also stops, and names them, if you added files of your own to
+`outerkit-flow/`: move them out first. If an install is interrupted, run the command again. It puts
+the old files back before it starts over.
+
+No restart is needed: T3 Code 0.1.18 reloads changed workflows and their helper files by itself.
 
 ## Prepare a project
 
@@ -60,7 +82,7 @@ t3 workflow start outerkit-setup --input '{"project":"/full/path/to/your/project
 
 `--key` names the run. To start setup again, use a new one, such as `setup-2`.
 
-Answer its questions [in the app](#in-the-app), under **Workflows**. It asks:
+Setup then waits for your answers, in one of [these places](#where-your-questions-are). It asks:
 
 - whether the project is new or existing
 - whether the code may go to the other companies whose models have a role. **No Grok Build? Answer
@@ -68,7 +90,9 @@ Answer its questions [in the app](#in-the-app), under **Workflows**. It asks:
 - which task tracker you use, if any
 - for a new project, the stack. It shows every command before it runs
 
-It then opens **one pull request. Read it and merge it.** Features can't start before that.
+It then opens **one pull request. Read it and merge it.** Features can't start before that. Then
+switch on branch protection for your main branch, so your checks are required. The run's result
+names the checks to require.
 
 ## Build a feature
 
@@ -82,29 +106,69 @@ t3 workflow start outerkit-flow --input '{"project":"/full/path/to/your/project"
 questions for you → mockups → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
 ```
 
-### In the app
+Your part in a feature run:
 
-T3 Code has no button to start a workflow, so the start is a command. Everything after it happens in
-the app:
+1. Answer the interview. It can take several rounds.
+2. Approve what you agreed.
+3. For a change to the UI, pick a design.
+4. Merge the plan pull request on GitHub, **then answer the question in the app** ("I merged it,
+   start building"). Building waits for that answer.
+5. If a builder needs a package, install it in the folder the question names, then answer
+   **Installed**.
+6. Each pull request ends with one more question: take it over, or ask for a change. You merge it.
 
-1. Open the command palette and choose **Open workflows**.
-2. Runs that need you show a question. Pick an answer.
-3. Open a run to see its steps, and the thread of each agent.
+It may ask more along the way, for example when a step fails.
 
-Prefer not to use a terminal? In a T3 Code thread, ask an agent to run the start command above for
-you. This should work, but we have not tested it as a full path.
+T3 Code has no button to start a workflow, so the start is a command. Prefer not to use a terminal?
+In a T3 Code thread, ask an agent to run the start command above for you. This should work, but we
+have not tested it as a full path.
 
-### In the terminal
+## Where your questions are
+
+A run stops and waits until you answer. Its questions are **not in the thread list**, and the T3 Code
+mobile app has no Workflows screen among its tabs. Do not wait for a notification: look in one of
+these places.
+
+| Where | How |
+|---|---|
+| Desktop or web app | Press Cmd+K (Ctrl+K on Windows and Linux), choose **Open workflows**, then **Needs you** |
+| Phone | Open <https://app.t3.codes/workflows> in the browser |
+| Terminal | `t3 workflow questions` |
+
+For the phone, your computer must be awake and reachable: turn on **T3 Connect** under **Settings →
+Sharing & access** and sign in to the same account on the phone
+([remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md)).
+
+No **Open workflows** entry? **Workflows** is not turned on under **Settings → Labs**.
+
+In the app, open a run to answer it, and to see its steps and the thread of each agent. In a
+terminal, `t3 workflow questions` prints each question with its run id and its name. Answer with one
+of its choices, and add `"reason":"…"` for a choice that asks you to type:
+
+```bash
+t3 workflow signal '{"choice":"Existing project"}' --run <run id> --wait <name>
+```
+
+A question waits for 7 days. After that the run stops, and what was pushed stays. A question about a
+failed tracker step pauses the run instead, and resuming it asks again.
+
+## Runs
 
 | To | Run |
 |---|---|
 | List runs | `t3 workflow list` |
-| See open questions | `t3 workflow questions` |
 | Look at one run | `t3 workflow show <run id>` |
 | Continue a paused run | `t3 workflow resume <run id>` |
-| Stop a run | `t3 workflow cancel <run id>` |
+| Cancel a run | `t3 workflow cancel <run id>` |
 
-A question waits for 7 days. After that the run stops, and what was pushed stays.
+- **Paused:** a step failed. Read why with `show`, fix the cause, then resume.
+- **Stopped** (also a question that waited too long) or **cancelled:** the run is over and cannot be
+  resumed. `show` says why. Start a new run with a new `--key`. It starts from the beginning.
+
+A run that ended early leaves what it made: pushed branches (`work/…`, `feature/…`,
+`setup/outerkit…`), open pull requests and worktrees (**Settings → Worktrees**). A new run does not
+reuse them, so close or delete what you don't want. Setup does not start while its pull request is
+open: merge or close it first.
 
 ## Models per role
 
@@ -181,3 +245,37 @@ that failed or was abandoned.
 thread, and T3 Code
 [passes on the conversation](https://github.com/pingdotgg/t3code/blob/main/docs/user/portable-handoffs.md).
 Long conversations are shortened, so repeat any rule that matters.
+
+## What is checked today
+
+- A feature run waits for your answer before it builds, and the workflow never merges. You do.
+- The plugin's code guards check Claude agents only.
+- Your project's CI checks are required only if you switch on branch protection.
+- Your approvals are your answers in the app. GitHub does not record them as reviews.
+- The safety guard is separate from the plugin ([README](../README.md#get-started)).
+
+Not built yet: a required check that blocks a pull request that skipped a step of the workflow. It
+comes with [milestone 3](plans/roadmap.md#3-the-gate).
+
+## Uninstall
+
+1. Cancel unfinished runs (`t3 workflow list`, then `t3 workflow cancel <run id>`).
+2. Remove what outerkit keeps in T3 Code, your consent answers among it. List the keys, then delete
+   each one. Do this before you remove the files.
+
+   ```bash
+   t3 workflow store list outerkit-flow/
+   t3 workflow store delete <key>
+   ```
+
+3. Remove the workflows:
+
+   ```bash
+   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/.outerkit-installed.json
+   ```
+
+4. Delete the `~/outerkit` folder. If you ran `./setup install` from it, run `./setup uninstall`
+   there first.
+5. [Remove the plugin](claude-code.md#update-or-remove).
+
+Your projects keep their `.outerkit/` folder. Remove it with a pull request if you no longer want it.
