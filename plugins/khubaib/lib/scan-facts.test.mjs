@@ -201,11 +201,11 @@ test('package names, versions, dates and build numbers stay in titles', () => {
   );
 });
 
-test('a number that is no date goes, and so does one that starts with + or (', () => {
-  const root = repo({ 'README.md': '## Order 20261399\n## Desk +1 555\n## Desk (555) 01\n' });
+test('a number that is no date goes, and one that starts with + or ( goes with 7 digits', () => {
+  const root = repo({ 'README.md': '## Order 20261399\n## Desk +1 555 010 0100\n## Changes (2024)\n## Desk +1 555\n## Years (2024 - 2025)\n' });
   assert.deepEqual(
     scanFacts(root).facts.map(({ statement }) => statement),
-    ['Order [removed]', 'Desk [removed]', 'Desk [removed]'].map((title) => `README.md has the heading "${title}"`),
+    ['Order [removed]', 'Desk [removed]', 'Changes (2024)', 'Desk +1 555', 'Years (2024 - 2025)'].map((title) => `README.md has the heading "${title}"`),
   );
 });
 
