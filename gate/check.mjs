@@ -143,9 +143,8 @@ function permissionProblem({ pr, allowance, approvedBy, account, author, ignored
   return ignoredBy === null ? '' : `a comment by ${ignoredBy} does not count: only ${account} answers in the app`
 }
 
-function refusals({ pr, files, record, base }) {
+export function ownFileFailures(pr, files) {
   const failures = []
-  if (record === null) failures.push(failure('no-record-no-allowance', 'the PR has no stage record'))
   for (const entry of files) {
     const name = JSON.stringify(entry.path)
     if (isControlPath(entry.path)) failures.push(failure('control-path-touched', `${name} is part of the gate`))
@@ -153,6 +152,22 @@ function refusals({ pr, files, record, base }) {
       failures.push(failure('mode-changed', `${name}: only the plan PR of a work may add its mode file`))
     }
   }
+  return failures
+}
+
+export const stageOf = (pr) => (pr.chunks.length === 0 ? 'tasks' : 'build')
+
+export function stagePathFailures(pr, files, notes) {
+  const stage = stageOf(pr)
+  const context = { chunks: pr.chunks, stepsFile: pr.stepsFile, notes }
+  const { outside } = checkPaths(stage, `docs/plans/${pr.work}`, files, context)
+  return outside.map((path) => failure('path-outside-stage', `${JSON.stringify(path)} is outside what the ${stage} stage may change`))
+}
+
+function refusals({ pr, files, record, base }) {
+  const failures = []
+  if (record === null) failures.push(failure('no-record-no-allowance', 'the PR has no stage record'))
+  failures.push(...ownFileFailures(pr, files))
   for (const [index, chunk] of pr.chunks.entries()) {
     const closed = closedReason(chunk, { chunk: base.chunks[index], status: base.status })
     if (closed !== null) failures.push(failure('chunk-not-open', `${chunk}: ${closed}`))
@@ -165,14 +180,10 @@ function refusals({ pr, files, record, base }) {
   }
 
   const planFolder = `docs/plans/${pr.work}`
-  const stage = pr.chunks.length === 0 ? 'tasks' : 'build'
+  const stage = stageOf(pr)
   const unlisted = stage === 'tasks' ? listProblem(planFolder, files) : null
   if (unlisted !== null) failures.push(failure('steps-not-planned', unlisted))
-  const context = { chunks: pr.chunks, stepsFile: pr.stepsFile, notes: base.notes }
-  const { outside } = checkPaths(stage, planFolder, files, context)
-  for (const path of outside) {
-    failures.push(failure('path-outside-stage', `${JSON.stringify(path)} is outside what the ${stage} stage may change`))
-  }
+  failures.push(...stagePathFailures(pr, files, base.notes))
   return record === null ? failures : failures.concat(stageFailures(pr, record, base, planFolder))
 }
 
@@ -258,7 +269,7 @@ function readInput(args) {
   return input
 }
 
-function logRefusals(failures, work) {
+export function logRefusals(failures, work) {
   const rules = new Set(failures.map(({ rule }) => (work === null ? rule : `${rule}:${work}`)))
   const unwritten = [...rules].filter(
     (rule) => !append({ ts: new Date().toISOString(), hook: 'gate', decision: 'stage-refused', rule }),

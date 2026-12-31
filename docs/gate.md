@@ -30,6 +30,43 @@ removing one is `path-outside-stage`. A workflow's PR without its steps file is 
 The check exits 0 on a pass, 1 on a refusal and 2 when it could not do its job. 1 and 2 both fail
 the check.
 
+## The same path rule before a commit
+
+`gate/pre-commit.sh` is a git `pre-commit` hook. It applies the path rule above to what is about to
+be committed, then runs the project's lint, so a file outside the step is refused before it is
+pushed. Why it binds your own commits too: [ADR 0007](adr/0007-gates-bind-hand-made-commits.md).
+
+It checks only in a worktree with a workflow's marker, or on a `work/<slug>` branch with a plan folder
+or a `feature/<date>-...` pull request branch. Any other commit passes without a word. It compares
+with the default branch as last fetched (`origin`).
+
+Install it in a repository that has no `pre-commit` hook yet, by writing `.git/hooks/pre-commit`
+with these two lines and making it executable:
+
+```sh
+#!/bin/sh
+exec "<your outerkit clone>/gate/pre-commit.sh"
+```
+
+A repository that has its own hook keeps it. Add this line near the top of that hook, so both run
+and either one can refuse:
+
+```sh
+"<your outerkit clone>/gate/pre-commit.sh" || exit $?
+```
+
+With `core.hooksPath` set, the hook lives in that folder. Name the script in the clone itself: a link
+or a copy of it blocks every commit, because the rest of the gate is not next to it.
+
+If the gate itself cannot run (no Node, a broken or incomplete clone), every commit in the repository
+is blocked until it is repaired. Update the clone, or install Node.
+
+A refusal in a marked worktree names the marker file. If no workflow runs there any more, delete it.
+Git does not run the hook for a clean merge, a cherry-pick, a revert or a rebase. There is no local
+allowance, and Node has to be on the `PATH` of the app that commits.
+
+A local hook can be skipped; GitHub's check decides.
+
 ## Where it reads from
 
 - The check's own code: the repository and commit the workflow came from, never the PR.
