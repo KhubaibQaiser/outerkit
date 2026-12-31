@@ -65,8 +65,8 @@ test('an unchecked criterion says it was not run and carries no evidence', () =>
 
 test('the criteria are exactly the ones of the chunk', () => {
   assert.match(problemsAfter((r) => { r.criteria.splice(1, 1); }), /criteria: "2" of the chunk is missing/);
-  assert.match(problemsAfter((r) => { r.criteria.push({ ...r.criteria[0], id: '9' }); }), /criteria\[5\]\.id: "9" is not a criterion/);
-  assert.match(problemsAfter((r) => { r.criteria.push(r.criteria[0]); }), /criteria\[5\]\.id: "1" is listed twice/);
+  assert.match(problemsAfter((r) => { r.criteria.push({ ...r.criteria[0], id: '9' }); }), /criteria\[5\]\.id: is not a criterion/);
+  assert.match(problemsAfter((r) => { r.criteria.push(r.criteria[0]); }), /criteria\[5\]\.id: is listed twice/);
   assert.match(problemsAfter((r) => { r.criteria[0].text = 'Something easier'; }), /criteria\[0\]\.text/);
 });
 
@@ -114,6 +114,11 @@ test('a failed criterion keeps the report valid and stops the exit', () => {
   assert.equal(scoreOf(failed).passed, 3);
 });
 
+test('no score, exit or block comes from an empty list of criteria', () => {
+  const empty = report((r) => { r.criteria = []; });
+  for (const use of [scoreOf, exitOf, renderQaBlock]) assert.throws(() => use(empty), /criteria: must be a list with at least one/);
+});
+
 test('no score, exit or block comes from a malformed report', () => {
   const bad = report((r) => { r.criteria[4].result = 'pass'; });
   for (const use of [scoreOf, exitOf, renderQaBlock]) assert.throws(() => use(bad), /criteria\[4\]/);
@@ -123,14 +128,14 @@ test('the block shows the score, each criterion with its evidence, and what need
   assert.equal(renderQaBlock(report((r) => { r.criteria[2].result = 'fail'; })), [
     'QA: 3 of 5 criteria passed; 60% checked by a machine run',
     '',
-    '- passed (machine run): 1: The total adds every line of the order (test: `total.test.mjs: adds every line`)',
-    '- passed (machine run): 2: An empty order totals zero (test: `total.test.mjs: empty order`)',
-    '- FAILED (machine run): 3: A negative quantity is refused (command: `npm run check:quantities`)',
-    '- passed (by reading): 4: The error names the line that was refused (screenshot: `docs/plans/2026-12-31-totals/evidence/error.png`)',
-    '- NOT CHECKED: 5: The total is readable on a small phone',
+    '- passed (machine run): `1: The total adds every line of the order` (test: `total.test.mjs: adds every line`)',
+    '- passed (machine run): `2: An empty order totals zero` (test: `total.test.mjs: empty order`)',
+    '- FAILED (machine run): `3: A negative quantity is refused` (command: `npm run check:quantities`)',
+    '- passed (by reading): `4: The error names the line that was refused` (screenshot: `docs/plans/2026-12-31-totals/evidence/error.png`)',
+    '- NOT CHECKED: `5: The total is readable on a small phone`',
     '',
     'Needs you:',
-    '- 5: The total is readable on a small phone',
+    '- `5: The total is readable on a small phone`',
   ].join('\n'));
 });
 
@@ -143,7 +148,17 @@ test('the block keeps each criterion on one line and a backtick inside its evide
     r.criteria[0].text = 'The total adds up\n  check: npm test';
     r.criteria[0].evidence.ref = 'echo `date`';
   }));
-  assert.match(block, /- passed \(machine run\): 1: The total adds up check: npm test \(test: `` echo `date` ``\)\n/);
+  assert.match(block, /- passed \(machine run\): `1: The total adds up check: npm test` \(test: `` echo `date` ``\)\n/);
+});
+
+test('the values of the block are shown as plain text', () => {
+  const values = ['Fixes #1 and @octocat', '<!-- note', '**bold** [link](https://example.com)', 'a ` and `` b', '`quoted`'];
+  const block = renderQaBlock(report((r) => {
+    r.criteria = values.map((value, index) => ({ ...r.criteria[0], id: value, text: value, evidence: { type: 'test', ref: value } }));
+    Object.assign(r.criteria[0], { result: 'unchecked', how: 'none', evidence: null });
+  }));
+  const outside = block.replace(/(`+)(?!`).*?(?<!`)\1(?!`)/g, '');
+  for (const raw of ['#1', '@', '<!--', '**', '](', '`']) assert.equal(outside.includes(raw), false, raw);
 });
 
 test('reads a valid report file', () => {
@@ -159,4 +174,36 @@ test('a report file that is missing or not JSON is refused with its name', () =>
   for (const file of [written('{'), join(tmpdir(), 'no-such-qa.json')]) {
     assert.throws(() => readQaReport(file, chunk), (error) => error.message.includes(file));
   }
+});
+
+test('a key given twice in a report file is refused', () => {
+  const file = written(JSON.stringify(report()).replace('"result":"pass"', '"result":"fail","result":"pass"'));
+  assert.throws(() => readQaReport(file, chunk), (error) => error.message === `${file}: the key "result" is given twice`);
+});
+
+test('a refusal names the file and the field and never repeats the content', () => {
+  const marker = 'zq'.repeat(400);
+  const files = [
+    `{"pr": ${marker}`,
+    `{"${marker}": 1, "${marker}": 2}`,
+    JSON.stringify(report((r) => { r.criteria[0].id = marker; })),
+    JSON.stringify(report((r) => { r.criteria.push({ ...r.criteria[0], id: marker }); })),
+    JSON.stringify(report((r) => { r[marker] = 1; })),
+  ].map(written);
+  for (const file of files) {
+    assert.throws(() => readQaReport(file, chunk), (error) => {
+      const shown = `${error.message} ${error.cause?.message}`;
+      return shown.includes(file) && !shown.includes(marker.slice(0, 60));
+    });
+  }
+});
+
+test('a long field name is cut and marked as cut', () => {
+  assert.match(problemsAfter((r) => { r['k'.repeat(100)] = 1; }), /^k{40}… \(name cut\): is not a field$/m);
+});
+
+test('an evidence ref over 1000 characters is refused', () => {
+  const sized = (length) => report((r) => { r.criteria[0].evidence.ref = 'x'.repeat(length); });
+  assert.equal(validateQaReport(sized(1000), chunk).ok, true);
+  assert.deepEqual(validateQaReport(sized(1001), chunk).problems, ['criteria[0].evidence.ref: is longer than 1000 characters']);
 });

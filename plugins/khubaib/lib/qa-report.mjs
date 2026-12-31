@@ -1,19 +1,25 @@
 import { readFileSync } from 'node:fs';
 
+import { LayerError, refuseDuplicateKeys } from './layers.mjs';
+
 const RESULTS = ['pass', 'fail', 'unchecked'];
 const HOWS = ['machine', 'reading', 'none'];
 const EVIDENCE = ['test', 'screenshot', 'command'];
 const RUNS = ['test', 'command'];
 const REPORT_FIELDS = ['version', 'pr', 'criteria', 'appRun'];
 const CRITERION_FIELDS = ['id', 'text', 'result', 'how', 'evidence'];
+const REF_LIMIT = 1000;
+const NAME_LIMIT = 40;
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const isLine = (value) => isText(value) && !/[\r\n\u2028\u2029]/u.test(value);
 const isWebAddress = (value) => isLine(value) && ['http:', 'https:'].includes(URL.parse(value)?.protocol);
 
+const shortName = (name) => (name.length > NAME_LIMIT ? `${name.slice(0, NAME_LIMIT)}… (name cut)` : name);
+
 function unknownFields(value, fields, at, problems) {
-  for (const key of Object.keys(value)) if (!fields.includes(key)) problems.push(`${at}${key}: is not a field`);
+  for (const key of Object.keys(value)) if (!fields.includes(key)) problems.push(`${at}${shortName(key)}: is not a field`);
 }
 
 function evidenceProblems(evidence, at, problems) {
@@ -21,6 +27,7 @@ function evidenceProblems(evidence, at, problems) {
   unknownFields(evidence, ['type', 'ref'], `${at}.`, problems);
   if (!EVIDENCE.includes(evidence.type)) problems.push(`${at}.type: must be one of ${EVIDENCE.join(', ')}`);
   if (!isLine(evidence.ref)) problems.push(`${at}.ref: must be one line of text`);
+  else if (evidence.ref.length > REF_LIMIT) problems.push(`${at}.ref: is longer than ${REF_LIMIT} characters`);
 }
 
 function criterionProblems(criterion, at, problems) {
@@ -75,8 +82,8 @@ function chunkProblems(criteria, chunkCriteria) {
     const at = `criteria[${index}]`;
     const { id, text } = isObject(criterion) ? criterion : {};
     if (!isLine(id)) return;
-    if (!expected.has(id)) problems.push(`${at}.id: "${id}" is not a criterion of the chunk`);
-    else if (seen.has(id)) problems.push(`${at}.id: "${id}" is listed twice`);
+    if (!expected.has(id)) problems.push(`${at}.id: is not a criterion of the chunk`);
+    else if (seen.has(id)) problems.push(`${at}.id: is listed twice`);
     else if (text !== expected.get(id)) problems.push(`${at}.text: differs from the chunk's text of "${id}"`);
     seen.add(id);
   });
@@ -90,13 +97,31 @@ export function validateQaReport(report, chunkCriteria) {
   return { ok: problems.length === 0, problems };
 }
 
-export function readQaReport(file, chunkCriteria) {
-  let report;
+function parseReport(file) {
+  let text;
   try {
-    report = JSON.parse(readFileSync(file, 'utf8'));
+    text = readFileSync(file, 'utf8');
   } catch (error) {
     throw new Error(`cannot read the QA report ${file}: ${error.message}`, { cause: error });
   }
+  let report;
+  try {
+    report = JSON.parse(text);
+  } catch {
+    throw new Error(`${file}: is not valid JSON`);
+  }
+  try {
+    refuseDuplicateKeys(text, { file, layer: 'QA report' });
+  } catch (error) {
+    if (!(error instanceof LayerError)) throw error;
+    const key = JSON.parse(/duplicate key (".*")$/su.exec(error.message)[1]);
+    throw new Error(`${file}: the key "${shortName(key)}" is given twice`);
+  }
+  return report;
+}
+
+export function readQaReport(file, chunkCriteria) {
+  const report = parseReport(file);
   const { problems } = validateQaReport(report, chunkCriteria);
   if (problems.length > 0) throw new Error(`${file}: ${problems.join('; ')}`);
   return report;
@@ -135,11 +160,11 @@ function code(value) {
 
 function line(criterion) {
   const { result, how, evidence } = criterion;
-  if (result === 'unchecked') return `- NOT CHECKED: ${named(criterion)}`;
+  if (result === 'unchecked') return `- NOT CHECKED: ${code(named(criterion))}`;
   const outcome = result === 'pass' ? 'passed' : 'FAILED';
   const way = how === 'machine' ? 'machine run' : 'by reading';
   const proof = evidence ? ` (${evidence.type}: ${code(evidence.ref)})` : '';
-  return `- ${outcome} (${way}): ${named(criterion)}${proof}`;
+  return `- ${outcome} (${way}): ${code(named(criterion))}${proof}`;
 }
 
 export function renderQaBlock(report) {
@@ -150,6 +175,6 @@ export function renderQaBlock(report) {
     '',
     ...report.criteria.map(line),
     '',
-    ...(needsHim.length > 0 ? ['Needs you:', ...needsHim.map((entry) => `- ${entry}`)] : ['Needs you: nothing']),
+    ...(needsHim.length > 0 ? ['Needs you:', ...needsHim.map((entry) => `- ${code(entry)}`)] : ['Needs you: nothing']),
   ].join('\n');
 }
