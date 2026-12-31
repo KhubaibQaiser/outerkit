@@ -291,7 +291,8 @@ It records what it wrote in `layer-links.json` in outerkit's state folder. It ch
 entry that still matches that record. Anything you edited, added to or replaced is listed as left alone;
 move it away and run the command again to get a fresh one. A source you removed is removed from each
 provider on the next run. `--dry-run` only lists, and `--check` reports what is missing, out of date or
-left alone. Without the record, nothing is removed.
+left alone. Without the record, nothing is removed, and what looks like outerkit's is named. Only one run
+writes at a time; if a run was killed, delete `layer-links.lock` from the state folder as the message says.
 
 A project's `.outerkit/rules/` is not delivered yet. There is no `setup` command for this yet.
 

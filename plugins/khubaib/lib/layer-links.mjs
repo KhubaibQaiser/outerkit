@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { constants, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -14,7 +14,9 @@ import { readJson, stateDir, statePath, writeJsonAtomic } from './state.mjs';
 const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const USAGE = 'usage: setup layers [--dry-run|--check|--remove]';
 const RECORD = 'layer-links.json';
-const CHANGED = 'changed since outerkit wrote it';
+const LOCK = 'layer-links.lock';
+const CHANGED = "changed since outerkit wrote it. If you didn't change it, a run was stopped: move it away and run again";
+const UNRECORDED = "looks like outerkit's but is not in its record, so it stays. Delete it if you don't want it, then run again";
 const RULE_HEADER = '---\ndescription: Copied by outerkit. Edit the source in its layer, not this copy.\nalwaysApply: true\n---\n';
 const PERSONAL_PARTS = ['skills', 'rules', 'guardrails.json', 'skills.json', 'lessons.md'];
 
@@ -132,11 +134,11 @@ function refuseTargetsInsideSources({ folders, sources }) {
   }
 }
 
-function changeFor(item, recorded) {
+function changeFor(item, recorded, renamed) {
   const found = contentOf(item.target);
   const desired = wantedContent(item);
   if (found === null) return { ...item, desired, action: 'add' };
-  if (same(found, desired)) return null;
+  if (!renamed && same(found, desired)) return null;
   if (recorded === undefined) return { ...item, desired, action: 'back up and replace' };
   return { ...item, desired, action: same(found, recorded) ? 'rewrite' : 'left alone' };
 }
@@ -147,15 +149,48 @@ function removalFor(target, recorded) {
   return { target, action: same(found, recorded) ? 'remove' : 'left alone' };
 }
 
+const sameEntry = (left, right) => {
+  const [a, b] = [statOf(left), statOf(right)];
+  return a !== undefined && b !== undefined && a.ino === b.ino && a.dev === b.dev;
+};
+
+function followRenames(record, items) {
+  const followed = { ...record };
+  const renamed = new Set();
+  for (const { target } of items) {
+    if (followed[target] !== undefined) continue;
+    const before = Object.keys(followed).find((key) => key.toLowerCase() === target.toLowerCase() && sameEntry(key, target));
+    if (before === undefined) continue;
+    followed[target] = followed[before];
+    delete followed[before];
+    renamed.add(target);
+  }
+  return { record: followed, renamed };
+}
+
+function looksOurs({ personal, sources }, type, path) {
+  const found = contentOf(path);
+  const name = basename(path);
+  if (found?.kind === 'link') return basename(found.link) === name && sources.some((root) => found.link.startsWith(`${root}${sep}`));
+  if (type === 'rules') return found?.kind === 'file' && name.startsWith('outerkit-') && name.endsWith('.mdc') && readFileSync(path, 'utf8').startsWith(RULE_HEADER);
+  const source = join(personal, 'skills', name);
+  return found?.kind === 'tree' && statOf(source)?.isDirectory() === true && same(found, contentOf(source));
+}
+
+const unrecorded = (at, record) =>
+  at.folders.flatMap(({ type, dir }) => namesIn(dir).map((name) => join(dir, name)).filter((path) => !Object.keys(record).some((key) => key.toLowerCase() === path.toLowerCase() && sameEntry(key, path)) && looksOurs(at, type, path)));
+
 function plan(at, { items, problems }) {
   refuseTargetsInsideSources(at);
-  const record = readRecord(at);
+  const { record, renamed } = followRenames(readRecord(at), items);
   const targets = new Set(items.map(({ target }) => target));
-  const changes = items.map((item) => changeFor(item, record[item.target])).filter(Boolean);
+  const changes = items.map((item) => changeFor(item, record[item.target], renamed.has(item.target))).filter(Boolean);
   const stale = Object.entries(record)
     .filter(([target]) => !targets.has(target))
     .map(([target, recorded]) => removalFor(target, recorded));
-  return { items, problems, record, changes: [...changes, ...stale] };
+  const strangers = unrecorded(at, record).map((target) => ({ target, action: 'unrecorded' }));
+  const named = new Set(strangers.map(({ target }) => target));
+  return { items, problems, record, changes: [...changes.filter(({ target }) => !named.has(target)), ...stale, ...strangers] };
 }
 
 function backUp(at, target, stamp) {
@@ -184,7 +219,7 @@ function apply(at, { record, changes }, { now, say }) {
   const entries = { ...record };
   for (const change of changes) {
     const { action, kind, target, desired } = change;
-    if (action === 'left alone') continue;
+    if (HELD_BACK.includes(action)) continue;
     const kept = entries[target]?.backup ?? null;
     if (action === 'remove') rmSync(target, { recursive: true });
     if (action === 'remove' || action === 'restore' || action === 'forget') {
@@ -211,13 +246,31 @@ function apply(at, { record, changes }, { now, say }) {
   }
 }
 
+const HELD_BACK = ['left alone', 'unrecorded'];
+
 const describe = ({ action, kind, target }) => {
   if (action === 'left alone') return `left alone: ${target} was ${CHANGED}`;
+  if (action === 'unrecorded') return `left alone: ${target} ${UNRECORDED}`;
   if (action === 'forget') return `forget ${target}, which is gone`;
   return `${action}${kind === undefined ? '' : ` (${kind === 'link' ? 'link' : 'copy'})`} ${target}`;
 };
 
-const writes = ({ changes }) => changes.filter(({ action }) => action !== 'left alone');
+const writes = ({ changes }) => changes.filter(({ action }) => !HELD_BACK.includes(action));
+
+function locked(at, run) {
+  const lock = join(stateDir(at.env), LOCK);
+  try {
+    writeFileSync(lock, String(process.pid), { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`another run may be writing (process ${readFileSync(lock, 'utf8')}). If none is, delete ${lock} and run this again`, { cause: error });
+  }
+  try {
+    return run();
+  } finally {
+    rmSync(lock);
+  }
+}
 
 export async function runLayers({ args, env = process.env, home = homedir(), terminal, ask, write, now = new Date() }) {
   const say = (line) => write(printableLine(line, home));
@@ -235,7 +288,7 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
     if (option === '--check') {
       const behind = new Set(changes.map(({ target }) => target));
       for (const { target } of items.filter((item) => !behind.has(item.target))) write(`ok\t${printableLine(target, home)}`);
-      for (const change of changes) write(`fail\t${printableLine(change.action === 'left alone' ? describe(change) : `${change.target} is out of date (${change.action})`, home)}`);
+      for (const change of changes) write(`fail\t${printableLine(HELD_BACK.includes(change.action) ? describe(change) : `${change.target} is out of date (${change.action})`, home)}`);
       for (const problem of problems) write(`fail\t${printableLine(problem, home)}`);
       return changes.length + problems.length === 0 ? 0 : 1;
     }
@@ -252,13 +305,18 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
         say('nothing was changed');
         return 1;
       }
-      if (JSON.stringify(look()) !== JSON.stringify(planned)) {
+      const written = locked(at, () => {
+        if (JSON.stringify(look()) !== JSON.stringify(planned)) return false;
+        apply(at, planned, { now, say });
+        return true;
+      });
+      if (!written) {
         say('Something changed while you were asked, so nothing was written. Run it again.');
         return 1;
       }
-      apply(at, planned, { now, say });
     }
-    return problems.length === 0 ? 0 : 1;
+    const heldBack = changes.some(({ action }) => action === 'unrecorded' || (action === 'left alone' && !removing));
+    return problems.length === 0 && !heldBack ? 0 : 1;
   } catch (error) {
     say(`setup layers: ${error.message}`);
     return 1;

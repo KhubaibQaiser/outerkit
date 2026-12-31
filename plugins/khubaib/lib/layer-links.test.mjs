@@ -328,3 +328,103 @@ test('an unknown option prints the usage', async () => {
   const r = await run(world(), ['--force']);
   assert.deepEqual([r.code, r.out], [2, 'usage: setup layers [--dry-run|--check|--remove]']);
 });
+
+test('something left alone names the possible cause and the next step, and the run is not a success', async () => {
+  const w = world();
+  await run(w);
+  put(w.at('.cursor/skills/mine/SKILL.md'), 'half\n');
+  for (const [args, code] of [[[], 1], [['--dry-run'], 1], [['--check'], 1], [['--remove'], 0]]) {
+    const r = await run(w, args);
+    assert.equal(r.code, code, `${args} ${r.out}`);
+    assert.match(r.out, /if you didn't change it, a run was stopped: move it away and run again/i, String(args));
+  }
+});
+
+test('without the record, what looks like outerkit\'s is named and nothing is called ok', async () => {
+  const w = world();
+  await run(w);
+  const count = nothing(w).length;
+  rmSync(w.at('state/layer-links.json'));
+  for (const args of [[], ['--check'], ['--remove']]) {
+    const r = await run(w, args);
+    assert.equal(r.code, 1, `${args} ${r.out}`);
+    for (const path of ['.claude/skills/mine', '.claude/rules/tone.md', '.cursor/skills/mine', '.cursor/rules/outerkit-tone.mdc']) assert.match(r.out, new RegExp(`~/${path.replaceAll('.', '\\.')} .*not in its record`), `${args} ${path}`);
+    assert.doesNotMatch(r.out, /^ok\t/m);
+    assert.equal(nothing(w).length, count);
+  }
+});
+
+test('a second run is refused while one is writing, and the lock is gone afterwards', async () => {
+  const w = world();
+  put(w.at('state/layer-links.lock'), '4242');
+  const r = await run(w);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /another run.*4242.*layer-links\.lock/i);
+  assert.deepEqual(nothing(w), []);
+  rmSync(w.at('state/layer-links.lock'));
+  assert.equal((await run(w)).code, 0);
+  assert.equal(existsSync(w.at('state/layer-links.lock')), false);
+});
+
+test('a skill renamed only in its capitals is delivered under the new name', async () => {
+  const w = world();
+  await run(w);
+  renameSync(w.personal('skills/mine'), w.personal('skills/Mine'));
+  const r = await run(w);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual([listed(w, '.claude/skills'), listed(w, '.cursor/skills')], [['Mine'], ['Mine']]);
+  assert.equal((await run(w, ['--check'])).code, 0);
+});
+
+test('a rewrite keeps the pointer to the file it once moved away, and no newer backup takes its place', async () => {
+  const w = world();
+  put(w.at('.claude/rules/tone.md'), 'my own\n');
+  await run(w);
+  renameSync(w.personal('rules/tone.md'), w.personal('rules/kept.md'));
+  renameSync(w.personal('rules/kept.md'), w.personal('rules/tone.md'));
+  put(w.personal('rules/tone.md'), 'Changed.\n');
+  w.env.XDG_CONFIG_HOME = w.at('moved');
+  mkdirSync(w.at('moved/outerkit'), { recursive: true });
+  renameSync(w.at('.config/outerkit/personal'), w.at('moved/outerkit/personal'));
+  assert.equal((await run(w)).code, 0);
+  put(w.at('.claude-setup-backup/29990101-000000-1/.claude/rules/tone.md'), 'someone else\n');
+  await run(w, ['--remove']);
+  assert.equal(readFileSync(w.at('.claude/rules/tone.md'), 'utf8'), 'my own\n');
+});
+
+test('a record whose backup lies outside the backup folder is refused', async () => {
+  const w = world();
+  put(w.at('keep.md'), 'keep\n');
+  put(w.at('state/layer-links.json'), JSON.stringify({ v: 1, entries: { [w.at('.claude/rules/tone.md')]: { kind: 'link', link: 'x', backup: w.at('keep.md') } } }));
+  assert.equal((await run(w, ['--remove'])).code, 1);
+  assert.equal(readFileSync(w.at('keep.md'), 'utf8'), 'keep\n');
+});
+
+test('a file or folder that appears while the run is writing is not overwritten', async () => {
+  for (const [path, file] of [['.cursor/rules/outerkit-tone.mdc', '.cursor/rules/outerkit-tone.mdc'], ['.cursor/skills/mine', '.cursor/skills/mine/SKILL.md'], ['.cursor/skills/mine', '.cursor/skills/mine/own.md']]) {
+    const w = world();
+    let made = false;
+    const code = await runLayers({
+      args: [],
+      env: w.env,
+      home: w.home,
+      terminal: true,
+      ask: async () => 'yes',
+      write: (line) => {
+        if (!made && line.startsWith('linked ')) {
+          put(w.at(file), 'theirs\n');
+          made = true;
+        }
+      },
+    });
+    assert.deepEqual([made, code, readFileSync(w.at(file), 'utf8')], [true, 1, 'theirs\n'], path);
+  }
+});
+
+test('the command line counts a pipe as no terminal', () => {
+  const w = world();
+  const cli = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', env: w.env, input: 'yes\n' });
+  assert.equal(cli.status, 1, cli.stderr);
+  assert.match(cli.stdout, /only at a terminal/);
+  assert.deepEqual(nothing(w), []);
+});
