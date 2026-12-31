@@ -91,7 +91,7 @@ function readLayers(env, cwd) {
     if (root === null) return;
     watch(join(gitFolder(cwd), MARKER));
     const thread = workflowThread(cwd);
-    if (thread !== null) watchFolders(join(realpathSync(thread.mainCheckout), relative(thread.root, here)));
+    if (thread !== null) watchFolders(join(realpathSync(thread.checkout), relative(thread.root, here)));
     const [folder] = projectDirs(cwd, root);
     if (folder === undefined) return;
     const file = join(folder, FILE);
