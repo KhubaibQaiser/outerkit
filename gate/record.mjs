@@ -2,7 +2,7 @@ import { posix } from 'node:path'
 import { allowedPaths } from './paths.mjs'
 
 const whats = ['alignment', 'plan', 'chunks']
-const kinds = ['plan', 'chunk']
+const kinds = ['plan', 'chunk', 'fixes']
 const recordKeys = ['v', 'work', 'kind', 'stage', 'approvals', 'run']
 const chunkKeys = ['pr', 'chunk']
 const approvalKeys = ['what', 'answeredBy', 'at']
@@ -77,7 +77,7 @@ function approvalProblems(entries) {
 }
 
 function neededProblems({ kind, approvals }) {
-  const needed = kind === 'chunk' ? whats : ['alignment', 'plan']
+  const needed = kind === 'chunk' || kind === 'fixes' ? whats : ['alignment', 'plan']
   return needed
     .filter((what) => !approvals.some((entry) => entry?.what === what))
     .map((what) => `approvals: the ${what} approval is missing`)
@@ -89,29 +89,29 @@ export function validateRecord(record, planFolder) {
   if (!isObject(record)) return { ok: false, problems: ['record: must be an object'] }
 
   const isChunk = record.kind === 'chunk'
+  const isFixes = record.kind === 'fixes'
+  const ownKeys = isChunk ? chunkKeys : isFixes ? ['pr'] : []
   const rules = {
     v: [(v) => v === 1, '1'],
     work: [(value) => value === work, `"${work}", the plan folder of this PR`],
     kind: [(kind) => kinds.includes(kind), `one of ${kinds.join(', ')}`],
-    stage: isChunk
-      ? [(stage) => stage === 'build', 'build on a chunk record']
+    stage: isChunk || isFixes
+      ? [(stage) => stage === 'build', `build on a ${record.kind} record`]
       : [(stage) => stage === 'tasks', 'tasks on a plan record'],
     approvals: [Array.isArray, 'a list'],
     run: [(run) => matchesText(runId, run), 'a workflow run id of plain visible characters'],
   }
+  if (isChunk || isFixes) rules.pr = [(pr) => Number.isSafeInteger(pr) && pr > 0, 'the number of the pull request']
   if (isChunk) {
-    rules.pr = [(pr) => Number.isSafeInteger(pr) && pr > 0, 'the number of the pull request']
     rules.chunk = [(chunk) => matchesText(chunkName, chunk), 'a chunk name such as 01-login-form']
   }
 
   let problems = [
-    ...keyProblems(record, isChunk ? [...recordKeys, ...chunkKeys] : recordKeys, isChunk ? [] : chunkKeys, ''),
+    ...keyProblems(record, [...recordKeys, ...ownKeys], chunkKeys.filter((key) => !ownKeys.includes(key)), ''),
     ...fieldProblems(record, rules, ''),
   ]
-  if (!isChunk) {
-    const held = chunkKeys.filter((key) => Object.hasOwn(record, key))
-    problems.push(...held.map((key) => `${key}: only a chunk record holds one`))
-  }
+  const extra = chunkKeys.filter((key) => !ownKeys.includes(key) && Object.hasOwn(record, key))
+  problems.push(...extra.map((key) => `${key}: only a chunk record holds one`))
   if (Array.isArray(record.approvals)) {
     problems = problems.concat(approvalProblems(record.approvals), neededProblems(record))
   }

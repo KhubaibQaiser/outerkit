@@ -44,9 +44,9 @@ function commitsOf(path) {
 
 function stepsAt(head, path) {
   const text = textAt(head, path)
-  if (text === null) return []
+  if (text === null) return null
   try {
-    return parseSteps(text)
+    return parseSteps(text, stepsFile.exec(path)[2])
   } catch (error) {
     throw new Fault(`${path}: ${error.message}`, { cause: error })
   }
@@ -75,8 +75,8 @@ function chunksOf({ base, head, branch }) {
     const named = stepsFile.exec(path)
     if (named) {
       const steps = stepsAt(head, path)
-      if (steps.length > 0) branches.add(branchOf(named[1], named[2]))
-      for (const step of steps) add(named[1], step, true)
+      if (steps !== null) branches.add(branchOf(named[1], named[2]))
+      for (const step of steps ?? []) add(named[1], step, true)
     }
     const task = taskFile.exec(path)
     if (task) add(task[1], task[2])

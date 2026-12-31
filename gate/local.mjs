@@ -48,7 +48,7 @@ function markedSteps(files, work) {
   if (added.length > 1) throw fault(`the branch adds more than one steps file: ${added.map(({ path }) => path).join(', ')}.`, 'A pull request holds one: take the other pull request’s commits off this branch.')
   const [{ path, head }] = added
   try {
-    return { work, chunks: parseSteps(head), path }
+    return { work, chunks: parseSteps(head, stepsFile.exec(path)[2]), path }
   } catch (error) {
     throw fault(`${path} is not a steps file.`, 'Restore it from the pull request branch.', error)
   }
@@ -67,10 +67,11 @@ function pathProblems({ marker, branch, slug, slice }) {
   const hasPlan = own || files.some(({ path }) => path.startsWith(`docs/plans/${work}/`)) || answer('ls-files', '--', `docs/plans/${work}`) !== ''
   if (!hasPlan) return []
   const pr = { work, chunks: own?.chunks ?? [], stepsFile: own?.path ?? null }
-  const failures = [...ownFileFailures(pr, files), ...stagePathFailures(pr, files, pr.chunks.length === 0 ? [] : notesAt(main, work))]
+  const failures = [...ownFileFailures(pr, files), ...stagePathFailures(pr, files, own ? notesAt(main, work) : [])]
   if (failures.length === 0) return []
   logRefusals(failures, work)
-  const holds = own ? `This pull request holds the step ${pr.chunks.join(', ')} (${pr.stepsFile}).` : `This is the ${stageOf(pr)} stage of ${work}, which holds no step yet.`
+  const held = pr.chunks.length === 0 ? 'the fixes of the review' : `the step ${pr.chunks.join(', ')}`
+  const holds = own ? `This pull request holds ${held} (${pr.stepsFile}).` : `This is the ${stageOf(pr)} stage of ${work}, which holds no step yet.`
   return [...failures.map(({ rule, detail }) => `${rule}: ${detail}`), holds]
 }
 

@@ -50,6 +50,8 @@
     "notes": [],
     "chunks": [],
     "status": null,
-    "grouping": null
+    "grouping": null,
+    "mode": null,
+    "built": []
   }
 }

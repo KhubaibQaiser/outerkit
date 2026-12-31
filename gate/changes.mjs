@@ -82,7 +82,7 @@ export function filesOf(changes) {
   return changes.map(({ path, mode, base, head }) => ({ path, mode, base: textOf(base), head: textOf(head) }))
 }
 
-function listTree(commit, path) {
+export function listTree(commit, path) {
   return nulFields(git(['ls-tree', '-z', commit, '--', path])).map((line) => {
     const [meta, name] = line.split('\t')
     const [, type, id] = meta.split(' ')
@@ -119,7 +119,8 @@ export function ownSteps(files, branch) {
     throw new Fault('the pull request holds no docs/plans/<work>/prs/<name>.json for its branch')
   }
   try {
-    return { work: stepsFile.exec(own.path)[1], chunks: parseSteps(own.head), path: own.path }
+    const [, work, name] = stepsFile.exec(own.path)
+    return { work, chunks: parseSteps(own.head, name), path: own.path }
   } catch (error) {
     throw new Fault(`${own.path} is not a steps file`, { cause: error })
   }
