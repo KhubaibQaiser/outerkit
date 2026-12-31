@@ -113,6 +113,7 @@ function parseReport(file) {
   try {
     refuseDuplicateKeys(text, { file, layer: 'QA report' });
   } catch (error) {
+    if (error instanceof RangeError) throw new Error(`${file}: is too large to check for keys given twice`, { cause: error });
     if (!(error instanceof LayerError)) throw error;
     const key = JSON.parse(/duplicate key (".*")$/su.exec(error.message)[1]);
     throw new Error(`${file}: the key "${shortName(key)}" is given twice`);

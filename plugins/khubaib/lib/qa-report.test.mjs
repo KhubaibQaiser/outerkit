@@ -207,3 +207,8 @@ test('an evidence ref over 1000 characters is refused', () => {
   assert.equal(validateQaReport(sized(1000), chunk).ok, true);
   assert.deepEqual(validateQaReport(sized(1001), chunk).problems, ['criteria[0].evidence.ref: is longer than 1000 characters']);
 });
+
+test('a report file too large to check for keys given twice is refused with its name', () => {
+  const file = written(`{"pr":"${'\\n'.repeat(5_000_000)}"}`);
+  assert.throws(() => readQaReport(file, chunk), (error) => error.message === `${file}: is too large to check for keys given twice`);
+});
