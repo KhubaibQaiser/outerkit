@@ -4,14 +4,15 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
-import { commitHolds, commitsOf, git } from './quality-guard.mjs';
+import { commitHolds, commitsOf, git, rawDiff } from './quality-guard.mjs';
 import { answerFor } from './switches.mjs';
 
 const LISTS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const DECISIONS = /^docs\/plans\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\/decisions\/(.+)$/u;
 const NOTE_NAME = /^\d{2}-[^/]+\.md$/u;
+const REGULAR_FILE = /^100(644|755)$/u;
 const UNREAD =
-  /(^|\/)(deno\.jsonc?|Cargo\.toml|go\.(mod|work)|pyproject\.toml|requirements[^/]*\.txt|constraints\.txt|setup\.py|Pipfile|Gemfile|composer\.json|Brewfile|Podfile|Package\.swift|build\.gradle(\.kts)?|pom\.xml|pubspec\.yaml|[^/]*\.csproj|pnpm-workspace\.yaml)$|(^|\/)requirements\/[^/]*\.txt$/u;
+  /(^|\/)(deno\.jsonc?|Cargo\.toml|go\.(mod|work)|pyproject\.toml|requirements[^/]*\.txt|constraints\.txt|setup\.py|Pipfile|Gemfile|composer\.json|Brewfile|Podfile|package\.(yaml|json5)|Package\.swift|build\.gradle(\.kts)?|pom\.xml|pubspec\.yaml|[^/]*\.csproj|pnpm-workspace\.yaml)$|(^|\/)requirements\/[^/]*\.txt$/iu;
 const MARKUP = /<[\p{L}!?/]|```|~~~/u;
 const CHOSEN = /^Chosen: ((?:@[^\s@/:]+\/)?[^\s@/:]+)@(\S+?)[ \t]*$/u;
 const EXACT =
@@ -111,7 +112,6 @@ export function checkNotes({ added, notes }) {
 }
 
 function manifestIn(text, file) {
-  if (text === null) return null;
   try {
     return JSON.parse(text);
   } catch (error) {
@@ -119,70 +119,47 @@ function manifestIn(text, file) {
   }
 }
 
-function judge({ changes, notePaths, noteText }) {
+const isManifest = (path) => posix.basename(path).toLowerCase() === 'package.json';
+const blob = (top, object) => git(top, ['cat-file', 'blob', object]);
+const listed = (out) => out.split('\0').filter(Boolean);
+
+function problemsBetween(top, base, head) {
+  const changes = rawDiff(git(top, ['diff', '--raw', '-z', '-M', base, head])).filter(({ status }) => status !== 'D');
   const unread = changes
     .filter(({ path }) => UNREAD.test(path))
     .map(({ path }) => `dependency file of a kind this check does not read: ${path}`);
-  const added = changes
-    .filter(({ path }) => posix.basename(path) === 'package.json')
-    .flatMap(({ path, before, after }) =>
-      newDependencies(manifestIn(before(), path), manifestIn(after(), path), path).map((each) => ({ ...each, file: path })),
-    );
+  const manifests = changes.filter(({ path }) => isManifest(path));
+  const linked = manifests
+    .filter(({ newMode }) => !REGULAR_FILE.test(newMode))
+    .map(({ path }) => `${path}: is not a plain file, so this check cannot read it`);
+  const added = manifests
+    .filter(({ newMode }) => REGULAR_FILE.test(newMode))
+    .flatMap(({ path, oldPath, status, oldMode }) => {
+      const existed = status !== 'A' && status !== 'C' && isManifest(oldPath) && REGULAR_FILE.test(oldMode);
+      const before = existed ? manifestIn(blob(top, `${base}:${oldPath}`), oldPath) : null;
+      return newDependencies(before, manifestIn(blob(top, `${head}:${path}`), path), path).map((each) => ({ ...each, file: path }));
+    });
   const changed = changes.filter(({ path }) => DECISIONS.test(path));
   const misnamed = changed
     .filter(({ path }) => !NOTE_NAME.test(DECISIONS.exec(path)[1]))
     .map(({ path }) => `${path}: name: must be NN-<package>.md`);
-  const fresh = new Map(changed.filter(({ path }) => path.endsWith('.md')).map(({ path, after }) => [path, after()]));
-  const all = added.length === 0 ? [] : notePaths().filter((path) => path.endsWith('.md') && DECISIONS.test(path));
-  const notes = all.map((file) => ({ file, text: fresh.get(file) ?? noteText(file) }));
+  const read = (file) => ({ file, text: blob(top, `${head}:${file}`) });
+  const all = added.length === 0 ? [] : listed(git(top, ['ls-tree', '-r', '-z', '--name-only', head, '--', 'docs/plans']));
+  const notes = all.filter((path) => path.endsWith('.md') && DECISIONS.test(path)).map(read);
   const used = added.map(({ name }) => latestFor(notes, name)).filter(Boolean);
-  const judged = new Map([...used.map((note) => [note.file, note.text]), ...fresh]);
-  const { problems } = checkNotes({ added, notes: [...judged].map(([file, text]) => ({ file, text })) });
-  return [...unread, ...misnamed, ...problems];
+  const fresh = changed.filter(({ path }) => path.endsWith('.md')).map(({ path }) => read(path));
+  const judged = new Map([...used, ...fresh].map((note) => [note.file, note]));
+  const { problems } = checkNotes({ added, notes: [...judged.values()] });
+  return [...unread, ...linked, ...misnamed, ...problems];
 }
 
-const wasManifest = (status, from) => status !== 'A' && status !== 'C' && posix.basename(from) === 'package.json';
-
-const blob = (top, object) => git(top, ['cat-file', 'blob', object]);
-const listed = (out) => out.split('\0').filter(Boolean);
-
 function commitProblems(commit) {
-  const held = commitHolds(commit);
-  if (!held) return [];
-  const { top, parent, entries } = held;
-  const changes = entries.map((entry) => ({
-    path: entry.path,
-    before: () => (parent && wasManifest(entry.status, entry.oldPath) ? blob(top, entry.oldSha) : null),
-    after: () => blob(top, entry.newSha),
-  }));
-  return judge({
-    changes,
-    notePaths: () => [...new Set([...listed(git(top, ['ls-files', '-z', '--', 'docs/plans'])), ...changes.map(({ path }) => path)])],
-    noteText: (path) => blob(top, `:${path}`),
-  });
+  const held = commitHolds(commit, { exact: true });
+  return held ? problemsBetween(held.top, held.base, held.tree) : [];
 }
 
 function ciProblems(top, baseRef) {
-  const base = git(top, ['merge-base', baseRef, 'HEAD']).trim();
-  const fields = listed(git(top, ['diff', '--name-status', '-z', '-M', base, 'HEAD']));
-  const changes = [];
-  for (let index = 0; index < fields.length; ) {
-    const status = fields[index][0];
-    const from = fields[index + 1];
-    const path = status === 'R' || status === 'C' ? fields[index + 2] : from;
-    index += path === from ? 2 : 3;
-    if (status === 'D') continue;
-    changes.push({
-      path,
-      before: () => (wasManifest(status, from) ? blob(top, `${base}:${from}`) : null),
-      after: () => blob(top, `HEAD:${path}`),
-    });
-  }
-  return judge({
-    changes,
-    notePaths: () => listed(git(top, ['ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', 'docs/plans'])),
-    noteText: (path) => blob(top, `HEAD:${path}`),
-  });
+  return problemsBetween(top, git(top, ['merge-base', baseRef, 'HEAD']).trim(), 'HEAD');
 }
 
 const advice = 'A new or upgraded package needs its decision note, docs/plans/<work>/decisions/NN-<package>.md.';

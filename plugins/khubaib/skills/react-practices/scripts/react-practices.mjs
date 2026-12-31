@@ -921,7 +921,7 @@ export function findCommits(command, cwd, start = known(cwd), follow = true) {
   let staged = false; // a command before the commit changed the index or the tree
   let mayMakeRepo = false;
   const nested = (inner) => {
-    commits.push(...findCommits(inner, cwd, folder, false).map((c) => ({ ...c, worktree: c.worktree || staged, ...(mayMakeRepo && { mayMakeRepo }) })));
+    commits.push(...findCommits(inner, cwd, folder, false).map((c) => ({ ...c, worktree: c.worktree || staged, ...(staged && { staged }), ...(mayMakeRepo && { mayMakeRepo }) })));
     mayMakeRepo = true;
     if (/\bgit\b/.test(inner)) staged = true;
   };
@@ -962,7 +962,7 @@ export function findCommits(command, cwd, start = known(cwd), follow = true) {
       const { worktree, amend, dryRun } = readCommitArgs(g.args);
       if (!dryRun && g.folder.path === null) throw new Error(g.folder.why);
       const namesRepo = g.namesRepo || raw.slice(0, -words.length).some((w) => w.startsWith('GIT_DIR='));
-      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend, ...(mayMakeRepo && { mayMakeRepo }), ...(namesRepo && { namesRepo }) });
+      if (!dryRun) commits.push({ dir: g.folder.path, worktree: staged || worktree, amend, ...(staged && { staged }), ...(mayMakeRepo && { mayMakeRepo }), ...(namesRepo && { namesRepo }) });
     }
     if (['init', 'clone', 'worktree', 'submodule'].includes(g.sub)) mayMakeRepo = true;
     if (STAGING.has(g.sub) && !createsBranchAtHead(g)) staged = true;

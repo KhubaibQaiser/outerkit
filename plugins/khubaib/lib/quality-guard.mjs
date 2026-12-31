@@ -104,7 +104,7 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const REGULAR_FILE = /^100(644|755)$/;
 
 /** Parse `git diff --raw -z -M`: one entry per change, with modes, blob ids, status and paths. */
-function rawDiff(out) {
+export function rawDiff(out) {
   const parts = out.split('\0');
   const entries = [];
   for (let i = 0; i < parts.length - 1; ) {
@@ -136,8 +136,8 @@ function readBlobs(top, shas) {
   return blobs;
 }
 
-export function commitHolds(commit) {
-  const { worktree, amend } = commit;
+export function commitHolds(commit, { exact = false } = {}) {
+  const { worktree, staged, amend } = commit;
   const top = repositoryOf(commit);
   if (!top) return null;
   for (const head of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
@@ -155,14 +155,14 @@ export function commitHolds(commit) {
       const real = resolve(top, git(top, ['rev-parse', '--git-path', 'index']).trim());
       if (existsSync(real)) copyFileSync(real, index);
       env = { ...process.env, GIT_INDEX_FILE: index };
-      git(top, ['add', '-A'], { env });
+      git(top, ['add', exact && !staged ? '-u' : '-A'], { env });
     }
     const base = parent ?? EMPTY_TREE;
     const entries = rawDiff(git(top, ['diff', '--cached', '--raw', '-z', '-M', base], { env })).filter(
       // Skip deletions, unmerged paths, submodules and symlinks: none of them is source to read.
       (e) => 'ACMRT'.includes(e.status) && REGULAR_FILE.test(e.newMode),
     );
-    return { top, base, parent, entries };
+    return { top, base, parent, entries, ...(exact && { tree: git(top, ['write-tree'], { env }).trim() }) };
   } finally {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
   }

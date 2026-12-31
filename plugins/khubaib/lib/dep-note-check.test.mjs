@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -275,4 +275,85 @@ test('--ci fails when the base cannot be read, and a bare call says how to use i
   const r = repo(t);
   assert.notEqual(r.run(['--ci', '--base', 'no-such-branch']).status, 0);
   assert.match(r.run([]).stderr, /usage:/);
+});
+
+test('a note counts only when the commit would hold it', (t) => {
+  const r = repo(t);
+  r.write({ 'package.json': manifest({ zod: '4.1.0' }), [NOTE]: note() });
+  for (const command of ['git commit -am x', 'git commit -m x package.json']) assert.match(denied(r.hook(command)), /zod@4\.1\.0: no decision note/, command);
+  allowed(r.hook('git add -A && git commit -m x'));
+  allowed(r.hook(`git add ${NOTE} && git commit -am x`));
+});
+
+test('a note the commit removes no longer counts', (t) => {
+  const r = repo(t, { [NOTE]: note() });
+  r.stage({ 'package.json': manifest({ zod: '4.1.0' }) });
+  rmSync(join(r.root, NOTE));
+  allowed(r.hook());
+  assert.match(denied(r.hook('git commit -am x')), /zod@4\.1\.0: no decision note/);
+});
+
+test('the note is read as staged, whatever the working folder holds', (t) => {
+  const r = repo(t);
+  r.stage({ 'package.json': manifest({ zod: '4.1.0' }), [NOTE]: note() });
+  r.write({ [NOTE]: note({ chosen: 'zod@4.0.0' }) });
+  allowed(r.hook());
+  r.git('add', '-A');
+  r.write({ [NOTE]: note() });
+  assert.match(denied(r.hook()), /names zod@4\.0\.0/);
+});
+
+test('a Chosen line with a version that is not exact fails, even where package.json has the same text', () => {
+  for (const version of ['^4.1.0', '~4.1.0', '4.1', 'v4.1.0', 'latest', '04.1.0']) {
+    assert.match(problemsOf(note({ chosen: `zod@${version}` }), [{ name: 'zod', version }]), /01-zod\.md: Chosen: the note ends with/, version);
+  }
+});
+
+test('a removed manifest or note is skipped', (t) => {
+  const r = repo(t, { 'web/package.json': manifest({ zod: '4.1.0' }), [NOTE]: note() });
+  r.git('rm', '-q', 'web/package.json', NOTE);
+  allowed(r.hook());
+  r.git('commit', '-qm', 'remove');
+  const result = r.run(['--ci', '--base', 'HEAD~1']);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('--ci does not count what the base branch changed after the branch left it', (t) => {
+  const r = repo(t, { 'package.json': manifest({ zod: '4.1.0' }) });
+  r.git('checkout', '-qb', 'work');
+  r.stage({ 'a.txt': 'x' });
+  r.git('commit', '-qm', 'work');
+  r.git('checkout', '-q', 'main');
+  r.stage({ 'package.json': manifest() });
+  r.git('commit', '-qm', 'main drops zod');
+  r.git('checkout', '-q', 'work');
+  const result = r.run(['--ci', '--base', 'main']);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('a manifest that is a link fails, at commit and in CI', (t) => {
+  const r = repo(t, { 'shared.json': manifest({ zod: '4.1.0' }) });
+  mkdirSync(join(r.root, 'web'));
+  symlinkSync('../shared.json', join(r.root, 'web/package.json'));
+  r.git('add', '-A');
+  assert.match(denied(r.hook()), /web\/package\.json: is not a plain file/);
+  r.git('commit', '-qm', 'link');
+  assert.match(r.run(['--ci', '--base', 'HEAD~1']).stderr, /web\/package\.json: is not a plain file/);
+});
+
+test('the manifest name is read in any letter case', (t) => {
+  const r = repo(t);
+  r.stage({ 'web/Package.JSON': manifest({ zod: '4.1.0' }) });
+  assert.match(denied(r.hook()), /web\/Package\.JSON: zod@4\.1\.0: no decision note/);
+  const other = repo(t);
+  other.stage({ 'CARGO.TOML': 'x' });
+  assert.match(denied(other.hook()), /does not read: CARGO\.TOML/);
+});
+
+test('the other manifest formats of pnpm fail', (t) => {
+  for (const file of ['package.yaml', 'web/package.json5']) {
+    const r = repo(t);
+    r.stage({ [file]: 'x' });
+    assert.ok(denied(r.hook()).includes(`dependency file of a kind this check does not read: ${file}`), file);
+  }
 });
