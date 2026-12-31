@@ -6,8 +6,7 @@ import { redact } from './scan-walk.mjs';
 import wording from './setup-questions.json' with { type: 'json' };
 import { oneLine, readLayout } from './stack-layouts.mjs';
 
-const YES = 'Yes, that is right';
-const CORRECT = 'Not right, my correction is below';
+const FINDINGS = 'These findings are my answer';
 const OWN = 'My answer is below';
 const NOT_DECIDED = 'Not decided yet';
 const NOT_FOUND = 'not found, asking you.';
@@ -17,15 +16,15 @@ const PARTS = [
 ];
 
 const LONGEST = 200;
-const LONGEST_LIST = 600;
+const FEW = 3;
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const hashOf = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const setOf = (questions) => ({ id: hashOf(questions), questions });
 
-function shown(text, longest = LONGEST) {
+function shown(text) {
   const characters = [...redact(oneLine(text))];
-  return characters.length > longest ? `${characters.slice(0, longest - 1).join('')}…` : characters.join('');
+  return characters.length > LONGEST ? `${characters.slice(0, LONGEST - 1).join('')}…` : characters.join('');
 }
 
 function findingsOf(list, name, field) {
@@ -47,22 +46,26 @@ function placeOf({ commit, file, line, from, to }) {
   return shown(line === undefined ? `${file}, lines ${from} to ${to}` : `${file}, line ${line}`);
 }
 
-const asked = (words, fields) => ({ context: words.context, example: words.example, source: null, choices: [OWN, NOT_DECIDED], suggested: 0, freeText: true, ...fields });
+const asked = (words, fields) => ({ context: words.context, example: words.example, sources: [], list: [], choices: [OWN, NOT_DECIDED], suggested: 0, freeText: true, ...fields });
 const gap = (words, fields) => asked(words, { ...fields, context: `${NOT_FOUND} ${words.context}` });
+const quoted = ({ claim, source }) => `Quoted from ${placeOf(source)}: "${claim.replaceAll('"', "'")}"`;
 
 function topicQuestions({ key, ask }, { followUps }, findings) {
   const words = wording[key];
+  if (key !== 'scope' && followUps.length > 0) return followUps.map((text) => asked(words, { text: shown(text), follow: true }));
   const found = findings.filter(({ topic }) => topic === key);
-  if (key === 'scope') {
-    const list = [...followUps, ...found.map(({ claim, source }) => `Quoted from ${placeOf(source)}: "${claim.replaceAll('"', "'")}".`)].join(' ');
-    const seen = list && shown(list, LONGEST_LIST);
-    return PARTS.map(([part, text]) => (seen ? asked(words, { text, part, context: `${seen} ${words.context}` }) : gap(words, { text, part })));
-  }
-  if (followUps.length > 0) return followUps.map((text) => asked(words, { text: shown(text), follow: true }));
-  if (found.length === 0) return [gap(words, { text: ask })];
-  return found.map(({ claim, source }) =>
-    asked(words, { text: `Is this right? Quoted from ${placeOf(source)}: "${claim.replaceAll('"', "'")}"`, claim, source, context: `Found in ${placeOf(source)}. ${words.context}`, choices: [YES, CORRECT, NOT_DECIDED] }),
-  );
+  const list = found.map(quoted);
+  const more = list.length - FEW;
+  const context = [
+    ...(key === 'scope' ? followUps.map(shown) : []),
+    ...(list.length > 0 ? [`Found ${list.length}: ${list.slice(0, FEW).map((line) => `${line}.`).join(' ')}`] : []),
+    ...(more > 0 ? [`And ${more} more; all ${list.length} are in the list shown with this question.`] : []),
+  ];
+  const fields = { sources: found.map(({ source }) => source), list };
+  const question = (text, extra) => (context.length > 0 ? asked(words, { text, ...fields, context: [...context, words.context].join(' '), ...extra }) : gap(words, { text, ...extra }));
+  if (key === 'scope') return PARTS.map(([part, text]) => question(text, { part }));
+  if (found.length === 0) return [question(ask)];
+  return [question(ask, { claim: found.map(({ claim }) => claim).join('\n'), choices: [FINDINGS, OWN, NOT_DECIDED] })];
 }
 
 function layoutQuestions({ personalDir, stackKey }) {
@@ -71,7 +74,7 @@ function layoutQuestions({ personalDir, stackKey }) {
   const layout = saved && shown(saved.layout);
   const claim = `${stackKey} folder layout: ${layout ?? "the framework's documented default"}`;
   const suggestion = saved ? `Use my saved layout: ${layout}` : "Use the framework's documented default layout";
-  return [asked(wording.layout, { id: 'conventions.layout', text: `Which folder layout does this ${stackKey} project use?`, claim, choices: [suggestion, CORRECT, NOT_DECIDED] })];
+  return [asked(wording.layout, { id: 'conventions.layout', text: `Which folder layout does this ${stackKey} project use?`, claim, choices: [suggestion, OWN, NOT_DECIDED] })];
 }
 
 export function buildQuestionSet({ facts, statements, history, state, stack }) {
@@ -91,7 +94,7 @@ export function chunkQuestions(set, size = 4) {
   return chunks;
 }
 
-function replyOf(question, { choice, freeText }) {
+function replyOf(question, { choice, freeText, listed }) {
   const fail = (problem) => {
     throw new Error(`answer to ${question.id}: ${problem}`);
   };
@@ -99,8 +102,9 @@ function replyOf(question, { choice, freeText }) {
   const text = isText(freeText) ? freeText.trim() : undefined;
   if (choice === undefined) return text === undefined ? fail('it has no choice and no text') : text;
   const picked = (Number.isInteger(choice) ? question.choices[choice] : undefined) ?? fail('not a choice of this question');
-  if (picked === CORRECT || picked === OWN) return text ?? fail('the choice needs a text');
+  if (picked === OWN) return text ?? fail('the choice needs a text');
   if (text !== undefined) fail(`choose "${picked}" or write a text, not both`);
+  if (picked === FINDINGS && question.list.length > FEW && listed !== true) fail('show the whole list first, then answer with listed: true');
   return picked === NOT_DECIDED ? null : question.claim;
 }
 
