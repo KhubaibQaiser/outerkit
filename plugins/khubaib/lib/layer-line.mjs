@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { emit, read, reply, toolFromArgs } from './host.mjs';
+import { attended, emit, read, reply, toolFromArgs } from './host.mjs';
 import { controlChanges, layerNotes, logLayers, shortReason } from './layer-notes.mjs';
 import { personalDir, resolveSwitches } from './layers.mjs';
 import { append, record } from './log.mjs';
@@ -114,7 +114,7 @@ function seenFile(env, sessionId) {
 }
 
 export function layerLine(input, { env = process.env, now = new Date() } = {}) {
-  const { event, cwd, sessionId } = input;
+  const { tool, event, cwd, sessionId } = input;
   if (typeof cwd !== 'string' || cwd === '') throw new Error('the hook input has no cwd');
   const guardrails = resolvedSwitches({ env, cwd, sessionId, now: now.getTime() });
   const marker = event === 'UserPromptSubmit' ? seenFile(env, sessionId) : null;
@@ -125,7 +125,9 @@ export function layerLine(input, { env = process.env, now = new Date() } = {}) {
   const { parts: { skills, ...rest }, missed, attempt } = firstLineParts({ env, cwd, sessionId, now });
   const args = { resolved: { guardrails, skills }, ...rest };
   logLayers(args, { env, sessionId, now });
-  attempt('the record of the control files', () => args.digests.save?.());
+  attempt('the record of the control files', () => {
+    if (attended(tool, env).state !== 'unattended') args.digests.save?.();
+  });
   attempt('the record of this session', () => {
     writeJsonAtomic(marker, { at: now.toISOString() });
     prune(dirname(marker), KEEP_DAYS, now);

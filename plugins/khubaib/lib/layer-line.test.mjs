@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -18,15 +18,15 @@ const switches = (entries) => JSON.stringify({ version: 1, switches: entries });
 
 function world() {
   const root = tmp();
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', OUTERKIT_STATE_DIR: tmp(), XDG_CONFIG_HOME: tmp() };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', OUTERKIT_STATE_DIR: tmp(), XDG_CONFIG_HOME: tmp(), CLAUDE_CODE_ENTRYPOINT: 'cli', OUTERKIT_UNATTENDED: undefined };
   const git = spawnSync('git', ['-C', root, 'init', '-q'], { encoding: 'utf8', env });
   assert.equal(git.status, 0, git.stderr);
   return { root, env, project: (name) => join(root, '.outerkit', name), personal: (name) => join(env.XDG_CONFIG_HOME, 'outerkit', 'personal', name) };
 }
 
-function run(w, { event = 'UserPromptSubmit', session = 's1', cwd = w.root, input } = {}) {
+function run(w, { event = 'UserPromptSubmit', session = 's1', cwd = w.root, input, script = SCRIPT, env = {} } = {}) {
   const payload = input ?? JSON.stringify({ hook_event_name: event, session_id: session, cwd, prompt: 'SECRET-PROMPT' });
-  return spawnSync(process.execPath, [SCRIPT, '--tool', 'claude'], { input: payload, encoding: 'utf8', env: w.env, cwd: w.root });
+  return spawnSync(process.execPath, [script, '--tool', 'claude'], { input: payload, encoding: 'utf8', env: { ...w.env, ...env }, cwd: w.root });
 }
 
 function line(w, options) {
@@ -132,11 +132,90 @@ test('a .outerkit that is a link is reported and the line still comes', () => {
   assert.match(context, /layer file invalid|could not be checked/);
 });
 
-test('outside a repository there is still a line and no fault', () => {
+test('outside a repository with no control files there is nothing to say and no fault', () => {
   const w = world();
-  const cwd = tmp();
-  assert.match(line(w, { cwd }).context, /no earlier record/);
-  assert.equal(line(w, { cwd }).context, '');
+  assert.equal(line(w, { cwd: tmp() }).context, '');
+});
+
+test('a project with no control files says nothing about an earlier record', () => {
+  const w = world();
+  put(w.personal('lessons.md'));
+  assert.equal(line(w).context, '');
+});
+
+for (const [name, env] of [['an sdk entrypoint', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }], ['the unattended signal', { OUTERKIT_UNATTENDED: '1' }]]) {
+  test(`with ${name}, a change note is still shown to the first attended session`, () => {
+    const w = world();
+    put(w.project('config.json'), '{}');
+    line(w);
+    put(w.project('guardrails.json'), switches({}));
+    assert.match(line(w, { session: 's2', env }).context, /control file added/);
+    assert.match(line(w, { session: 's3' }).context, /control file added: \.outerkit\/guardrails\.json/);
+    assert.doesNotMatch(line(w, { session: 's4' }).context, /control file added/);
+  });
+}
+
+test('under T3 Code the record of the control files is kept', () => {
+  const w = world();
+  const env = { CLAUDE_CODE_ENTRYPOINT: 't3-code' };
+  put(w.project('config.json'), '{}');
+  line(w, { env });
+  assert.equal(line(w, { session: 's2', env }).context, '');
+});
+
+test('a long list of changed files is cut and every change is logged', () => {
+  const w = world();
+  put(w.project('config.json'), '{}');
+  line(w);
+  for (let i = 100; i < 500; i += 1) put(w.project(`rules/r${i}.md`), 'x');
+  const { context } = line(w, { session: 's2' });
+  assert.equal(context.match(/control file added: /g).length, 10);
+  assert.match(context, /and 390 more control files changed/);
+  assert.ok(context.length < 10_000, `${context.length} characters`);
+  assert.equal(decisions(w, 'control-changed').length, 400);
+});
+
+test('a check that fails is named in the line and logged as an error, and the rest still runs', () => {
+  const w = world();
+  put(w.project('guardrails.json'), switches({ 'summary-block': 'off' }));
+  mkdirSync(w.personal('skills.json'), { recursive: true });
+  const { context } = line(w);
+  assert.match(context, /the personal skill switches could not be checked: /);
+  assert.match(context, /guardrail summary-block is off/);
+  assert.deepEqual(decisions(w, 'error').filter((entry) => entry.hook === 'layers').map((entry) => [entry.rule, entry.sessionId]), [['layers-the-personal-skill-switches', 's1']]);
+});
+
+test('a programming error is a fault, not a note', () => {
+  const w = world();
+  const plugin = tmp();
+  const source = fileURLToPath(new URL('..', import.meta.url));
+  cpSync(join(source, 'lib'), join(plugin, 'lib'), { recursive: true });
+  cpSync(join(source, 'version.json'), join(plugin, 'version.json'));
+  put(join(plugin, 'skill-inventory.json'), 'null');
+  const r = run(w, { script: join(plugin, 'lib', 'layer-line.mjs') });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /^layer-line hook failed: Cannot read properties of null/);
+});
+
+test('a session marker older than 30 days is removed', () => {
+  const w = world();
+  const old = join(w.env.OUTERKIT_STATE_DIR, 'layers', 'lines', 'old.json');
+  line(w);
+  put(old, '{}');
+  const then = new Date(Date.now() - 40 * 86_400_000);
+  utimesSync(old, then, then);
+  line(w, { session: 's2' });
+  assert.ok(!existsSync(old));
+});
+
+test('the same rule in the root and a package is not an invalid file', () => {
+  const w = world();
+  put(w.personal('rules/style.md'));
+  put(w.project('rules/style.md'));
+  put(join(w.root, 'web', '.outerkit', 'rules', 'style.md'));
+  const { context } = line(w, { cwd: join(w.root, 'web') });
+  assert.doesNotMatch(context, /invalid/);
+  assert.match(context, /rule style\.md from project replaces personal/);
 });
 
 test('a fault warns on one line and lets the prompt through', () => {
@@ -149,6 +228,7 @@ test('a fault warns on one line and lets the prompt through', () => {
 
 test('each run is logged under the hook name', () => {
   const w = world();
+  put(w.project('config.json'), '{}');
   line(w);
   line(w);
   assert.deepEqual(logged(w).filter((entry) => entry.hook === 'layer-line').map((entry) => entry.decision), ['context', 'allow']);

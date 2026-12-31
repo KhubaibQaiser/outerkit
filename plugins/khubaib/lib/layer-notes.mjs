@@ -62,16 +62,17 @@ function findings({ resolved, rules, digests, versions }) {
     ...skills.switchedOff.filter(({ id }) => skills.state[id].always).map(({ id, layer }) => ({ note: `skill ${id} is off (${layer} layer)` })),
     ...rules.conflicts.map(({ name, winner, loser }) => ({ note: `rule ${printable(name)} from ${winner} replaces ${loser}`, decision: 'layer-conflict', rule: name, layer: winner })),
     ...(versions.locked !== undefined && versions.locked !== versions.installed ? [{ note: `baseline ${versions.installed} differs from the project lock (${versions.locked})` }] : []),
-    ...(digests.record === 'none' ? [{ note: FIRST_RUN }] : []),
+    ...(digests.record === 'none' && digests.brought?.length !== 0 ? [{ note: FIRST_RUN }] : []),
     ...(digests.brought?.length > 0 ? [{ note: `this project has control files: ${listed(digests.brought)}` }] : []),
     ...(digests.record === 'damaged' ? [{ note: DAMAGED, decision: 'error', rule: 'digest-record' }] : []),
     ...digests.unseen.map((folder) => ({ note: `no earlier record of ${folder === 'personal' ? 'the personal folder' : printable(folder)}: changes there are not shown this time` })),
-    ...digests.changes.map(({ name, layer, change }) => ({ note: `control file ${change}: ${printable(name)} (${layer})`, decision: 'control-changed', rule: change, layer })),
+    ...digests.changes.map(({ name, layer, change }, i) => ({ ...(i < MAX_LISTED && { note: `control file ${change}: ${printable(name)} (${layer})` }), decision: 'control-changed', rule: change, layer })),
+    ...(digests.changes.length > MAX_LISTED ? [{ note: `and ${digests.changes.length - MAX_LISTED} more control files changed` }] : []),
   ];
 }
 
 export function layerNotes(args) {
-  return findings(args).map(({ note }) => note);
+  return findings(args).flatMap(({ note }) => note ?? []);
 }
 
 export function logLayers(args, { env = process.env, sessionId, now = new Date() }) {
