@@ -342,6 +342,19 @@ describe('the hook itself', () => {
     assert.match(result.stderr, /EISDIR/);
   });
 
+  for (const tool of ['Write', 'Edit']) {
+    it(`does not open a file no linter reads for ${tool}`, () => {
+      const { dir } = file(null);
+      mkdirSync(join(dir, 'dir.png'));
+      writeFileSync(join(dir, 'locked.bin'), 'x', { mode: 0o000 });
+      for (const name of ['dir.png', 'locked.bin']) allows(run({ cwd: dir, tool_name: tool, tool_input: { file_path: name, content: 'x', old_string: 'x', new_string: 'y' } }));
+    });
+  }
+
+  it('says how to reword a comment that is only a sentence', () => {
+    assert.match(reasonOf(write('// eslint-disable is not allowed here\n')), /If the comment is a plain sentence, reword it so it does not start with "eslint", "global", "globals" or "exported"\./);
+  });
+
   it('blocks on an unknown --tool', () => {
     const result = run(call, ['--tool', 'nobody']);
     assert.equal(result.status, 2);

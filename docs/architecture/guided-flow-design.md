@@ -140,7 +140,7 @@ entries are things a switch could touch. So each is named with where it is enfor
 |---|---|
 | The safety guard | A hook, with a fixed id |
 | The secrets rules | A hook, with a fixed id |
-| The quality guards on edit and on commit: eight ids are held (O-6-9, O-S2-41) | A hook after the edit (it reports, it cannot prevent), and the commit hook and CI (they block) |
+| The quality guards on edit and on commit: eleven ids are held (O-6-9, O-S2-41, O-S2-191), the lint disable check before an edit among them | A hook after the edit (it reports, it cannot prevent), and the commit hook and CI (they block) |
 | Existing tests pass and CI is green before merge | The repository's branch protection (required CI checks), and the workflow's wait for checks |
 | Merge needs his word, in every mode except `yolo` (his ruling of 2026-12-19: "Agents merge into main in yolo", O-yolo-merge) | The workflow's question, answered in the app (V7). GitHub cannot prove his answer (O-approval-identity). In `yolo` the workflow merges each slice PR when CI is green, and the one review runs at the end of the run (O-R2) |
 | No claim without a check | Text only. No script can check it |
