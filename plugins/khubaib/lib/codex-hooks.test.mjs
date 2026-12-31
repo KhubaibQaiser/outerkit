@@ -40,16 +40,19 @@ const input = (command, cwd = scratch) => JSON.stringify({ hook_event_name: 'Pre
 const entries = () => json('hooks/codex-hooks.json').hooks.PreToolUse.flatMap((group) => group.hooks.map((hook) => ({ matcher: group.matcher, ...hook })));
 const parts = (command) => /^sh -c '.*' __PLUGIN__\/hooks\/codex-gate\.sh (\d+) (\S+) # outerkit$/.exec(command);
 
-test('codex gets the six commit gates and nothing else', () => {
+const GUARD = '../../agent-guard/guard.mjs';
+
+test('codex gets the six commit gates and the safety guard, and nothing else', () => {
   assert.deepEqual(Object.keys(json('hooks/codex-hooks.json').hooks), ['PreToolUse']);
+  assert.equal(parts(entries().at(-1).command)[2], GUARD, 'it comes last, so the approved hooks keep their places');
   const named = entries().map((entry) => {
     assert.equal(entry.matcher, 'Bash');
     const [, limit, path] = parts(entry.command);
     assert.ok(Number(limit) + 20 <= entry.timeout, `${path}: the watch must end well before Codex's own limit`);
     assert.ok(existsSync(join(PLUGIN, path)), path);
-    return hookName(new URL(`../${path}`, import.meta.url), ['--commit-hook']);
+    return path === GUARD ? undefined : hookName(new URL(`../${path}`, import.meta.url), ['--commit-hook']);
   });
-  assert.deepEqual(named.sort(), GUARDRAILS.filter(({ hook }) => hook?.endsWith(':commit-hook')).map(({ hook }) => hook).sort());
+  assert.deepEqual(named.filter(Boolean).sort(),GUARDRAILS.filter(({ hook }) => hook?.endsWith(':commit-hook')).map(({ hook }) => hook).sort());
 });
 
 test('the plugin itself gives codex no hooks, so nothing runs twice', () => {
@@ -136,4 +139,34 @@ test('with outerkit moved away, a command without a commit runs, whatever the fo
     assert.deepEqual(moved(command), { status: 0, stderr: '' }, command);
   }
   for (const cwd of ['/w/commit-tools', '/w/git commit']) assert.deepEqual(moved('git status', cwd), { status: 0, stderr: '' }, cwd);
+});
+
+const guard = (stdin, how = {}) => gate(stdin, { path: process.env.PATH, name: GUARD, ...how });
+
+test('the safety guard sees every command, and answers through the script', () => {
+  assert.equal(gate(input('ls'), { name: GUARD }).stdout, 'ran\n');
+  assert.deepEqual(guard(input('cat README.md')), { status: 0, stdout: '', stderr: '' });
+  const denied = guard(input('git push origin main'));
+  assert.equal(denied.status, 0, denied.stderr);
+  assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('a safety guard that cannot run refuses the call', () => {
+  for (const path of ['/usr/bin:/bin', stubNode('dead', 'kill -9 $$'), stubNode('broken', 'exit 1')]) {
+    const r = guard(input('ls'), { path });
+    assert.equal(r.status, 2, path);
+    assert.match(r.stderr, /safety guard could not run \(exit \d+\), so the call is blocked/);
+  }
+  const copy = join(scratch, 'no-guard', 'plugins', 'khubaib');
+  cpSync(PLUGIN, copy, { recursive: true });
+  const r = guard(input('ls'), { script: join(copy, 'hooks', 'codex-gate.sh') });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /guard\.mjs ended with exit code 1, so the call is blocked/);
+});
+
+test('with outerkit moved away, the safety guard refuses every command', () => {
+  const installed = entries().at(-1).command.replace('__PLUGIN__', `'${join(scratch, 'gone')}'`);
+  const r = spawnSync('/bin/sh', ['-c', installed], { input: input('ls'), encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /outerkit is missing.*call is blocked.*setup install/);
 });

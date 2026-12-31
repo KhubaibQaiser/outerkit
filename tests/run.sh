@@ -1061,7 +1061,7 @@ codex_baks() { find "$HOME/.claude-setup-backup" -path '*/codex/hooks.json' 2>/d
 echo "install adds the commit checks to Codex's hooks"
 codex_fresh
 out=$("$S" install 2>&1)
-check "six entries" '[ "$(codex_ours)" = 6 ]'
+check "seven entries" '[ "$(codex_ours)" = 7 ]'
 check "the other entries are kept" 'diff <(jq -S . "$T/mine.json") <(jq -S "del(.hooks.PreToolUse[] | select(.hooks[0].command != \"true\"))" "$CH") >/dev/null'
 check "the old file is backed up" '[ "$(codex_baks)" = 1 ] && cmp -s "$T/mine.json" "$(find "$HOME/.claude-setup-backup" -path "*/codex/hooks.json")"'
 check "it says how to approve them" '<<<"$out" grep -q "/hooks"'
@@ -1116,11 +1116,11 @@ codex_edit "$later"
 places=$(codex_places)
 codex_edit '(.hooks.PreToolUse[].hooks[] | select(.command | endswith("# outerkit")) | .timeout) = 5'
 "$S" install >/dev/null
-check "an update keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ]'
+check "an update keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 7 ]'
 "$S" uninstall >/dev/null
 check "uninstall keeps them, behind an empty group" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 0 ] && jq -e ".hooks.PreToolUse[1] == {matcher:\"Bash\",hooks:[]}" "$CH" >/dev/null'
 "$S" install >/dev/null
-check "a new install keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ]'
+check "a new install keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 7 ]'
 
 echo "a user hook inside outerkit's group keeps its position"
 codex_fresh
@@ -1130,7 +1130,7 @@ places=$(codex_places)
 "$S" uninstall >/dev/null
 check "uninstall holds the places before it" '[ "$(codex_places)" = "$places" ] && ! grep -q codex-gate "$CH"'
 "$S" install >/dev/null
-check "install takes those places again" '[ "$(codex_places)" = "$places" ] && [ "$(jq "[.. | .command? // empty | select(contains(\"codex-gate\"))] | length" "$CH")" = 6 ] && ! grep -q "true # outerkit" "$CH"'
+check "install takes those places again" '[ "$(codex_places)" = "$places" ] && [ "$(jq "[.. | .command? // empty | select(contains(\"codex-gate\"))] | length" "$CH")" = 7 ] && ! grep -q "true # outerkit" "$CH"'
 
 echo "uninstall keeps a Codex hooks file that was there before"
 for before in '{}' '{"hooks":{"PreToolUse":[]}}'; do
@@ -1148,7 +1148,7 @@ mv "$CH" "$T/dotfiles/hooks.json"
 chmod 640 "$T/dotfiles/hooks.json"
 ln -s ../dotfiles/hooks.json "$CH"
 "$S" install >/dev/null
-check "install writes through it and keeps the mode" '[ -L "$CH" ] && [ "$(codex_ours)" = 6 ] && [ "$(mode "$T/dotfiles/hooks.json")" = 640 ]'
+check "install writes through it and keeps the mode" '[ -L "$CH" ] && [ "$(codex_ours)" = 7 ] && [ "$(mode "$T/dotfiles/hooks.json")" = 640 ]'
 "$S" uninstall >/dev/null
 check "uninstall does too" '[ -L "$CH" ] && diff <(jq -S . "$T/mine.json") <(jq -S . "$T/dotfiles/hooks.json") >/dev/null'
 rm "$T/dotfiles/hooks.json"

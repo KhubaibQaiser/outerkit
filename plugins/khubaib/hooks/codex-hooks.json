@@ -33,6 +33,11 @@
             "type": "command",
             "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; if grep -Eq \"\\\"command\\\": *\\\"([\\].|[^\\\"\\])*git([\\].|[^\\\"\\])*([\\][nt\\\"]|[^[:alnum:]_./-])commit([^[:alnum:]_./-]|\\$)\"; then echo \"outerkit is missing ($0), so the commit is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2; fi' __PLUGIN__/hooks/codex-gate.sh 270 lib/lint-commit-hook.mjs # outerkit",
             "timeout": 300
+          },
+          {
+            "type": "command",
+            "command": "sh -c '[ -f \"$0\" ] && exec sh \"$0\" \"$@\"; echo \"outerkit is missing ($0), so the call is blocked. Run ./setup install from the folder outerkit is in now.\" >&2; exit 2' __PLUGIN__/hooks/codex-gate.sh 10 ../../agent-guard/guard.mjs # outerkit",
+            "timeout": 30
           }
         ]
       }

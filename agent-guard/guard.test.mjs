@@ -639,3 +639,84 @@ test('differs on purpose: a substitution stays in its word, so the guard sees wh
 test('differs on purpose: redirect targets are kept, because the guard checks writes', () => {
   assert.deepEqual(readCommands('ls > a 2>&1 >> "b c" < d')[0].writes, ['a', 'b c']);
 });
+
+const recorded = (name) =>
+  JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL(`../plugins/khubaib/lib/fixtures/codex/${name}.json`, import.meta.url)),
+      'utf8',
+    ),
+  );
+const codex = (tool_name, command, env) =>
+  run('codex', { ...recorded('PreToolUse'), tool_name, tool_input: { command } }, env);
+const codexRun = (command, env) => codex('Bash', command, env);
+const patch = (...lines) =>
+  codex('apply_patch', ['*** Begin Patch', ...lines, '*** End Patch'].join('\n'));
+const reason = (result) => result.hookSpecificOutput.permissionDecisionReason;
+
+test('codex: the recorded calls pass, with no output', () => {
+  assert.equal(run('codex', recorded('PreToolUse')), null);
+  assert.equal(run('codex', recorded('PreToolUse-apply_patch')), null);
+  assert.equal(codexRun('cat src/a.ts'), null);
+});
+
+test('codex: a shell command gets the same rules', () => {
+  for (const command of ['cat .env', 'git push origin main', 'gh pr review 1 --approve']) {
+    assert.equal(claudeDecision(codexRun(command)), 'deny', command);
+    assert.equal(reason(codexRun(command)), reason(claudeBash(command)), command);
+  }
+});
+
+test('codex: a rule that asks refuses, and says the user can do it', () => {
+  for (const command of ['git reset --hard', 'rm -rf src', 'gh repo delete o/r']) {
+    assert.equal(claudeDecision(claudeBash(command)), 'ask', command);
+    const result = codexRun(command);
+    assert.equal(claudeDecision(result), 'deny', command);
+    assert.match(reason(result), /can't ask.*ask the user to do it themselves/i, command);
+  }
+});
+
+test('codex: a patch is checked by every file it names', () => {
+  for (const lines of [
+    ['*** Add File: .env', '+A=1'],
+    ['*** Delete File: certs/server.pem'],
+    ['*** Update File: a.ts', '*** Move to: .env.local', '@@', '-a', '+b'],
+    ['*** Add File: notes.txt', '+x', '  *** Add File: .env', '+A=1'],
+    ['*** Add File: docs/plans/w/mode', '+yolo'],
+    ['*** Add File: .t3/workflows/a.ts', '+x'],
+    ['*** Update File: agent-guard/guard.mjs', '@@', '-a', '+b'],
+    ['*** Update File: /srv/h/.codex/hooks.json', '@@', '-a', '+b'],
+  ]) {
+    assert.equal(claudeDecision(patch(...lines)), 'deny', lines.join(' | '));
+  }
+  for (const lines of [
+    ['*** Add File: .env.example', '+A='],
+    ['*** Update File: README.md', '@@', '-see .env', '+see .env.example'],
+    ['*** Add File: notes.txt', '+*** Add File: .env'],
+  ]) {
+    assert.equal(patch(...lines), null, lines.join(' | '));
+  }
+});
+
+test('codex: input the guard cannot read is refused', () => {
+  const base = recorded('PreToolUse');
+  for (const payload of [
+    'not json',
+    '{',
+    { ...base, tool_input: {} },
+    { ...base, tool_name: 'other' },
+    { ...base, tool_name: 'apply_patch', tool_input: { command: 'no patch here' } },
+    { ...base, tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** End Patch' } },
+  ]) {
+    const result = run('codex', payload);
+    assert.equal(claudeDecision(result), 'deny', JSON.stringify(payload));
+    assert.match(reason(result), /could not check/);
+  }
+});
+
+test('codex hook settings are guarded in every tool', () => {
+  for (const command of ['rm /srv/h/.codex/hooks.json', 'echo x >> /srv/h/.codex/config.toml']) {
+    assert.equal(claudeDecision(claudeBash(command)), 'ask', command);
+    assert.equal(claudeDecision(codexRun(command)), 'deny', command);
+  }
+});

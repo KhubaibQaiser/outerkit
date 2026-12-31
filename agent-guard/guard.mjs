@@ -204,7 +204,8 @@ const guardFile = (p) =>
   /(^|\/)home\/settings\.json$/i.test(p) ||
   /(^|\/)\.claude\/settings(\.local)?\.json$/i.test(p) ||
   /(^|\/)\.cursor\/hooks\.json$/i.test(p) ||
-  /(^|\/)\.(claude|cursor)\/?$/i.test(p);
+  /(^|\/)\.codex\/(hooks\.json|config\.toml)$/i.test(p) ||
+  /(^|\/)\.(claude|cursor|codex)\/?$/i.test(p);
 const WRITERS = new Set(
   'cp mv ln rm rmdir install rsync tee touch truncate chmod chown unlink shred dd sponge patch'
     .split(' '),
@@ -219,6 +220,7 @@ const writes = (toks) => {
     (names.includes('git') && has(/^(checkout|restore)$/))
   );
 };
+const GUARD_EDIT = ['ask', 'changing agent-guard or the settings that run it'];
 const checkGuardEdit = (cmd, cwd) => {
   let dir = cwd;
   const at = (t) =>
@@ -231,7 +233,7 @@ const checkGuardEdit = (cmd, cwd) => {
     }
     const targets = [...seg.matchAll(/>\|?\s*([^\s;&|<>()]+)/g)].map((m) => m[1]);
     if ([...targets, ...(writes(toks) ? toks : [])].some((t) => guardFile(at(t)))) {
-      return ['ask', 'changing agent-guard or the settings that run it'];
+      return GUARD_EDIT;
     }
   }
   return undefined;
@@ -576,11 +578,13 @@ const checkWorkflowControls = (command, cwd) => {
   return ask;
 };
 
-const decide = ({ command, paths, written, cwd }) => {
+const decide = ({ command, paths, written, patched, cwd }) => {
   if (paths.some(sensitivePath)) return ['deny', SECRETS];
   const control = checkControlWrite(written.map((p) => resolve(cwd, p)));
   if (control) return control;
-  if (!command) return ['allow'];
+  if (!command) {
+    return patched.some((p) => guardFile(resolve(cwd, p))) ? GUARD_EDIT : ['allow'];
+  }
   if (touchesSecrets(command)) return ['deny', SECRETS];
   // Every deny rule runs before any ask rule.
   const rm = checkRm(command);
@@ -596,12 +600,19 @@ const decide = ({ command, paths, written, cwd }) => {
   return ['allow'];
 };
 
-const respond = (decision, why) => {
-  const msg =
-    decision === 'deny'
-      ? `Blocked by guard: ${why}. If this is intended, ask the user to run it manually.`
-      : `Confirm: ${why}`;
-  if (tool === 'claude') {
+const message = (decision, why) => {
+  if (decision === 'deny') {
+    return `Blocked by guard: ${why}. If this is intended, ask the user to run it manually.`;
+  }
+  return tool === 'codex'
+    ? `Blocked by guard: ${why}. Codex can't ask you to confirm, so it is refused. If this is intended, ask the user to do it themselves in their own terminal or editor.`
+    : `Confirm: ${why}`;
+};
+
+const respond = (answer, why) => {
+  const msg = message(answer, why);
+  const decision = tool === 'codex' && answer === 'ask' ? 'deny' : answer;
+  if (tool === 'claude' || tool === 'codex') {
     if (decision === 'allow') return;
     process.stdout.write(
       JSON.stringify({
@@ -637,15 +648,36 @@ const PATH_FIELDS = {
 
 const FILE_WRITERS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
+const PATCH_HEADER = /^\s*\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm;
+const patchedFiles = (patch) => {
+  const files = [...patch.matchAll(PATCH_HEADER)].map((m) => m[1].trim());
+  if (!patch.includes('*** Begin Patch') || files.length === 0) {
+    throw new Error('the patch names no file');
+  }
+  return files;
+};
+
+const codexCall = ({ tool_name: name, tool_input: input }) => {
+  if (name !== 'Bash' && name !== 'apply_patch') throw new Error(`unknown Codex tool ${name}`);
+  if (typeof input?.command !== 'string') throw new Error(`${name} came without a command`);
+  if (name === 'Bash') return { command: input.command, patched: [] };
+  return { command: '', patched: patchedFiles(input.command) };
+};
+
 const guardCall = () => {
   const input = readInput();
   let command = '';
   const paths = [];
   let written = [];
+  let patched = [];
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
   if (tool === 'cursor') {
     if (typeof input.command === 'string') command = input.command;
     if (typeof input.file_path === 'string') paths.push(input.file_path);
+  } else if (tool === 'codex') {
+    ({ command, patched } = codexCall(input));
+    paths.push(...patched);
+    written = patched;
   } else {
     // Cursor also imports Claude hooks and translates tool names. Its native hooks already cover
     // that call, so stay silent instead of running twice.
@@ -659,7 +691,7 @@ const guardCall = () => {
     }
     if (FILE_WRITERS.has(input.tool_name)) written = paths;
   }
-  const [decision, why] = decide({ command, paths, written, cwd });
+  const [decision, why] = decide({ command, paths, written, patched, cwd });
   respond(decision, why);
 };
 
