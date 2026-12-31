@@ -30,7 +30,7 @@
       "path": "docs/plans/status/2026-01-02-demo.md",
       "mode": "100644",
       "base": null,
-      "head": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | todo |\n"
+      "head": "## 01-login-form\nStatus: todo\n"
     },
     {
       "path": "docs/plans/2026-01-02-demo/pull-requests.json",

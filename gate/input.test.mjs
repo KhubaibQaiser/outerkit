@@ -26,7 +26,7 @@ const approvals = (count) =>
   whats.slice(0, count).map((what, index) => ({ what, answeredBy: 'T3 Code Desktop', at: `2026-01-02T0${index}:00:00Z` }))
 const planRecord = JSON.stringify({ v: 1, work, kind: 'plan', stage: 'tasks', approvals: approvals(2), run: 'run-1' })
 const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, stage: 'build', approvals: approvals(3), run: 'run-1' })
-const status = (state) => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${state} |\n`
+const status = (state) => `## ${chunk}\nStatus: ${state}\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 
 const mail = ['a', 'example.test'].join('@')
@@ -639,7 +639,7 @@ test('the plan PR and a chunk PR as the workflow writes them pass the gate', asy
 
   inOrigin('merge', '-q', '--no-ff', '--no-edit', workflowRef)
   assert.match(inOrigin('show', `main:${chunkFile}`), /^Status: done$/mu)
-  assert.match(inOrigin('show', `main:${statusFile}`), /\| 01-login-form \| done \|/u)
+  assert.match(inOrigin('show', `main:${statusFile}`), /^## 01-login-form\nStatus: done$/mu)
   inOrigin('branch', '-D', workflowRef)
   inOrigin('branch', 'planned', inOrigin('commit-tree', `${planned}^{tree}`, '-p', planned, '-m', 'a later base'))
   const second = await judged(workflowRef, await chunkPr('planned', 'again\n'), { comments: [marked(chunkRecord)] })

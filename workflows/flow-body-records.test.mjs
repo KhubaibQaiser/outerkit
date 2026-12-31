@@ -47,10 +47,10 @@ test('each pull request sets its own chunks to done and no other', async () => {
   const flow = start();
   await flow.run();
   const { work } = flow.seen.briefs[0].input;
-  const status = (branch) => onOrigin(flow.at, branch, `docs/plans/status/${work}.md`).split('\n').slice(2);
-  const rows = (...states) => ['01-a', '02-b', '03-c'].map((name, at) => `| ${name} | ${states[at]} |`);
-  assert.deepEqual(status(branchOf(flow.at, 'one')), rows('done', 'done', 'todo'));
-  assert.deepEqual(status(branchOf(flow.at, 'two')), rows('todo', 'todo', 'done'));
+  const status = (branch) => onOrigin(flow.at, branch, `docs/plans/status/${work}.md`).split('\n\n');
+  const entries = (...states) => ['01-a', '02-b', '03-c'].map((name, at) => `## ${name}\nStatus: ${states[at]}`);
+  assert.deepEqual(status(branchOf(flow.at, 'one')), entries('done', 'done', 'todo'));
+  assert.deepEqual(status(branchOf(flow.at, 'two')), entries('todo', 'todo', 'done'));
   assert.match(onOrigin(flow.at, branchOf(flow.at, 'one'), `docs/plans/${work}/tasks/01-a.md`), /^Status: done$/mu);
   assert.match(onOrigin(flow.at, branchOf(flow.at, 'one'), `docs/plans/${work}/tasks/03-c.md`), /^Status: todo$/mu);
 });

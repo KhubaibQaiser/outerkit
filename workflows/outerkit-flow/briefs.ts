@@ -264,7 +264,7 @@ export function builderBrief(input: BuilderInput): string {
       install,
       `Add or upgrade no package yourself. \`installs\` holds only a package not yet installed at the chosen version, chosen by a \`Chosen: name@version\` line in ${folder}/decisions/: return it and stop. When it is already installed at that version, go on and commit what the install changed as they are, unedited. Without that line, ask with two or three options and their trade-offs.`,
       ...(input.findings
-        ? [`For a merge conflict: fetch, merge origin/${main} (no rebase), keep the intent of both sides, run the full test suite. In status tables and chunk files take origin/${main}, but keep your branch's own rows and status lines.`]
+        ? [`For a merge conflict: fetch, merge origin/${main} (no rebase), keep the intent of both sides, run the full test suite. In the status file and chunk files take origin/${main}, but keep your branch's own status lines.`]
         : []),
       ...(branch === null
         ? [commit]
