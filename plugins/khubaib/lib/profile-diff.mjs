@@ -10,7 +10,7 @@ function topicOf(profile, key, which) {
   return topic;
 }
 
-const linesOf = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean).sort();
+const linesOf = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 const comparable = (answer) => (typeof answer === 'string' ? linesOf(answer) : Object.fromEntries(Object.entries(answer).map(([part, text]) => [part, linesOf(text)])));
 
 export function diffProfile(oldProfile, newProfile) {
