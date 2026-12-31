@@ -103,7 +103,7 @@ claude plugin marketplace add KhubaibQaiser/outerkit
 claude plugin install outerkit@outerkit        # the plugin is renamed from "khubaib" together with O-6-8
 ```
 
-- The workflows move into the plugin's folder. A plugin command links them into T3 Code after a yes (the job of task 7.12, done from the plugin instead of from `setup`).
+- The workflows move into the plugin's folder. A plugin command copies them into T3 Code after a yes (O-S2-194) (the job of task 7.12, done from the plugin instead of from `setup`).
 - A plugin command reports what is missing: tools, T3 Code, `gh`, providers.
 - `setup install` stays the owner's own tool for their machines; it links `home/CLAUDE.md` and `home/settings.json`. The README gets two parts, "Use outerkit" and "My machines".
 - The owner's personal parts (reply style, working agreement) leave the public repository for a private one (O-6-8) and keep no plugin name.

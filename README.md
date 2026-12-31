@@ -45,6 +45,11 @@ claude plugin marketplace add KhubaibQaiser/outerkit
 claude plugin install khubaib@outerkit
 ```
 
+The safety guard, which blocks risky agent commands such as a push to `main`, is **not** part of the
+plugin. `./setup install` from a clone adds it, and also replaces your Claude `CLAUDE.md` and
+`settings.json` with the author's, keeping a backup. Read [the author's setup](docs/owner-setup.md)
+before you run it.
+
 **2. Open your project** in a new Claude Code session, new or existing. There is nothing to add to
 the project itself.
 
