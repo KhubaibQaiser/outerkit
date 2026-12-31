@@ -2,7 +2,7 @@ import './test-temp.mjs';
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -82,6 +82,67 @@ test('reading history runs nothing that the repository configures', () => {
   assert.equal(existsSync(marker), false);
   git(root, 'log', '-1');
   assert.equal(existsSync(marker), true);
+});
+
+test('phone numbers and words with an @ are taken out of tag names and changelog headings', () => {
+  const root = repo({ 'CHANGELOG.md': '## 1.2.0 by planted@contact\n' });
+  git(root, 'init', '-q');
+  commit(root, 'a');
+  git(root, 'tag', 'for-planted@contact');
+  git(root, 'tag', 'call-555-010-0100');
+  const statements = readHistory(root).history.map(({ statement }) => statement);
+  assert.ok(statements.includes('CHANGELOG.md has the heading "1.2.0 by [removed]"'));
+  assert.equal(statements.filter((statement) => statement === 'tag [removed]' || statement === 'tag call-[removed]').length, 2);
+  assert.doesNotMatch(statements.join(), /planted@contact|010-0100/);
+});
+
+test('a shallow clone says so, and gives no date for a first commit', () => {
+  const origin = repo();
+  git(origin, 'init', '-q');
+  commit(origin, 'a');
+  commit(origin, 'b');
+  const root = join(repo(), 'copy');
+  execFileSync('git', ['clone', '-q', '--depth', '1', `file://${origin}`, root]);
+  const text = JSON.stringify(readHistory(root).history);
+  assert.match(text, /1 commit in a shallow clone, so older history is missing/);
+  assert.match(text, /the last commit is from/);
+  assert.doesNotMatch(text, /first commit/);
+});
+
+test('a folder inside a repository is not given the tags of the whole repository', () => {
+  const root = repo();
+  git(root, 'init', '-q');
+  commit(root, 'b/x');
+  git(root, 'tag', 'v9.0.0');
+  const { history, skipped } = readHistory(join(root, 'b'));
+  assert.doesNotMatch(JSON.stringify(history), /v9\.0\.0/);
+  assert.deepEqual(skipped, [{ path: '.', reason: 'tags belong to the whole repository, not this folder' }]);
+});
+
+test('git runs with the file system monitor off and without the GIT_ variables of the caller', () => {
+  const root = repo();
+  git(root, 'init', '-q');
+  commit(root, 'a');
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const bin = repo();
+  const calls = join(bin, 'calls');
+  write(bin, 'git', `#!/bin/sh\necho "args $*" >> '${calls}'\nenv | grep '^GIT_' >> '${calls}'\nexec '${real}' "$@"\n`);
+  chmodSync(join(bin, 'git'), 0o755);
+  const before = { PATH: process.env.PATH, GIT_DIR: process.env.GIT_DIR };
+  Object.assign(process.env, { PATH: `${bin}:${before.PATH}`, GIT_DIR: join(bin, 'no-repository') });
+  try {
+    readHistory(root);
+  } finally {
+    process.env.PATH = before.PATH;
+    if (before.GIT_DIR === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = before.GIT_DIR;
+  }
+  const lines = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+  const args = lines.filter((line) => line.startsWith('args '));
+  assert.ok(args.length > 0);
+  assert.ok(args.every((line) => line.includes('-c core.fsmonitor=false')));
+  const variables = new Set(lines.filter((line) => line.startsWith('GIT_')).map((line) => line.split('=')[0]));
+  assert.deepEqual([...variables].sort(), ['GIT_NO_LAZY_FETCH', 'GIT_OPTIONAL_LOCKS']);
 });
 
 test('a log gives counts and dates, and no text of any line', () => {

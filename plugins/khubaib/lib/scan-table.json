@@ -16,11 +16,5 @@
     "auth-security": ["next-auth", "@auth/core", "better-auth", "passport", "@clerk/nextjs", "@auth0/auth0-react", "jsonwebtoken", "jose", "bcrypt", "argon2", "pyjwt", "authlib"],
     "testing": ["jest", "vitest", "mocha", "@playwright/test", "cypress", "@testing-library/react", "pytest"]
   },
-  "manifests": {
-    "pyproject.toml": "^\\s*\"?([A-Za-z0-9_.-]+)",
-    "requirements.txt": "^\\s*([A-Za-z0-9_.-]+)",
-    "go.mod": "([\\w.\\/-]+)\\s+v\\d",
-    "Cargo.toml": "^\\s*([A-Za-z0-9_-]+)\\s*="
-  },
   "directionHeading": "roadmap|direction|vision|plans?\\b|next\\b|future"
 }

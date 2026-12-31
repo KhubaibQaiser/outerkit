@@ -97,6 +97,77 @@ test('a secret-looking value in a heading or a manifest is never in the output',
   assert.equal(at(result.facts, 'intent-problem').length, 1);
 });
 
+test('phone numbers and words with an @ are taken out of titles, and dates and years stay', () => {
+  const root = repo({
+    'README.md': '# Ask planted@contact today\n## Call +1 (555) 010-0100 now\n## Plan 2025 - 2027, since 2026-12-31\n',
+    'docs/a.md': '# Desk 555.010.0199\n',
+  });
+  assert.deepEqual(
+    scanFacts(root).facts.map(({ statement }) => statement),
+    [
+      'README.md has the heading "Ask [removed] today"',
+      'README.md has the heading "Call [removed] now"',
+      'README.md has the heading "Plan 2025 - 2027, since 2026-12-31"',
+      'docs/a.md is titled "Desk [removed]"',
+    ],
+  );
+});
+
+test('only dependency sections and require lines of a manifest give dependencies', () => {
+  const root = repo({
+    'pyproject.toml': [
+      '[project]',
+      'keywords = [',
+      '  "django",',
+      ']',
+      'dependencies = [',
+      '  "fastapi[standard]>=1",',
+      ']',
+      '[project.optional-dependencies]',
+      'test = ["pytest>=8"]',
+      '[tool.poetry.group.dev.dependencies]',
+      'sqlalchemy = "^2"',
+      '[tool.other]',
+      'flask = "1"',
+      '',
+    ].join('\n'),
+    'go.mod': [
+      'module x',
+      'require (',
+      '\tgorm.io/gorm v1.0.0',
+      ')',
+      'exclude github.com/gin-gonic/gin v1.0.0',
+      'exclude (',
+      '\tgithub.com/labstack/echo/v4 v4.0.0',
+      ')',
+      '',
+    ].join('\n'),
+    'Cargo.toml': ['[features]', 'diesel = []', '[dependencies]', 'axum = "0.8"', '[dependencies.sqlx]', 'version = "0.8"', "[target.'cfg(unix)'.dev-dependencies]", 'actix-web = "4"', ''].join('\n'),
+  });
+  assert.deepEqual(
+    scanFacts(root).facts.map(({ statement, source }) => `${statement} at ${source.line}`),
+    [
+      'Cargo.toml depends on axum at 4',
+      'Cargo.toml depends on sqlx at 5',
+      'Cargo.toml depends on actix-web at 8',
+      'go.mod depends on gorm.io/gorm at 3',
+      'pyproject.toml depends on fastapi at 6',
+      'pyproject.toml depends on pytest at 9',
+      'pyproject.toml depends on sqlalchemy at 11',
+    ],
+  );
+});
+
+test('a very long line in a heading or a manifest is read quickly', () => {
+  const root = repo({
+    'README.md': `# a${' '.repeat(80_000)}b\n`,
+    'go.mod': `require ${'a'.repeat(80_000)}\n`,
+  });
+  const started = performance.now();
+  scanFacts(root);
+  assert.ok(performance.now() - started < 2000);
+});
+
 test('source files and dated documents keep their names', () => {
   const root = repo({
     'src/secret-scan.test.mjs': 'x\n',

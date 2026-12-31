@@ -16,12 +16,15 @@ const LONG_RUN = /[A-Za-z0-9_+=-]{20,}/g;
 const KNOWN_TOKEN = /^(sk-|ghp_|gho_|ghs_|github_pat_|xox[a-z]-|AKIA)/;
 const HEX = /^[a-f0-9]{32,}$/i;
 const URL_LOGIN = /\/\/[^/\s]*@/g;
+const PHONE = /[+(]?\d[\d\s().\-\u2010-\u2015]*/g;
+const DATE = /\d{4}([-.])\d{2}\1\d{2}/g;
+const YEAR = /^(19|20)\d\d$/;
 
 export const isSecretName = (name) => SECRET_NAMES.some((pattern) => pattern.test(name.toLowerCase()));
 
 export function skipReason(name, isFolder) {
   if (isFolder) {
-    if (SECRET_FOLDERS.has(name)) return 'a secrets folder';
+    if (SECRET_FOLDERS.has(name.toLowerCase())) return 'a secrets folder';
     return SKIPPED_FOLDERS.has(name) ? `a ${name} folder` : null;
   }
   return isSecretName(name) ? 'a secrets file (not opened)' : null;
@@ -30,6 +33,21 @@ export function skipReason(name, isFolder) {
 const looksSecret = (run) => KNOWN_TOKEN.test(run) || HEX.test(run) || (run.length >= 24 && /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run));
 
 export const redact = (text) => text.replace(URL_LOGIN, '//[removed]@').replace(LONG_RUN, (run) => (looksSecret(run) ? '[removed]' : run));
+
+function withoutPhone(run) {
+  const groups = run.replace(DATE, ' ').match(/\d+/g) ?? [];
+  if (groups.every((group) => YEAR.test(group)) || groups.join('').length < 7) return run;
+  let end = run.length;
+  while (!/\d/.test(run[end - 1])) end -= 1;
+  return `[removed]${run.slice(end)}`;
+}
+
+export const shownTitle = (text) =>
+  redact(text)
+    .split(/(\s+)/)
+    .map((word) => (word.includes('@') ? '[removed]' : word))
+    .join('')
+    .replace(PHONE, withoutPhone);
 
 export const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 

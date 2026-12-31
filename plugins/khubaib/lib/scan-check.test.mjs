@@ -29,7 +29,14 @@ test('a statement without a source reads as not found', () => {
   assert.deepEqual(checkStatements([statement(null)], root), [{ topic: 'frontend', text: NOT_FOUND, source: null }]);
 });
 
-test('a bad source comes back unchanged, with its problem', () => {
+test('a source that the scans skip is refused', () => {
+  const other = repo({ '.SSH/config': 'made up\n', 'nested/.git/HEAD': 'x\n', 'nested/x.js': 'one\n' });
+  const problemOf = (file) => checkStatements([statement({ file, line: 1 })], other)[0].problem;
+  assert.match(problemOf('.SSH/config'), /secrets folder/);
+  assert.match(problemOf('nested/x.js'), /not a file that the scans read/);
+});
+
+test('a bad source comes back with its file and line only, and its problem', () => {
   const elsewhere = repo({ 'x.js': 'one\n' });
   symlinkSync(join(elsewhere, 'x.js'), join(root, 'linked.js'));
   symlinkSync(elsewhere, join(root, 'linked'));
@@ -51,7 +58,7 @@ test('a bad source comes back unchanged, with its problem', () => {
   for (const [source, problem] of bad) {
     const result = check(source);
     assert.match(result.problem, problem, source.file);
-    assert.deepEqual(result.source, source);
+    assert.deepEqual(result.source, { file: source.file, line: source.line });
   }
 });
 

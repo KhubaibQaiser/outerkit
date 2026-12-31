@@ -467,15 +467,16 @@ install nothing and write nothing.
 
 | Module | Reads | Gives |
 |---|---|---|
-| [scan-facts.mjs](../plugins/khubaib/lib/scan-facts.mjs) | manifests, lock files, framework, linter, CI and hosting files, README headings, titles under `docs/` and `adr/` | facts, each with a file and line. What is detected is in [scan-table.json](../plugins/khubaib/lib/scan-table.json) |
-| [scan-history.mjs](../plugins/khubaib/lib/scan-history.mjs) `readHistory` | the git log, tags and changelog headings | number and dates of commits, share of commits per top folder and tags, each with a commit id, and headings with a file and line; never a commit message, author name or email |
+| [scan-facts.mjs](../plugins/khubaib/lib/scan-facts.mjs) | manifests, lock files, framework, linter, CI and hosting files, README headings, titles under `docs/` and `adr/` | facts, each with a file and line. What is detected is in [scan-table.json](../plugins/khubaib/lib/scan-table.json). From Python, Go and Rust manifests only dependency sections and `require` lines count ([scan-manifests.mjs](../plugins/khubaib/lib/scan-manifests.mjs)) |
+| [scan-history.mjs](../plugins/khubaib/lib/scan-history.mjs) `readHistory` | the git log, tags and changelog headings | number and dates of commits, share of commits per top folder and tags, each with a commit id, and headings with a file and line; never a commit message, author name or email. A shallow clone has no first commit date, and a folder inside a repository gets no tags |
 | `readLogs` in the same file | log files, up to 5 MB | line count, date range and counts of `error`, `warn` and `info`, with a file and line range; no line of a log |
-| [scan-check.mjs](../plugins/khubaib/lib/scan-check.mjs) | the files that an agent's statements cite | each statement as it was, or with a `problem`. One without a source reads "not found, asking you". The check proves that a cited line exists, not that it supports the statement |
+| [scan-check.mjs](../plugins/khubaib/lib/scan-check.mjs) | the files that an agent's statements cite | each statement, with the file and line of its source, and a `problem` if the source is wrong or is a file that the scans do not read. One without a source reads "not found, asking you". The check proves that a cited line exists, not that it supports the statement |
 
 The first two scans and `readLogs` return `skipped` and `unreadable` beside their results, so
 "nothing found" never stands for "not read". Skipped: links, other repositories inside the folder,
 dependency and build folders, files over the size limit, binary files and files that hold secrets,
-which are never opened. The list is in [scan-walk.mjs](../plugins/khubaib/lib/scan-walk.mjs). Without
+which are never opened. In headings, titles and tag names, phone numbers and words with an @ are shown
+as `[removed]`. The list is in [scan-walk.mjs](../plugins/khubaib/lib/scan-walk.mjs). Without
 a commit, `readHistory` stops with "no commits".
 
 ## Tests

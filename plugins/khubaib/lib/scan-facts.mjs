@@ -1,8 +1,9 @@
 import { join, posix } from 'node:path';
 
 import { isObject } from './layers.mjs';
+import { MANIFESTS } from './scan-manifests.mjs';
 import table from './scan-table.json' with { type: 'json' };
-import { byPath, isBinary, MAX_FILE_BYTES, readText, redact, unreadableEntry, walk } from './scan-walk.mjs';
+import { byPath, isBinary, MAX_FILE_BYTES, readText, redact, shownTitle, unreadableEntry, walk } from './scan-walk.mjs';
 
 const MANAGER = /^(npm|pnpm|yarn|bun)@\d+(\.\d+)*/;
 const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies'];
@@ -14,8 +15,12 @@ export function headings(text, deepest) {
   let fenced = false;
   text.split('\n').forEach((line, index) => {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const [, marks, title] = (!fenced && line.match(/^(#{1,6})\s+(.*?)[\s#]*$/)) || [];
-    if (title && marks.length <= deepest) found.push({ title: redact(title), line: index + 1 });
+    const [, marks, rest] = (!fenced && line.match(/^(#{1,6})\s(.*)$/)) || [];
+    if (!marks || marks.length > deepest) return;
+    let end = rest.length;
+    while (end > 0 && /[\s#]/.test(rest[end - 1])) end -= 1;
+    const title = rest.slice(0, end).trim();
+    if (title) found.push({ title: shownTitle(title), line: index + 1 });
   });
   return found;
 }
@@ -53,12 +58,11 @@ function packageFacts(text, add, fail) {
   }
 }
 
-function manifestFacts(pattern, text, add) {
-  const name = new RegExp(pattern);
-  text.split('\n').forEach((line, index) => {
-    const [, found] = line.match(name) ?? [];
-    if (topicOf.has(found?.toLowerCase())) add(topicOf.get(found.toLowerCase()), `depends on ${found.toLowerCase()}`, index + 1);
-  });
+function manifestFacts(read, text, add) {
+  for (const { name, line } of read(text.split('\n'))) {
+    const found = name.toLowerCase();
+    if (topicOf.has(found)) add(topicOf.get(found), `depends on ${found}`, line);
+  }
 }
 
 function documentFacts(path, text, add) {
@@ -83,7 +87,7 @@ export function scanFacts(repoRoot) {
     const add = (topic, says, line) => facts.push({ topic, statement: `${redact(path)} ${says}`, source: { file: path, line } });
     const rows = table.files.filter(({ pattern }) => new RegExp(pattern).test(path));
     const name = posix.basename(path);
-    const needsText = name === 'package.json' || Object.hasOwn(table.manifests, name) || isDocument(path);
+    const needsText = name === 'package.json' || Object.hasOwn(MANIFESTS, name) || isDocument(path);
     for (const row of rows.filter((row) => !row.lineOf && size > 0)) add(row.topic, row.says, 1);
     if (size > MAX_FILE_BYTES) {
       skipped.push({ path, reason: 'over 1 MB (not opened)' });
@@ -100,7 +104,7 @@ export function scanFacts(repoRoot) {
       const text = readText(file);
       for (const row of byLine.filter(() => size > 0)) add(row.topic, row.says, lineOf(text.split('\n'), new RegExp(row.lineOf)) ?? 1);
       if (name === 'package.json') packageFacts(text, add, (reason) => unreadable.push({ path, reason }));
-      else if (Object.hasOwn(table.manifests, name)) manifestFacts(table.manifests[name], text, add);
+      else if (Object.hasOwn(MANIFESTS, name)) manifestFacts(MANIFESTS[name], text, add);
       else if (isDocument(path)) documentFacts(path, text, add);
     } catch (error) {
       unreadable.push(unreadableEntry(path, error));

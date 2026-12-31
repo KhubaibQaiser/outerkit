@@ -3,7 +3,7 @@ import { join, posix } from 'node:path';
 
 import { isLogFile } from './scan-check.mjs';
 import { headings } from './scan-facts.mjs';
-import { byPath, isBinary, lineCount, MAX_FILE_BYTES, readText, redact, unreadableEntry, walk } from './scan-walk.mjs';
+import { byPath, isBinary, lineCount, MAX_FILE_BYTES, readText, redact, shownTitle, unreadableEntry, walk } from './scan-walk.mjs';
 
 export const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
@@ -62,23 +62,27 @@ function historyFacts(git, root) {
     .split('\n')
     .filter(Boolean)
     .map((line) => line.split('\t'));
-  return [
+  const inside = output(git, root, ['rev-parse', '--show-prefix']).trim() !== '';
+  const listed = inside ? [] : tags;
+  const left = inside && tags.length > 0 ? [{ path: '.', reason: 'tags belong to the whole repository, not this folder' }] : [];
+  const items = [
     item('direction', `${counted(commits.length, 'commit')}${shallow ? ' in a shallow clone, so older history is missing' : ''}`, last.commit),
-    item('direction', `the first commit is from ${first.date}`, first.commit),
+    ...(shallow ? [] : [item('direction', `the first commit is from ${first.date}`, first.commit)]),
     item('direction', `the last commit is from ${last.date}`, last.commit),
     ...[...folders]
       .sort(([a, x], [b, y]) => y.count - x.count || a.localeCompare(b))
       .slice(0, MOST_FOLDERS)
       .map(([folder, { count, commit }]) => item('repo-shape', `${Math.round((count / commits.length) * 100)}% of commits touch ${folder}/`, commit)),
-    ...tags.slice(0, MOST_TAGS).map(([name, object, peeled]) => item('ci-cd', `tag ${name}`, peeled || object)),
-    ...(tags.length > MOST_TAGS ? [item('ci-cd', `${tags.length} tags in all, the newest ${MOST_TAGS} listed`, last.commit)] : []),
+    ...listed.slice(0, MOST_TAGS).map(([name, object, peeled]) => item('ci-cd', `tag ${shownTitle(name)}`, peeled || object)),
+    ...(listed.length > MOST_TAGS ? [item('ci-cd', `${listed.length} tags in all, the newest ${MOST_TAGS} listed`, last.commit)] : []),
   ];
+  return { items, left };
 }
 
 export function readHistory(repoRoot, { git = runGit } = {}) {
   const { root, files, skipped, unreadable } = walk(repoRoot);
-  const history = historyFacts(git, root);
-  const left = skipped.filter(({ path }) => CHANGELOG.test(posix.basename(path)));
+  const { items: history, left } = historyFacts(git, root);
+  left.push(...skipped.filter(({ path }) => CHANGELOG.test(posix.basename(path))));
   for (const { path, size } of files.filter(({ path }) => CHANGELOG.test(posix.basename(path)))) {
     if (size > MAX_FILE_BYTES) {
       left.push({ path, reason: 'over 1 MB (not opened)' });
