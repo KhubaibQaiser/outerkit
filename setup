@@ -210,6 +210,9 @@ codex_uninstall() {
   if ! same_json "$json" "$cur"; then codex_write "$json"; fi
 }
 
+# Run from the home folder, so no project's rules are picked up; ./setup layers does those.
+layer_links() { (cd "$HOME" && node "$REPO/plugins/khubaib/lib/layer-links.mjs" "$@"); }
+
 cmd_install() {
   local backup src dst rel
   codex_plan
@@ -228,6 +231,8 @@ cmd_install() {
     echo "linked $(short "$dst")"
   done < <(links)
   codex_install
+  echo
+  layer_links || echo "the personal layer was not fully delivered, see above; ./setup layers does it again"
   echo
   cmd_doctor
 }
@@ -866,6 +871,26 @@ check_rules() {
   fi
 }
 
+check_layers() {
+  local out code=0 state text rows=0 lock
+  out=$(layer_links --check 2>&1) || code=$?
+  while IFS=$TAB read -r state text; do
+    case $state in
+      ok) good "$text"; rows=1 ;;
+      fail) problem "$text" "./setup layers"; rows=1 ;;
+    esac
+  done <<<"$out"
+  if [ "$code" -ne 0 ] && [ "$rows" -eq 0 ]; then
+    problem "$out" "./setup layers --check"
+  elif [ "$rows" -eq 0 ]; then
+    good "no personal rules or skills to deliver"
+  fi
+  lock="$(state_dir)/layer-links.lock"
+  if [ -e "$lock" ]; then
+    problem "a run of ./setup layers was stopped, or is still going: $(short "$lock")" "if none is running, delete that file"
+  fi
+}
+
 cmd_doctor() {
   problems=0
   check_links
@@ -876,6 +901,7 @@ cmd_doctor() {
   check_settings
   check_managed
   check_rules
+  check_layers
   echo
   if [ "$problems" -eq 0 ]; then
     echo "All good."
@@ -910,6 +936,11 @@ cmd_uninstall() {
   local d src dst rel from
   # Check the state folder setting first, so a bad value can't stop uninstall halfway.
   state_dir >/dev/null || exit 1
+  if command -v node >/dev/null; then
+    layer_links --remove || die "uninstall stopped: the layer links and copies are still there"
+  elif [ -f "$(state_dir)/layer-links.json" ]; then
+    die "uninstall stopped: node is needed to remove the layer links and copies"
+  fi
   codex_uninstall
   while IFS=$TAB read -r src dst; do
     if ! is_ours "$src" "$dst"; then
@@ -981,9 +1012,10 @@ case "${1:-}" in
   uninstall) cmd_uninstall ;;
   managed-install) cmd_managed_install ;;
   managed-uninstall) cmd_managed_uninstall ;;
+  layers) shift; node "$REPO/plugins/khubaib/lib/layer-links.mjs" "$@" ;;
   show) node "$REPO/plugins/khubaib/lib/layers-cli.mjs" "$@" ;;
   *)
-    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall|show [--json|--check]" >&2
+    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall|show [--json|--check]|layers [--dry-run|--check|--remove]" >&2
     exit 2
     ;;
 esac

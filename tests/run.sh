@@ -1269,6 +1269,82 @@ echo x >"$HOME/.config/outerkit/personal/rules/bad.txt"
 out=$(XDG_CONFIG_HOME="$HOME/.config" PATH="$NODE_BIN:$PATH" "$S" doctor 2>&1) || true
 check "doctor names a bad personal rule file" '<<<"$out" grep -q "FAIL personal layer: .*not a .md rule file"'
 
+echo "install delivers the personal layer after a yes at a terminal, and uninstall takes it away"
+# Runs a command on a pseudo-terminal and answers its question, as the owner would.
+at_terminal() {
+  env -u CLAUDECODE -u OUTERKIT_UNATTENDED PATH="$NODE_BIN:$PATH" python3 - "$@" <<'PY'
+import os, pty, sys
+answer, command = sys.argv[1], sys.argv[2:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(command[0], command)
+out, sent = b"", False
+while True:
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out += chunk
+    if not sent and b"Type yes: " in out:
+        os.write(fd, answer.encode() + b"\n")
+        sent = True
+sys.stdout.buffer.write(out.replace(b"\r", b""))
+sys.exit(os.WEXITSTATUS(os.waitpid(pid, 0)[1]))
+PY
+}
+personal_rule() {
+  fresh
+  mkdir -p "$HOME/.config/outerkit/personal/rules"
+  echo "Be short." >"$HOME/.config/outerkit/personal/rules/tone.md"
+  L="$HOME/.claude/rules/tone.md"
+  P="$HOME/.config/outerkit/personal/rules/tone.md"
+}
+doctor() { PATH="$NODE_BIN:$PATH" "$S" doctor 2>&1; }
+
+personal_rule
+out=$(at_terminal yes "$S" install) || true
+check "install delivers a personal rule after a yes" '[ "$(readlink "$L")" = "$P" ]'
+out=$(at_terminal yes "$S" install) || true
+check "a second install asks nothing" '[ "$(readlink "$L")" = "$P" ] && ! <<<"$out" grep -q "Type yes" && <<<"$out" grep -q "nothing to change"'
+out=$(doctor) || true
+check "doctor names the delivered rule" '<<<"$out" grep -q "ok   ~/.claude/rules/tone.md"'
+out=$(at_terminal yes "$S" uninstall) && code=0 || code=$?
+check "uninstall takes it away" '[ "$code" -eq 0 ] && [ ! -e "$L" ] && [ ! -L "$L" ] && [ -f "$P" ]'
+
+personal_rule
+out=$(PATH="$NODE_BIN:$PATH" "$S" install </dev/null 2>&1) && code=0 || code=$?
+check "without a terminal, install goes on and writes no rule" '[ ! -L "$L" ] && [ -L "$HOME/.claude/CLAUDE.md" ] && <<<"$out" grep -q "only at a terminal" && <<<"$out" grep -q "setup layers"'
+check "doctor says the rule is missing and how to deliver it" '<<<"$out" grep -q "FAIL ~/.claude/rules/tone.md" && <<<"$out" grep -q "fix: ./setup layers"'
+out=$(at_terminal no "$S" layers) && code=0 || code=$?
+check "layers writes nothing without a yes" '[ "$code" -ne 0 ] && [ ! -L "$L" ]'
+
+personal_rule
+mkdir -p "$HOME/.claude/rules"
+echo "my own" >"$L"
+out=$(at_terminal yes "$S" install) || true
+check "an owner's own file of the same name is backed up" '[ -L "$L" ] && <<<"$out" grep -q "backed up ~/.claude/rules/tone.md"'
+at_terminal yes "$S" uninstall >/dev/null || true
+check "uninstall puts it back" '[ ! -L "$L" ] && [ "$(cat "$L")" = "my own" ]'
+
+personal_rule
+at_terminal yes "$S" install >/dev/null || true
+out=$(PATH="$NODE_BIN:$PATH" "$S" uninstall </dev/null 2>&1) && code=0 || code=$?
+check "uninstall without a terminal stops before it removes anything" '[ "$code" -ne 0 ] && [ -L "$L" ] && [ -L "$HOME/.claude/CLAUDE.md" ] && <<<"$out" grep -q "uninstall stopped"'
+state="$HOME/.local/state/outerkit"
+mkdir -p "$state"
+echo 4242 >"$state/layer-links.lock"
+out=$(doctor) || true
+check "after a stopped run, doctor names the file to delete" '<<<"$out" grep -q "FAIL .*layer-links.lock"'
+out=$(at_terminal yes "$S" uninstall) && code=0 || code=$?
+check "and uninstall stops with nothing removed" '[ "$code" -ne 0 ] && [ -L "$L" ] && [ -L "$HOME/.claude/CLAUDE.md" ]'
+rm "$state/layer-links.lock"
+rm "$L"
+echo "half" >"$L"
+out=$(doctor) || true
+check "a rule a stopped run left behind is named with the next step" '<<<"$out" grep -q "FAIL left alone: ~/.claude/rules/tone.md .*move it away and run again"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
