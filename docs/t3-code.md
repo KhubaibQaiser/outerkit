@@ -46,7 +46,7 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
 2. Update the plugin too, so both are from the same version
    ([two commands](claude-code.md#update-or-remove)).
 
-The command replaces nothing while a run of `outerkit-flow` or `outerkit-setup` is unfinished
+The command replaces nothing while a run of `outerkit-flow`, `outerkit-setup` or `outerkit-allow` is unfinished
 (`running`, `waiting` or `paused`), or when it can't tell, for example because T3 Code is closed or
 **Workflows** is off. It names each run: finish it, or cancel it, then run the command again.
 
@@ -271,7 +271,7 @@ comes with [milestone 3](plans/roadmap.md#3-the-gate).
 3. Remove the workflows:
 
    ```bash
-   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/.outerkit-installed.json
+   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/outerkit-allow.ts ~/.t3/workflows/.outerkit-installed.json
    ```
 
 4. Delete the `~/outerkit` folder. If you ran `./setup install` from it, run `./setup uninstall`
