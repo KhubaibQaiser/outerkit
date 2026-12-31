@@ -1,7 +1,7 @@
 import './test-temp.mjs';
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -85,7 +85,7 @@ test('a source is one of three kinds, with no quoted text', () => {
 });
 
 test('a cited file must exist in the repository and hold the cited line', () => {
-  refuses(backend({ sources: [{ file: 'missing.json', line: 1 }] }), /topics\.backend\.sources\[0\].*missing\.json/);
+  refuses(backend({ sources: [{ file: 'missing.json', line: 1 }] }), /topics\.backend\.sources\[0\] .*ENOENT/);
   refuses(backend({ sources: [{ file: 'package.json', line: 4 }] }), /topics\.backend\.sources\[0\].*3 lines/);
   refuses(backend({ sources: [{ file: 'package.json', from: 3, to: 9 }] }), /3 lines/);
   const root = repo();
@@ -120,4 +120,92 @@ test('parseProfile names the file for text that is not a profile', () => {
   assert.throws(() => parseProfile('{', 'x/profile.json'), /x\/profile\.json: not JSON/);
   assert.throws(() => parseProfile('[]', 'x/profile.json'), /not a JSON object/);
   assert.throws(() => parseProfile('{"version":1,"version":1}', 'x/profile.json'), /duplicate key "version"/);
+});
+
+test('a message names the file and the topic and never a value', () => {
+  const secret = 'hunter2-private';
+  const bad = [
+    backend({ status: 'not-decided', answer: secret }),
+    backend({ status: secret }),
+    backend({ confirmedAt: secret }),
+    backend({ sources: secret }),
+    backend({ sources: [{ file: secret, line: 1 }] }),
+    profile({ scope: { answer: secret, status: 'confirmed', sources: [], confirmedAt: at } }),
+    { ...profile(), version: secret },
+  ];
+  for (const value of bad) refuses(value, (error) => error.message.includes('profile.json') && !error.message.includes(secret));
+  refuses(profile(), (error) => !error.message.includes(secret), { ...yes, channel: secret });
+  assert.throws(() => parseProfile(`{"a": ${secret}}`, 'p.json'), (error) => !error.message.includes(secret) && error.cause === undefined);
+});
+
+test('a duplicate key inside a topic names the file and the topic', () => {
+  const root = repo();
+  writeProfile(root, profile(), yes, deps);
+  const text = read(root).replace('"backend": {', '"backend": { "answer": "x",');
+  assert.throws(() => parseProfile(text, 'p.json'), /p\.json: duplicate key "answer" in topics\.backend/);
+});
+
+test('a huge answer is refused with the file named', () => {
+  refuses(backend({ answer: 'a\n'.repeat(4_000_000) }), /profile\.json: too large to check for duplicate keys/);
+});
+
+test('a date that does not exist is refused', () => {
+  for (const confirmedAt of ['2026-02-31T00:00:00Z', '2026-01-01T24:00:00Z', '2026-04-31T10:00:00+02:00']) {
+    refuses(backend({ confirmedAt }), /topics\.backend\.confirmedAt/);
+    refuses(profile(), /confirmation\.at/, { ...yes, at: confirmedAt });
+  }
+  writeProfile(repo(), backend({ confirmedAt: '2028-02-29T23:59:59.5+02:00' }), yes, deps);
+});
+
+test('a folder is not a source, and the last line needs no final newline', () => {
+  const root = repo();
+  mkdirSync(join(root, 'sub'));
+  assert.throws(() => writeProfile(root, backend({ sources: [{ file: 'sub', line: 1 }] }), yes, deps), /not a file/);
+  writeFileSync(join(root, 'short.txt'), 'a\nb');
+  writeProfile(root, backend({ sources: [{ file: 'short.txt', line: 2 }] }), yes, deps);
+});
+
+test('confirmation.replace and the parts of scope are checked strictly', () => {
+  refuses(profile(), /confirmation\.replace/, { ...yes, replace: 'yes' });
+  refuses(profile({ scope: { answer: { shortTerm: 'a', longTerm: 'b', more: 'c' }, status: 'confirmed', sources: [], confirmedAt: at } }), /topics\.scope\.answer must be an object/);
+});
+
+test('a replaced profile is a new file put in place, never rewritten where it is', () => {
+  const root = repo();
+  writeProfile(root, profile(), yes, deps);
+  const before = statSync(fileOf(root)).ino;
+  writeProfile(root, backend({ answer: 'new' }), { ...yes, replace: true }, deps);
+  assert.notEqual(statSync(fileOf(root)).ino, before);
+});
+
+test('a profile that appears during the check is kept, and no temporary file stays', () => {
+  const root = repo();
+  const appear = () => {
+    mkdirSync(join(root, '.outerkit'), { recursive: true });
+    writeFileSync(fileOf(root), 'theirs');
+    return true;
+  };
+  assert.throws(() => writeProfile(root, profile(), yes, { verifyConfirmation: appear }), /profile\.json: .*appeared/);
+  assert.equal(read(root), 'theirs');
+  assert.deepEqual(readdirSync(join(root, '.outerkit')), ['profile.json']);
+});
+
+test('a write that fails leaves no temporary file', () => {
+  const root = repo();
+  writeProfile(root, profile(), yes, deps);
+  const block = () => {
+    rmSync(fileOf(root));
+    mkdirSync(fileOf(root));
+    return true;
+  };
+  assert.throws(() => writeProfile(root, profile(), { ...yes, replace: true }, { verifyConfirmation: block }));
+  assert.deepEqual(readdirSync(join(root, '.outerkit')), ['profile.json']);
+});
+
+test('a temporary file left by a killed write does not stop the next one', () => {
+  const root = repo();
+  mkdirSync(join(root, '.outerkit'));
+  writeFileSync(`${fileOf(root)}.${process.pid}.tmp`, 'left over');
+  writeProfile(root, profile(), yes, deps);
+  assert.equal(JSON.parse(read(root)).version, 1);
 });

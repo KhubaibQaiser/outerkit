@@ -1,14 +1,14 @@
 [
   { "key": "intent-problem", "title": "Intent and problem", "ask": "What problem does the product solve, and for whom?" },
-  { "key": "direction", "title": "Direction", "ask": "Where is the product headed?" },
+  { "key": "direction", "title": "Direction", "ask": "What should the product become over time, for example more users, new markets or a phone app?" },
   { "key": "scope", "title": "Scope", "ask": "What is in scope now, and what is in scope in the long term?" },
   { "key": "repo-shape", "title": "Repository shape", "ask": "Is this one repository for one app or a monorepo, and which packages does it hold?" },
-  { "key": "frontend", "title": "Front end", "ask": "What is the front end built with, and how are its pages rendered?" },
+  { "key": "frontend", "title": "Front end", "ask": "Is there a front end? If so, what is it built with, and are its pages rendered on the server or in the browser?" },
   { "key": "backend", "title": "Backend", "ask": "Is there a backend, and if so what shape is it and what is it built with?" },
   { "key": "data", "title": "Data", "ask": "What data does the product keep, and where does it live?" },
   { "key": "ci-cd", "title": "CI/CD", "ask": "How are changes checked and released?" },
   { "key": "hosting", "title": "Hosting and environments", "ask": "Where does the product run, and which environments does it have?" },
   { "key": "auth-security", "title": "Auth and security", "ask": "How do people sign in, and which parts are security-sensitive?" },
   { "key": "testing", "title": "Testing", "ask": "How is the product tested, and what must a change have tested?" },
-  { "key": "conventions", "title": "Conventions", "ask": "Which conventions are already in force here?" }
+  { "key": "conventions", "title": "Conventions", "ask": "Which rules does the team already follow, for example for naming, folder layout or commit messages?" }
 ]

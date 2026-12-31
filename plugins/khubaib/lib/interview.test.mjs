@@ -77,3 +77,22 @@ test('bad input throws and names the topic and the field', () => {
   assert.throws(() => record(state, 'direction', { followUp: '' }), /direction.*followUp/);
   assert.throws(() => record(state, 'direction', { confirmed: true }), /direction.*confirmed/);
 });
+
+test('not decided drops the follow-ups, so the interview moves on', () => {
+  let state = record(newState(), 'intent-problem', { followUp: 'For whom?' });
+  state = record(state, 'intent-problem', { notDecided: true });
+  assert.deepEqual(state['intent-problem'].followUps, []);
+  assert.equal(nextStep(state).topic, 'direction');
+});
+
+test('a message never repeats what was answered', () => {
+  const private_ = 'my private answer';
+  for (const change of [{ answer: { text: private_ } }, { confirm: private_ }, { notDecided: private_ }, { followUp: [private_] }]) {
+    assert.throws(() => record(newState(), 'direction', change), (error) => !error.message.includes(private_));
+  }
+  assert.throws(() => record(newState(), 'scope', { answer: private_ }), (error) => !error.message.includes(private_));
+});
+
+test('the front end question first asks whether there is one', () => {
+  assert.match(TOPICS.find(({ key }) => key === 'frontend').ask, /^Is there a front end\?/);
+});
