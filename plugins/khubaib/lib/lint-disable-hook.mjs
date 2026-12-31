@@ -8,7 +8,6 @@ import { analyze as findSuppressions } from '../skills/no-workarounds/scripts/no
 import { emit, read, reply, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
 import { lineOf, newViolations } from './quality-guard.mjs';
-import { answerFor, guardrailOn, switchedOff } from './switches.mjs';
 
 const NAME = 'outerkit no-lint-disables';
 const RULE = 'lint-disable';
@@ -81,7 +80,6 @@ function shown(path, cwd) {
 function decide(input) {
   if (typeof input.raw !== 'object' || input.raw === null || Array.isArray(input.raw)) throw new Error('the hook input is not a JSON object');
   if (input.toolName !== 'Edit' && input.toolName !== 'Write') return { kind: 'allow' };
-  if (!guardrailOn('lint-disable-edit', input)) return switchedOff('lint-disable-edit');
   const toolInput = input.toolInput ?? {};
   const cwd = input.cwd ?? process.cwd();
   const path = resolve(cwd, textOf(toolInput, 'file_path'));
@@ -109,7 +107,7 @@ async function main(argv) {
   } catch (error) {
     decision = { kind: 'fault', how: 'block', text: `${NAME} failed, so the edit is blocked: ${error.message}. Fix the cause, or stop and ask Khubaib.` };
   }
-  const out = reply(tool, 'PreToolUse', answerFor(decision));
+  const out = reply(tool, 'PreToolUse', decision);
   record({ metaUrl: import.meta.url, argv, event: 'PreToolUse', decision, input });
   emit(out);
 }

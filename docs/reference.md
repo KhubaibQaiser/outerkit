@@ -60,8 +60,8 @@ shows when each plugin hook last fired, and when it last fired under T3 Code.
 A guardrail that is not held can be switched off in `guardrails.json`, either in your personal folder
 (`~/.config/outerkit/personal`) or in a project's `.outerkit/`, as
 `{"version": 1, "switches": {"summary-block": "off"}}`. The project file wins. The switchable hooks are
-`summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-edit`, `lint-commit` and `lint-disable-edit`. A switched-off hook
-lets everything through and logs one `switched-off` line. Held guardrails, the quality guards and
+`summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-edit` and `lint-commit`. A switched-off hook
+lets everything through and logs one `switched-off` line. Held guardrails, the quality guards, the lint disable check and
 `workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
 

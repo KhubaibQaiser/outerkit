@@ -67,7 +67,6 @@ const UNHELD = {
   'ask-via-tool': ['skills/adhd-replies/scripts/ask-via-tool.mjs', (w) => stop(w, 'Should I merge it?')],
   'ask-evidence': ['skills/adhd-replies/scripts/ask-evidence.mjs', (w) => base(w, { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Merge it?', options: [{ label: 'Yes' }] }] } })],
   'skill-router': ['skills/skill-router/scripts/route.mjs', prompt],
-  'lint-disable-edit': ['lib/lint-disable-hook.mjs', (w) => base(w, { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(w.root, 'a.js'), content: '/* eslint-disable */\n' } })],
   'lint-edit': [
     'lib/lint-edit-hook.mjs',
     (w) => {
@@ -107,6 +106,19 @@ for (const [id, [path, input, args = []]] of Object.entries(UNHELD)) {
     assert.deepEqual(linesOf(w.state).map((l) => [l.decision, l.rule, l.sessionId]), [['switched-off', id, 's1']]);
   });
 }
+
+test('lint-disable-edit is held: it refuses the edit whatever the layers and the cache say', () => {
+  const w = world();
+  put(w.project, switches({ 'lint-disable-edit': 'off' }));
+  put(w.personal, switches({ 'lint-disable-edit': 'off' }));
+  const write = base(w, { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: join(w.root, 'a.js'), content: '/* eslint-disable */\n' } });
+  const denies = () => assert.match(run(w, 'lib/lint-disable-hook.mjs', [], write).stdout, /"permissionDecision":"deny"/);
+  denies();
+  forge(w, 'lint-disable-edit');
+  denies();
+  assert.deepEqual(linesOf(w.state).map((l) => l.decision), ['deny', 'deny']);
+  assert.deepEqual(resolveIn(w, { sessionId: 's2' }).refused.map(({ id, layer, reason }) => [id, layer, reason]), [['lint-disable-edit', 'personal', 'held'], ['lint-disable-edit', 'project', 'held']]);
+});
 
 test('workflow-ask is held: a workflow thread is told to return its questions whatever the layers and the cache say', () => {
   const w = world();
