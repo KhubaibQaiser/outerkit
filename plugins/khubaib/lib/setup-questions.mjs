@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 
 import { record, TOPICS } from './interview.mjs';
 import { isObject } from './layers.mjs';
+import { redact } from './scan-walk.mjs';
 import wording from './setup-questions.json' with { type: 'json' };
-import { readLayout } from './stack-layouts.mjs';
+import { oneLine, readLayout } from './stack-layouts.mjs';
 
 const YES = 'Yes, that is right';
 const CORRECT = 'Not right, my correction is below';
@@ -15,10 +16,16 @@ const PARTS = [
   ['longTerm', 'What is in scope in the long term?'],
 ];
 
-const isText = (value) => typeof value === 'string' && value.trim() !== '';
+const LONGEST = 200;
+const LONGEST_LIST = 600;
 
-function setOf(questions) {
-  return { id: createHash('sha256').update(JSON.stringify(questions)).digest('hex'), questions };
+const isText = (value) => typeof value === 'string' && value.trim() !== '';
+const hashOf = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const setOf = (questions) => ({ id: hashOf(questions), questions });
+
+function shown(text, longest = LONGEST) {
+  const characters = [...redact(oneLine(text))];
+  return characters.length > longest ? `${characters.slice(0, longest - 1).join('')}…` : characters.join('');
 }
 
 function findingsOf(list, name, field) {
@@ -31,13 +38,13 @@ function findingsOf(list, name, field) {
     if (!TOPICS.some(({ key }) => key === item.topic)) fail('topic');
     if (!isText(item[field])) fail(field);
     if (item.problem !== undefined || !item.source) return [];
-    return [{ topic: item.topic, claim: item[field], source: item.source }];
+    return [{ topic: item.topic, claim: shown(item[field]), source: item.source }];
   });
 }
 
 function placeOf({ commit, file, line, from, to }) {
-  if (commit !== undefined) return `commit ${commit}`;
-  return line === undefined ? `${file}, lines ${from} to ${to}` : `${file}, line ${line}`;
+  if (commit !== undefined) return shown(`commit ${commit}`);
+  return shown(line === undefined ? `${file}, lines ${from} to ${to}` : `${file}, line ${line}`);
 }
 
 const asked = (words, fields) => ({ context: words.context, example: words.example, source: null, choices: [OWN, NOT_DECIDED], suggested: 0, freeText: true, ...fields });
@@ -47,21 +54,23 @@ function topicQuestions({ key, ask }, { followUps }, findings) {
   const words = wording[key];
   const found = findings.filter(({ topic }) => topic === key);
   if (key === 'scope') {
-    const seen = [...followUps, ...found.map(({ claim, source }) => `Found: ${claim} (${placeOf(source)}).`)].join(' ');
+    const list = [...followUps, ...found.map(({ claim, source }) => `Quoted from ${placeOf(source)}: "${claim.replaceAll('"', "'")}".`)].join(' ');
+    const seen = list && shown(list, LONGEST_LIST);
     return PARTS.map(([part, text]) => (seen ? asked(words, { text, part, context: `${seen} ${words.context}` }) : gap(words, { text, part })));
   }
-  if (followUps.length > 0) return followUps.map((text) => asked(words, { text, follow: true }));
+  if (followUps.length > 0) return followUps.map((text) => asked(words, { text: shown(text), follow: true }));
   if (found.length === 0) return [gap(words, { text: ask })];
   return found.map(({ claim, source }) =>
-    asked(words, { text: `Is this right? ${claim}`, claim, source, context: `Found in ${placeOf(source)}. ${words.context}`, choices: [YES, CORRECT, NOT_DECIDED] }),
+    asked(words, { text: `Is this right? Quoted from ${placeOf(source)}: "${claim.replaceAll('"', "'")}"`, claim, source, context: `Found in ${placeOf(source)}. ${words.context}`, choices: [YES, CORRECT, NOT_DECIDED] }),
   );
 }
 
 function layoutQuestions({ personalDir, stackKey }) {
   const saved = readLayout(personalDir, stackKey);
   if (saved?.source === 'react-practices') return [];
-  const claim = `${stackKey} folder layout: ${saved ? saved.layout : "the framework's documented default"}`;
-  const suggestion = saved ? `Use my saved layout: ${saved.layout}` : "Use the framework's documented default layout";
+  const layout = saved && shown(saved.layout);
+  const claim = `${stackKey} folder layout: ${layout ?? "the framework's documented default"}`;
+  const suggestion = saved ? `Use my saved layout: ${layout}` : "Use the framework's documented default layout";
   return [asked(wording.layout, { id: 'conventions.layout', text: `Which folder layout does this ${stackKey} project use?`, claim, choices: [suggestion, CORRECT, NOT_DECIDED] })];
 }
 
@@ -69,8 +78,8 @@ export function buildQuestionSet({ facts, statements, history, state, stack }) {
   const findings = [...findingsOf(facts, 'facts', 'statement'), ...findingsOf(history, 'history', 'statement'), ...findingsOf(statements, 'statements', 'text')];
   const questions = TOPICS.filter(({ key }) => state[key].status === 'open').flatMap((topic) => {
     const own = topicQuestions(topic, state[topic.key], findings).map((question, index) => ({ id: `${topic.key}.${index + 1}`, ...question }));
-    if (topic.key === 'conventions' && stack !== undefined) own.push(...layoutQuestions(stack));
-    return own.map((question) => ({ ...question, topic: topic.key, of: own.length }));
+    if (topic.key === 'conventions' && stack !== undefined && state.conventions.followUps.length === 0) own.push(...layoutQuestions(stack));
+    return own.map((question) => ({ ...question, topic: topic.key, of: own.length, was: hashOf(state[topic.key]) }));
   });
   return setOf(questions);
 }
@@ -106,6 +115,7 @@ function changeOf(before, replies) {
 
 export function applyAnswers(state, set, answers) {
   if (answers?.setId !== set.id) throw new Error('these answers are for another question set');
+  if (hashOf(set.questions) !== set.id) throw new Error('this question set was edited after it was built, so build the questions again');
   if (!Array.isArray(answers.answers)) throw new Error('answers must be a list');
   const byId = new Map(set.questions.map((question) => [question.id, question]));
   const topics = new Map();
@@ -120,6 +130,7 @@ export function applyAnswers(state, set, answers) {
   let next = state;
   for (const [topic, replies] of topics) {
     if (replies.length !== replies[0].question.of) throw new Error(`every question of ${topic} must be answered in one call, with the whole set`);
+    if (hashOf(state[topic]) !== replies[0].question.was) throw new Error(`interview topic ${topic} has changed since these questions were built, so build the questions again`);
     next = record(next, topic, changeOf(state[topic].answer, replies));
   }
   return next;

@@ -3,23 +3,25 @@ import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } 
 import { dirname, join } from 'node:path';
 
 import { isObject, LayerError } from './layers.mjs';
+import { checkConfirmation } from './profile.mjs';
 
-const KEY = /^[a-z0-9][a-z0-9-]*$/;
-const BY_REACT_PRACTICES = new Set(['react', 'next', 'nextjs', 'react-native']);
-const CHANNELS = ['app', 'question-tool'];
+const BY_REACT_PRACTICES = ['react', 'next', 'react-native'];
+export const STACK_KEYS = [...BY_REACT_PRACTICES, 'angular', 'astro', 'django', 'dotnet', 'express', 'fastapi', 'fastify', 'flask', 'flutter', 'go', 'hono', 'laravel', 'nestjs', 'nuxt', 'rails', 'rust', 'spring', 'svelte', 'sveltekit', 'swift', 'vue'];
+
+export const oneLine = (text) => text.replace(/[\s\p{Cc}]+/gu, ' ').replace(/\p{Cf}/gu, '').trim();
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const isLayout = (value) => isObject(value) && Object.keys(value).join() === 'layout' && isText(value.layout);
 const refuse = (file, detail, options) => new LayerError(detail, { file, layer: 'personal' }, options);
 
 function fileOf(personalDir, stackKey) {
-  if (typeof stackKey !== 'string' || !KEY.test(stackKey)) throw new Error('the stack key must be lower case letters, digits and hyphens, and start with a letter or digit');
+  if (!STACK_KEYS.includes(stackKey)) throw new Error(`the stack key must be one of ${STACK_KEYS.join(', ')}`);
   return join(personalDir, 'stack-layouts', `${stackKey}.json`);
 }
 
 export function readLayout(personalDir, stackKey) {
   const file = fileOf(personalDir, stackKey);
-  if (BY_REACT_PRACTICES.has(stackKey)) return { source: 'react-practices' };
+  if (BY_REACT_PRACTICES.includes(stackKey)) return { source: 'react-practices' };
   let value;
   try {
     value = JSON.parse(readFileSync(file, 'utf8'));
@@ -34,22 +36,34 @@ export function readLayout(personalDir, stackKey) {
   return layout;
 }
 
-export function writeLayout(personalDir, stackKey, layout, confirmation) {
-  const file = fileOf(personalDir, stackKey);
-  if (BY_REACT_PRACTICES.has(stackKey)) throw refuse(file, 'not written: the react-practices rules hold the layout of this stack');
-  const { questionSetId, at, channel, replace = false } = isObject(confirmation) ? confirmation : {};
-  if (!isText(questionSetId) || !isText(at) || Number.isNaN(Date.parse(at)) || !CHANNELS.includes(channel) || typeof replace !== 'boolean') {
-    throw refuse(file, 'not written: the confirmation is missing or wrong');
+function textOf(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw refuse(file, `cannot be read (${error.code})`, { cause: error });
   }
-  if (!isLayout(layout)) throw refuse(file, 'not written: the layout must be { layout: text }');
+}
+
+export function writeLayout(personalDir, stackKey, layout, confirmation, { verifyConfirmation } = {}) {
+  const file = fileOf(personalDir, stackKey);
+  if (BY_REACT_PRACTICES.includes(stackKey)) throw refuse(file, 'not written: the react-practices rules hold the layout of this stack');
+  if (typeof verifyConfirmation !== 'function') throw new TypeError('writeLayout needs deps.verifyConfirmation');
+  checkConfirmation(confirmation, file, 'personal');
+  const cleaned = isLayout(layout) ? { layout: oneLine(layout.layout) } : null;
+  if (!isLayout(cleaned)) throw refuse(file, 'not written: the layout must be { layout: text }');
+  const text = `${JSON.stringify({ version: 1, ...cleaned }, null, 2)}\n`;
+  const replaces = textOf(file);
+  if (replaces !== null && confirmation.replace !== true) throw refuse(file, 'not written: the file exists, and the confirmation does not say to replace it');
+  if (verifyConfirmation(confirmation, { file, text, replaces }) !== true) throw refuse(file, 'not written: the confirmation is not accepted');
   mkdirSync(dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(temporary, `${JSON.stringify({ version: 1, ...layout }, null, 2)}\n`, { flag: 'wx' });
-    if (replace) renameSync(temporary, file);
-    else linkSync(temporary, file);
+    writeFileSync(temporary, text, { flag: 'wx' });
+    if (replaces === null) linkSync(temporary, file);
+    else renameSync(temporary, file);
   } catch (error) {
-    if (error.code === 'EEXIST') throw refuse(file, 'not written: the file exists, and the confirmation does not say to replace it', { cause: error });
+    if (error.code === 'EEXIST') throw refuse(file, 'not written: the file appeared while it was being checked', { cause: error });
     throw error;
   } finally {
     rmSync(temporary, { force: true });

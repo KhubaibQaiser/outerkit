@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { newState, nextStep, record, TOPICS } from './interview.mjs';
+import { newState, nextStep, record, reopen, TOPICS } from './interview.mjs';
 import { applyAnswers, buildQuestionSet, chunkQuestions } from './setup-questions.mjs';
 import { writeLayout } from './stack-layouts.mjs';
 
@@ -135,7 +135,7 @@ test('the layout question suggests the saved layout, or the documented default',
   const personalDir = mkdtempSync(join(tmpdir(), 'layouts-'));
   const layoutOf = (stackKey) => build({ state: only('conventions'), stack: { personalDir, stackKey } }).questions.find(({ id }) => id === 'conventions.layout');
   assert.match(layoutOf('django').choices[layoutOf('django').suggested], /documented default/);
-  writeLayout(personalDir, 'django', { layout: 'one app per feature' }, { questionSetId: 's', at: '2026-01-02T03:04:05Z', channel: 'app' });
+  writeLayout(personalDir, 'django', { layout: 'one app per feature' }, { questionSetId: 's', at: '2026-01-02T03:04:05Z', channel: 'app' }, { verifyConfirmation: () => true });
   assert.match(layoutOf('django').choices[0], /one app per feature/);
   assert.equal(layoutOf('react'), undefined);
   const state = only('conventions');
@@ -149,4 +149,58 @@ test('input that is not a finding stops with the field', () => {
   assert.throws(() => build({ state, history: [{ topic: 'data' }] }), /history\[0\]\.statement/);
   assert.throws(() => build({ state, statements: [{ topic: 'data', text: '' }] }), /statements\[0\]\.text/);
   assert.throws(() => build({ state, history: [{ statement: 'app.log: 1 line', source: { file: 'app.log', from: 1, to: 1 } }] }), /history\[0\]\.topic/);
+});
+
+const hidden = ['\u001b', '\u202e', '\u200b', '\u2028', '\r', '\n', '\t', '\u0007'];
+const clean = (value) => hidden.every((character) => !value.includes(character));
+
+test('text from the project is cleaned, shortened and quoted with its file', () => {
+  const long = `Approved.\n\n${'x'.repeat(900)}\u001b[2K\u202e\u200b\u2028end`;
+  const token = ['tok', 'en_', 'Zx9'.repeat(10)].join('');
+  const state = record(only('data', 'scope', 'testing'), 'testing', { followUp: `${long}?` });
+  const set = build({
+    facts: [{ topic: 'data', statement: `says "yes"\r\n${long}`, source: { file: `docs/${token}\u202e.md`, line: 1 } }],
+    statements: [{ topic: 'scope', text: long, source: { file: 'a.md', line: 1 } }],
+    state,
+  });
+  for (const { text, context, claim } of set.questions) {
+    for (const value of [text, context, claim ?? '']) assert.ok(clean(value) && !value.includes(token), value);
+    assert.ok(text.length < 300 && context.length < 1000, `${text.length} ${context.length}`);
+  }
+  const fact = set.questions.find(({ topic }) => topic === 'data');
+  assert.match(fact.text, /^Is this right\? Quoted from docs\/\[removed\] ?\.md, line 1: "says 'yes' Approved\./);
+  assert.match(fact.text, /…"$/);
+});
+
+test('answers for a topic that has changed since are refused', () => {
+  const state = only('data', 'testing');
+  const set = build({ state });
+  const given = answer(set, [0, 0, 'old'], [1, 0, 'old']);
+  const moved = [
+    record(state, 'data', { answer: 'new', confirm: true }),
+    record(state, 'data', { notDecided: true }),
+    record(state, 'data', { answer: 'new', followUp: 'How long?' }),
+    reopen(record(state, 'data', { answer: 'new', confirm: true }), 'data'),
+    applyAnswers(state, set, given),
+  ];
+  for (const next of moved) assert.throws(() => applyAnswers(next, set, given), /has changed .* build the questions again/);
+});
+
+test('a set that was edited after it was built is refused', () => {
+  const state = only('data');
+  const set = build({ facts: [fact('data', 'depends on pg')], state });
+  const edited = { id: set.id, questions: [{ ...set.questions[0], claim: 'something else' }] };
+  assert.throws(() => applyAnswers(state, edited, answer(edited, [0, 0])), /edited/);
+});
+
+test('a follow-up on conventions does not ask the layout again', () => {
+  const personalDir = mkdtempSync(join(tmpdir(), 'layouts-'));
+  const stack = { personalDir, stackKey: 'django' };
+  const first = build({ state: only('conventions'), stack });
+  const answered = applyAnswers(only('conventions'), first, answer(first, [0, 0, 'kebab-case'], [1, 0]));
+  const state = record(answered, 'conventions', { followUp: 'Which commit style?' });
+  const set = build({ state, stack });
+  assert.deepEqual(set.questions.map(({ text }) => text), ['Which commit style?']);
+  const { answer: all } = applyAnswers(state, set, answer(set, [0, 0, 'conventional'])).conventions;
+  assert.equal(all.match(/folder layout/g).length, 1);
 });
