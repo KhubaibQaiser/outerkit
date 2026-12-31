@@ -23,5 +23,4 @@ for every commit in a repository and is not told who makes it.
 
 - A broken or outdated outerkit clone stops all commits in those repositories until it is repaired.
 - A commit of his own on a workflow's branch is held to the step's paths like any other.
-- A local hook is not the control. `git commit --no-verify` skips it, and a commit made on GitHub
-  never runs it. CI with branch protection checks every pull request.
+- A local hook can be skipped; GitHub's check decides.

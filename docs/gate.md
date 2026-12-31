@@ -61,7 +61,7 @@ or a copy of it blocks every commit, because the rest of the gate is not next to
 If the gate itself cannot run (no Node, a broken or incomplete clone), every commit in the repository
 is blocked until it is repaired. Update the clone, or install Node.
 
-`git commit --no-verify` skips the hook, and a commit made on GitHub never runs it. CI decides.
+A local hook can be skipped; GitHub's check decides.
 
 ## Where it reads from
 
