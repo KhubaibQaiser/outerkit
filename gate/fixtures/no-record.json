@@ -43,6 +43,7 @@
     "chunks": [
       "# Login form\n\nStatus: building\n"
     ],
-    "status": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n"
+    "status": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n",
+    "grouping": "{\"login\":[\"01-login-form\"]}\n"
   }
 }

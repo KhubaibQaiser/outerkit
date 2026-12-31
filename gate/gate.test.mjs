@@ -164,7 +164,7 @@ test('a record that is not JSON, or repeats a key, is invalid', () => {
     'not json',
     pr.record.replace('{', '{"v":2,'),
     pr.record.replace('{', '{"\\u0076":1,'),
-    pr.record.replace('"what":"merge"', '"what":"plan","what":"merge"'),
+    pr.record.replace('"what":"chunks"', '"what":"plan","what":"chunks"'),
     `${'['.repeat(100000)}${']'.repeat(100000)}`,
   ]) {
     assert.deepEqual(rulesOf({ ...pr, record }), ['record-invalid'], record)
@@ -533,6 +533,7 @@ const second = '02-logout'
 const twoSteps = () => {
   const pr = fixture('chunk-pass')
   const list = { path: stepsPath, mode: '100644', base: null, head: `{"steps":["01-login-form","${second}"]}\n` }
+  const grouping = `{"login":["01-login-form","${second}"]}\n`
   const rows = (first, next) => `| Chunk | Status |\n| --- | --- |\n| 01-login-form | ${first} |\n| ${second} | ${next} |\n`
   return {
     ...pr,
@@ -544,7 +545,7 @@ const twoSteps = () => {
       file(`docs/plans/status/${work}.md`, rows('building', 'building'), rows('done', 'done')),
       list,
     ],
-    base: { ...pr.base, chunks: [chunkText('building'), chunkText('building')], status: rows('building', 'building') },
+    base: { ...pr.base, chunks: [chunkText('building'), chunkText('building')], status: rows('building', 'building'), grouping },
   }
 }
 
@@ -607,4 +608,37 @@ test('a PR file whose steps do not fit together is a fault', () => {
     const { status, stderr } = run(['check', '--pr', path])
     assert.equal(status, 2, `${JSON.stringify(change)} ${stderr}`)
   }
+})
+
+test('the steps file has to be the one the plan on the base lists', () => {
+  const pr = twoSteps()
+  const planned = (grouping) => ({ ...pr, base: { ...pr.base, grouping: grouping && JSON.stringify(grouping) } })
+  const steps = ['01-login-form', second]
+  assert.deepEqual(checkPr(planned({ login: steps, other: ['03-social'] })), { ok: true, failures: [] })
+  for (const [label, grouping] of Object.entries({
+    'a step left out of the file': { login: [...steps, '03-social'] },
+    'a step the plan puts elsewhere': { login: ['01-login-form'], other: [second] },
+    'another order': { login: [second, '01-login-form'] },
+    'another name': { other: steps },
+    'no list on the base': null,
+  })) {
+    assert.deepEqual(rulesOf(planned(grouping)), ['steps-not-planned'], label)
+  }
+})
+
+test('a list of pull requests on the base that cannot be read is a fault', () => {
+  const pr = fixture('chunk-pass')
+  for (const grouping of ['SECRET', '{"login":[]}', '[]']) {
+    faulted(runPr({ ...pr, base: { ...pr.base, grouping } }), grouping)
+  }
+  faulted(runPr({ ...pr, base: { ...pr.base, grouping: 1 } }), 'not text')
+})
+
+test('a chunk PR cannot change the list of pull requests, and the plan PR adds it', () => {
+  const path = `${folder}/pull-requests.json`
+  const list = '{"login":["01-login-form"]}\n'
+  for (const entry of [file(path, list, `${list} `), file(path, list, null), file(path, null, list)]) {
+    assert.deepEqual(rulesOf(withFiles(fixture('chunk-pass'), entry)), ['path-outside-stage'])
+  }
+  assert.deepEqual(checkPr(withFiles(fixture('plan-pass'), { path, mode: '100644', base: null, head: list })), { ok: true, failures: [] })
 })

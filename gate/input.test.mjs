@@ -20,11 +20,11 @@ const chunkFile = `${folder}/tasks/${chunk}.md`
 const statusFile = `docs/plans/status/${work}.md`
 const marker = '<!-- outerkit-record -->'
 
-const whats = ['alignment', 'plan', 'chunks', 'merge']
+const whats = ['alignment', 'plan', 'chunks']
 const approvals = (count) =>
   whats.slice(0, count).map((what, index) => ({ what, answeredBy: 'T3 Code Desktop', at: `2026-01-02T0${index}:00:00Z` }))
 const planRecord = JSON.stringify({ v: 1, work, kind: 'plan', stage: 'tasks', approvals: approvals(2), run: 'run-1' })
-const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, stage: 'build', approvals: approvals(4), run: 'run-1' })
+const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, stage: 'build', approvals: approvals(3), run: 'run-1' })
 const status = (state) => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${state} |\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 
@@ -57,6 +57,7 @@ const buildBase = {
   [`${folder}/record.json`]: planRecord,
   [chunkFile]: chunkText('building'),
   [statusFile]: status('building'),
+  [`${folder}/pull-requests.json`]: `{"login":["${chunk}"]}\n`,
 }
 const planChange = {
   [`${folder}/record.json`]: planRecord,
@@ -169,11 +170,11 @@ test('a plan PR takes its work from the files and its record from its own plan f
   assert.equal(result.status, 0, result.stdout)
   assert.deepEqual(result.input.pr, { number: 8, head: repo.head, work, chunks: [], stepsFile: null })
   assert.equal(result.input.record, planRecord)
-  assert.deepEqual(result.input.base, { record: null, notes: [], chunks: [], status: null })
+  assert.deepEqual(result.input.base, { record: null, notes: [], chunks: [], status: null, grouping: null })
   assert.equal(result.input.allowance, null)
 })
 
-test('a chunk PR is refused until the record of the answer is on it, then passes with no new commit', async () => {
+test('a chunk PR is refused until its record is on it, then passes with no new commit', async () => {
   const repo = repos(buildBase, buildChange)
   const before = await gateOn(repo)
   assert.equal(before.status, 1)
@@ -576,4 +577,14 @@ test("a chunk's state is read from the base, never from the PR", async () => {
   const open = await gateOn(repos(buildBase, buildChange), { comments: [marked(chunkRecord)] })
   assert.deepEqual([open.input.base.chunks, open.input.base.status], [[chunkText('building')], status('building')])
   assert.equal(open.status, 0, open.stdout)
+})
+
+test('the list of pull requests is read from the base, never from the PR', async () => {
+  const path = `${folder}/pull-requests.json`
+  const listed = `{"login":["${chunk}","02-other"]}\n`
+  const repo = repos({ ...buildBase, [path]: listed }, { ...buildChange, [path]: `{"login":["${chunk}"]}\n` })
+  const { status, stdout, input } = await gateOn(repo, { comments: [marked(chunkRecord)] })
+  assert.equal(input.base.grouping, listed)
+  assert.equal(status, 1)
+  assert.match(stdout, /^steps-not-planned: /mu)
 })

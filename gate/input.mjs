@@ -248,6 +248,7 @@ async function buildInput(env) {
       notes: chunks.length === 0 ? [] : notesAt(base, work),
       chunks: chunks.map((chunk) => textAt(base, `docs/plans/${work}/tasks/${chunk}.md`)),
       status: chunks.length === 0 ? null : textAt(base, `docs/plans/status/${work}.md`),
+      grouping: chunks.length === 0 ? null : textAt(base, `docs/plans/${work}/pull-requests.json`),
     },
   }
 }

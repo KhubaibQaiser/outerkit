@@ -39,6 +39,7 @@
     "record": null,
     "notes": [],
     "chunks": [],
-    "status": null
+    "status": null,
+    "grouping": null
   }
 }

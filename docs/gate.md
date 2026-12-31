@@ -18,6 +18,7 @@ Each blocks a merge only when branch protection requires it (task 3.9).
 | `approval-not-from-app` | a record lists an approval that was not answered in the app |
 | `path-outside-stage` | a file is outside what the PR's stage may change |
 | `control-path-touched` | a file of the check itself is changed: `gate/`, what it imports, and `.github/workflows/gate.yml` |
+| `steps-not-planned` | the PR's steps file differs from the plan's list of pull requests on the base, names a pull request the list does not hold, or the base holds no list |
 | `chunk-not-open` | for any step of the PR: the base has no such chunk, the chunk is already done there, or its status cannot be read |
 | `mode-changed` | a work's `mode` file is changed outside its plan PR |
 
@@ -41,13 +42,30 @@ the check.
 - The plan record, the approved decision notes and each step's chunk file and status of a chunk PR:
   the base branch.
 - Which steps a PR holds: its steps file. The head branch's name says which file is its own.
+- Which steps it has to hold: `docs/plans/<work>/pull-requests.json` on the base branch.
 - Which work a PR belongs to: its steps file, else the files it changes, and the record when the
   files name none. The title and description are not used.
 
-## A chunk PR stays red until the answer
+## Your merge is the approval
 
-The `merge` approval is part of a chunk PR's record, so the check fails until the answer is recorded.
-The workflow then runs the check again, with no new commit (O-S2-71).
+No record holds a `merge` approval, in any mode: your merge on GitHub is the approval (O-S2-192). A
+record that holds one is `record-invalid`, like any other unknown value.
+
+## The plan's list of pull requests
+
+The workflow writes `docs/plans/<work>/pull-requests.json` into the plan PR, and you approve it with
+the plan:
+
+```json
+{ "login": ["01-login-form"], "export": ["02-invoice-export", "03-invoice-mail"] }
+```
+
+A chunk PR's steps file has to hold the steps of its name, in that order. A chunk PR cannot change
+the list. A list that has to change after the plan is merged cannot be changed by a PR that passes
+this check, so it needs a new plan or an allowance (task 3.7). The workflow keeps the list while it
+builds. The one exception: when the plan is merged with a `plan.md` that its chunk files were not cut
+for, the workflow cuts them again after the merge. That new list is not on the base, so PRs that
+differ from the old one fail here.
 
 A push while the check runs cancels that run and starts one for the new commit.
 

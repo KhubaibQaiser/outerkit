@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { append } from '../plugins/khubaib/lib/log.mjs'
 import { checkPaths, chunkStatus, rowStatus } from './paths.mjs'
 import { validateRecord } from './record.mjs'
-import { stepsFile } from './steps.mjs'
+import { parseGrouping, stepsFile } from './steps.mjs'
 
 export const GATE_IMPORTS = [
   'plugins/khubaib/lib/host.mjs',
@@ -73,6 +73,20 @@ function closedReason(chunk, { chunk: file, status }) {
   return states.includes(null) ? 'it has no readable status on the base' : null
 }
 
+function plannedProblem(pr, grouping) {
+  if (grouping === null) return 'the base holds no pull-requests.json for this work'
+  let planned
+  try {
+    planned = parseGrouping(grouping)
+  } catch (error) {
+    throw new GateFault('base.grouping is not a list of pull requests', { cause: error })
+  }
+  const name = stepsFile.exec(pr.stepsFile)[2]
+  if (!Object.hasOwn(planned, name)) return `the plan lists no pull request ${name}`
+  const same = JSON.stringify(planned[name]) === JSON.stringify(pr.chunks)
+  return same ? null : `the plan lists ${planned[name].join(', ')} for ${name}`
+}
+
 function isControlPath(path) {
   const form = path.normalize('NFKC').toLowerCase()
   return (
@@ -106,6 +120,8 @@ export function checkPr({ pr, files, record, allowance, base }) {
     const closed = closedReason(chunk, { chunk: base.chunks[index], status: base.status })
     if (closed !== null) failures.push(failure('chunk-not-open', `${chunk}: ${closed}`))
   }
+  const unplanned = pr.chunks.length === 0 ? null : plannedProblem(pr, base.grouping)
+  if (unplanned !== null) failures.push(failure('steps-not-planned', unplanned))
   if (pr.work === null) {
     if (record !== null) failures.push(failure('record-invalid', 'record: the PR belongs to no work'))
     return { ok: failures.length === 0, failures }
@@ -172,6 +188,7 @@ function assertInput(input) {
       notes: (value) => Array.isArray(value) && value.every(isText),
       chunks: (value) => Array.isArray(value) && value.every(isTextOrNull),
       status: isTextOrNull,
+      grouping: isTextOrNull,
     },
     'base',
   )
