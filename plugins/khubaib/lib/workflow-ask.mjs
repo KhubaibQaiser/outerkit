@@ -9,7 +9,7 @@ import { record } from './log.mjs';
 
 export const MARKER = 'outerkit-work.json';
 export const GIT_TIMEOUT_MS = 3000;
-const MARKER_FIELDS = ['planFolder', 'role', 'mainCheckout'];
+const MARKER_FIELDS = ['planFolder', 'role', 'checkout'];
 const ROLE = /^[A-Za-z][A-Za-z0-9-]*$/;
 
 function worktreeRoot(cwd) {
@@ -50,13 +50,11 @@ function readMarker({ root, path }) {
     if (typeof marker?.[field] !== 'string' || marker[field] === '') throw new Error(`the marker file ${path} has no ${field}`);
   }
   if (!ROLE.test(marker.role)) throw new Error(`the marker file ${path} has a role that is not one plain name`);
-  const folders = {};
-  for (const field of ['planFolder', 'mainCheckout']) {
-    const folder = resolve(root, marker[field]);
-    folders[field] = folder;
-    if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`the marker file ${path} names a ${field} that is not a folder: ${folder}`);
-  }
-  return { root, path, role: marker.role, ...folders };
+  const checkout = resolve(root, marker.checkout);
+  if (!statSync(checkout, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`the marker file ${path} names a checkout that is not a folder: ${checkout}`);
+  const planFolder = resolve(root, marker.planFolder);
+  if (statSync(planFolder, { throwIfNoEntry: false })?.isDirectory() === false) throw new Error(`the marker file ${path} names a plan folder that is not a folder: ${planFolder}`);
+  return { root, path, role: marker.role, planFolder, checkout };
 }
 
 export function workflowThread(cwd) {

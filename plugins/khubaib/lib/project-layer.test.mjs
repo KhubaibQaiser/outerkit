@@ -42,7 +42,7 @@ function workflowWorktree(marker = {}) {
   const worktree = join(temp(), 'builder tree');
   git(main, 'worktree', 'add', '-q', worktree, '-b', 'feature');
   mkdirSync(join(worktree, 'plan'));
-  const text = typeof marker === 'string' ? marker : JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: main, ...marker });
+  const text = typeof marker === 'string' ? marker : JSON.stringify({ planFolder: 'plan', role: 'builder', checkout: main, ...marker });
   writeFileSync(markerOf(worktree), text);
   return { main, worktree };
 }
@@ -213,13 +213,13 @@ test('from a package in a workflow worktree the main checkout folders are listed
 test('a marker naming a folder that does not exist or is not a repository is an error', () => {
   const inside = repo();
   mkdirSync(join(inside, 'sub'));
-  for (const [mainCheckout, message] of [
+  for (const [checkout, message] of [
     ['/nonexistent/main', /not a folder/],
     [temp(), /is not a repository/],
     [join(inside, 'sub'), /is not a repository/],
   ]) {
-    const { worktree } = workflowWorktree({ mainCheckout });
-    assert.throws(() => findProjectRoot(worktree), message, mainCheckout);
+    const { worktree } = workflowWorktree({ checkout });
+    assert.throws(() => findProjectRoot(worktree), message, checkout);
   }
 });
 
@@ -275,8 +275,8 @@ test('the marker must name a worktree of this repository, by absolute or relativ
   const other = repo();
   for (const relativeName of [false, true]) {
     const { main, worktree } = workflowWorktree();
-    const mainCheckout = relativeName ? relative(worktree, other) : other;
-    writeFileSync(markerOf(worktree), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout }));
+    const checkout = relativeName ? relative(worktree, other) : other;
+    writeFileSync(markerOf(worktree), JSON.stringify({ planFolder: 'plan', role: 'builder', checkout }));
     const message = new RegExp(`marker file ${markerOf(worktree)} .*not a worktree of this repository`);
     assert.throws(() => findProjectRoot(worktree), message);
     assert.throws(() => projectDirs(worktree, other), message);
@@ -310,7 +310,7 @@ test('a damaged .git is an error even when a marker there names the repository a
   const dir = join(outer, 'damaged');
   mkdirSync(join(dir, '.git'), { recursive: true });
   mkdirSync(join(dir, 'plan'));
-  writeFileSync(join(dir, '.git/outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: outer }));
+  writeFileSync(join(dir, '.git/outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', checkout: outer }));
   assert.throws(() => findProjectRoot(dir), /is damaged or cannot be read/);
   assert.throws(() => projectDirs(dir, outer), /is damaged or cannot be read/);
 });
@@ -336,7 +336,7 @@ test('a marker may name another worktree of this repository', () => {
   const { main, worktree } = workflowWorktree();
   const second = join(temp(), 'second');
   git(main, 'worktree', 'add', '-q', second, '-b', 'second');
-  writeFileSync(markerOf(worktree), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: second }));
+  writeFileSync(markerOf(worktree), JSON.stringify({ planFolder: 'plan', role: 'builder', checkout: second }));
   assert.equal(findProjectRoot(worktree), second);
 });
 
