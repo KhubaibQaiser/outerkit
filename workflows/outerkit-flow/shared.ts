@@ -1,7 +1,7 @@
 import type { Answer, Question, ReviewLine, ReviewResult } from './briefs.ts'
 import { checksNow, checksState, consentQuestion, cutShort, failureOf, otherVendors, providerChoices, providerFailed, receiverKey, withoutConsent } from './decide.ts'
 import type { Checks } from './decide.ts'
-import { handOver, pullRequestSeen, threadError, threadWorktree, writeMarker } from './machine.ts'
+import { handOver, pullRequestSeen, removeMarkers, threadError, threadWorktree, writeMarker } from './machine.ts'
 import type { Seen } from './machine.ts'
 import { handoverBranch, planFolder } from './names.ts'
 import { MARK, STOP, askOf, incomplete, retryAsk, stopChoice } from './questions.ts'
@@ -159,6 +159,14 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
   const limits: string[] = []
   const untracked: string[] = []
   const switches: string[] = []
+  const marked = new Map<string, string>()
+
+  function* unmark(label: string, which: (base: string, worktree: string) => boolean) {
+    const gone = [...marked].filter(([worktree, base]) => which(base, worktree)).map(([worktree]) => worktree)
+    if (gone.length === 0) return
+    yield* io(`unmark-${label}`, Schema.Void, () => removeMarkers(gone))
+    for (const worktree of gone) marked.delete(worktree)
+  }
 
   const used = (label: string, wanted: Role) =>
     step(name(label), { returns: USED }, Effect.gen(function* () {
@@ -281,6 +289,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     }
     const worktree: string = yield* io(`worktree-${base}`, text, () => threadWorktree(opened.thread.threadId))
     yield* io(`marker-${base}`, Schema.Void, () => writeMarker(worktree, { planFolder: folder, role: kind, checkout: root }))
+    marked.set(worktree, base)
     return { base, kind, seat, role, thread: opened.thread, worktree, branch, authors }
   }
 
@@ -295,7 +304,9 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
       const left: string[] = yield* io(`hand-${ref.base}`, list(text), () => handOver(ref.worktree, from, folder))
       untracked.push(...left.map((path) => `${ref.worktree}/${path}`))
     }
-    return yield* openSure(ref.base, ref.kind, ref.seat, from, ref.branch, ref.authors, role)
+    const next: Ref = yield* openSure(ref.base, ref.kind, ref.seat, from, ref.branch, ref.authors, role)
+    yield* unmark(`moved-${ref.base}`, (_, worktree) => worktree === ref.worktree && worktree !== next.worktree)
+    return next
   }
 
   function* onThread(ref: Ref, send: () => unknown): Generator<unknown, Sent, any> {
@@ -341,7 +352,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     }
   }
 
-  return { open, openSure, turn, review: reviewed, offers, listed, stuck, on, moved, used, failedOn, onThread, limits, switches, untracked }
+  return { open, openSure, turn, review: reviewed, offers, listed, stuck, on, moved, used, failedOn, onThread, limits, switches, untracked, unmark }
 }
 
 export function lineKeeper() {

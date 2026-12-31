@@ -34,6 +34,11 @@ the marker, the workflow-ask hook tells the agent to return its questions as dat
 ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file. When git
 can't say where the marker is, the workflow-ask hook warns and the two ask guards work as usual.
 
+The workflow removes the marker when it is done with a worktree: when you take a pull request over or
+it stops, when a thread's work moves to another thread, and when the run ends. A run that is killed or
+stopped from outside can't remove them. Delete the file in a worktree of that run before you work in
+it.
+
 ### Backend quality bar
 
 `khubaib:backend-quality-bar` is a short checklist for server code: eleven must-haves (authorization,

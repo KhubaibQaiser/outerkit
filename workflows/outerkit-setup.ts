@@ -63,6 +63,8 @@ workflow(
     const { io, put, settle } = basics(name)
     let scratch = ''
 
+    let unmarkAll: () => Generator<unknown, void, any> = function* () {}
+
     function* flow() {
       yield* title('Setup: starting')
       const start: Start = yield* io('start', START, () => startCheck(input.project))
@@ -145,7 +147,8 @@ workflow(
         untracked.push(ref.worktree)
         return false
       }
-      const { openSure, turn, review, stuck, on, limits, switches, untracked } = seats({ name, run: run.id, root, work, roles, consented, keep })
+      const { openSure, turn, review, stuck, on, limits, switches, untracked, unmark } = seats({ name, run: run.id, root, work, roles, consented, keep })
+      unmarkAll = () => unmark('end', () => true)
       const reader = checksReader(name, root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       const fence = (language: string, content: string) => `\`\`\`${language}\n${content.replace(/\n$/u, '')}\n\`\`\``
@@ -578,19 +581,23 @@ workflow(
       scratch = ''
       yield* io('remove-folder', Schema.Void, () => removePrepared(folder))
     }
+    function* cleanUp() {
+      yield* removeFolder()
+      yield* unmarkAll()
+    }
     return yield* Effect.tapError(
       Effect.gen(function* () {
         try {
           const result = yield* flow()
-          yield* removeFolder()
+          yield* cleanUp()
           return result
         } catch (error) {
+          yield* cleanUp()
           if (!(error instanceof Stopped)) throw error
-          yield* removeFolder()
           return yield* stop(error.message)
         }
       }),
-      () => Effect.gen(removeFolder),
+      () => Effect.gen(cleanUp),
     )
   }),
 )

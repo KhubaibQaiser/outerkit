@@ -50,6 +50,14 @@ globalThis.Effect = {
   map: (e, f) => effect(async () => f(await e.run())),
   asVoid: (e) => effect(async () => { await e.run(); }),
   fail: (message) => effect(async () => { throw new Error(message); }),
+  tapError: (e, f) => effect(async () => {
+    try {
+      return await e.run();
+    } catch (error) {
+      await f(error).run();
+      throw error;
+    }
+  }),
 };
 
 export class Stop extends Error {}
