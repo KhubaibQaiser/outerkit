@@ -87,7 +87,7 @@ the plan:
 
 A chunk PR's steps file has to hold the steps of its name, in that order. A chunk PR cannot change
 the list. A list that has to change after the plan is merged cannot be changed by a PR that passes
-this check, so it needs a new plan or an allowance (task 3.7). The workflow keeps the list while it
+this check, so it needs a new plan or an allowance. The workflow keeps the list while it
 builds. The one exception: when the plan is merged with a `plan.md` that its chunk files were not cut
 for, the workflow cuts them again after the merge. That new list is not on the base, so PRs that
 differ from the old one fail here.
@@ -97,12 +97,7 @@ A push while the check runs cancels that run and starts one for the new commit.
 ## Finished chunks
 
 A chunk PR may set the chunks it holds to `done`. Once the base says `done`, in the chunk file or in the
-status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance
-(task 3.7).
-
-## Allowances
-
-A PR made outside a workflow has no record. Allowances are task 3.7: until then such a PR fails.
+status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance.
 
 ## What it does not cover
 
