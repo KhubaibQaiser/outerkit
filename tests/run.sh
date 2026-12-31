@@ -892,8 +892,8 @@ check "marketplace.json has name, owner.name and one plugin entry with name and 
 check "the entry has a category and tags" 'jq -e ".plugins[0] | (.category | type == \"string\") and (.tags | type == \"array\")" "$MK" >/dev/null'
 check "plugin.json is valid and named khubaib, as in the entry" 'jq -e ".name == \"khubaib\"" "$PL/.claude-plugin/plugin.json" >/dev/null'
 check "the entry source folder holds the manifest" '[ -d "$SRC/$(jq -r ".plugins[0].source" "$MK")/.claude-plugin" ]'
-check "hooks.json wraps the events in a hooks key" 'jq -e ".hooks | keys == [\"PostToolUse\", \"PreToolUse\", \"Stop\", \"SubagentStart\", \"UserPromptSubmit\"]" "$PL/hooks/hooks.json" >/dev/null'
-check "hooks.json names exactly twenty-two commands, each through the quoted plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\"\${CLAUDE_PLUGIN_ROOT}/\(skills\|lib\)/.*\.mjs\"")" = 22 ] && [ "$(jq "[.hooks[][].hooks[]] | length" "$PL/hooks/hooks.json")" = 22 ]'
+check "hooks.json wraps the events in a hooks key" 'jq -e ".hooks | keys == [\"PermissionRequest\", \"PostToolUse\", \"PreToolUse\", \"Stop\", \"SubagentStart\", \"UserPromptSubmit\"]" "$PL/hooks/hooks.json" >/dev/null'
+check "hooks.json names exactly twenty-three commands, each through the quoted plugin root" '[ "$(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -c "\"\${CLAUDE_PLUGIN_ROOT}/\(skills\|lib\)/.*\.mjs\"")" = 23 ] && [ "$(jq "[.hooks[][].hooks[]] | length" "$PL/hooks/hooks.json")" = 23 ]'
 check "the Stop hooks are summary-block then ask-via-tool, with no matcher" 'jq -e ".hooks.Stop | length == 1 and (.[0] | has(\"matcher\") | not) and ([.[0].hooks[].command | test(\"summary-block\\\\.mjs\") , test(\"ask-via-tool\\\\.mjs\")] | . == [true,false,false,true])" "$PL/hooks/hooks.json" >/dev/null'
 check "each commit gate runs on git commands and blocks when it fails" 'jq -e ".hooks.PreToolUse | length == 3 and .[0].matcher == \"Bash\" and (.[0].hooks | all(.if == \"Bash(git *)\" and .onFailure == \"block\" and (.command | endswith(\"--commit-hook\"))))" "$PL/hooks/hooks.json" >/dev/null'
 check "the ask-evidence guard runs before AskUserQuestion and does not block on its own failure" 'jq -e ".hooks.PreToolUse[1] | .matcher == \"AskUserQuestion\" and (.hooks | length == 1) and (.hooks[0].command | test(\"adhd-replies/scripts/ask-evidence\\\\.mjs\")) and (.hooks[0] | has(\"onFailure\") | not)" "$PL/hooks/hooks.json" >/dev/null'
@@ -904,6 +904,7 @@ check "skill-add and skill-remove check arguments, quote them, ask first and nam
 check "the inventory names only khubaib skills that exist" '( for n in $(jq -r ".skills[].name | select(startswith(\"khubaib:\")) | sub(\"khubaib:\"; \"\")" "$PL/skill-inventory.json"); do [ -f "$PL/skills/$n/SKILL.md" ] || { echo "missing $n"; exit 1; }; done )'
 check "workflow-ask runs on a prompt and on a subagent start" 'jq -e "[.hooks.UserPromptSubmit, .hooks.SubagentStart] | all(any(.[].hooks[]; .command | endswith(\"/lib/workflow-ask.mjs\\\" --tool claude\")))" "$PL/hooks/hooks.json" >/dev/null'
 check "layer-line runs on a prompt and on a subagent start" 'jq -e "[.hooks.UserPromptSubmit, .hooks.SubagentStart] | all(any(.[].hooks[]; .command | endswith(\"/lib/layer-line.mjs\\\" --tool claude\")))" "$PL/hooks/hooks.json" >/dev/null'
+check "workflow-permission runs on every permission request and never blocks on its own failure" 'jq -e ".hooks.PermissionRequest | length == 1 and (.[0] | has(\"matcher\") | not) and (.[0].hooks | length == 1) and (.[0].hooks[0] | (has(\"onFailure\") | not) and (.command | endswith(\"/lib/workflow-permission.mjs\\\" --tool claude\")))" "$PL/hooks/hooks.json" >/dev/null'
 check "every hook script path names the plugin root and exists" '( for c in $(jq -r ".hooks[][].hooks[].command" "$PL/hooks/hooks.json" | grep -o "CLAUDE_PLUGIN_ROOT}/[^\"]*mjs"); do [ -f "$PL/${c#CLAUDE_PLUGIN_ROOT\}/}" ] || exit 1; done )'
 check "the guard hooks stay in home/settings.json" 'jq -e ".hooks | keys == [\"PreToolUse\"]" "$SRC/home/settings.json" >/dev/null'
 
@@ -1229,6 +1230,22 @@ check "once moved, a commit is refused with what to run" '[ "$code" -eq 2 ] && g
 codex_hook "$cmd" "ls"
 check "and other commands run" '[ "$code" -eq 0 ]'
 unset CODEX_HOME
+
+echo "show prints what is in force, and its check fails on a held switch"
+fresh
+git -C "$T" -c init.defaultBranch=main init -q "$T/work"
+show() { (cd "$T/work" && PATH="$NODE_BIN:$PATH" "$S" show "$@"); }
+out=$(show) && code=0 || code=$?
+check "show runs in a fresh home" '[ "$code" -eq 0 ] && <<<"$out" grep -q "safety-guard  *on  *baseline  *held"'
+check "show --check passes with no .outerkit folder" 'show --check >/dev/null'
+mkdir "$T/work/.outerkit"
+echo '{"version":1,"switches":{"safety-guard":"off"}}' >"$T/work/.outerkit/guardrails.json"
+out=$(show --check) && code=0 || code=$?
+check "show --check fails on a held switch" '[ "$code" -eq 1 ] && <<<"$out" grep -q "safety-guard is held"'
+mkdir -p "$HOME/.config/outerkit/personal/rules"
+echo x >"$HOME/.config/outerkit/personal/rules/bad.txt"
+out=$(XDG_CONFIG_HOME="$HOME/.config" PATH="$NODE_BIN:$PATH" "$S" doctor 2>&1) || true
+check "doctor names a bad personal rule file" '<<<"$out" grep -q "FAIL personal layer: .*not a .md rule file"'
 
 echo
 echo "$pass passed, $fail failed"
