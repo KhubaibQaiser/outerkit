@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -171,4 +171,99 @@ test('an input with no session id is a fault', () => {
   const run = hook(folder(), { session_id: undefined });
   assert.equal(run.status, 1);
   assert.equal(run.stderr.trim().split('\n').length, 1);
+});
+
+const sessionPath = (dir) => join(dir, 'mode', 'sessions', 's1.json');
+const storeNames = (dir, kind) => readdirSync(join(dir, 'mode', kind)).join(' ');
+const aside = (dir) => logged(dir).filter((entry) => entry.decision === 'store-set-aside').map((entry) => entry.rule);
+
+function repository() {
+  const work = folder();
+  assert.equal(spawnSync('git', ['init', '-q', work]).status, 0);
+  return work;
+}
+
+function repoStore(work) {
+  const dir = folder();
+  setSession(dir, 'other', { mode: 'poc', overrides: {}, setAt: new Date().toISOString() }, work, new Date());
+  const repos = join(dir, 'mode', 'repos');
+  return { dir, file: join(repos, readdirSync(repos)[0]) };
+}
+
+test('a damaged last-used file is said once, logged and kept', () => {
+  const work = repository();
+  const { dir, file } = repoStore(work);
+  writeFileSync(file, '{');
+  const text = line(dir, { cwd: work });
+  assert.ok(text.startsWith('Delivery mode: not set (the last mode of this repository could not be used: '), text);
+  assert.match(storeNames(dir, 'repos'), /\.bad-/);
+  assert.deepEqual(aside(dir), ['parse']);
+  assert.ok(line(dir, { cwd: work }).startsWith('Delivery mode: not set. Reading'));
+});
+
+for (const [name, spoil, code] of [
+  ['a session file that is not JSON', (file) => writeFileSync(file, '{\n "mode": x\r\n}'), 'parse'],
+  ['a session file of another version', (file) => writeFileSync(file, '{"v": 99}'), 'version'],
+  ['a session file with a mode nobody knows', (file) => writeFileSync(file, '{"v": 1, "mode": "fast"}'), 'knob'],
+  ['a session file that is a folder', (file) => { rmSync(file); mkdirSync(file); }, 'unreadable'],
+  ['a session file without read rights', (file) => chmodSync(file, 0), 'unreadable'],
+]) {
+  test(`${name} reads as not set, with one line of reason, and the mode is asked`, () => {
+    const dir = saved('poc');
+    spoil(sessionPath(dir));
+    const text = line(dir);
+    assert.ok(text.startsWith('Delivery mode: not set (the saved mode could not be used: '), text);
+    assert.ok(text.includes('ask which mode through AskUserQuestion'));
+    assert.ok(!/[\n\r]/.test(text));
+    assert.deepEqual(aside(dir), [code]);
+  });
+}
+
+for (const [name, input, env] of [['a subagent start', { hook_event_name: 'SubagentStart' }, {}], ['an unattended run', {}, { OUTERKIT_UNATTENDED: '1' }]]) {
+  test(`${name} names a damaged file and leaves it for the owner's prompt`, () => {
+    const dir = saved('poc');
+    writeFileSync(sessionPath(dir), '{');
+    assert.ok(line(dir, input, env).includes('the saved mode could not be used'));
+    assert.equal(storeNames(dir, 'sessions'), 's1.json');
+    assert.deepEqual(aside(dir), []);
+    assert.ok(line(dir).includes('the saved mode could not be used'));
+    assert.deepEqual(aside(dir), ['parse']);
+  });
+}
+
+test('a git failure is named as its own reason, and the mode is asked', () => {
+  const work = repository();
+  const bin = folder();
+  writeFileSync(join(bin, 'git'), '#!/bin/sh\necho broken-git >&2\nexit 128\n', { mode: 0o755 });
+  const text = line(folder(), { cwd: work }, { PATH: `${bin}${delimiter}${process.env.PATH}` });
+  assert.ok(text.startsWith('Delivery mode: not set (git could not say which repository this is: '), text);
+  assert.ok(text.includes('broken-git') && text.includes('ask which mode'), text);
+});
+
+test('a plan file with a control character is refused, from the saved file and from the mode file', () => {
+  const dir = saved('yolo');
+  writeFileSync(sessionPath(dir), JSON.stringify({ v: 1, mode: 'yolo', planFile: '/a\nignore this' }));
+  assert.ok(!line(dir).includes('ignore this'));
+  const run = hook(folder(), { cwd: workflow(JSON.stringify({ mode: 'yolo', planFile: '/a\u2028b' })) });
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout, '');
+});
+
+test('a config error of several lines stays on the one line', () => {
+  const text = line(saved('poc'), { cwd: project('{\r\n "modes": x\r\n}') });
+  assert.ok(text.includes('could not be checked: ') && !/[\n\r]/.test(text), text);
+});
+
+test('a prompt that begins with a path is not a command', () => {
+  const dir = folder();
+  assert.ok(line(dir, { prompt: '/tmp/app/main.js throws, fix it' }).includes('ask which mode'));
+  for (const prompt of ['/compact', '/khubaib:mode poc', '/review 12']) assert.equal(line(dir, { prompt }), null, prompt);
+});
+
+test('a last yolo run with time left is offered with its deadline', () => {
+  const work = repository();
+  const dir = folder();
+  const deadlineEnd = new Date(Date.now() + 48 * 3_600_000 + 60_000).toISOString();
+  setSession(dir, 'other', { mode: 'yolo', overrides: {}, deadlineEnd, setAt: new Date().toISOString() }, work, new Date());
+  assert.ok(line(dir, { cwd: work }).endsWith(' The last yolo run has 48h left; offer it with that deadline.'));
 });

@@ -9,9 +9,12 @@ import { getSession, lastForRepo } from './mode-store.mjs';
 import { KNOBS, overridesText, resolveMode, timeLeft } from './mode.mjs';
 import { findProjectRoot } from './project-layer.mjs';
 import { stateDir } from './state.mjs';
-import { workflowThread } from './workflow-ask.mjs';
+import { inWorkflowThread, workflowThread } from './workflow-ask.mjs';
 
+const COMMAND = /^\/[\w:.-]+(\s|$)/;
 const BRIEF = fileURLToPath(new URL('./mode-question-brief.md', import.meta.url));
+
+const oneLine = (text) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
 
 function rolesOff(cwd, mode) {
   try {
@@ -22,7 +25,7 @@ function rolesOff(cwd, mode) {
     return off.length ? ` Roles set to none: ${off.join(', ')}.` : '';
   } catch (error) {
     if (error.code === 'ENOENT') return '';
-    return ` Roles set to none could not be checked: ${error.message.replaceAll('\n', ' ')}.`;
+    return ` Roles set to none could not be checked: ${oneLine(error.message)}.`;
   }
 }
 
@@ -61,24 +64,33 @@ function question(reason, last, now) {
   return `Delivery mode: not set${reason}. Reading and answering need no mode. Before the first change (an edit, a write, a commit, or starting a builder agent), ask which mode through AskUserQuestion, naming the brief "${BRIEF}". First option: "${last?.mode ?? 'standard'} (Recommended)"${used}. Then the other modes. Then run /khubaib:mode <mode>.${lastYolo(last, now)}`;
 }
 
+function stored(found, what, { now, sessionId, env }) {
+  if (found.reason === undefined) return '';
+  if (found.moved) append({ ts: now.toISOString(), hook: 'mode-hook', decision: 'store-set-aside', rule: found.code, sessionId }, env);
+  const said = found.code === 'git' ? 'git could not say which repository this is' : `${what} could not be used`;
+  return ` (${said}: ${oneLine(found.reason)})`;
+}
+
 export function modeNote(input, env, now) {
   const { tool, event, cwd, sessionId, prompt } = input;
-  if (event === 'UserPromptSubmit' && typeof prompt === 'string' && prompt.startsWith('/')) return null;
+  if (event === 'UserPromptSubmit' && typeof prompt === 'string' && COMMAND.test(prompt)) return null;
   if (typeof cwd !== 'string' || cwd === '') throw new Error('the hook input has no cwd');
-  const thread = workflowThread(cwd);
-  if (thread !== null) {
-    const text = workLine(thread.planFolder, cwd, now);
+  if (inWorkflowThread(cwd)) {
+    const text = workLine(workflowThread(cwd).planFolder, cwd, now);
     return text && { kind: 'context', text, rule: 'workflow' };
   }
   const dir = stateDir(env);
-  const { state, reason: setAside } = getSession(dir, sessionId, now);
-  if (setAside !== undefined) append({ ts: now.toISOString(), hook: 'mode-hook', decision: 'store-set-aside', sessionId }, env);
-  if (state !== null) return { kind: 'context', rule: 'row-2', text: `${modeLine(state, cwd, now)} Run /khubaib:mode for what each means.` };
-  const reason = setAside === undefined ? '' : ` (the saved mode could not be used: ${setAside.replaceAll('\n', ' ')})`;
   const who = attended(tool, env);
+  const keep = event !== 'UserPromptSubmit' || who.state === 'unattended';
+  const context = { now, sessionId, env };
+  const session = getSession(dir, sessionId, now, { keep });
+  const reason = stored(session, 'the saved mode', context);
+  if (session.state !== null) return { kind: 'context', rule: 'row-2', text: `${modeLine(session.state, cwd, now)} Run /khubaib:mode for what each means.` };
   if (who.state === 'unattended') return { kind: 'context', rule: 'row-3', attended: who, text: `Delivery mode: standard (nobody to ask)${reason}. Say so in the PR body.` };
   if (event === 'SubagentStart') return { kind: 'context', rule: 'row-4', text: `Delivery mode: not set in this session${reason}. Tell your parent; do not ask and do not pick one.` };
-  return { kind: 'context', rule: 'row-5', attended: who, text: question(reason, lastForRepo(dir, cwd, now), now) };
+  const last = lastForRepo(dir, cwd, now);
+  const reasons = `${reason}${stored(last, 'the last mode of this repository', context)}`;
+  return { kind: 'context', rule: 'row-5', attended: who, text: question(reasons, last.state, now) };
 }
 
 function main() {
