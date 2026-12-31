@@ -46,7 +46,7 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
 2. Update the plugin too, so both are from the same version
    ([two commands](claude-code.md#update-or-remove)).
 
-The command replaces nothing while a run of `outerkit-flow` or `outerkit-setup` is unfinished
+The command replaces nothing while a run of `outerkit-flow`, `outerkit-setup` or `outerkit-allow` is unfinished
 (`running`, `waiting` or `paused`), or when it can't tell, for example because T3 Code is closed or
 **Workflows** is off. It names each run: finish it, or cancel it, then run the command again.
 
@@ -103,10 +103,15 @@ t3 workflow start outerkit-flow --input '{"project":"/full/path/to/your/project"
 `--key` is a name for this run. Use a new one for each run.
 
 ```text
-questions for you → mockups → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
+questions for you → mockups → plan → YOU APPROVE → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
 ```
 
-Your part in a feature run:
+The run never merges. You merge each pull request on GitHub, and that is your approval. GitHub can
+prove which account merged, and that the checks passed only when branch protection requires them.
+Merging by agents in `yolo` mode is not built yet. For a pull request you made by hand, see
+[A PR outside the workflow](gate.md#a-pr-outside-the-workflow).
+
+### In the app
 
 1. Answer the interview. It can take several rounds.
 2. Approve what you agreed.
@@ -271,7 +276,7 @@ comes with [milestone 3](plans/roadmap.md#3-the-gate).
 3. Remove the workflows:
 
    ```bash
-   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/.outerkit-installed.json
+   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/outerkit-allow.ts ~/.t3/workflows/.outerkit-installed.json
    ```
 
 4. Delete the `~/outerkit` folder. If you ran `./setup install` from it, run `./setup uninstall`

@@ -964,6 +964,7 @@ StageRecord = {
   work: "<yyyy-mm-dd>-<slug>",
   kind: "plan" | "chunk",
   chunk?: "NN-<slug>",
+  pr?: <pull request number>,   // chunk records only, and required there (O-S2-79)
   stage: "align" | "plan" | "tasks" | "build",
   approvals: [{ what: "alignment" | "plan" | "chunks" | "merge", answeredBy: string, at: string }],
   run: "<workflow run id>"
@@ -1000,7 +1001,7 @@ gate check --pr <json file>        reads PR data, prints one line per failure, e
                                    0 on pass, 2 when the gate itself failed (never a pass)
 checkPr({ files, record, allowance, base }) -> { ok, failures: [{ rule, detail }] }
 rules: no-record-no-allowance, path-outside-stage, record-invalid, approval-not-from-app,
-       control-path-touched, mode-changed (O-F2)
+       control-path-touched, mode-changed (O-F2), chunk-not-open (O-S2-82)
 ```
 
 - A PR with a valid record whose files are inside its stage's allowed paths passes. In `yolo`
