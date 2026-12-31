@@ -34,19 +34,26 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
    ```
 
    ```bash
-   mkdir -p ~/.t3/workflows && cp -R ~/outerkit/workflows/outerkit-flow ~/outerkit/workflows/outerkit-flow.ts ~/outerkit/workflows/outerkit-setup.ts ~/.t3/workflows/
+   node ~/outerkit/plugins/khubaib/lib/t3-install.mjs
    ```
+
+   Keep T3 Code open: the command asks the running app for unfinished runs. It copies the workflows
+   into `~/.t3/workflows/` (or `$T3CODE_HOME/workflows/`). It does not support `T3CODE_WORKFLOWS`.
 
 ### Update
 
-1. Let unfinished runs end, or cancel them. `t3 workflow list` shows them as `running`, `waiting` or
-   `paused`. The copy replaces the old version of each workflow, and a run that started on it cannot
-   go on with the new one. Keeping old versions installed is not built yet.
-2. Save a copy of `~/.t3/workflows/outerkit-flow/roles.json`, if you changed it. The copy replaces it.
-3. Run `git -C ~/outerkit pull`, then the copy command above again.
-4. Update the plugin too, so both are from the same version
+1. Run `git -C ~/outerkit pull`, then the install command again. Don't start a run while it works.
+2. Update the plugin too, so both are from the same version
    ([two commands](claude-code.md#update-or-remove)).
-5. Quit T3 Code and open it again (`t3 service restart` if it runs as a background service).
+
+The command replaces nothing while a run of `outerkit-flow` or `outerkit-setup` is unfinished
+(`running`, `waiting` or `paused`), or when it can't tell, for example because T3 Code is closed or
+**Workflows** is off. It names each run: finish it, or cancel it, then run the command again.
+
+A `roles.json` that you changed is kept. If the new version ships a different one, the command stops
+and tells you what to do.
+
+No restart is needed: T3 Code 0.1.18 reloads changed workflows and their helper files by itself.
 
 ## Prepare a project
 
@@ -257,7 +264,7 @@ comes with [milestone 3](plans/roadmap.md#3-the-gate).
 3. Remove the workflows:
 
    ```bash
-   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts
+   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/.outerkit-roles.json
    ```
 
 4. Delete the `~/outerkit` folder. If you ran `./setup install` from it, run `./setup uninstall`
