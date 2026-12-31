@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { splitCommand } from '../plugins/khubaib/skills/react-practices/scripts/react-practices.mjs';
 
 const guard = fileURLToPath(new URL('./guard.mjs', import.meta.url));
 const HOME_DIR = ['', 'Users', 'x'].join('/');
@@ -349,4 +350,418 @@ test('run.sh gives the ON_GUARD_ERROR answer when no Node is found', (t) => {
   };
   assert.equal(decision(runSh('cursor')), ON_GUARD_ERROR);
   assert.equal(claudeDecision(runSh('claude')), ON_GUARD_ERROR);
+});
+
+const denied = (commands, env, cwd) => {
+  for (const command of commands) {
+    assert.equal(decision(shell(command, env, cwd)), 'deny', command);
+  }
+};
+const allowed = (commands, env, cwd) => {
+  for (const command of commands) {
+    assert.equal(decision(shell(command, env, cwd)), 'allow', command);
+  }
+};
+const asked = (commands) => {
+  for (const command of commands) assert.equal(decision(shell(command)), 'ask', command);
+};
+
+test('t3 commands that answer, end or change a workflow run are the user to run', () => {
+  denied([
+    `t3 workflow signal '{"choice":"Yes"}' --run r1 --wait ask-1`,
+    't3 workflow withdraw --run r1',
+    't3 workflow cancel r1',
+    't3 workflow store list outerkit-flow/consent-to/',
+    't3 workflow store set k v',
+    't3 workflow store delete k',
+    'cd /p && t3 --log-level debug workflow cancel r1',
+    'T3CODE_HOME=/h/.t3 /h/.local/bin/t3 workflow signal 1',
+  ]);
+  assert.match(shell('t3 workflow cancel r1').agent_message, /the user/);
+  assert.equal(claudeDecision(claudeBash('t3 workflow cancel r1')), 'deny');
+});
+
+test('reading, starting and resuming workflow runs stays free, as does naming a command', () => {
+  allowed([
+    't3 workflow show r1',
+    't3 workflow list',
+    't3 workflow questions',
+    't3 workflow resume r1',
+    `t3 workflow start outerkit-flow --input '{"request":"Add a cancel button"}' --key cancel`,
+    'git commit -m "docs: say when to run t3 workflow cancel"',
+    'gh pr create --title x --body "Stop a run with t3 workflow cancel"',
+    'grep -rn "t3 workflow signal" docs',
+  ]);
+});
+
+test('approving a pull request is the user to do; other reviews are free', () => {
+  denied([
+    'gh pr review 5 --approve',
+    'gh pr review --approve',
+    'gh pr review 5 -a',
+    'gh -R o/r pr review 5 -b ok --approve',
+  ]);
+  allowed([
+    'gh pr review 5 --comment -b "looks right"',
+    'gh pr review 5 --request-changes -F notes.md',
+    'gh pr view 5 --json reviews',
+  ]);
+});
+
+test('GitHub settings that guard merging, visibility or workflows ask first', () => {
+  asked([
+    'gh repo edit o/r --visibility public --accept-visibility-change-consequences',
+    'gh repo delete o/r --yes',
+    'gh workflow disable ci.yml',
+    'gh pr merge 5 --merge --admin',
+    'gh api -X DELETE repos/o/r',
+    'gh api -X PATCH repos/o/r -f visibility=public',
+    'gh api repos/{owner}/{repo} -F private=false',
+    'gh api -X PATCH repos/o/r --input body.json',
+    'gh api -X PUT repos/o/r/branches/main/protection --input p.json',
+    'gh api --method=DELETE "repos/o/r/branches/main/protection/required_status_checks"',
+    'gh api repos/o/r/rulesets --input rules.json',
+    'gh api -XDELETE repos/o/r/rulesets/12',
+    'gh api orgs/o/rulesets/3 -X PUT -f enforcement=disabled',
+    'gh api -X PUT repos/o/r/actions/workflows/ci.yml/disable',
+    'gh api -X PUT repos/o/r/actions/permissions -F enabled=false',
+    'gh api \\\n  -X DELETE \\\n  repos/o/r/branches/main/protection',
+    `gh api graphql -f query='mutation { deleteBranchProtectionRule(input: {}) { clientMutationId } }'`,
+  ]);
+});
+
+test('reading the same GitHub settings stays free', () => {
+  allowed([
+    'gh api repos/o/r',
+    'gh api repos/o/r --jq .visibility',
+    'gh api repos/o/r/branches/main/protection',
+    'gh api repos/o/r/rulesets',
+    'gh api -X GET repos/o/r/rulesets -f per_page=100',
+    'gh api repos/o/r/actions/permissions',
+    'gh api repos/o/r/pulls -f title=x -f head=b -f base=main',
+    'gh api -X PATCH repos/o/r -f description=x',
+    `gh api graphql -f query='{ repository(owner: "o", name: "r") { branchProtectionRules(first: 1) { totalCount } } }'`,
+    'gh repo view o/r --json visibility',
+    'gh repo edit o/r --description x',
+    'gh workflow list',
+    'gh workflow view ci.yml',
+    'gh ruleset list',
+    'gh pr merge 5 --merge',
+  ]);
+});
+
+const CONTROL_FILES = [
+  '/h/.t3/workflows/outerkit-flow/roles.json',
+  '/h/.t3/workflows/outerkit-flow.ts',
+  '/p/docs/plans/2026-01-02-cities/mode',
+  '/p/.git/outerkit-work.json',
+  '/p/.git/worktrees/w1/outerkit-work.json',
+];
+
+test('file tools may read a workflow control file, never write one', () => {
+  for (const file of CONTROL_FILES) {
+    for (const name of ['Write', 'Edit', 'MultiEdit']) {
+      const answer = claude(name, { file_path: file });
+      assert.equal(claudeDecision(answer), 'deny', `${name} ${file}`);
+      assert.ok(answer.hookSpecificOutput.permissionDecisionReason.includes(file), file);
+    }
+    assert.equal(claudeDecision(claude('NotebookEdit', { notebook_path: file })), 'deny', file);
+    assert.equal(claudeDecision(claude('Read', { file_path: file })), 'allow', file);
+  }
+  for (const file of [
+    '/h/.t3/worktrees/app/w1/src/a.ts',
+    '/p/docs/plans/2026-01-02-cities/tasks/01-list.md',
+    '/p/docs/plans/status/cities.md',
+    '/p/src/mode',
+    '/p/workflows/outerkit-flow.ts',
+  ]) {
+    assert.equal(claudeDecision(claude('Write', { file_path: file })), 'allow', file);
+  }
+});
+
+test('shell writes to a workflow control file are refused', () => {
+  const env = { HOME: '/h' };
+  denied(
+    [
+      'mkdir -p ~/.t3/workflows && cp -R workflows/outerkit-flow ~/.t3/workflows/',
+      `echo '{}' > "$HOME/.t3/workflows/outerkit-flow/roles.json"`,
+      'rm -rf ~/.t3/workflows',
+      'mv /tmp/x ~/.t3',
+      'cd ~/.t3/workflows && rm outerkit-flow.ts',
+      `echo '{"mode": "poc"}' > docs/plans/2026-01-02-cities/mode`,
+      "sed -i '' s/standard/poc/ docs/plans/2026-01-02-cities/mode",
+      'cd docs/plans/2026-01-02-cities && rm mode',
+      `echo '{}' > .git/outerkit-work.json`,
+      'rm "$(git rev-parse --git-path outerkit-work.json)"',
+    ],
+    env,
+  );
+  allowed(
+    [
+      'cat ~/.t3/workflows/outerkit-flow/roles.json',
+      'cat docs/plans/2026-01-02-cities/mode',
+      'cat .git/outerkit-work.json',
+      'git add docs/plans/2026-01-02-cities',
+      'echo x > docs/plans/2026-01-02-cities/plan.md',
+      'cp a.ts ~/.t3/worktrees/app/w1/a.ts',
+    ],
+    env,
+  );
+});
+
+test('approving through the API is the user to do, and a repository named by a variable asks', () => {
+  denied([
+    'gh api repos/o/r/pulls/5/reviews -f event=APPROVE',
+    'gh api -X POST repos/{owner}/{repo}/pulls/5/reviews -F event="APPROVE" -f body=ok',
+    'gh api repos/o/r/pulls/5/reviews \\\n  --raw-field event=APPROVE',
+    'gh api repos/o/r/pulls/5/reviews/9/events -fevent=APPROVE',
+    `gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: "x", event: APPROVE}) { clientMutationId } }'`,
+  ]);
+  asked(['gh api -X DELETE repos/$REPO', 'gh api -X DELETE "repos/${REPO}"']);
+  allowed([
+    'gh api repos/o/r/pulls/5/reviews',
+    'gh api repos/o/r/pulls/5/reviews -f event=COMMENT -f body=ok',
+    'gh api repos/o/r/issues/5/comments -f body="never send event=APPROVE"',
+    'gh api repos/$REPO',
+    'gh api -X PATCH repos/$REPO -f description=x',
+  ]);
+});
+
+test('a command that only mentions a workflow control in text or a heredoc is free', () => {
+  allowed([
+    'git commit -m "docs: rules (t3 workflow cancel)"',
+    "gh pr create --title x --body-file - <<'EOF'\nt3 workflow cancel\nEOF",
+    'gh pr create --title x --body "$(cat <<\'EOF\'\nt3 workflow cancel\ngh pr review 5 --approve\nEOF\n)"',
+    'git commit -m "fix: guard rm of outerkit-work.json"',
+    'gh pr create --title x --body "The guard refuses writes > .t3/workflows/ now"',
+    "cat > /tmp/notes.md <<'EOF'\nNever cp files over docs/plans/w/mode\nEOF",
+    'gh pr review 5 --comment -b "flag -a is wrong"',
+    'gh pr merge 5 --body "no --admin here"',
+    'gh repo edit o/r --description "document --visibility"',
+    'gh api repos/o/r/issues/5/comments -f body="see /branches/main/protection"',
+    'echo done # ; t3 workflow cancel',
+    'echo "a; t3 workflow cancel"',
+    'grep -rn "gh api -X DELETE repos/o/r" docs',
+  ]);
+});
+
+test('reading or copying out of a workflow control file is free', () => {
+  allowed([
+    'cp docs/plans/w/mode /tmp/m',
+    'cp ~/.t3/workflows/outerkit-flow/roles.json /tmp/r.json',
+    `node -e "console.log(require('fs').readFileSync('docs/plans/w/mode','utf8'))"`,
+    "sed -i '' 's/a/docs\\/plans\\/w\\/mode/' notes.txt",
+  ]);
+});
+
+test('writing a workflow control file is refused however the target is written', () => {
+  denied([
+    'printf x > "$(git rev-parse --git-path outerkit-work.json)"',
+    'printf x > `git rev-parse --git-path outerkit-work.json`',
+    'echo poc > "/srv/a b/proj/docs/plans/w/mode"',
+    'cp /tmp/mode docs/plans/w/',
+    'cp -t docs/plans/w /tmp/mode',
+    'ls &> docs/plans/w/mode',
+    `node -e "require('fs').writeFileSync('docs/plans/w/mode','x')"`,
+    `python3 -c "open('docs/plans/w/mode','w').write('x')"`,
+    'git -C /p checkout -- docs/plans/w/mode',
+    'dd if=/tmp/x of=docs/plans/w/mode',
+    "bash -c 'rm docs/plans/w/mode'",
+  ]);
+});
+
+test('a workflow control command is refused or asked wherever it runs', () => {
+  denied([
+    'gh pr review 5 -b "ok; good" --approve',
+    'gh pr review 5 \\\n  --approve',
+    'gh pr review 5 -ab lgtm',
+    'for i in 1; do t3 workflow cancel $i; done',
+    'if true; then t3 workflow cancel r1; fi',
+    'timeout 60 t3 workflow cancel r1',
+    'npx -y t3 workflow cancel r1',
+    '"/h/my tools/t3" workflow cancel r1',
+    'echo "$(t3 workflow cancel r1)"',
+    'bash -c "t3 workflow cancel r1"',
+    "sh -lc 'gh pr review 5 --approve'",
+    "bash <<'EOF'\nt3 workflow cancel r1\nEOF",
+    "cat <<'EOF' | sh\nt3 workflow cancel r1\nEOF",
+    'bash <<< "t3 workflow cancel r1"',
+    "eval 't3 workflow cancel r1'",
+    'ls | xargs -I{} t3 workflow cancel {}',
+  ]);
+  asked([
+    'gh pr merge 5 -b "a;b" --admin',
+    'gh pr merge 5 -d --admin',
+    'gh repo edit o/r \\\n  --visibility=public',
+    'bash -c "gh workflow disable ci.yml"',
+  ]);
+});
+
+const readCommands = (command) => {
+  const result = spawnSync(process.execPath, [guard, '--read'], { input: command, encoding: 'utf8' });
+  return JSON.parse(result.stdout);
+};
+const theirs = (command) => splitCommand(command).filter((w) => w.join() !== '(' && w.join() !== ')');
+const ours = (command) => readCommands(command).map((c) => c.words).filter((w) => w.length);
+
+test('the guard reads the same simple commands and words as the commit check reader', () => {
+  for (const command of [
+    'git status',
+    "echo 'a b' \"c; d\" e\\ f",
+    "printf $'it\\'s'",
+    'a && b || c; d | e & f\ng',
+    'gh pr review 5 \\\n  --approve',
+    'ls > out.txt 2>&1 < in.txt >> log',
+    "cat <<'EOF'\nnot a command\nEOF\necho after",
+    'cat <<-X\n\tbody\n\tX\nls',
+    'ls # ; rm x',
+    '(cd a && ls); { b; }',
+    "bash -c 't3 workflow cancel'",
+  ]) {
+    assert.deepEqual(ours(command), theirs(command), command);
+  }
+});
+
+test('differs on purpose: a substitution stays in its word, so the guard sees what a target names', () => {
+  const command = 'echo "a $(git rev-parse x) b" `date`';
+  assert.deepEqual(ours(command), [
+    ['git', 'rev-parse', 'x'],
+    ['date'],
+    ['echo', 'a $(git rev-parse x) b', '`date`'],
+  ]);
+  assert.deepEqual(theirs(command), [
+    ['git', 'rev-parse', 'x'],
+    ['date'],
+    ['echo', 'a \u0001 b', '\u0001'],
+  ]);
+});
+
+test('differs on purpose: redirect targets are kept, because the guard checks writes', () => {
+  assert.deepEqual(readCommands('ls > a 2>&1 >> "b c" < d')[0].writes, ['a', 'b c']);
+});
+
+test('differs on purpose: quotes and expansions are read as bash reads them', () => {
+  for (const [command, words, reader] of [
+    ['echo "a\\nb"', ['echo', 'a\\nb'], ['echo', 'anb']],
+    ['echo ${a:-b c}', ['echo', '${a:-b c}'], ['echo', '${a:-b', 'c}']],
+    ['echo $((1 + 2))', ['echo', '$((1 + 2))'], ['echo', '\u0001']],
+  ]) {
+    assert.deepEqual(ours(command), [words], command);
+    assert.deepEqual(theirs(command), [reader], command);
+  }
+  assert.deepEqual(ours('diff <(ls a) b').at(-1), ['diff', '<(ls a)', 'b']);
+  assert.deepEqual(theirs('diff <(ls a) b').at(-1), ['diff', '\u0001', 'b']);
+});
+
+const home = { HOME: '/srv/h' };
+
+test('an old deny stays a deny when the newer reader cannot finish', () => {
+  denied([`${'$('.repeat(20000)}npm add zod${')'.repeat(20000)}`]);
+});
+
+test('only what a write call names counts as written', () => {
+  allowed([
+    `node -e "process.stdout.write(require('fs').readFileSync('docs/plans/w/mode','utf8'))"`,
+    `python3 -c "import sys; sys.stdout.write(open('docs/plans/w/mode').read())"`,
+    `node -e "const f=require('fs'); f.writeFileSync('/tmp/m', f.readFileSync('docs/plans/w/mode'))"`,
+    `python3 -c "open('/tmp/m','w').write(open('docs/plans/w/mode').read())"`,
+    `node -e "require('fs').copyFileSync('docs/plans/w/mode','/tmp/m')"`,
+  ]);
+  denied([
+    `node -e "require('fs').copyFileSync('/tmp/m','docs/plans/w/mode')"`,
+    `node -e "require('fs').renameSync('docs/plans/w/mode','/tmp/m')"`,
+    `python3 -c "from pathlib import Path; Path('docs/plans/w/mode').write_text('x')"`,
+    `ruby -e "File.write('docs/plans/w/mode','x')"`,
+  ]);
+});
+
+test('copying the whole T3 Code folder out is free, and changing the one in the home folder is not', () => {
+  allowed(
+    ['cp -R ~/.t3 /tmp/backup/', 'cp -a ~/.t3 /tmp/backup', 'rsync -a ~/.t3 /tmp/backup/', 'chmod -R u+r ~/.t3'],
+    home,
+  );
+  denied(['rm -rf ~/.t3', 'mv ~/.t3 /tmp/old', 'mv /srv/h/.T3/ /tmp/old', 'cp -R /tmp/x/.t3 ~', 'chmod -R u-w ~/.t3'], home);
+});
+
+test('a command that only reads or asks for help is free', () => {
+  allowed([
+    'git restore --staged docs/plans/w/mode',
+    'touch -r docs/plans/w/mode /tmp/s',
+    't3 workflow cancel --help',
+    'gh pr review 5 --approve=false',
+    "find ~/.t3/workflows -name '*.ts' -exec cat {} \\;",
+    'find . -name node_modules -prune',
+  ]);
+  denied([
+    'git restore --staged --worktree docs/plans/w/mode',
+    'touch -r /tmp/s docs/plans/w/mode',
+    'gh pr review 5 --approve=true',
+  ]);
+});
+
+test('other ways to write the same commands are caught', () => {
+  denied(
+    [
+      'cd -P docs/plans/w && echo x > mode',
+      'git -C docs/plans/w checkout -- mode',
+      'timeout --signal KILL 5 t3 workflow cancel r1',
+      'pnpm dlx t3 workflow cancel r1',
+      'pnpm exec t3 workflow cancel r1',
+      'yarn t3 workflow cancel r1',
+      'bunx t3 workflow cancel r1',
+      'npx -y t3@latest workflow cancel r1',
+      "echo ${a:-'}'}; t3 workflow cancel r1",
+      'find ~/.t3/workflows -delete',
+      'find . -name outerkit-work.json -delete',
+      "find ~/.t3/workflows -name '*.ts' -exec rm {} \\;",
+      'sudo -u someone t3 workflow cancel r1',
+      'echo x > DOCS/Plans/w/MODE',
+      'gh pr merge 5 --admin; t3 workflow cancel r1',
+      '((a>b)); t3 workflow cancel r1',
+    ],
+    home,
+  );
+  asked([
+    `gh api graphql -f query='mutation{updateRepository(input:{repositoryId:"x",visibility:PUBLIC}){clientMutationId}}'`,
+    'gh api repos/o/r/pulls/5/reviews --input review.json',
+  ]);
+});
+
+test('a write target built by a call is read from the strings inside it', () => {
+  denied(
+    [
+      `python3 -c "import os; open(os.path.expanduser('~/.t3/workflows/x.ts'),'w')"`,
+      `node -e "const p=require('path'); require('fs').writeFileSync(p.join(process.env.HOME,'.t3/workflows/x.ts'),'x')"`,
+      `python3 -c "from pathlib import Path; Path(os.path.expanduser('~/.t3/workflows/x.ts')).write_text('x')"`,
+    ],
+    home,
+  );
+  allowed([`node -e "require('fs').writeFileSync(join(tmp,'out'), require('fs').readFileSync('docs/plans/w/mode'))"`]);
+});
+
+test('find names what -name asks for, not what it leaves out', () => {
+  allowed([
+    'find docs/plans/w -type f ! -name mode -delete',
+    "find . ! -name outerkit-work.json -name '*.json' -delete",
+    'find . -not -name outerkit-work.json -exec rm {} +',
+    "find . -name outerkit-work.json -prune -o -name '*.tmp' -delete",
+  ]);
+  denied(['find docs/plans/w -iname mode -delete', 'find . -type f -name outerkit-work.json -exec rm {} +']);
+});
+
+test('arithmetic in double brackets is not a redirect', () => {
+  allowed(['((a>docs/plans/w/mode))']);
+});
+
+test('a very long find or GraphQL query is judged quickly', () => {
+  const started = Date.now();
+  shell(`find ${'a '.repeat(5000)}-exec rm ${'{} '.repeat(5000)}\\;`);
+  shell(`gh api graphql -f query='${'updateRepository addPullRequestReview '.repeat(11000)}'`);
+  assert.ok(Date.now() - started < 4000);
+});
+
+test('many piped shells with heredocs are read quickly', () => {
+  const started = Date.now();
+  shell(`${'sh <<E | '.repeat(3000)}sh\n${'echo hi\nE\n'.repeat(3000)}`);
+  assert.ok(Date.now() - started < 8000);
 });
