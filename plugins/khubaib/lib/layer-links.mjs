@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -97,6 +98,32 @@ function refuseLinkedFolders(base) {
   }
 }
 
+const isLink = (path) => statOf(path)?.isSymbolicLink() === true;
+
+function linkedFolders({ folders }) {
+  const under = (dir) => [join(dirname(dir), '.claude'), join(dirname(dir), '.claude', 'rules')].filter(isLink);
+  return {
+    problems: folders.map((dir) => join(dir, 'rules')).filter(isLink).map((path) => `${path} is a link, so its rules are not linked`),
+    notes: folders.flatMap(under).map((path) => `${path} is a link, so outerkit does not look in it for old rule links`),
+  };
+}
+
+function danglingLinks({ env }, { root }, record) {
+  if (root === null) return [];
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...clean } = env;
+  const listed = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ':(glob)**/.claude/rules/*'], { encoding: 'utf8', env: clean });
+  if (listed.status !== 0) throw new Error(`could not list the rule links in ${root}: ${listed.error?.message ?? listed.stderr.trim()}`, { cause: listed.error });
+  return listed.stdout
+    .split('\0')
+    .filter(Boolean)
+    .map((path) => join(root, path))
+    .filter((target) => {
+      const name = basename(target);
+      return record[target] === undefined && isLink(target) && realpathSync(dirname(target)) === dirname(target) && readlinkSync(target) === `../../.outerkit/rules/${name}` && statOf(resolve(dirname(target), readlinkSync(target))) === undefined;
+    })
+    .map((target) => ({ target, action: 'remove' }));
+}
+
 function projectRules(at, { files }) {
   const { rules, conflicts, errors } = loadRules({ baselineDir: PLUGIN_ROOT, personalDir: at.personal, project: { files } });
   const items = rules
@@ -134,7 +161,8 @@ function wanted(at, project) {
     });
   });
   const own = projectRules(at, project);
-  return { items: [...items, ...own.items], problems: [...problems, ...own.problems], notes: own.notes };
+  const linked = linkedFolders(project);
+  return { items: [...items, ...own.items], problems: [...problems, ...own.problems, ...linked.problems], notes: [...own.notes, ...linked.notes] };
 }
 
 function wantedContent({ kind, source, content }) {
@@ -220,7 +248,7 @@ function inScope(at, { root, folders }, [target, recorded]) {
   if (at.targets.includes(dirname(target))) return true;
   if (root === null || !target.startsWith(`${root}${sep}`)) return false;
   const source = resolve(dirname(target), recorded.link);
-  return statOf(source) === undefined || folders.includes(dirname(dirname(source)));
+  return statOf(source) === undefined || dirname(dirname(source)) === folders[0];
 }
 
 function plan(at, { items, problems, notes }, scope) {
@@ -231,9 +259,10 @@ function plan(at, { items, problems, notes }, scope) {
   const stale = Object.entries(record)
     .filter(([target, recorded]) => !targets.has(target) && (scope === null || inScope(at, scope, [target, recorded])))
     .map(([target, recorded]) => removalFor(target, recorded));
+  const dangling = scope === null ? [] : danglingLinks(at, scope, record);
   const strangers = unrecorded(at, record).map((target) => ({ target, action: 'unrecorded' }));
   const named = new Set(strangers.map(({ target }) => target));
-  return { items, problems, notes, record, changes: [...changes.filter(({ target }) => !named.has(target)), ...stale, ...strangers] };
+  return { items, problems, notes, record, changes: [...changes.filter(({ target }) => !named.has(target)), ...stale, ...dangling, ...strangers] };
 }
 
 function backUp(at, target, stamp) {
@@ -301,6 +330,12 @@ const describe = ({ action, kind, target }) => {
 
 const writes = ({ changes }) => changes.filter(({ action }) => !KEPT.includes(action));
 
+function projectNote(at, planned, removing) {
+  if (writes(planned).every(({ target }) => at.targets.includes(dirname(target)))) return [];
+  if (removing) return ["This takes outerkit's links out of every project it linked on this computer, not only this one. Commit the removal in each."];
+  return ["Commit the changes in the project's .claude/rules/ folders, so a teammate and a fresh clone get the same links."];
+}
+
 function locked(at, run) {
   const lock = join(stateDir(at.env), LOCK);
   try {
@@ -338,12 +373,14 @@ export async function runLayers({ args, env = process.env, home = homedir(), cwd
       for (const { target } of items.filter((item) => !behind.has(item.target))) write(`ok\t${printableLine(target, home)}`);
       for (const change of changes) write(`fail\t${printableLine(KEPT.includes(change.action) ? describe(change) : `${change.target} is out of date (${change.action})`, home)}`);
       for (const problem of problems) write(`fail\t${printableLine(problem, home)}`);
+      for (const note of notes) write(`note\t${printableLine(note, home)}`);
       return changes.length + problems.length === 0 ? 0 : 1;
     }
     if (!removing) say(`${at.personal} holds: ${PERSONAL_PARTS.flatMap((name) => (['skills', 'rules'].includes(name) ? visibleIn(join(at.personal, name)).map((file) => `${name}/${file}`) : [name].filter(() => statOf(join(at.personal, name))))).join(', ') || 'nothing'}`);
     for (const problem of problems) say(`skipped: ${problem}`);
     for (const note of notes) say(`note: ${note}`);
     for (const change of changes) say(describe(change));
+    for (const line of projectNote(at, planned, removing)) say(line);
     if (writes(planned).length === 0) say('nothing to change');
     else if (option !== '--dry-run') {
       if (!terminal || env.CLAUDECODE || env.OUTERKIT_UNATTENDED === '1') {

@@ -517,3 +517,147 @@ test('a record naming a link in a project that outerkit would not make is refuse
   assert.equal((await run(w, ['--remove'])).code, 1);
   assert.equal(readlinkSync(join(cwd, '.claude/rules/own.md')), w.at('elsewhere'));
 });
+
+const linksIn = (root, at = '.') => readdirSync(join(root, at, '.claude', 'rules')).sort();
+const commit = (w, root) => assert.equal(spawnSync('git', ['-C', root, 'add', '-A'], { env: w.env }).status, 0);
+const linkByHand = (root, name, to = `../../.outerkit/rules/${name}`) => {
+  mkdirSync(join(root, '.claude', 'rules'), { recursive: true });
+  symlinkSync(to, join(root, '.claude', 'rules', name));
+};
+
+test("a run in a package leaves the root's link to a rule the package also has", async () => {
+  const w = world();
+  const root = project(w);
+  put(join(root, '.outerkit/rules/style.md'), 'root\n');
+  put(join(root, 'web/.outerkit/rules/style.md'), 'web\n');
+  await run(w, [], { cwd: root });
+  const r = await run(w, [], { cwd: join(root, 'web') });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual([linksIn(root), linksIn(root, 'web')], [['house.md', 'style.md'], ['style.md']]);
+  assert.equal((await run(w, ['--check'], { cwd: root })).code, 0);
+});
+
+test('a dangling link of the kind outerkit makes is named and removed without a record', async () => {
+  const w = world();
+  const root = project(w);
+  put(join(root, 'web/.outerkit/rules/web.md'));
+  linkByHand(root, 'house.md');
+  linkByHand(root, 'gone.md');
+  linkByHand(join(root, 'web'), 'old.md');
+  linkByHand(root, 'other.md', '../../.outerkit/rules/else.md');
+  linkByHand(root, 'own.md', '../../docs/own.md');
+  linkByHand(join(root, 'web'), 'web.md');
+  commit(w, root);
+  const check = await run(w, ['--check'], { cwd: root });
+  assert.equal(check.code, 1, check.out);
+  assert.match(check.out, /^fail\t.*work\/app\/\.claude\/rules\/gone\.md/m);
+  assert.match(check.out, /^fail\t.*work\/app\/web\/\.claude\/rules\/old\.md/m);
+  assert.doesNotMatch(check.out, /(other|own)\.md/);
+  const r = await run(w, [], { cwd: root });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual([linksIn(root), linksIn(root, 'web')], [['house.md', 'other.md', 'own.md'], ['web.md']]);
+});
+
+test('a run that changes project links says to commit them', async () => {
+  const w = world();
+  const cwd = project(w);
+  assert.match((await run(w, [], { cwd })).out, /Commit .*\.claude\/rules/);
+  assert.doesNotMatch((await run(world())).out, /Commit /);
+});
+
+test('--remove says before the yes that it reaches every project', async () => {
+  const w = world();
+  const cwd = project(w);
+  await run(w, [], { cwd });
+  const r = await run(w, ['--remove'], { answer: 'no' });
+  assert.match(r.out, /every project/);
+  assert.deepEqual(linksIn(cwd), ['house.md']);
+  const none = world();
+  await run(none);
+  assert.doesNotMatch((await run(none, ['--remove'])).out, /every project/);
+});
+
+test('a linked rules folder in .outerkit is named, not skipped silently', async () => {
+  const w = world();
+  const cwd = project(w);
+  renameSync(join(cwd, '.outerkit/rules'), join(cwd, 'shared'));
+  symlinkSync('../shared', join(cwd, '.outerkit/rules'));
+  for (const args of [[], ['--check']]) {
+    const r = await run(w, args, { cwd });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /work\/app\/\.outerkit\/rules is a link/, String(args));
+  }
+});
+
+test('a linked .claude that keeps old rule links from being looked at is named', async () => {
+  const w = world();
+  const cwd = project(w);
+  rmSync(join(cwd, '.outerkit/rules'), { recursive: true });
+  mkdirSync(w.at('elsewhere'));
+  symlinkSync(w.at('elsewhere'), join(cwd, '.claude'));
+  for (const args of [[], ['--check']]) assert.match((await run(w, args, { cwd })).out, /work\/app\/\.claude is a link/, String(args));
+});
+
+test("a deleted rule's link goes only on a run in its own project", async () => {
+  const w = world();
+  const [one, two] = [project(w, 'work/app'), project(w, 'work/app-two')];
+  await run(w, [], { cwd: one });
+  await run(w, [], { cwd: two });
+  rmSync(join(two, '.outerkit/rules/house.md'));
+  await run(w);
+  await run(w, [], { cwd: one });
+  assert.deepEqual(linksIn(two), ['house.md']);
+});
+
+test("a run at the root removes a package's link only once its source is gone", async () => {
+  const w = world();
+  const root = project(w);
+  put(join(root, 'web/.outerkit/rules/web.md'));
+  await run(w, [], { cwd: join(root, 'web') });
+  await run(w, [], { cwd: root });
+  assert.deepEqual(linksIn(root, 'web'), ['web.md']);
+  rmSync(join(root, 'web/.outerkit/rules/web.md'));
+  await run(w, [], { cwd: root });
+  assert.deepEqual(linksIn(root, 'web'), []);
+});
+
+test("a rule that stops being usable loses its link on a run in its own folder", async () => {
+  const w = world();
+  const cwd = project(w);
+  await run(w, [], { cwd });
+  writeFileSync(join(cwd, '.outerkit/rules/house.md'), 'x'.repeat(1_000_000));
+  const r = await run(w, [], { cwd });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /skipped: .*house\.md/);
+  assert.deepEqual(linksIn(cwd), []);
+});
+
+test('the home folder is never treated as a project', async () => {
+  const w = world();
+  project(w, '.');
+  const r = await run(w, [], { cwd: w.home });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(listed(w, '.claude/rules'), ['tone.md']);
+});
+
+test('a record of a project link in any other shape is refused', async () => {
+  const w = world();
+  const cwd = project(w);
+  const good = { kind: 'link', link: '../../.outerkit/rules/a.md', backup: null };
+  for (const [path, entry] of [['.claude/rules/a.md', { ...good, kind: 'file' }], ['.claude/rules/a.md', { ...good, backup: w.at('x') }], ['docs/a.md', good]]) {
+    put(w.at('state/layer-links.json'), JSON.stringify({ v: 1, entries: { [join(cwd, path)]: entry } }));
+    const r = await run(w, ['--remove']);
+    assert.match(r.out, /not a record this command wrote/, JSON.stringify(entry));
+  }
+});
+
+test("a bad file in a project's rules is reported and fails the run", async () => {
+  const w = world();
+  const cwd = project(w);
+  put(join(cwd, '.outerkit/rules/bad.txt'));
+  for (const args of [[], ['--check']]) {
+    const r = await run(w, args, { cwd });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /bad\.txt/, String(args));
+  }
+});
