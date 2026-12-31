@@ -47,8 +47,7 @@ test('a decision outside the list drops the line; error is in the list, as are t
   const dir = tmp();
   assert.equal(append({ ...full, decision: 'no-such-decision' }, { OUTERKIT_STATE_DIR: dir }), false);
   assert.ok(!existsSync(join(dir, 'events.jsonl')));
-  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'sendback-capped', 'stand', 'fault', 'error', 'switched-off']) assert.ok(DECISIONS.includes(d), d);
-  assert.ok(!DECISIONS.includes('store-set-aside'));
+  for (const d of ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'sendback-capped', 'stand', 'fault', 'error', 'switched-off', 'store-set-aside']) assert.ok(DECISIONS.includes(d), d);
 });
 
 test('a rule holding a path or a space, and a launcher that is not lower-case letters, digits and hyphens, are dropped', () => {
@@ -274,7 +273,7 @@ test('the gate kinds are in the list and reach the log', () => {
 
 test('the layer values are in the list and reach the log with each of the three layers', () => {
   const dir = tmp();
-  const values = ['switch-off', 'switch-refused', 'layer-invalid', 'layer-conflict', 'control-changed'];
+  const values = ['switch-off', 'switch-refused', 'layer-invalid', 'layer-conflict', 'control-changed', 'store-set-aside'];
   for (const decision of values) assert.equal(append({ ...full, decision }, { OUTERKIT_STATE_DIR: dir }), true, decision);
   for (const layer of ['baseline', 'personal']) assert.equal(append({ ...full, layer }, { OUTERKIT_STATE_DIR: dir }), true, layer);
   assert.deepEqual(lines(dir).map((line) => `${line.decision} ${line.layer}`), [...values.map((value) => `${value} project`), 'sendback baseline', 'sendback personal']);

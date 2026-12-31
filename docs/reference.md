@@ -55,6 +55,12 @@ A `PermissionRequest` hook also makes `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PE
 effect in a session that loads the plugin. The prompt for a dangerous `rm` command is on by default
 anyway ([permission modes](https://code.claude.com/docs/en/permission-modes#why-the-critical-path-removal-prompt-stays-on)).
 
+The workflow removes the marker when it is done with a worktree: when you take a pull request over or
+it stops, when a thread's work moves to another thread, and when the run ends. It removes only a
+marker that names the run's own plan folder. When one can't be removed, the run goes on and reports it
+beside its result, its error or its stop message. A run that is killed or stopped from outside can't
+remove them. Delete the file in a worktree of that run before you work in it.
+
 ### Backend quality bar
 
 `khubaib:backend-quality-bar` is a short checklist for server code: eleven must-haves (authorization,
@@ -296,7 +302,19 @@ provider on the next run. `--dry-run` only lists, and `--check` reports what is 
 left alone. Without the record, nothing is removed, and what looks like outerkit's is named. Only one run
 writes at a time; if a run was killed, delete `layer-links.lock` from the state folder as the message says.
 
-A project's `.outerkit/rules/` is not delivered yet. There is no `setup` command for this yet.
+Run inside a project, it also links that project's `.outerkit/rules/` into the `.claude/rules/` folder
+beside it, as relative links in the same repository, which Claude Code loads
+[without an approval](https://code.claude.com/docs/en/memory#share-rules-across-projects-with-symlinks).
+In a monorepo the nearest package's rules are linked beside that package. A file of the project's own at
+a target is never replaced. A rule with the same name as a personal or baseline one does not switch that
+one off: Claude Code loads both, and the command says so. A run in a package leaves the links of the
+folders above it. Grok Build gets no project rules yet. There is no `setup` command for any of this yet.
+
+Commit the links, so a teammate and a fresh clone get them. A link in `.claude/rules/` that reads exactly
+`../../.outerkit/rules/<name>` and has no rule behind it is removed on the next run in that project, and
+`--check` names it, also without a record. Any other link stays. Nothing is read through a `.claude` or
+`.outerkit/rules` that is itself a link, and the command says so. `--remove` takes the links out of every
+project outerkit linked on this computer.
 
 ### Updating
 

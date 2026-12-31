@@ -32,7 +32,7 @@ function repo() {
 
 test('no file reads as not set', () => {
   assert.deepEqual(getSession(folder(), 's1', NOW), { state: null });
-  assert.equal(lastForRepo(folder(), repo(), NOW), null);
+  assert.equal(lastForRepo(folder(), repo(), NOW).state, null);
 });
 
 test('a set mode round-trips, overrides and deadline included', () => {
@@ -84,11 +84,14 @@ test('a saved mode that cannot be used is set aside and reads as not set', () =>
   }
 });
 
-test('another read error is not swallowed and nothing is set aside', () => {
+test('a file that cannot be read reads as not set, is kept aside and gives the reason', () => {
   const dir = folder();
   mkdirSync(join(sessions(dir), 's1.json'), { recursive: true });
-  assert.throws(() => getSession(dir, 's1', NOW), { code: 'EISDIR' });
-  assert.deepEqual(readdirSync(sessions(dir)), ['s1.json']);
+  const found = getSession(dir, 's1', NOW);
+  assert.equal(found.state, null);
+  assert.equal(found.code, 'unreadable');
+  assert.match(found.reason, /EISDIR.*kept as s1\.json\.bad-/);
+  assert.match(readdirSync(sessions(dir)).join(), /^s1\.json\.bad-/);
 });
 
 test('an unusable repo file is set aside and reads as none', () => {
@@ -97,7 +100,7 @@ test('an unusable repo file is set aside and reads as none', () => {
   setSession(dir, 's1', state(), here, NOW);
   const [name] = readdirSync(repos(dir));
   writeFileSync(join(repos(dir), name), '{');
-  assert.equal(lastForRepo(dir, here, NOW), null);
+  assert.equal(lastForRepo(dir, here, NOW).state, null);
   assert.match(readdirSync(repos(dir)).join(), new RegExp(`^${name}\\.bad-`));
 });
 
@@ -129,15 +132,15 @@ test('two worktrees of one repository share the last mode; another repository do
   const tree = join(folder(), 'tree');
   git('-C', main, 'worktree', 'add', '-q', tree);
   setSession(dir, 's1', state('critical'), tree, NOW);
-  assert.equal(lastForRepo(dir, main, NOW).mode, 'critical');
-  assert.equal(lastForRepo(dir, repo(), NOW), null);
+  assert.equal(lastForRepo(dir, main, NOW).state.mode, 'critical');
+  assert.equal(lastForRepo(dir, repo(), NOW).state, null);
 });
 
 test('outside a repository there is no last mode and setting still works', () => {
   const dir = folder();
   const here = folder();
   setSession(dir, 's1', state(), here, NOW);
-  assert.equal(lastForRepo(dir, here, NOW), null);
+  assert.equal(lastForRepo(dir, here, NOW).state, null);
   assert.deepEqual(list(repos(dir)), []);
   assert.equal(getSession(dir, 's1', NOW).state.mode, 'standard');
 });
@@ -149,9 +152,9 @@ test('two sessions in one repository keep their own mode and the last one wins',
   setSession(dir, 'b', state('yolo'), here, NOW);
   assert.equal(getSession(dir, 'a', NOW).state.mode, 'poc');
   assert.equal(getSession(dir, 'b', NOW).state.mode, 'yolo');
-  assert.equal(lastForRepo(dir, here, NOW).mode, 'yolo');
+  assert.equal(lastForRepo(dir, here, NOW).state.mode, 'yolo');
   setSession(dir, 'a', state('critical'), here, NOW);
-  assert.equal(lastForRepo(dir, here, NOW).mode, 'critical');
+  assert.equal(lastForRepo(dir, here, NOW).state.mode, 'critical');
 });
 
 test('two sessions setting a mode at the same moment both succeed', async () => {
@@ -170,7 +173,7 @@ for (let i = 0; i < 150; i++) setSession(${JSON.stringify(dir)}, ${JSON.stringif
   })));
   assert.deepEqual(results, [{ status: 0, stderr: '' }, { status: 0, stderr: '' }]);
   for (const mode of ['poc', 'yolo']) assert.equal(getSession(dir, `${mode}-4`, NOW).state.mode, mode);
-  assert.ok(['poc', 'yolo'].includes(lastForRepo(dir, here, NOW).mode));
+  assert.ok(['poc', 'yolo'].includes(lastForRepo(dir, here, NOW).state.mode));
   assert.equal(list(sessions(dir)).length, 10);
   assert.equal(list(repos(dir)).length, 1, basename(here));
 });
@@ -208,7 +211,7 @@ test('a session file that cannot be written says the repository already remember
   const here = repo();
   mkdirSync(join(sessions(dir), 's1.json', 'inside'), { recursive: true });
   assert.throws(() => setSession(dir, 's1', state('poc'), here, NOW), { message: /^saved as the last mode used in this repository, but not for this session: E[A-Z]+: .+s1\.json/ });
-  assert.equal(lastForRepo(dir, here, NOW).mode, 'poc');
+  assert.equal(lastForRepo(dir, here, NOW).state.mode, 'poc');
 });
 
 test('sessions that read one damaged file at the same moment all read it as not set', async () => {
