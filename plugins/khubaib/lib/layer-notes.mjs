@@ -4,7 +4,7 @@ import { basename, join, relative } from 'node:path';
 
 import { isObject } from './layers.mjs';
 import { append } from './log.mjs';
-import { repoKey, readJson, setAside, StateError, stateDir, writeJsonAtomic } from './state.mjs';
+import { repoKey, readJson, setAside, StateError, stateDir, statePath, writeJsonAtomic } from './state.mjs';
 import { gitFolderOf } from './workflow-ask.mjs';
 
 const CONTROL = {
@@ -194,12 +194,13 @@ function readId(file) {
   return value;
 }
 
-function copyId(root, now) {
+function copyId(root, now, readOnly) {
   const { folder, why } = gitFolderOf(root);
   if (why !== undefined) throw new Error(`git can't say where the git folder of ${root} is: ${why}`);
   const file = join(folder, ID_FILE);
   const found = readId(file);
   if (ID.test(found)) return found;
+  if (readOnly) return null;
   try {
     if (found !== undefined) setAside(file, now);
     createOnce(file, randomUUID());
@@ -211,18 +212,18 @@ function copyId(root, now) {
   return ID.test(made) ? made : null;
 }
 
-function copyOf(root, now) {
+function copyOf(root, now, readOnly) {
   if (root === null) return 'none';
   const at = sha(realpathSync(root)).slice(0, 16);
-  const id = copyId(root, now);
+  const id = copyId(root, now, readOnly);
   return id === null ? at : `${at}-${id}`;
 }
 const pick = (files = {}, wanted) => Object.fromEntries(Object.entries(files).filter(([key]) => wanted(scopeOf(key))));
 
-export function controlChanges({ env = process.env, cwd, personalDir, root, projectDirs, now = new Date() }) {
-  const file = join(stateDir(env), 'layers', 'digests', `${repoKey(cwd) ?? 'no-repo'}-${copyOf(root, now)}.json`);
+export function controlChanges({ env = process.env, cwd, personalDir, root, projectDirs, now = new Date(), readOnly = false }) {
+  const file = join((readOnly ? statePath : stateDir)(env), 'layers', 'digests', `${repoKey(cwd) ?? 'no-repo'}-${copyOf(root, now, readOnly)}.json`);
   const previous = readRecord(file);
-  if (previous.record === 'damaged') setAside(file, now);
+  if (previous.record === 'damaged' && !readOnly) setAside(file, now);
   const seen = new Set(previous.seen);
   const known = [...seen].filter((scope) => scope !== 'personal');
   const folders = root === null ? [] : [...new Set(['.outerkit', ...projectDirs.map((dir) => relative(root, dir)), ...known])];
@@ -234,7 +235,7 @@ export function controlChanges({ env = process.env, cwd, personalDir, root, proj
     brought: previous.record === 'none' ? Object.keys(current).filter((key) => key.startsWith('project:')).map((key) => key.slice('project:'.length)).sort() : [],
     changes: diffDigests(pick(previous.files, comparable), pick(current, comparable)),
     unseen: previous.record === 'read' ? [...looked].filter((scope) => !seen.has(scope)) : [],
-    save: () => {
+    save: readOnly ? undefined : () => {
       const latest = readRecord(file);
       const kept = pick(latest.files, (scope) => !looked.has(scope));
       writeJsonAtomic(file, { seen: [...new Set([...(latest.seen ?? []), ...looked])], files: { ...kept, ...current } });

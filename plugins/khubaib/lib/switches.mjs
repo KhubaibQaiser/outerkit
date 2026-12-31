@@ -57,7 +57,11 @@ function readPersonal(file) {
   }
 }
 
-function readLayers(env, cwd) {
+export function refuseOwnRepository(folder, file) {
+  if (lstatSync(join(folder, '.git'), { throwIfNoEntry: false })) throw new LayerError('.outerkit/ is a repository of its own, such as a submodule', { file, layer: 'project' });
+}
+
+export function readLayers(env, cwd) {
   const files = {};
   const failed = [];
   const watched = [];
@@ -95,7 +99,7 @@ function readLayers(env, cwd) {
     const [folder] = projectDirs(cwd, root);
     if (folder === undefined) return;
     const file = join(folder, FILE);
-    if (lstatSync(join(folder, '.git'), { throwIfNoEntry: false })) throw new LayerError('.outerkit/ is a repository of its own, such as a submodule', { file, layer: 'project' });
+    refuseOwnRepository(folder, file);
     const text = loadProjectLayer(folder, [FILE]).files[FILE];
     if (text !== undefined) files.project = { text, file };
   });

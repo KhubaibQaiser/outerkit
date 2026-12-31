@@ -57,6 +57,10 @@ function markedMain(cwd, git) {
   return top;
 }
 
+export function worktreeTop(cwd) {
+  return topFolder(cwd, runGit);
+}
+
 export function findProjectRoot(cwd, { git = runGit } = {}) {
   return markedMain(cwd, git) ?? topFolder(cwd, git);
 }
