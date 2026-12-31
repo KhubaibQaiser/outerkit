@@ -52,6 +52,10 @@ the check.
 No record holds a `merge` approval, in any mode: your merge on GitHub is the approval (O-S2-192). A
 record that holds one is `record-invalid`, like any other unknown value.
 
+The workflow records your answers in the app. After the alignment, and again before it opens the plan
+PR, it asks you; the second answer approves the plan, its chunks and their pull requests. It writes
+both into `record.json` in the plan PR and into the record comment of each chunk PR (O-S2-203).
+
 The workflow never merges in `critical`, `standard` and `poc`: you merge each pull request on GitHub
 (O-S2-96). Merging in `yolo` comes with milestone 5 (O-S2-190).
 
@@ -97,8 +101,8 @@ A chunk PR's steps file has to hold the steps of its name, in that order. A chun
 the list. A list that has to change after the plan is merged cannot be changed by a PR that passes
 this check, so it needs a new plan or an allowance. The workflow keeps the list while it
 builds. The one exception: when the plan is merged with a `plan.md` that its chunk files were not cut
-for, the workflow cuts them again after the merge. That new list is not on the base, so PRs that
-differ from the old one fail here.
+for, the workflow cuts them again after the merge. That new list is not on the base, so the check
+refuses the later pull requests.
 
 A push while the check runs cancels that run and starts one for the new commit.
 

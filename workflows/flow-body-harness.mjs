@@ -169,6 +169,15 @@ const views = () => {
 };
 const read = (file, none) => (existsSync(dir + file) ? readFileSync(dir + file, 'utf8') : none);
 const body = read('/body-' + key, 'opened');
+const comments = () => JSON.parse(read('/comments-' + key, '[]'));
+if (process.argv[3] === 'comment') {
+  writeFileSync(dir + '/comments-' + key, JSON.stringify([...comments(), { body: process.argv[6], viewerDidAuthor: true }]));
+  process.exit(0);
+}
+if (process.argv.includes('number,comments')) {
+  console.log(JSON.stringify({ number: 7, comments: comments() }));
+  process.exit(0);
+}
 if (process.argv.includes('state,baseRefName,headRefOid,isDraft,labels')) {
   console.log(JSON.stringify({ state: existsSync(dir + '/closed-' + key) || existsSync(dir + '/shut-' + key) ? 'MERGED' : 'OPEN', baseRefName: read('/base-' + key, 'trunk'), headRefOid: head[0], isDraft: existsSync(dir + '/drafted-' + key) || !existsSync(dir + '/ready-' + key), labels: JSON.parse(read('/labels-' + key, '[]')) }));
   process.exit(0);
@@ -278,7 +287,7 @@ export function start(script = {}) {
   put(join(bin, 'red'), script.red ?? '');
   put(join(bin, 'optional'), script.optional ?? '');
   put(join(bin, 'merged'), String(script.merged ?? 0));
-  for (const file of readdirSync(bin)) if (file.startsWith('views-') || file.includes('-used-') || /^(ready|drafted|shut|closed|labels|base|line|late|slow|twice|body|runs)-/.test(file)) rmSync(join(bin, file));
+  for (const file of readdirSync(bin)) if (file.startsWith('views-') || file.includes('-used-') || /^(ready|drafted|shut|closed|labels|base|line|late|slow|twice|body|runs|comments)-/.test(file)) rmSync(join(bin, file));
   put(join(bin, 'stale'), String(script.stale ?? 0));
   put(join(bin, 'conflicting'), String(script.conflicting ?? 0));
   let worktrees = Promise.resolve();
@@ -368,6 +377,8 @@ export function start(script = {}) {
     answer: async (name, options) => {
       const scripted = await script.answer?.(name, options);
       if (scripted !== undefined) return scripted;
+      if (name.startsWith('approve-plan')) return { choice: 'Approve', answeredBy: 'T3 Code Desktop', answeredAt: '2026-01-02T01:00:00.000Z' };
+      if (name.startsWith('alignment-')) return { choice: 'Approve', answeredBy: 'T3 Code Desktop', answeredAt: '2026-01-02T00:00:00.000Z' };
       if (name.startsWith('plan-')) {
         git(at.root, 'fetch', '-q', 'origin');
         const branch = git(at.root, 'branch', '-r', '--no-merged', 'trunk', '--list', 'origin/work/*').split('\n').map((line) => line.trim()).find((line) => !line.includes('--'));
@@ -376,7 +387,6 @@ export function start(script = {}) {
         return 'I merged it, start building';
       }
       if (name.startsWith('handover-')) return "I'll take it from here";
-      if (name.startsWith('alignment-')) return 'Approve';
       if (name.startsWith('consent-')) return 'Yes';
       return options.choices[0].value;
     },

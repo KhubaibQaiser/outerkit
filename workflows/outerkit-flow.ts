@@ -11,7 +11,7 @@ import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
   checkoutLatest, createBranch, changedFiles, headOf, remoteHead, groupingText, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
-  threadError, unsaved, writePlanLists, writeSteps,
+  threadError, unsaved, leaveRecord, rerunFailedGate, writePlanLists, writePlanRecord, writeSteps,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
@@ -82,6 +82,8 @@ type Choosing = { pr: string; instance?: string }
 type Report = { slug: string; url: string | null; state: string; checks: Checks | null; openFindings: number; crossReviewed: boolean; reviewed: boolean; tracker: string | null }
 
 const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
+
+type Answered = { answeredBy?: string; answeredAt?: string }
 
 workflow(
   'outerkit-flow',
@@ -362,6 +364,8 @@ workflow(
       yield* title(`${short}: interview`)
       let planner = yield* openSure('planner', 'planner', roles.roles.planner, repo.defaultBranch, planBranch)
       let alignment = ''
+      let alignedBy: Answered = {}
+      let approvals: { what: string; answeredBy?: string; at?: string }[] = []
       let ui = false
       for (;;) {
         const aligned = yield* agreed<{ done: boolean; ui: boolean; summary: string; questions: Question[] }>(
@@ -375,6 +379,7 @@ workflow(
           approval(`${short}: approve what we agreed?\n${aligned.value.summary}`),
           link('alignment.md', aligned.sha, `${folder}/alignment.md`),
         )
+        alignedBy = reply
         if (reply.choice !== CHANGE) break
         answers.push({ question: 'What is wrong with the alignment note?', answer: reply.reason ?? '' })
       }
@@ -474,7 +479,19 @@ workflow(
         }
 
         taskCreator ??= yield* openSure('task-creator', 'taskCreator', roles.roles.taskCreator, planBranch)
-        yield* cutChunks([])
+        const listed = yield* cutChunks([])
+
+        const approved = yield* put(
+          'approve-plan',
+          approval(`${short}: approve the plan?\n${grouping.length} pull request(s): ${grouping.map((pr) => pr.title).join('; ')}${planOpen.length > 0 ? `\n${planOpen.length} review finding(s) are still open.` : ''}`),
+          [...link('plan.md', listed, `${folder}/plan.md`), ...chunks.flatMap((chunk) => link(`${chunk.name}.md`, listed, `${folder}/tasks/${chunk.name}.md`))],
+        )
+        if (approved.choice === CHANGE) {
+          findings = `The person wants this changed: ${approved.reason ?? ''}`
+          continue
+        }
+        approvals = [['alignment', alignedBy] as const, ['plan', approved] as const, ['chunks', approved] as const].map(([what, by]) => ({ what, answeredBy: by.answeredBy, at: by.answeredAt }))
+        yield* io('plan-record', text, () => writePlanRecord((taskCreator as Ref).worktree, planBranch, work, { v: 1, work, kind: 'plan', stage: 'tasks', approvals, run: run.id }))
 
         handler ??= yield* openSure('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
         yield* io('sync-plan-pr', Schema.Void, () => syncWorktree((handler as Ref).worktree, planBranch))
@@ -877,6 +894,7 @@ workflow(
         prRef = opened.ref
         const url = opened.url
         report.url = url
+        yield* io(`record-${pr.slug}`, Schema.Void, () => leaveRecord(url, { v: 1, work, kind: 'chunk', stage: 'build', chunk: names[0], approvals, run: run.id }))
 
         let openFindings: ReviewResult['findings'] = []
         let summary = ''
@@ -967,6 +985,7 @@ workflow(
 
         function* reviewAndCheck() {
           yield* reviewRounds()
+          yield* io(`gate-${pr.slug}`, Schema.Void, () => rerunFailedGate(url))
           return yield* published(yield* checked())
         }
 

@@ -268,3 +268,20 @@ export async function leaveAllowance(target: Target, answer: { answeredBy: strin
 export async function rerunGate(repository: string, failedRun: string): Promise<void> {
   await run('gh', ['run', 'rerun', failedRun, '--failed', '--repo', repository])
 }
+
+export async function writePlanRecord(worktree: string, branch: string, work: string, record: object): Promise<string> {
+  await commitFile(worktree, `docs/plans/${work}/record.json`, `${JSON.stringify(record)}\n`, 'chore: record the approvals of this plan')
+  return pushHead(worktree, branch)
+}
+
+export async function leaveRecord(url: string, record: object): Promise<void> {
+  const marker = '<!-- outerkit-record -->'
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,comments'])) as { number: number; comments: { body: string; viewerDidAuthor: boolean }[] }
+  if (seen.comments.some(({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(marker))) return
+  await run('gh', ['pr', 'comment', url, '--body', `${marker}\n${JSON.stringify({ ...record, pr: seen.number })}`])
+}
+
+export async function rerunFailedGate(url: string): Promise<void> {
+  const { repository, failedRun } = await allowTarget(url)
+  if (failedRun) await rerunGate(repository, failedRun)
+}

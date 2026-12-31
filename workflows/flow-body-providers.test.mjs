@@ -48,7 +48,7 @@ test('one request ends in the plan pull request and then each pull request, none
   assert.deepEqual([stepsOn('one'), stepsOn('two')], [{ steps: ['01-a', '02-b'] }, { steps: ['03-c'] }]);
   assert.equal(git(flow.at.origin, 'log', '--format=%s', `${trunkBefore}..trunk`).includes('01-a'), false);
   const asked = flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')).sort();
-  assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner']);
+  assert.deepEqual(asked, ['alignment', 'approve-plan', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner']);
   assert.deepEqual([...flow.world.pools].filter((pool) => !pool.startsWith('outerkit-merge-')), ['outerkit-builders 3']);
   assert.match(readFileSync(join(bin, 'opened'), 'utf8'), /mockups\/tabs\.html/);
   assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('plan-'))), /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);

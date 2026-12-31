@@ -79,7 +79,7 @@ t3 workflow start outerkit-flow --input '{"project":"/full/path/to/your/project"
 `--key` is a name for this run. Use a new one for each run.
 
 ```text
-questions for you → mockups → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
+questions for you → mockups → plan → YOU APPROVE → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
 ```
 
 The run never merges. You merge each pull request on GitHub, and that is your approval. GitHub can

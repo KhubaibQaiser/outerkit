@@ -38,6 +38,7 @@ globalThis.T3 = {
   stop: (reason) => effect(async () => { throw new Stop(reason); }),
 };
 await import('./outerkit-allow.ts');
+const { leaveRecord, rerunFailedGate } = await import('./outerkit-flow/machine.ts');
 
 const head = 'a'.repeat(40);
 const url = 'https://github.com/owner/name/pull/8';
@@ -94,4 +95,20 @@ test('nothing but Allow in the app leaves an allowance', async () => {
     await assert.rejects(start(answer, options), Stop, label);
     assert.ok(!existsSync(calls) || readFileSync(calls, 'utf8') === '', label);
   }
+});
+
+test('a record comment is left once, and only a failed merge check runs again', async () => {
+  const made = () => readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)[1]);
+  const seen = (extra) => writeFileSync(view, JSON.stringify({ number: 8, url, title: 't', headRefOid: head, state: 'OPEN', comments: [], statusCheckRollup: [], ...extra }));
+  writeFileSync(calls, '');
+  seen({ comments: [{ body: '<!-- outerkit-record -->\n{}', viewerDidAuthor: false }] });
+  await leaveRecord(url, { v: 1 });
+  seen({ comments: [{ body: '<!-- outerkit-record -->\n{}', viewerDidAuthor: true }] });
+  await leaveRecord(url, { v: 1 });
+  assert.deepEqual(made(), ['comment']);
+  seen({ statusCheckRollup: [{ ...gate, conclusion: 'SUCCESS' }] });
+  await rerunFailedGate(url);
+  seen({ statusCheckRollup: [gate] });
+  await rerunFailedGate(url);
+  assert.deepEqual(made(), ['comment', 'rerun']);
 });
