@@ -1,0 +1,20 @@
+{
+  "files": [
+    { "pattern": "(^|/)pnpm-workspace\\.yaml$", "topic": "repo-shape", "says": "declares workspaces" },
+    { "pattern": "(^|/)(package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock|bun\\.lockb?|poetry\\.lock|uv\\.lock|Cargo\\.lock|go\\.sum)$", "topic": "conventions", "says": "locks the dependencies" },
+    { "pattern": "(^|/)(next|vite|tailwind)\\.config\\.[cm]?[jt]s$", "topic": "frontend", "says": "configures the front end" },
+    { "pattern": "(^|/)tsconfig\\.json$", "topic": "conventions", "says": "configures TypeScript" },
+    { "pattern": "(^|/)(eslint\\.config\\.[cm]?[jt]s|\\.eslintrc(\\.[a-z]+)?|\\.prettierrc(\\.[a-z]+)?|biome\\.jsonc?)$", "topic": "conventions", "says": "configures a linter or formatter" },
+    { "pattern": "^\\.github/workflows/[^/]+\\.ya?ml$", "topic": "ci-cd", "says": "is a GitHub workflow", "lineOf": "^[\"']?on[\"']?\\s*:" },
+    { "pattern": "^\\.gitlab-ci\\.yml$", "topic": "ci-cd", "says": "is a GitLab pipeline" },
+    { "pattern": "(^|/)(vercel\\.json|netlify\\.toml|fly\\.toml|render\\.yaml|Dockerfile)$", "topic": "hosting", "says": "says where it runs" }
+  ],
+  "dependencies": {
+    "frontend": ["next", "react", "vue", "nuxt", "svelte", "@sveltejs/kit", "@angular/core", "astro", "expo", "react-native", "solid-js", "tailwindcss"],
+    "backend": ["express", "fastify", "koa", "hono", "@nestjs/core", "@trpc/server", "@apollo/server", "fastapi", "flask", "django", "github.com/gin-gonic/gin", "github.com/labstack/echo/v4", "axum", "actix-web"],
+    "data": ["pg", "mysql2", "mongodb", "mongoose", "redis", "ioredis", "prisma", "@prisma/client", "drizzle-orm", "typeorm", "sequelize", "@supabase/supabase-js", "firebase", "sqlalchemy", "psycopg", "psycopg2", "gorm.io/gorm", "sqlx", "diesel"],
+    "auth-security": ["next-auth", "@auth/core", "better-auth", "passport", "@clerk/nextjs", "@auth0/auth0-react", "jsonwebtoken", "jose", "bcrypt", "argon2", "pyjwt", "authlib"],
+    "testing": ["jest", "vitest", "mocha", "@playwright/test", "cypress", "@testing-library/react", "pytest"]
+  },
+  "directionHeading": "roadmap|direction|vision|plans?\\b|next\\b|future"
+}
