@@ -45,6 +45,8 @@ shell command and file edit (`apply_patch`) Codex makes, with the same rules. It
 - If the guard crashes, takes more than 10 seconds or can't read its input, the call is refused.
   That includes a clone you moved: every command and file edit is refused until you run `./setup install` again
   from your own terminal.
+- The guard needs Node. Without it, each call is refused with "the safety guard could not run
+  (exit 127)": install Node where your login shell finds it.
 - It is a seatbelt, not a sandbox, so keep Codex's sandbox and approvals on.
 
 ## If you use one of these now
