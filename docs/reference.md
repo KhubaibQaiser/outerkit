@@ -74,8 +74,8 @@ last session in this working copy, which skills marked `always` are off, which r
 another, and whether the project lock names another version. A working copy seen for the first time
 lists the project's control files instead. At most ten changed files are named. The first line is also
 sent as a `systemMessage`, the hook field meant for you; whether the app shows it has not been checked.
-Later lines go to the agent only. An unattended run does not use up the change notes: they are shown
-to the first attended session. The hook reports and never blocks, and it has no switch.
+Later lines go to the agent only. A run that says it is unattended does not use up the change notes.
+The hook reports and never blocks, and it has no switch.
 
 ### Lint after an edit
 
