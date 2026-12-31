@@ -108,7 +108,9 @@ commit when lint fails or can't run, and refuses and names a file whose content 
 what is staged. When the `lint` script is one direct `eslint` command and the installed ESLint
 accepts `--no-warn-ignored`, the check adds it, so a staged file that ESLint ignores does not fail
 `--max-warnings 0`. A project without a `lint` script is left alone. A commit from your own terminal is
-never checked. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
+never checked. Both checks run npm with `--silent`, so npm writes nothing of its own into the lint
+output, and an `npm run` inside the script inherits that level. When a failed run printed nothing, run
+`npm run lint` yourself to see why. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
 folder the session works in, also for a commit in another repository. A folder whose nearest
 `package.json` has no `lint` script is not checked, even when a folder above it has one.
 

@@ -143,7 +143,9 @@ export function runLint(cwd, files = [], { onlyNamedFiles = false } = {}) {
   if (options === null) return null;
   const [program, ...args] = COMMAND;
   const result = spawnSync(program, ['--silent', ...args, ...options, ...paths], { cwd: root, encoding: 'utf8', maxBuffer: MAX_OUTPUT });
-  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  const printed = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  const silent = result.status !== PASSED && printed.trim() === '';
+  const output = silent ? `npm or the script printed nothing. Run \`npm run lint\` in ${root} to see why.` : printed;
   if (result.error) throw new Error(`${NAMED} in ${root} could not start or finish: ${result.error.message}\n${output}`, { cause: result.error });
   if (result.status !== PASSED && result.status !== VIOLATIONS_FOUND) {
     const ended = result.signal ? `signal ${result.signal}` : `exit code ${result.status}`;
