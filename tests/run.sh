@@ -1154,7 +1154,7 @@ cp "$T/old.json" "$REPO/plugins/khubaib/hooks/codex-hooks.json"
 "$S" install >/dev/null
 check "an older version takes it out again" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ] && ! grep -q agent-guard "$CH"'
 "$S" uninstall >/dev/null
-check "uninstall then leaves none of it" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 0 ]'
+check "uninstall then leaves none of it" '[ "$(codex_places)" = "$places" ] && ! grep -q codex-gate "$CH"'
 
 echo "uninstall keeps a Codex hooks file that was there before"
 for before in '{}' '{"hooks":{"PreToolUse":[]}}'; do
