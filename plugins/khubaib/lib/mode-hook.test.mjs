@@ -167,6 +167,15 @@ test('a mode file that cannot be read is a fault, not a silent answer', () => {
   assert.ok(existsSync(join(work, 'plan', 'mode')));
 });
 
+test('a git folder that cannot be read is a fault, not a question', () => {
+  const work = workflow('critical\n');
+  writeFileSync(join(work, '.git', 'HEAD'), 'not a ref');
+  const run = hook(folder(), { cwd: work });
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes(work), run.stderr);
+  assert.equal(run.stdout.includes('AskUserQuestion'), false);
+});
+
 test('an input with no session id is a fault', () => {
   const run = hook(folder(), { session_id: undefined });
   assert.equal(run.status, 1);
@@ -234,7 +243,8 @@ for (const [name, input, env] of [['a subagent start', { hook_event_name: 'Subag
 test('a git failure is named as its own reason, and the mode is asked', () => {
   const work = repository();
   const bin = folder();
-  writeFileSync(join(bin, 'git'), '#!/bin/sh\necho broken-git >&2\nexit 128\n', { mode: 0o755 });
+  const git = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--git-common-dir*) echo broken-git >&2; exit 128;; esac\nexec '${git}' "$@"\n`, { mode: 0o755 });
   const text = line(folder(), { cwd: work }, { PATH: `${bin}${delimiter}${process.env.PATH}` });
   assert.ok(text.startsWith('Delivery mode: not set (git could not say which repository this is: '), text);
   assert.ok(text.includes('broken-git') && text.includes('ask which mode'), text);

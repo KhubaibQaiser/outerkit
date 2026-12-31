@@ -9,7 +9,7 @@ import { getSession, lastForRepo } from './mode-store.mjs';
 import { KNOBS, overridesText, resolveMode, timeLeft } from './mode.mjs';
 import { findProjectRoot } from './project-layer.mjs';
 import { stateDir } from './state.mjs';
-import { inWorkflowThread, workflowThread } from './workflow-ask.mjs';
+import { workflowThread } from './workflow-ask.mjs';
 
 const COMMAND = /^\/[\w:.-]+(\s|$)/;
 const BRIEF = fileURLToPath(new URL('./mode-question-brief.md', import.meta.url));
@@ -75,8 +75,9 @@ export function modeNote(input, env, now) {
   const { tool, event, cwd, sessionId, prompt } = input;
   if (event === 'UserPromptSubmit' && typeof prompt === 'string' && COMMAND.test(prompt)) return null;
   if (typeof cwd !== 'string' || cwd === '') throw new Error('the hook input has no cwd');
-  if (inWorkflowThread(cwd)) {
-    const text = workLine(workflowThread(cwd).planFolder, cwd, now);
+  const thread = workflowThread(cwd);
+  if (thread !== null) {
+    const text = workLine(thread.planFolder, cwd, now);
     return text && { kind: 'context', text, rule: 'workflow' };
   }
   const dir = stateDir(env);

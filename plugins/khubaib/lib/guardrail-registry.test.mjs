@@ -35,7 +35,7 @@ const PLUGIN_COMMANDS = {
   'workflow-permission': script('lib/workflow-permission'),
 };
 
-const REPORTS = [script('lib/layer-line')];
+const REPORTS = [script('lib/layer-line'), script('lib/mode-hook')];
 
 const logName = (command) => {
   const [, path, args] = /\/([^"]+\.mjs)" --tool claude(?: (--[a-z-]+))?$/.exec(command);
