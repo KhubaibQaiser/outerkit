@@ -1,5 +1,5 @@
 import topics from './interview-topics.json' with { type: 'json' };
-import { describe, isObject } from './layers.mjs';
+import { isObject } from './layers.mjs';
 
 export const TOPICS = topics;
 
@@ -14,10 +14,10 @@ export function answerProblem(key, answer, { complete }) {
   const parts = PARTS[key];
   const filled = (value) => (complete ? isText(value) : value === '');
   const wanted = complete ? 'a text that is not empty' : 'empty';
-  if (!parts) return filled(answer) ? null : `answer must be ${wanted}, got ${describe(answer)}`;
+  if (!parts) return filled(answer) ? null : `answer must be ${wanted}`;
   if (!isObject(answer) || Object.keys(answer).sort().join() !== [...parts].sort().join()) return `answer must be an object with ${parts.join(' and ')}`;
   const bad = parts.find((part) => !filled(answer[part]));
-  return bad === undefined ? null : `answer.${bad} must be ${wanted}, got ${describe(answer[bad])}`;
+  return bad === undefined ? null : `answer.${bad} must be ${wanted}`;
 }
 
 export const newState = () => Object.fromEntries(TOPICS.map(({ key }) => [key, { status: 'open', answer: emptyAnswer(key), followUps: [] }]));
@@ -39,10 +39,10 @@ export function nextStep(state) {
 function merged(key, before, answer, fail) {
   const parts = PARTS[key];
   if (!parts) {
-    if (typeof answer !== 'string') fail(`answer must be a text, got ${describe(answer)}`);
+    if (typeof answer !== 'string') fail('answer must be a text');
     return answer;
   }
-  if (!isObject(answer)) fail(`answer must be an object with ${parts.join(' or ')}, got ${describe(answer)}`);
+  if (!isObject(answer)) fail(`answer must be an object with ${parts.join(' or ')}`);
   for (const [part, value] of Object.entries(answer)) {
     if (!parts.includes(part) || typeof value !== 'string') fail(`answer.${part} must be a text under ${parts.join(' or ')}`);
   }
@@ -57,9 +57,9 @@ export function record(state, topic, change) {
   const unknown = Object.keys(change).find((key) => !CHANGES.includes(key));
   if (unknown !== undefined) fail(`unknown field ${unknown}`);
   const { answer, confirm = false, notDecided = false, followUp } = change;
-  if (typeof confirm !== 'boolean') fail(`confirm must be true or false, got ${describe(confirm)}`);
-  if (typeof notDecided !== 'boolean') fail(`notDecided must be true or false, got ${describe(notDecided)}`);
-  if (followUp !== undefined && !isText(followUp)) fail(`followUp must be a text that is not empty, got ${describe(followUp)}`);
+  if (typeof confirm !== 'boolean') fail('confirm must be true or false');
+  if (typeof notDecided !== 'boolean') fail('notDecided must be true or false');
+  if (followUp !== undefined && !isText(followUp)) fail('followUp must be a text that is not empty');
   if (notDecided) {
     if (confirm || answer !== undefined || followUp !== undefined) fail('notDecided stands alone, without answer, confirm or followUp');
     return { ...state, [topic]: { status: 'not-decided', answer: emptyAnswer(topic), followUps: [] } };
