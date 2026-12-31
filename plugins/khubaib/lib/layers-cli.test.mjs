@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +10,7 @@ import { GUARDRAILS } from './guardrail-registry.mjs';
 import './test-temp.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./layers-cli.mjs', import.meta.url));
+const LINE = fileURLToPath(new URL('./layer-line.mjs', import.meta.url));
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'd-')));
 const switches = (map) => JSON.stringify({ version: 1, switches: map });
 const lock = (skills = []) => JSON.stringify({ version: 1, outerkit: '9.9.9', baseline: '9.9.9', skills, plugins: [], mcpServers: [], declined: [] });
@@ -23,7 +24,7 @@ function world() {
   const home = tmp();
   const root = join(home, 'work');
   mkdirSync(root);
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '', OUTERKIT_STATE_DIR: join(home, 'state'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: '', OUTERKIT_STATE_DIR: join(home, 'state'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', CLAUDE_CODE_ENTRYPOINT: 'cli', OUTERKIT_UNATTENDED: undefined };
   assert.equal(spawnSync('git', ['init', '-q'], { cwd: root, env }).status, 0);
   const project = (name) => join(root, '.outerkit', name);
   const personal = (name) => join(home, '.config', 'outerkit', 'personal', name);
@@ -119,6 +120,95 @@ for (const [name, make, expected] of BROKEN) {
     assert.doesNotMatch(r.stdout + r.stderr, /s3cretvalue/);
   });
 }
+
+function session(w, id) {
+  const input = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: id, cwd: w.root });
+  const r = spawnSync(process.execPath, [LINE, '--tool', 'claude'], { input, encoding: 'utf8', env: w.env, cwd: w.root });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout === '' ? '' : JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+}
+
+function withClaude(w, script) {
+  const bin = tmp();
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho called >>"${join(bin, 'calls')}"\n${script}\n`, { mode: 0o755 });
+  w.env.PATH = `${bin}:${w.env.PATH}`;
+  return () => (existsSync(join(bin, 'calls')) ? readFileSync(join(bin, 'calls'), 'utf8').split('\n').length - 1 : 0);
+}
+
+function withPlugin(w) {
+  const dir = tmp();
+  put(join(dir, 'skills', 'extra', 'SKILL.md'));
+  return withClaude(w, `echo '${JSON.stringify([{ id: 'some@market', enabled: true, installPath: dir, version: '1' }])}'`);
+}
+
+const AGREE = [
+  ['a locked skill', 'own:tool', (w) => put(w.project('outerkit.lock'), lock([{ id: 'own:tool', source: 'here', version: '1' }]))],
+  ['a skill of the personal folder', 'mine', (w) => put(w.personal('skills/mine/SKILL.md'))],
+  ['a plugin skill outside the inventory', 'some:extra', withPlugin],
+];
+
+for (const [name, id, make] of AGREE) {
+  test(`show and the session note both accept a switch naming ${name}`, () => {
+    const w = world();
+    make(w);
+    put(w.project('skills.json'), switches({ [id]: 'off' }));
+    const got = facts(w);
+    assert.deepEqual(got.invalid, []);
+    assert.equal(byId(got.skills, id).state, 'off');
+    assert.doesNotMatch(session(w, 's1'), /invalid|not a skill/);
+  });
+}
+
+test('both call a skill nobody has invalid', () => {
+  const w = world();
+  withPlugin(w);
+  put(w.project('skills.json'), switches({ 'some:nothing': 'off' }));
+  assert.match(facts(w).invalid.join(), /"some:nothing" is not a skill/);
+  assert.match(session(w, 's1'), /"some:nothing" is not a skill/);
+});
+
+test('claude is asked for plugins only when a switch names a skill not otherwise known', () => {
+  const w = world();
+  const calls = withPlugin(w);
+  put(w.project('skills.json'), switches({ 'khubaib:web-security': 'off' }));
+  run(w);
+  session(w, 's1');
+  assert.equal(calls(), 0);
+});
+
+test('when plugins cannot be listed, show and the note both say so', () => {
+  const w = world();
+  withClaude(w, 'exit 3');
+  put(w.project('skills.json'), switches({ 'some:extra': 'off' }));
+  const r = run(w);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /installed plugins could not be listed/);
+  assert.match(session(w, 's1'), /installed plugins could not be listed/);
+});
+
+test('show lists the control files changed since the last session and leaves the note to the next one', () => {
+  const w = world();
+  put(w.project('config.json'), '{}');
+  session(w, 's1');
+  put(w.project('guardrails.json'), switches({}));
+  const snapshot = () => readdirSync(w.home, { recursive: true }).sort().map((name) => [name, statSync(join(w.home, name)).mtimeMs]);
+  const before = snapshot();
+  assert.deepEqual(facts(w).changed, { record: 'read', changes: [{ name: '.outerkit/guardrails.json', layer: 'project', change: 'added' }] });
+  assert.match(run(w).stdout, /^ {2}added +\.outerkit\/guardrails\.json +project$/m);
+  assert.deepEqual(snapshot(), before);
+  assert.match(session(w, 's2'), /control file added: \.outerkit\/guardrails\.json/);
+});
+
+test('show leaves a damaged record for the session to set aside', () => {
+  const w = world();
+  session(w, 's1');
+  const folder = join(w.env.OUTERKIT_STATE_DIR, 'layers', 'digests');
+  const [name] = readdirSync(folder);
+  writeFileSync(join(folder, name), 'broken');
+  assert.equal(facts(w).changed.record, 'damaged');
+  assert.equal(readFileSync(join(folder, name), 'utf8'), 'broken');
+  assert.match(session(w, 's2'), /damaged and set aside/);
+});
 
 test('show writes nothing', () => {
   const w = threeLayers();

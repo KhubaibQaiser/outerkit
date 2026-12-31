@@ -238,14 +238,19 @@ chat count as a ruling, and he merges the PR.
 
 `./setup show` prints the outerkit and baseline versions, those in the project's lock, the three layer
 folders, each guardrail and skill with `on` or `off` and the layer that decides it (held guardrails and
-`always` skills marked), each rule file with its layer, and every refused switch and invalid file. The
-home folder is shown as `~`. `--json` prints the same facts. It reads and writes nothing else: it asks
-no tool what is installed. It exits 1 when a layer file is broken or cannot be read.
+`always` skills marked), each rule file with its layer, the control files changed since the last session,
+and every refused switch and invalid file. The home folder is shown as `~`. `--json` prints the same
+facts. It writes nothing, so the next session still reports those changes. It exits 1 when a layer file
+is broken or cannot be read.
+
+A skill switch may name a skill in outerkit's inventory, in the project's lock, in the personal
+folder's `skills/`, or in an enabled plugin. `show` and the session note use this one list. They run
+`claude plugin list` only when a switch names a plugin skill that is in none of the others.
 
 `./setup show --check` is the check for CI. It reads only the repository's own files: every
 `.outerkit/` folder in it, never the personal layer. It exits 1 on an invalid file, a held switch, an
 unknown guardrail id, a switch naming a skill that is neither in outerkit's inventory nor in the
-project's lock, and outside a Git repository.
+project's lock, and outside a Git repository. CI runs it on every pull request to this repository.
 
 ### Updating
 

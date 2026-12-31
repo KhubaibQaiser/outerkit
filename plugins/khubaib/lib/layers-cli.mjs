@@ -6,13 +6,14 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { GUARDRAILS, isHeld } from './guardrail-registry.mjs';
-import { layerNotes } from './layer-notes.mjs';
-import { LayerError, personalDir, projectDir, resolveSwitches } from './layers.mjs';
+import { controlChanges, layerNotes } from './layer-notes.mjs';
+import { LayerError, parseSwitchFile, personalDir, projectDir, resolveSwitches } from './layers.mjs';
 import { findProjectRoot, loadProjectLayer, projectDirs } from './project-layer.mjs';
 import { parseLock } from './project-lock.mjs';
 import { loadRules, ruleKey } from './rules-loader.mjs';
 import { readLayers } from './switches.mjs';
 import { versions } from './versions.mjs';
+import { queryRows, skillDir } from '../skills/skill-router/scripts/inventory.mjs';
 
 const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const USAGE = 'usage: setup show [--json|--check]';
@@ -70,19 +71,85 @@ function inventory() {
   return JSON.parse(readFileSync(join(PLUGIN_ROOT, 'skill-inventory.json'), 'utf8')).skills;
 }
 
-function skillSwitches(errors, files, lock, extra = []) {
-  const known = inventory();
-  const resolved = resolveSwitches({
+function skillSwitches(known, ids, files) {
+  return resolveSwitches({
     kind: 'skills',
-    registryIds: [...new Set([...known.map(({ name }) => name), ...(lock?.skills ?? []).map(({ id }) => id), ...extra])].filter((id) => !isHeld(id)),
+    registryIds: [...new Set([...known.map(({ name }) => name), ...ids])].filter((id) => !isHeld(id)),
     alwaysIds: known.filter(({ always }) => always).map(({ name }) => name),
     files,
   });
-  errors.push(...resolved.errors);
-  return resolved;
 }
 
-function nearestRules(folders) {
+function switchNames({ text, file }, layer) {
+  try {
+    return Object.keys(parseSwitchFile(text, { file, layer, kind: 'skills' }).switches);
+  } catch (error) {
+    if (!(error instanceof LayerError)) throw error;
+    return [];
+  }
+}
+
+function pluginSkills(files, ids, { env, cwd }) {
+  const asked = Object.entries(files).flatMap(([layer, found]) => switchNames(found, layer).map((name) => ({ name, layer, file: found.file })));
+  const unknown = asked.filter(({ name }) => name.includes(':') && !ids.has(name));
+  if (unknown.length === 0) return [];
+  let rows;
+  try {
+    rows = queryRows(env, cwd);
+  } catch (error) {
+    const [{ layer, file }] = unknown;
+    throw new LayerError(`installed plugins could not be listed: ${error.message}`, { file, layer }, { cause: error });
+  }
+  const plugins = Object.create(null);
+  for (const row of rows) plugins[row.id.split('@')[0]] ??= row;
+  return unknown.map(({ name }) => name).filter((name) => skillDir(name, homedir(), plugins) !== null);
+}
+
+function folderNames(dir) {
+  const folder = join(dir, 'skills');
+  return exists(folder) ? readdirSync(folder).filter((name) => !name.startsWith('.')) : [];
+}
+
+export function skillsInForce({ env, cwd, personal, root, folders, attempt }) {
+  const files = {};
+  attempt('the personal skill switches', () => {
+    if (personal === null) return;
+    const file = join(personal, 'skills.json');
+    const text = readOptional(file);
+    if (text !== undefined) files.personal = { text, file };
+  });
+  attempt('the project skill switches', () => {
+    if (folders.length === 0) return;
+    const file = join(folders[0], 'skills.json');
+    const text = loadProjectLayer(folders[0], ['skills.json']).files['skills.json'];
+    if (text !== undefined) files.project = { text, file };
+  });
+  const lockErrors = [];
+  const lock = attempt('the project lock', () => {
+    if (root === null || !lstatSync(projectDir(root), { throwIfNoEntry: false })?.isDirectory()) return null;
+    const file = join(projectDir(root), 'outerkit.lock');
+    const text = loadProjectLayer(projectDir(root), ['outerkit.lock']).files['outerkit.lock'];
+    if (text === undefined) return null;
+    try {
+      return parseLock(text, file);
+    } catch (error) {
+      if (error.name !== 'LayerError') throw error;
+      lockErrors.push({ layer: 'project', file, message: error.message });
+      return null;
+    }
+  }, null);
+  const known = attempt('the skill list', inventory, []);
+  const ids = new Set([
+    ...known.map(({ name }) => name),
+    ...(lock?.skills ?? []).map(({ id }) => id),
+    ...attempt('the personal skills folder', () => (personal === null ? [] : folderNames(personal)), []),
+  ]);
+  for (const name of attempt('the installed plugins', () => pluginSkills(files, ids, { env, cwd }), [])) ids.add(name);
+  const resolved = skillSwitches(known, ids, files);
+  return { skills: { ...resolved, errors: [...resolved.errors, ...lockErrors] }, files, lock };
+}
+
+export function nearestRules(folders) {
   const found = new Map();
   for (const folder of folders) {
     const rules = join(folder, 'rules');
@@ -96,11 +163,6 @@ function ruleSet(errors, personal, folders) {
   const loaded = attempt(errors, 'project', PLUGIN_ROOT, () => loadRules({ baselineDir: PLUGIN_ROOT, personalDir: personal, project: { files: nearestRules(folders) } }));
   errors.push(...(loaded?.errors ?? []));
   return (loaded?.rules ?? []).map(({ name, layer }) => ({ name: printable(name), layer })).sort((a, b) => a.name.localeCompare(b.name));
-}
-
-function personalSkills(errors, dir) {
-  const folder = join(dir, 'skills');
-  return attempt(errors, 'personal', folder, () => (exists(folder) ? readdirSync(folder).filter((name) => !name.startsWith('.')) : [])) ?? [];
 }
 
 const entries = (resolved, files, extra) =>
@@ -123,16 +185,18 @@ export function show({ env = process.env, cwd = process.cwd() } = {}) {
   const guardrails = resolveSwitches({ kind: 'guardrails', registryIds: IDS, files: read.files });
   errors.push(...guardrails.errors, ...read.failed);
 
-  const skillFiles = {};
-  if (personal !== undefined) {
-    const file = join(personal, 'skills.json');
-    const text = attempt(errors, 'personal', file, () => readOptional(file));
-    if (text !== undefined) skillFiles.personal = { text, file };
-  }
-  const projectSkills = folders.length === 0 ? undefined : projectFile(errors, folders[0], 'skills.json');
-  if (projectSkills !== undefined) skillFiles.project = projectSkills;
-  const lock = readLock(errors, root);
-  const skills = skillSwitches(errors, skillFiles, lock, personal === undefined ? [] : personalSkills(errors, personal));
+  const collect = (what, run, fallback) => {
+    try {
+      return run();
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+      errors.push({ layer: error.layer ?? 'project', file: error.file ?? cwd, message: error.message });
+      return fallback;
+    }
+  };
+  const { skills, files: skillFiles, lock } = skillsInForce({ env, cwd, personal: personal ?? null, root, folders, attempt: collect });
+  errors.push(...skills.errors);
+  const digests = collect('the control files', () => controlChanges({ env, cwd, personalDir: personal ?? null, root, projectDirs: folders, readOnly: true }));
   const rules = personal === undefined ? [] : ruleSet(errors, personal, folders);
 
   const layer = (name, folder) => ({ layer: name, folder: folder === undefined ? null : tilde(folder), exists: folder !== undefined && exists(folder) });
@@ -143,6 +207,7 @@ export function show({ env = process.env, cwd = process.cwd() } = {}) {
     guardrails: entries(guardrails, read.files, (id) => ({ held: isHeld(id) })),
     skills: entries(skills, skillFiles, () => ({})),
     rules,
+    changed: digests === undefined ? null : { record: digests.record, changes: digests.changes.map(({ name, ...change }) => ({ name: printable(name), ...change })) },
     refused: [...guardrails.refused, ...skills.refused].map(refusedNote),
     invalid: [...new Set(errors.map(invalidNote))],
   };
@@ -153,7 +218,17 @@ function table(rows) {
   return rows.map((row) => `  ${row.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()}`);
 }
 
-function text({ versions: { outerkit, baseline, lock }, layers, guardrails, skills, rules, refused, invalid }) {
+const UNCOMPARED = {
+  none: ['  no earlier record in this working copy'],
+  damaged: ['  the record is damaged: the next session sets it aside'],
+};
+
+function changeRows(changed) {
+  if (changed === null) return ['  could not be checked'];
+  return UNCOMPARED[changed.record] ?? table(changed.changes.map(({ change, name, layer }) => [change, name, layer]));
+}
+
+function text({ versions: { outerkit, baseline, lock }, layers, guardrails, skills, rules, changed, refused, invalid }) {
   const section = (title, rows) => ['', title, ...(rows.length === 0 ? ['  none'] : rows)];
   return [
     `outerkit ${outerkit}, baseline ${baseline}`,
@@ -162,6 +237,7 @@ function text({ versions: { outerkit, baseline, lock }, layers, guardrails, skil
     ...section('guardrails', table(guardrails.map(({ id, state, layer, held, file }) => [id, state, layer, held ? 'held' : (file ?? '')]))),
     ...section('skills', table(skills.map(({ id, state, layer, always, file }) => [id, state, layer, always ? 'always' : '', file ?? '']))),
     ...section('rules', table(rules.map(({ name, layer }) => [name, layer]))),
+    ...section('control files changed since the last session', changeRows(changed)),
     ...section('refused switches', refused.map((line) => `  ${line}`)),
     ...section('invalid files', invalid.map((line) => `  ${line}`)),
     ...(invalid.length === 0 ? [] : ['', 'The state above leaves an invalid file out, as the hooks do.']),
@@ -191,7 +267,8 @@ function checkFolder(folder) {
   const guardrails = resolveSwitches({ kind: 'guardrails', registryIds: IDS, files: files('guardrails.json') });
   errors.push(...guardrails.errors);
   const lock = readLock(errors, dirname(folder));
-  const skills = skillSwitches(errors, files('skills.json'), lock);
+  const skills = skillSwitches(inventory(), (lock?.skills ?? []).map(({ id }) => id), files('skills.json'));
+  errors.push(...skills.errors);
   // loadRules needs a personal folder; this one does not exist, so no personal rule is read.
   ruleSet(errors, join(folder, 'no-personal-layer'), [folder]);
   return { refused: [...guardrails.refused, ...skills.refused], errors };
