@@ -1,0 +1,7 @@
+[
+  { "id": "1", "text": "The total adds every line of the order" },
+  { "id": "2", "text": "An empty order totals zero" },
+  { "id": "3", "text": "A negative quantity is refused" },
+  { "id": "4", "text": "The error names the line that was refused" },
+  { "id": "5", "text": "The total is readable on a small phone" }
+]
