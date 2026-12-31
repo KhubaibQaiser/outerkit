@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { splitCommand } from '../plugins/khubaib/skills/react-practices/scripts/react-practices.mjs';
 
 const guard = fileURLToPath(new URL('./guard.mjs', import.meta.url));
 const HOME_DIR = ['', 'Users', 'x'].join('/');
@@ -524,4 +525,117 @@ test('approving through the API is the user to do, and a repository named by a v
     'gh api repos/$REPO',
     'gh api -X PATCH repos/$REPO -f description=x',
   ]);
+});
+
+test('a command that only mentions a workflow control in text or a heredoc is free', () => {
+  allowed([
+    'git commit -m "docs: rules (t3 workflow cancel)"',
+    "gh pr create --title x --body-file - <<'EOF'\nt3 workflow cancel\nEOF",
+    'gh pr create --title x --body "$(cat <<\'EOF\'\nt3 workflow cancel\ngh pr review 5 --approve\nEOF\n)"',
+    'git commit -m "fix: guard rm of outerkit-work.json"',
+    'gh pr create --title x --body "The guard refuses writes > .t3/workflows/ now"',
+    "cat > /tmp/notes.md <<'EOF'\nNever cp files over docs/plans/w/mode\nEOF",
+    'gh pr review 5 --comment -b "flag -a is wrong"',
+    'gh pr merge 5 --body "no --admin here"',
+    'gh repo edit o/r --description "document --visibility"',
+    'gh api repos/o/r/issues/5/comments -f body="see /branches/main/protection"',
+    'echo done # ; t3 workflow cancel',
+    'echo "a; t3 workflow cancel"',
+    'grep -rn "gh api -X DELETE repos/o/r" docs',
+  ]);
+});
+
+test('reading or copying out of a workflow control file is free', () => {
+  allowed([
+    'cp docs/plans/w/mode /tmp/m',
+    'cp ~/.t3/workflows/outerkit-flow/roles.json /tmp/r.json',
+    `node -e "console.log(require('fs').readFileSync('docs/plans/w/mode','utf8'))"`,
+    "sed -i '' 's/a/docs\\/plans\\/w\\/mode/' notes.txt",
+  ]);
+});
+
+test('writing a workflow control file is refused however the target is written', () => {
+  denied([
+    'printf x > "$(git rev-parse --git-path outerkit-work.json)"',
+    'printf x > `git rev-parse --git-path outerkit-work.json`',
+    'echo poc > "/Users/a b/proj/docs/plans/w/mode"',
+    'cp /tmp/mode docs/plans/w/',
+    'cp -t docs/plans/w /tmp/mode',
+    'ls &> docs/plans/w/mode',
+    `node -e "require('fs').writeFileSync('docs/plans/w/mode','x')"`,
+    `python3 -c "open('docs/plans/w/mode','w').write('x')"`,
+    'git -C /p checkout -- docs/plans/w/mode',
+    'dd if=/tmp/x of=docs/plans/w/mode',
+    "bash -c 'rm docs/plans/w/mode'",
+  ]);
+});
+
+test('a workflow control command is refused or asked wherever it runs', () => {
+  denied([
+    'gh pr review 5 -b "ok; good" --approve',
+    'gh pr review 5 \\\n  --approve',
+    'gh pr review 5 -ab lgtm',
+    'for i in 1; do t3 workflow cancel $i; done',
+    'if true; then t3 workflow cancel r1; fi',
+    'timeout 60 t3 workflow cancel r1',
+    'npx -y t3 workflow cancel r1',
+    '"/h/my tools/t3" workflow cancel r1',
+    'echo "$(t3 workflow cancel r1)"',
+    'bash -c "t3 workflow cancel r1"',
+    "sh -lc 'gh pr review 5 --approve'",
+    "bash <<'EOF'\nt3 workflow cancel r1\nEOF",
+    "cat <<'EOF' | sh\nt3 workflow cancel r1\nEOF",
+    'bash <<< "t3 workflow cancel r1"',
+    "eval 't3 workflow cancel r1'",
+    'ls | xargs -I{} t3 workflow cancel {}',
+  ]);
+  asked([
+    'gh pr merge 5 -b "a;b" --admin',
+    'gh pr merge 5 -d --admin',
+    'gh repo edit o/r \\\n  --visibility=public',
+    'bash -c "gh workflow disable ci.yml"',
+  ]);
+});
+
+const readCommands = (command) => {
+  const result = spawnSync(process.execPath, [guard, '--read'], { input: command, encoding: 'utf8' });
+  return JSON.parse(result.stdout);
+};
+const theirs = (command) => splitCommand(command).filter((w) => w.join() !== '(' && w.join() !== ')');
+const ours = (command) => readCommands(command).map((c) => c.words).filter((w) => w.length);
+
+test('the guard reads the same simple commands and words as the commit check reader', () => {
+  for (const command of [
+    'git status',
+    "echo 'a b' \"c; d\" e\\ f",
+    "printf $'it\\'s'",
+    'a && b || c; d | e & f\ng',
+    'gh pr review 5 \\\n  --approve',
+    'ls > out.txt 2>&1 < in.txt >> log',
+    "cat <<'EOF'\nnot a command\nEOF\necho after",
+    'cat <<-X\n\tbody\n\tX\nls',
+    'ls # ; rm x',
+    '(cd a && ls); { b; }',
+    "bash -c 't3 workflow cancel'",
+  ]) {
+    assert.deepEqual(ours(command), theirs(command), command);
+  }
+});
+
+test('differs on purpose: a substitution stays in its word, so the guard sees what a target names', () => {
+  const command = 'echo "a $(git rev-parse x) b" `date`';
+  assert.deepEqual(ours(command), [
+    ['git', 'rev-parse', 'x'],
+    ['date'],
+    ['echo', 'a $(git rev-parse x) b', '`date`'],
+  ]);
+  assert.deepEqual(theirs(command), [
+    ['git', 'rev-parse', 'x'],
+    ['date'],
+    ['echo', 'a \u0001 b', '\u0001'],
+  ]);
+});
+
+test('differs on purpose: redirect targets are kept, because the guard checks writes', () => {
+  assert.deepEqual(readCommands('ls > a 2>&1 >> "b c" < d')[0].writes, ['a', 'b c']);
 });

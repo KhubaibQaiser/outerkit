@@ -20,14 +20,18 @@ Early warnings for the workflow's own controls (task 2.7 of
 `docs/plans/2026-12-19-stages-1-2-plan.md`):
 
 - Denies agent writes it can see to T3 Code's workflows folder (`.t3/workflows/`), to a work's
-  `docs/plans/<work>/mode` file and to the workflow marker `outerkit-work.json`. Reading them with
-  `cat` or a file tool is free. The workflow's own steps write these files without a tool call, so the guard does not
+  `docs/plans/<work>/mode` file and to the workflow marker `outerkit-work.json`. Reading them, or copying
+  them elsewhere, is free. The workflow's own steps write these files without a tool call, so the guard does not
   stand in their way.
 - Denies `t3 workflow signal`, `withdraw`, `cancel` and `store`, and `gh pr review --approve`:
   these are for the user. So is an approval sent through `gh api`. `t3 workflow show`, `list`, `questions`, `start` and `resume` are free.
 - Asks before `gh repo edit --visibility`, `gh repo delete`, `gh workflow disable`,
   `gh pr merge --admin`, and a `gh api` call that changes branch protection, rulesets, visibility
   or Actions settings, or deletes a repository. Reading the same settings is free.
+
+These rules read a command the way a shell splits it: quoted text, comments and heredocs are
+text, not commands, except where a shell runs them (`bash -c`, `eval`, a heredoc fed to a shell).
+The older rules above still match the whole command text.
 
 These are early warnings, not checks: an agent can get past a hook from the shell, and agents act
 with the user's GitHub login. A terminal of the user's own runs no hook.

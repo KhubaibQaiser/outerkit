@@ -84,17 +84,7 @@ const sensitivePath = (p) => {
   return false;
 };
 
-const CALL = String.raw`(?:^|[;&|(\n])\s*(?:(?:[A-Za-z_]\w*=\S*|env|command|nohup|time|npx)\s+)*(?:[^\s'"]*\/)?`;
-const FLAGS = String.raw`(?:\s+-[^\s;&|]+(?:\s+[^-\s;&|][^\s;&|]*)?)*?`;
-const cli = (name, ...subcommands) =>
-  CALL + name + subcommands.map((s) => String.raw`${FLAGS}\s+(?:${s})(?![\w-])`).join('');
-const T3_CONTROL = new RegExp(cli('t3', 'workflow', 'signal|withdraw|cancel|store'));
-const PR_APPROVE = new RegExp(cli('gh', 'pr', 'review') + String.raw`[^;&|\n]*\s(?:--approve|-a)(?![\w-])`);
-const GH_API = new RegExp(cli('gh', 'api'));
-
 const DENY = [
-  [T3_CONTROL, 't3 workflow signal, withdraw, cancel and store are for the user to run'],
-  [PR_APPROVE, 'approving a pull request is for the user to do'],
   [
     /\bgit\s+push\b[^;&|\n]*(\s--force(?!-with-lease)(\s|=|$)|\s-f(\s|$))/,
     'force push (use --force-with-lease, and only on your own branch)',
@@ -123,44 +113,7 @@ const ASK = [
   [/\bgh\s+(repo|release)\s+delete\b/, 'deleting a GitHub repo or release'],
   [/\bvercel\b[^;&|\n]*--prod\b/, 'production deploy'],
   [/\bdrop\s+(table|database|schema)\b/i, 'SQL DROP'],
-  [new RegExp(cli('gh', 'repo', 'edit') + String.raw`[^;&|\n]*\s--visibility\b`), 'changing repository visibility'],
-  [new RegExp(cli('gh', 'workflow', 'disable')), 'switching a GitHub workflow off'],
-  [new RegExp(cli('gh', 'pr', 'merge') + String.raw`[^;&|\n]*\s--admin\b`), 'merging past the required checks'],
 ];
-
-const changesGitHubSettings = (seg) => {
-  const method = /\s(?:-X|--method)(?:\s+|=)?['"]?([a-z]+)/i.exec(seg)?.[1].toUpperCase();
-  const hasBody = /\s(?:-[fF]|--(?:raw-)?field\b|--input\b)/.test(seg);
-  if (method ? method === 'GET' : !hasBody) return false;
-  if (/\/branches\/[^\s'"]+\/protection\b|\b(?:repos|orgs)\/[^\s'"]+\/rulesets\b/.test(seg)) return true;
-  if (/\/actions\/(?:workflows\/[^\s'"/]+\/disable|permissions)\b/.test(seg)) return true;
-  if (!/\brepos\/(?:[^\s'"/]+\/[^\s'"/]+|\$\{?\w+\}?)\/?(?=['"\s]|$)/.test(seg)) return false;
-  return method === 'DELETE' || /\b(?:visibility|private)=|\s--input\b/.test(seg);
-};
-const GUARDING_MUTATION =
-  /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b/;
-
-const API_REVIEW = /\/pulls\/[^\s'"]+\/reviews\b/;
-const APPROVE_FIELD = /\s(?:-[fF]|--(?:raw-)?field)[\s=]*['"]?event=['"]?APPROVE\b/;
-const APPROVE_MUTATION = /\b(?:addPullRequestReview|submitPullRequestReview)\b[\s\S]*\bAPPROVE\b/;
-
-const checkApiApproval = (cmd) => {
-  const joined = cmd.replace(/\\\n/g, ' ');
-  if (!GH_API.test(joined)) return undefined;
-  const found =
-    APPROVE_MUTATION.test(joined) ||
-    segments(joined).some((seg) => API_REVIEW.test(seg) && APPROVE_FIELD.test(seg));
-  return found ? ['deny', 'approving a pull request is for the user to do'] : undefined;
-};
-
-const checkGitHubSettings = (cmd) => {
-  const joined = cmd.replace(/\\\n/g, ' ');
-  if (!GH_API.test(joined)) return undefined;
-  const found =
-    GUARDING_MUTATION.test(joined) ||
-    segments(joined).some((seg) => GH_API.test(seg) && changesGitHubSettings(seg));
-  return found ? ['ask', 'changing GitHub merge protection, visibility or workflow settings'] : undefined;
-};
 
 const checkRm = (cmd) => {
   for (const m of cmd.matchAll(/(?:^|[;&|(]\s*|\s)rm\s+([^;&|\n]*)/g)) {
@@ -266,21 +219,7 @@ const writes = (toks) => {
     (names.includes('git') && has(/^(checkout|restore)$/))
   );
 };
-const CONTROL_FILES = [
-  [/(^|\/)\.t3(\/workflows(\/|$)|\/?$)/i, "T3 Code's workflows folder"],
-  [/(^|\/)docs\/plans\/[^/]+\/mode$/i, "a work's mode file"],
-  [/(^|\/)outerkit-work\.json$/i, 'the workflow marker file'],
-];
-const checkControlWrite = (paths) => {
-  for (const path of paths) {
-    const what = CONTROL_FILES.find(([re]) => re.test(path))?.[1];
-    if (what) return ['deny', `writing ${path} (${what}). That change is for the user to make`];
-  }
-  return undefined;
-};
-
-const checkShellWrites = (cmd, cwd) => {
-  let ask;
+const checkGuardEdit = (cmd, cwd) => {
   let dir = cwd;
   const at = (t) =>
     resolve(dir, t.replace(/^['"]|['"]$/g, '').replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME));
@@ -291,10 +230,348 @@ const checkShellWrites = (cmd, cwd) => {
       continue;
     }
     const targets = [...seg.matchAll(/>\|?\s*([^\s;&|<>()]+)/g)].map((m) => m[1]);
-    const written = [...targets, ...(writes(toks) ? toks : [])].map(at);
-    const control = checkControlWrite(written);
-    if (control) return control;
-    if (written.some(guardFile)) ask = ['ask', 'changing agent-guard or the settings that run it'];
+    if ([...targets, ...(writes(toks) ? toks : [])].some((t) => guardFile(at(t)))) {
+      return ['ask', 'changing agent-guard or the settings that run it'];
+    }
+  }
+  return undefined;
+};
+
+const REDIRECT = /^(?:&>>|&>|>>|>\||>&|<<<|<<-|<<|<&|<>|>|<)/;
+const readCommands = (text) => {
+  const commands = [];
+  const heredocs = [];
+  let i = 0;
+  const until = (end) => {
+    const found = text.indexOf(end, i);
+    const stop = found === -1 ? text.length : found;
+    const piece = text.slice(i, stop);
+    i = stop + 1;
+    return piece;
+  };
+  const skipBrackets = () => {
+    let depth = 0;
+    do {
+      if (text[i] === '(') depth += 1;
+      else if (text[i] === ')') depth -= 1;
+      i += 1;
+    } while (depth && i < text.length);
+  };
+  const expansion = () => {
+    const start = i;
+    if (text.startsWith('$((', i)) {
+      i += 1;
+      skipBrackets();
+    } else if (text.startsWith('$(', i)) {
+      i += 2;
+      list(')');
+    } else if (text.startsWith('${', i)) {
+      i += 2;
+      until('}');
+    } else if (text[i] === '`') {
+      i += 1;
+      list('`');
+    } else return undefined;
+    return text.slice(start, i);
+  };
+  const doubleQuoted = () => {
+    let value = '';
+    while (i < text.length && text[i] !== '"') {
+      if (text[i] === '\\' && '"\\$`\n'.includes(text[i + 1])) {
+        if (text[i + 1] !== '\n') value += text[i + 1];
+        i += 2;
+      } else value += expansion() ?? text[i++];
+    }
+    i += 1;
+    return value;
+  };
+  const ansiQuoted = () => {
+    let value = '';
+    while (i < text.length && text[i] !== "'") {
+      if (text[i] === '\\') i += 1;
+      value += text[i++] ?? '';
+    }
+    i += 1;
+    return value;
+  };
+  const readHeredocs = () => {
+    for (const { delimiter, tabs, into } of heredocs.splice(0)) {
+      const body = [];
+      while (i < text.length) {
+        const line = until('\n');
+        if ((tabs ? line.replace(/^\t+/, '') : line) === delimiter) break;
+        body.push(line);
+      }
+      into.docs.push(body.join('\n'));
+    }
+  };
+  const list = (close) => {
+    let command = { words: [], writes: [], docs: [] };
+    let word = null;
+    let redirect = null;
+    const add = (piece) => {
+      word = (word ?? '') + piece;
+    };
+    const endWord = () => {
+      if (word === null) return;
+      if (!redirect) command.words.push(word);
+      else if (redirect === '<<<') command.docs.push(word);
+      else if (redirect.startsWith('<<')) heredocs.push({ delimiter: word, tabs: redirect === '<<-', into: command });
+      else if (redirect.includes('>')) command.writes.push(word);
+      word = null;
+      redirect = null;
+    };
+    const endCommand = (piped) => {
+      endWord();
+      if (command.words.length || command.writes.length) commands.push(command);
+      command = { words: [], writes: [], docs: [], from: piped ? command : undefined };
+    };
+    while (i < text.length) {
+      const c = text[i];
+      if (c === close) {
+        i += 1;
+        break;
+      }
+      const expanded = expansion();
+      if (expanded !== undefined) {
+        add(expanded);
+        continue;
+      }
+      if ((c === '<' || c === '>') && text[i + 1] === '(') {
+        const start = i;
+        i += 2;
+        list(')');
+        add(text.slice(start, i));
+        continue;
+      }
+      const operator = REDIRECT.exec(text.slice(i, i + 3))?.[0];
+      if (operator) {
+        if (/^\d+$/.test(word ?? '')) word = null;
+        endWord();
+        i += operator.length;
+        const duplicate = operator.endsWith('&') && /^[\d-]+/.exec(text.slice(i, i + 3))?.[0];
+        if (duplicate) i += duplicate.length;
+        else redirect = operator;
+        continue;
+      }
+      i += 1;
+      if (c === ' ' || c === '\t') endWord();
+      else if (c === '\n') {
+        endCommand();
+        readHeredocs();
+      } else if (c === '|') {
+        const or = text[i] === '|';
+        if (or || text[i] === '&') i += 1;
+        endCommand(!or);
+      } else if (c === ';' || c === '&' || c === ')') endCommand();
+      else if (c === '(' && text[i] === '(') {
+        i -= 1;
+        skipBrackets();
+      } else if (c === '(') {
+        endCommand();
+        list(')');
+      } else if (c === '#' && word === null) {
+        until('\n');
+        i -= 1;
+      } else if (c === '\\') {
+        if (text[i] !== '\n') add(text[i] ?? '');
+        i += 1;
+      } else if (c === "'") add(until("'"));
+      else if (c === '"') add(doubleQuoted());
+      else if (c === '$' && text[i] === "'") {
+        i += 1;
+        add(ansiQuoted());
+      } else add(c);
+    }
+    endCommand();
+  };
+  list();
+  return commands;
+};
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+const KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', '{', 'time']);
+const WRAPPERS = new Map([
+  ['env', ['-u']],
+  ['command', []],
+  ['exec', []],
+  ['builtin', []],
+  ['nohup', []],
+  ['nice', ['-n']],
+  ['sudo', ['-u', '-g']],
+  ['timeout', ['-k', '-s']],
+  ['npx', ['-p', '--package']],
+  ['xargs', ['-I', '-n', '-P', '-L', '-d', '-E', '-s']],
+]);
+const baseName = (path) => path.split('/').pop();
+const program = (all) => {
+  let wrapper;
+  let i = 0;
+  for (; i < all.length; i += 1) {
+    const word = all[i];
+    if (KEYWORDS.has(word) || /^[A-Za-z_]\w*=/.test(word)) continue;
+    if (WRAPPERS.has(baseName(word))) wrapper = baseName(word);
+    else if (wrapper && word.startsWith('-')) i += WRAPPERS.get(wrapper).includes(word) ? 1 : 0;
+    else if (wrapper !== 'timeout' || !/^[\d.]+[smhd]?$/.test(word)) break;
+  }
+  return [baseName(all[i] ?? ''), all.slice(i + 1)];
+};
+
+const commandsRun = (text) =>
+  readCommands(text).flatMap((command) => {
+    const [name, args] = program(command.words);
+    const inner = [];
+    if (SHELLS.has(name)) {
+      const flag = args.findIndex((a) => /^-[a-z]*c/.test(a));
+      if (flag !== -1) inner.push(args.slice(flag + 1).find((a) => !a.startsWith('-')) ?? '');
+      else for (let from = command; from; from = from.from) inner.push(...from.docs);
+    }
+    if (name === 'eval') inner.push(args.join(' '));
+    return [{ name, args, writes: command.writes }, ...inner.flatMap((s) => commandsRun(s))];
+  });
+
+const options = (args, takesValue) => {
+  const rest = [];
+  const found = new Map();
+  const set = (name, value) => found.set(name, [...(found.get(name) ?? []), value]);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg.startsWith('--')) {
+      const [name, value] = arg.split(/=(.*)/s);
+      set(name, value ?? (takesValue.includes(name) ? args[++i] : true));
+    } else if (arg.startsWith('-') && arg.length > 1) {
+      for (let j = 1; j < arg.length; j += 1) {
+        const name = `-${arg[j]}`;
+        if (!takesValue.includes(name)) set(name, true);
+        else {
+          set(name, arg.slice(j + 1).replace(/^=/, '') || args[++i]);
+          break;
+        }
+      }
+    } else rest.push(arg);
+  }
+  return [rest, found];
+};
+const valuesOf = (found, ...names) => names.flatMap((name) => found.get(name) ?? []);
+
+const GH_GLOBAL_FLAGS = ['-R', '--repo'];
+const GH_VALUE_FLAGS = {
+  api: ['-X', '--method', '-f', '--raw-field', '-F', '--field', '--input', '-H', '--header', '-q', '--jq', '-t', '--template', '-p', '--preview', '--hostname', '--cache'],
+  'pr review': ['-b', '--body', '-F', '--body-file'],
+  'pr merge': ['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit'],
+  'repo edit': ['-d', '--description', '-h', '--homepage', '--default-branch', '--add-topic', '--remove-topic', '--visibility'],
+};
+const APPROVAL = ['deny', 'approving a pull request is for the user to do'];
+const SETTINGS = ['ask', 'changing GitHub merge protection, visibility or workflow settings'];
+const GUARDING_MUTATION =
+  /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b/;
+const APPROVE_MUTATION = /\b(?:addPullRequestReview|submitPullRequestReview)\b[\s\S]*\bAPPROVE\b/;
+const GUARDED_ENDPOINT =
+  /\/branches\/.+\/protection\b|^(?:repos|orgs)\/(?:.+\/)?rulesets(?:\/|$)|\/actions\/(?:workflows\/[^/]+\/disable|permissions)\b/;
+
+const checkApi = (endpoint, found) => {
+  const fields = valuesOf(found, '-f', '--raw-field', '-F', '--field').map(String);
+  const input = found.has('--input');
+  const [named] = valuesOf(found, '-X', '--method');
+  const method = String(named ?? (fields.length || input ? 'POST' : 'GET')).toUpperCase();
+  const path = endpoint
+    .replace(/^(?:https:\/\/api\.github\.com)?\//, '')
+    .replace(/\?.*$/, '')
+    .replace(/\/$/, '');
+  if (path === 'graphql') {
+    const query = fields.join('\n');
+    if (APPROVE_MUTATION.test(query)) return APPROVAL;
+    return GUARDING_MUTATION.test(query) ? SETTINGS : undefined;
+  }
+  if (method === 'GET') return undefined;
+  if (/\/pulls\/[^/]+\/reviews(?:\/|$)/.test(path) && fields.includes('event=APPROVE')) return APPROVAL;
+  const repository =
+    /^repos\/(?:[^/]+\/[^/]+|\$[^/]*)$/.test(path) &&
+    (method === 'DELETE' || input || fields.some((f) => /^(?:visibility|private)=/.test(f)));
+  return GUARDED_ENDPOINT.test(path) || repository ? SETTINGS : undefined;
+};
+
+const checkGh = (args) => {
+  const [head] = options(args, GH_GLOBAL_FLAGS);
+  const key = head[0] === 'api' ? 'api' : head.slice(0, 2).join(' ');
+  const [rest, found] = options(args, [...GH_GLOBAL_FLAGS, ...(GH_VALUE_FLAGS[key] ?? [])]);
+  if (key === 'api') return checkApi(rest[1] ?? '', found);
+  if (key === 'pr review' && (found.has('-a') || found.has('--approve'))) return APPROVAL;
+  if (key === 'pr merge' && found.has('--admin')) return ['ask', 'merging past the required checks'];
+  if (key === 'repo edit' && found.has('--visibility')) return ['ask', 'changing repository visibility'];
+  if (key === 'workflow disable') return ['ask', 'switching a GitHub workflow off'];
+  return undefined;
+};
+
+const checkT3 = (args) => {
+  const [[group, action]] = options(args, ['--log-level', '--base-dir', '--completions']);
+  return group === 'workflow' && /^(?:signal|withdraw|cancel|store)$/.test(action)
+    ? ['deny', 't3 workflow signal, withdraw, cancel and store are for the user to run']
+    : undefined;
+};
+
+const CONTROL_FILES = [
+  [/(^|\/)\.t3(\/workflows(\/|$)|\/?$)/i, "T3 Code's workflows folder"],
+  [/(^|\/)docs\/plans\/[^/]+\/mode$/i, "a work's mode file"],
+  [/(^|[/\s])outerkit-work\.json[)`]?$/i, 'the workflow marker file'],
+];
+const checkControlWrite = (paths) => {
+  for (const path of paths) {
+    const what = CONTROL_FILES.find(([re]) => re.test(path))?.[1];
+    if (what) return ['deny', `writing ${path} (${what}). That change is for the user to make`];
+  }
+  return undefined;
+};
+
+const REMOVERS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'tee', 'touch', 'truncate', 'chmod', 'chown', 'sponge', 'patch']);
+const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
+const INTERPRETERS = new Set(['node', 'python', 'python3', 'perl', 'ruby', 'bun', 'deno']);
+const WRITING_CODE =
+  /writeFile|appendFile|createWriteStream|unlink|rmSync|rename|copyFile|cpSync|write_text|write_bytes|\.write\(|\bremove\(|open\([^)]*,\s*['"][wa]/;
+
+const filesWritten = ({ name, args }) => {
+  if (REMOVERS.has(name)) return options(args, [])[0];
+  if (COPIERS.has(name)) {
+    const [rest, found] = options(args, ['-t', '--target-directory']);
+    const [named] = valuesOf(found, '-t', '--target-directory');
+    const to = named ?? (rest.length > 1 ? rest.at(-1) : undefined);
+    const from = named ? rest : rest.slice(0, -1);
+    if (to === undefined) return [];
+    return [to, ...from.map((f) => `${to}/${baseName(f)}`), ...(name === 'mv' ? from : [])];
+  }
+  if (name === 'dd') return args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3));
+  if (name === 'git') {
+    const [[action, ...rest]] = options(args, ['-C', '-c']);
+    return ['checkout', 'restore', 'rm', 'mv'].includes(action) ? rest : [];
+  }
+  const inPlace = args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a));
+  if (['sed', 'gsed', 'perl'].includes(name) && inPlace) {
+    const [rest, found] = options(args, ['-e', '-f']);
+    const files = rest.filter(Boolean);
+    return found.has('-e') || found.has('-f') ? files : files.slice(1);
+  }
+  if (!INTERPRETERS.has(name)) return [];
+  const [, found] = options(args, ['-e', '-c', '-p', '--eval', '--print']);
+  return valuesOf(found, '-e', '-c', '-p', '--eval', '--print')
+    .map(String)
+    .filter((code) => WRITING_CODE.test(code))
+    .flatMap((code) => [...code.matchAll(/(['"`])((?:(?!\1).)*)\1/g)].map((m) => m[2]));
+};
+
+const checkWorkflowControls = (command, cwd) => {
+  let dir = cwd;
+  let ask;
+  const at = (path) => resolve(dir, path.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME));
+  for (const run of commandsRun(command)) {
+    if (run.name === 'cd') {
+      dir = at(run.args[0] ?? '~');
+      continue;
+    }
+    const found =
+      checkControlWrite([...run.writes, ...filesWritten(run)].map(at)) ??
+      (run.name === 'gh' ? checkGh(run.args) : run.name === 't3' ? checkT3(run.args) : undefined);
+    if (found?.[0] === 'deny') return found;
+    ask ??= found;
   }
   return ask;
 };
@@ -310,12 +587,10 @@ const decide = ({ command, paths, written, cwd }) => {
   if (rm?.[0] === 'deny') return rm;
   const push = checkPushToMain(command);
   if (push) return push;
-  const approval = checkApiApproval(command);
-  if (approval) return approval;
   for (const [re, why] of DENY) if (re.test(command)) return ['deny', why];
-  const shellWrite = checkShellWrites(command, cwd);
-  if (shellWrite?.[0] === 'deny') return shellWrite;
-  const early = checkInstall(command) ?? rm ?? shellWrite ?? checkGitHubSettings(command);
+  const controls = checkWorkflowControls(command, cwd);
+  if (controls?.[0] === 'deny') return controls;
+  const early = checkInstall(command) ?? rm ?? checkGuardEdit(command, cwd) ?? controls;
   if (early) return early;
   for (const [re, why] of ASK) if (re.test(command)) return ['ask', why];
   return ['allow'];
@@ -362,7 +637,7 @@ const PATH_FIELDS = {
 
 const FILE_WRITERS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
-try {
+const guardCall = () => {
   const input = readInput();
   let command = '';
   const paths = [];
@@ -386,10 +661,18 @@ try {
   }
   const [decision, why] = decide({ command, paths, written, cwd });
   respond(decision, why);
-} catch (error) {
-  const cause = error instanceof Error ? error.message : String(error);
-  const why = `the guard could not check this call (${cause})`;
-  process.stderr.write(`agent-guard: ${why}\n`);
-  respond(ON_GUARD_ERROR, why);
+};
+
+if (argv[0] === '--read') {
+  process.stdout.write(JSON.stringify(readCommands(readFileSync(0, 'utf8'))));
+} else {
+  try {
+    guardCall();
+  } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
+    const why = `the guard could not check this call (${cause})`;
+    process.stderr.write(`agent-guard: ${why}\n`);
+    respond(ON_GUARD_ERROR, why);
+  }
 }
 process.exitCode = 0;
