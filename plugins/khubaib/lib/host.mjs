@@ -1,6 +1,8 @@
 // The host edge: the one place that knows each tool's hook field names, its output shapes and its
 // environment variables. Hook scripts call read() for their input and reply() for their output, so
 // they never name a tool's own fields. No dependencies.
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 /** Outerkit's own signal that a run is unattended (ruling O3). Only outerkit's launchers set it. */
 const UNATTENDED_SIGNAL = 'OUTERKIT_UNATTENDED';
@@ -187,6 +189,12 @@ export function attended(tool, env = process.env, _event = undefined) {
   if (env[UNATTENDED_SIGNAL] === '1') return { state: 'unattended', source: 'outerkit_signal' };
   if (tool === 'claude' && (env.CLAUDE_CODE_ENTRYPOINT ?? '').startsWith('sdk')) return { state: 'unattended', source: 'sdk_prefix_fallback' };
   return { state: 'unknown', source: 'unknown' };
+}
+
+export function t3Folders(env = process.env) {
+  const raw = env.T3CODE_HOME?.trim() || '~/.t3';
+  const home = resolve(raw === '~' || raw.startsWith('~/') ? join(homedir(), raw.slice(1)) : raw);
+  return { home, workflowsOverride: env.T3CODE_WORKFLOWS ? 'T3CODE_WORKFLOWS' : undefined };
 }
 
 /** The folder the session started in, or undefined when the tool gave none. */

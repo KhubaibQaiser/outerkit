@@ -67,4 +67,8 @@ claude plugin update khubaib@outerkit
 claude plugin uninstall khubaib@outerkit
 ```
 
-Start a new session after each.
+```bash
+claude plugin marketplace remove outerkit
+```
+
+The first two update, the last two remove. Start a new session after updating or removing.
