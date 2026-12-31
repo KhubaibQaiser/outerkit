@@ -250,6 +250,88 @@ for (const [name, make, expected] of FAILING) {
   });
 }
 
+const git = (w, cwd, ...args) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd, env: w.env }).status, 0, args.join(' '));
+
+test('--check fails on an .outerkit that is a repository of its own, as show does', () => {
+  const w = world();
+  put(w.project('guardrails.json'), switches({}));
+  git(w, join(w.root, '.outerkit'), 'init', '-q');
+  put(join(w.root, 'web', '.outerkit', 'guardrails.json'), switches({}));
+  git(w, join(w.root, 'web', '.outerkit'), 'init', '-q');
+  assert.match(run(w, ['--check']).stdout, /^web: .*is a repository of its own/m);
+  for (const args of [['--check'], []]) {
+    const r = run(w, args);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /is a repository of its own/);
+  }
+});
+
+test("--check reads the root lock for a package's switches, as show and the note do", () => {
+  const w = world();
+  const skills = join(w.root, 'web', '.outerkit', 'skills.json');
+  put(skills, switches({ 'own:tool': 'off' }));
+  put(w.project('outerkit.lock'), lock([{ id: 'own:tool', source: 'here', version: '1' }]));
+  assert.equal(run(w, ['--check']).status, 0, run(w, ['--check']).stdout);
+  put(w.project('outerkit.lock'), lock());
+  put(join(w.root, 'web', '.outerkit', 'outerkit.lock'), lock([{ id: 'own:tool', source: 'here', version: '1' }]));
+  const r = run(w, ['--check']);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /^web: .*"own:tool" is not a skill/m);
+});
+
+test('--check in a marked worktree judges the worktree and stops at its top', () => {
+  const w = world();
+  git(w, w.root, 'commit', '-q', '--allow-empty', '-m', 'start');
+  const tree = join(w.home, 'outer', 'tree');
+  git(w, w.root, 'worktree', 'add', '-q', tree);
+  put(join(w.root, '.git', 'worktrees', 'tree', 'outerkit-work.json'), JSON.stringify({ planFolder: '.', role: 'builder', checkout: w.root }));
+  const held = switches({ 'safety-guard': 'off' });
+  put(w.project('guardrails.json'), held);
+  put(join(w.home, 'outer', '.outerkit', 'guardrails.json'), held);
+  const clean = run(w, ['--check'], tree);
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  put(join(tree, '.outerkit', 'guardrails.json'), held);
+  const r = run(w, ['--check'], tree);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /1 problem/);
+});
+
+test('show cleans control characters out of the paths and rule names it prints', () => {
+  const w = world();
+  const odd = join(w.home, 'od\u0007d');
+  mkdirSync(odd);
+  git(w, odd, 'init', '-q');
+  put(join(odd, '.outerkit', 'guardrails.json'), switches({ 'summary-block': 'off' }));
+  put(join(odd, '.outerkit', 'skills.json'), switches({ 'khubaib:web-security': 'off' }));
+  put(join(odd, '.outerkit', 'rules', 'a\u001b.md'));
+  const r = run(w, ['--json'], odd);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /\\u00(07|1b)/);
+  const got = JSON.parse(r.stdout);
+  assert.equal(byId(got.guardrails, 'summary-block').file, '~/od?d/.outerkit/guardrails.json');
+  assert.deepEqual(got.rules, [{ name: 'a?.md', layer: 'project' }]);
+});
+
+test('rules names a bad personal rule file and passes a good one', () => {
+  const w = world();
+  const rules = () => spawnSync(process.execPath, [SCRIPT, 'rules'], { encoding: 'utf8', env: w.env, cwd: w.home });
+  put(w.personal('rules/good.md'));
+  assert.deepEqual([rules().status, rules().stdout], [0, '']);
+  put(w.personal('rules/bad.txt'));
+  const r = rules();
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /personal layer: layer file invalid: .*not a \.md rule file/);
+});
+
+test('a claude that ignores SIGTERM does not hold the note past its time limit', () => {
+  const w = world();
+  withClaude(w, "trap '' TERM\nexec sleep 25");
+  put(w.project('skills.json'), switches({ 'some:extra': 'off' }));
+  const from = Date.now();
+  assert.match(session(w, 's1'), /installed plugins could not be listed/);
+  assert.ok(Date.now() - from < 10_000, `${Date.now() - from} ms`);
+});
+
 test('--check outside a repository fails, since nothing was checked', () => {
   const w = world();
   const r = run(w, ['--check'], w.home);

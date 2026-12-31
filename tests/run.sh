@@ -1241,6 +1241,10 @@ mkdir "$T/work/.outerkit"
 echo '{"version":1,"switches":{"safety-guard":"off"}}' >"$T/work/.outerkit/guardrails.json"
 out=$(show --check) && code=0 || code=$?
 check "show --check fails on a held switch" '[ "$code" -eq 1 ] && <<<"$out" grep -q "safety-guard is held"'
+mkdir -p "$HOME/.config/outerkit/personal/rules"
+echo x >"$HOME/.config/outerkit/personal/rules/bad.txt"
+out=$(XDG_CONFIG_HOME="$HOME/.config" PATH="$NODE_BIN:$PATH" "$S" doctor 2>&1) || true
+check "doctor names a bad personal rule file" '<<<"$out" grep -q "FAIL personal layer: .*not a .md rule file"'
 
 echo
 echo "$pass passed, $fail failed"

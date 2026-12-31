@@ -851,6 +851,15 @@ check_managed() {
   fi
 }
 
+check_rules() {
+  local out
+  if out=$(node "$REPO/plugins/khubaib/lib/layers-cli.mjs" rules 2>&1); then
+    good "personal rule files load"
+  else
+    problem "$out" "correct or remove the file"
+  fi
+}
+
 cmd_doctor() {
   problems=0
   check_links
@@ -860,6 +869,7 @@ cmd_doctor() {
   check_tools
   check_settings
   check_managed
+  check_rules
   echo
   if [ "$problems" -eq 0 ]; then
     echo "All good."

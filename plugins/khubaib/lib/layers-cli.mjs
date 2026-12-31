@@ -8,10 +8,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GUARDRAILS, isHeld } from './guardrail-registry.mjs';
 import { controlChanges, layerNotes } from './layer-notes.mjs';
 import { LayerError, parseSwitchFile, personalDir, projectDir, resolveSwitches } from './layers.mjs';
-import { findProjectRoot, loadProjectLayer, projectDirs } from './project-layer.mjs';
+import { findProjectRoot, loadProjectLayer, projectDirs, worktreeTop } from './project-layer.mjs';
 import { parseLock } from './project-lock.mjs';
 import { loadRules, ruleKey } from './rules-loader.mjs';
-import { readLayers } from './switches.mjs';
+import { readLayers, refuseOwnRepository } from './switches.mjs';
 import { versions } from './versions.mjs';
 import { queryRows, skillDir } from '../skills/skill-router/scripts/inventory.mjs';
 
@@ -22,6 +22,7 @@ const IDS = GUARDRAILS.map(({ id }) => id);
 const exists = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 const tilde = (path) => path.replaceAll(homedir(), '~');
 const printable = (text) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?');
+const shown = (path) => printable(tilde(path));
 
 const NOTHING = { state: {}, switchedOff: [], refused: [], errors: [] };
 
@@ -38,14 +39,16 @@ function note(layer, { refused = [], errors = [] }) {
 const invalidNote = (error) => note(error.layer, { errors: [error] });
 const refusedNote = (refusal) => note(refusal.layer, { refused: [refusal] });
 
-function attempt(errors, layer, file, load) {
-  try {
-    return load();
-  } catch (error) {
-    if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-    errors.push({ layer, file: error.file ?? file, message: error.message });
-    return undefined;
-  }
+function collector(errors, cwd) {
+  return (what, run, fallback) => {
+    try {
+      return run();
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof ReferenceError) throw error;
+      errors.push({ layer: error.layer ?? 'project', file: error.file ?? cwd, message: error.message });
+      return fallback;
+    }
+  };
 }
 
 function readOptional(file) {
@@ -56,20 +59,35 @@ function readOptional(file) {
   }
 }
 
-function projectFile(errors, folder, name) {
+function projectFile(attempt, folder, name) {
   const file = join(folder, name);
-  const text = attempt(errors, 'project', file, () => loadProjectLayer(folder, [name]).files[name]);
+  const text = attempt(`the project ${name}`, () => loadProjectLayer(folder, [name]).files[name], undefined);
   return text === undefined ? undefined : { text, file };
 }
 
-function readLock(errors, root) {
-  const found = root === null ? undefined : projectFile(errors, projectDir(root), 'outerkit.lock');
-  return found === undefined ? null : (attempt(errors, 'project', found.file, () => parseLock(found.text, found.file)) ?? null);
+function readRootLock(attempt, root) {
+  const errors = [];
+  const lock = attempt('the project lock', () => {
+    if (root === null || !lstatSync(projectDir(root), { throwIfNoEntry: false })?.isDirectory()) return null;
+    const file = join(projectDir(root), 'outerkit.lock');
+    const text = loadProjectLayer(projectDir(root), ['outerkit.lock']).files['outerkit.lock'];
+    if (text === undefined) return null;
+    try {
+      return parseLock(text, file);
+    } catch (error) {
+      if (error.name !== 'LayerError') throw error;
+      errors.push({ layer: 'project', file, message: error.message });
+      return null;
+    }
+  }, null);
+  return { lock, errors };
 }
 
 function inventory() {
   return JSON.parse(readFileSync(join(PLUGIN_ROOT, 'skill-inventory.json'), 'utf8')).skills;
 }
+
+const lockedIds = (lock) => (lock?.skills ?? []).map(({ id }) => id);
 
 function skillSwitches(known, ids, files) {
   return resolveSwitches({
@@ -124,24 +142,11 @@ export function skillsInForce({ env, cwd, personal, root, folders, attempt }) {
     const text = loadProjectLayer(folders[0], ['skills.json']).files['skills.json'];
     if (text !== undefined) files.project = { text, file };
   });
-  const lockErrors = [];
-  const lock = attempt('the project lock', () => {
-    if (root === null || !lstatSync(projectDir(root), { throwIfNoEntry: false })?.isDirectory()) return null;
-    const file = join(projectDir(root), 'outerkit.lock');
-    const text = loadProjectLayer(projectDir(root), ['outerkit.lock']).files['outerkit.lock'];
-    if (text === undefined) return null;
-    try {
-      return parseLock(text, file);
-    } catch (error) {
-      if (error.name !== 'LayerError') throw error;
-      lockErrors.push({ layer: 'project', file, message: error.message });
-      return null;
-    }
-  }, null);
+  const { lock, errors: lockErrors } = readRootLock(attempt, root);
   const known = attempt('the skill list', inventory, []);
   const ids = new Set([
     ...known.map(({ name }) => name),
-    ...(lock?.skills ?? []).map(({ id }) => id),
+    ...lockedIds(lock),
     ...attempt('the personal skills folder', () => (personal === null ? [] : folderNames(personal)), []),
   ]);
   for (const name of attempt('the installed plugins', () => pluginSkills(files, ids, { env, cwd }), [])) ids.add(name);
@@ -160,7 +165,8 @@ export function nearestRules(folders) {
 }
 
 function ruleSet(errors, personal, folders) {
-  const loaded = attempt(errors, 'project', PLUGIN_ROOT, () => loadRules({ baselineDir: PLUGIN_ROOT, personalDir: personal, project: { files: nearestRules(folders) } }));
+  const collect = collector(errors, PLUGIN_ROOT);
+  const loaded = collect('the rules', () => loadRules({ baselineDir: PLUGIN_ROOT, personalDir: personal, project: { files: nearestRules(folders) } }), undefined);
   errors.push(...(loaded?.errors ?? []));
   return (loaded?.rules ?? []).map(({ name, layer }) => ({ name: printable(name), layer })).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -172,34 +178,26 @@ const entries = (resolved, files, extra) =>
     layer,
     ...rest,
     ...extra(id),
-    ...(layer !== 'baseline' && { file: tilde(files[layer].file) }),
+    ...(layer !== 'baseline' && { file: shown(files[layer].file) }),
   }));
 
 export function show({ env = process.env, cwd = process.cwd() } = {}) {
   const errors = [];
-  const personal = attempt(errors, 'personal', 'personal', () => personalDir(env));
-  const root = attempt(errors, 'project', cwd, () => findProjectRoot(cwd)) ?? null;
-  const folders = root === null ? [] : (attempt(errors, 'project', cwd, () => projectDirs(cwd, root)) ?? []);
+  const collect = collector(errors, cwd);
+  const personal = collect('the personal folder', () => personalDir(env), undefined);
+  const root = collect('the project folder', () => findProjectRoot(cwd), null);
+  const folders = root === null ? [] : collect('the project folder', () => projectDirs(cwd, root), []);
 
   const read = readLayers(env, realpathSync(cwd));
   const guardrails = resolveSwitches({ kind: 'guardrails', registryIds: IDS, files: read.files });
   errors.push(...guardrails.errors, ...read.failed);
 
-  const collect = (what, run, fallback) => {
-    try {
-      return run();
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof ReferenceError) throw error;
-      errors.push({ layer: error.layer ?? 'project', file: error.file ?? cwd, message: error.message });
-      return fallback;
-    }
-  };
   const { skills, files: skillFiles, lock } = skillsInForce({ env, cwd, personal: personal ?? null, root, folders, attempt: collect });
   errors.push(...skills.errors);
-  const digests = collect('the control files', () => controlChanges({ env, cwd, personalDir: personal ?? null, root, projectDirs: folders, readOnly: true }));
+  const digests = collect('the control files', () => controlChanges({ env, cwd, personalDir: personal ?? null, root, projectDirs: folders, readOnly: true }), undefined);
   const rules = personal === undefined ? [] : ruleSet(errors, personal, folders);
 
-  const layer = (name, folder) => ({ layer: name, folder: folder === undefined ? null : tilde(folder), exists: folder !== undefined && exists(folder) });
+  const layer = (name, folder) => ({ layer: name, folder: folder === undefined ? null : shown(folder), exists: folder !== undefined && exists(folder) });
   const installed = versions();
   return {
     versions: { ...installed, lock: lock && { outerkit: lock.outerkit, baseline: lock.baseline } },
@@ -257,39 +255,61 @@ function outerkitFolders(root, cwd) {
   return [...new Set([...found, ...above])].filter(exists).sort();
 }
 
-function checkFolder(folder) {
-  if (!lstatSync(folder).isDirectory()) return { refused: [], errors: [{ layer: 'project', file: folder, message: new LayerError('must be a folder, not a file or a link', { file: folder, layer: 'project' }).message }] };
+function checkFolder(folder, lock) {
   const errors = [];
+  const collect = collector(errors, folder);
+  const readable = collect('the folder', () => {
+    if (!lstatSync(folder).isDirectory()) throw new LayerError('must be a folder, not a file or a link', { file: folder, layer: 'project' });
+    refuseOwnRepository(folder, folder);
+    return true;
+  }, false);
+  if (!readable) return { refused: [], errors };
   const files = (name) => {
-    const found = projectFile(errors, folder, name);
+    const found = projectFile(collect, folder, name);
     return found === undefined ? {} : { project: found };
   };
   const guardrails = resolveSwitches({ kind: 'guardrails', registryIds: IDS, files: files('guardrails.json') });
-  errors.push(...guardrails.errors);
-  const lock = readLock(errors, dirname(folder));
-  const skills = skillSwitches(inventory(), (lock?.skills ?? []).map(({ id }) => id), files('skills.json'));
-  errors.push(...skills.errors);
+  const skills = skillSwitches(inventory(), lockedIds(lock), files('skills.json'));
+  errors.push(...guardrails.errors, ...skills.errors);
   // loadRules needs a personal folder; this one does not exist, so no personal rule is read.
   ruleSet(errors, join(folder, 'no-personal-layer'), [folder]);
   return { refused: [...guardrails.refused, ...skills.refused], errors };
 }
 
+const notes = ({ refused, errors }) => [...new Set([...refused.map(refusedNote), ...errors.map(invalidNote)])];
+
 export function check({ cwd = process.cwd() } = {}) {
-  const root = findProjectRoot(cwd);
-  if (root === null) throw new Error('not a git repository, so there is no project to check');
-  const top = realpathSync(root);
-  const folders = outerkitFolders(top, cwd);
-  const problems = folders.flatMap((folder) => {
-    const { refused, errors } = checkFolder(folder);
-    const inside = relative(top, dirname(folder));
-    const at = inside === '' ? '' : `${printable(inside)}: `;
-    return [...new Set([...refused.map(refusedNote), ...errors.map(invalidNote)])].map((line) => `${at}${line}`);
-  });
+  const top = worktreeTop(cwd);
+  if (top === null) throw new Error('not a git repository, so there is no project to check');
+  const root = realpathSync(top);
+  const rootErrors = [];
+  const { lock, errors: lockErrors } = readRootLock(collector(rootErrors, cwd), root);
+  const folders = outerkitFolders(root, cwd);
+  const problems = [
+    ...notes({ refused: [], errors: [...rootErrors, ...lockErrors] }),
+    ...folders.flatMap((folder) => {
+      const inside = relative(root, dirname(folder));
+      const at = inside === '' ? '' : `${printable(inside)}: `;
+      return notes(checkFolder(folder, lock)).map((line) => `${at}${line}`);
+    }),
+  ];
   return { folders: folders.length, problems };
+}
+
+export function badPersonalRules({ env = process.env } = {}) {
+  const errors = [];
+  const personal = collector(errors, 'personal')('the personal folder', () => personalDir(env), undefined);
+  if (personal !== undefined) ruleSet(errors, personal, []);
+  return notes({ refused: [], errors: errors.filter(({ layer }) => layer === 'personal') });
 }
 
 function main([command, ...options]) {
   const [option] = options;
+  if (command === 'rules' && options.length === 0) {
+    const problems = badPersonalRules();
+    process.stdout.write(problems.map((line) => `${line}\n`).join(''));
+    return problems.length === 0 ? 0 : 1;
+  }
   if (command !== 'show' || options.length > 1 || ![undefined, '--json', '--check'].includes(option)) {
     process.stderr.write(`${USAGE}\n`);
     return 2;

@@ -250,7 +250,10 @@ folder's `skills/`, or in an enabled plugin. `show` and the session note use thi
 `./setup show --check` is the check for CI. It reads only the repository's own files: every
 `.outerkit/` folder in it, never the personal layer. It exits 1 on an invalid file, a held switch, an
 unknown guardrail id, a switch naming a skill that is neither in outerkit's inventory nor in the
-project's lock, and outside a Git repository. CI runs it on every pull request to this repository.
+project's root lock, a `.outerkit/` that is a repository of its own, and outside a Git repository. In a
+workflow worktree it judges the worktree's files. CI runs it on every pull request to this repository.
+
+`./setup doctor` also reports a bad rule file in the personal layer.
 
 ### Updating
 
