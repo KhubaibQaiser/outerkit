@@ -558,7 +558,7 @@ test('writing a workflow control file is refused however the target is written',
   denied([
     'printf x > "$(git rev-parse --git-path outerkit-work.json)"',
     'printf x > `git rev-parse --git-path outerkit-work.json`',
-    'echo poc > "/Users/a b/proj/docs/plans/w/mode"',
+    'echo poc > "/srv/a b/proj/docs/plans/w/mode"',
     'cp /tmp/mode docs/plans/w/',
     'cp -t docs/plans/w /tmp/mode',
     'ls &> docs/plans/w/mode',
