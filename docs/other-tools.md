@@ -39,16 +39,14 @@ The same [safety guard](../agent-guard/README.md) that checks Claude Code and Cu
 shell command Codex runs, with the same rules. It is not yet tested with a signed-in Codex.
 
 - `./setup install` adds it with the commit checks. Approve its entry in `/hooks` too.
-- A Codex hook can't ask you to confirm: the Codex docs say that answer is not supported and the
-  command goes ahead. So where Claude Code asks, Codex refuses. To run such a command, type it in
-  your own terminal.
+- A Codex hook can't ask you to confirm: the Codex docs don't support that answer. So where Claude
+  Code asks, Codex refuses. To run such a command, type it in your own terminal.
 - If the guard crashes, takes more than 10 seconds or can't read its input, the command is refused.
   That includes a clone you moved: every command is refused until you run `./setup install` again
   from your own terminal.
-- File edits (`apply_patch`) are not checked yet: the guard can read them, but the installer does not
-  register it for them.
-- It is a seatbelt, not a sandbox. Codex's docs say its hooks don't cover every way of running a
-  command, so keep Codex's sandbox and approvals on.
+- File edits (`apply_patch`) are not covered yet: the installer registers the guard for shell
+  commands only.
+- It is a seatbelt, not a sandbox, so keep Codex's sandbox and approvals on.
 
 ## If you use one of these now
 
