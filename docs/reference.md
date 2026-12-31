@@ -306,15 +306,22 @@ Run inside a project, it also links that project's `.outerkit/rules/` into the `
 beside it, as relative links in the same repository, which Claude Code loads
 [without an approval](https://code.claude.com/docs/en/memory#share-rules-across-projects-with-symlinks).
 In a monorepo the nearest package's rules are linked beside that package. A file of the project's own at
-a target is never replaced. A rule with the same name as a personal or baseline one does not switch that
-one off: Claude Code loads both, and the command says so. A run in a package leaves the links of the
+a target is never replaced. A rule in the project's root `.outerkit/rules/` that has the name of a personal
+one replaces it in that project: the command adds the personal rule to
+[`claudeMdExcludes`](https://code.claude.com/docs/en/memory#exclude-specific-claude-md-files) in
+`.claude/settings.local.json` and takes only its own entries out again. Claude Code reads that file from
+the root of the main checkout, also in
+[a worktree](https://code.claude.com/docs/en/settings), so one entry covers the whole repository.
+For the same reason a package's rule, or a rule named like a baseline one, switches nothing off: Claude
+Code loads both, and the command says so. A run in a package leaves the links of the
 folders above it. Grok Build gets no project rules yet. There is no `setup` command for any of this yet.
 
 Commit the links, so a teammate and a fresh clone get them. A link in `.claude/rules/` that reads exactly
 `../../.outerkit/rules/<name>` and has no rule behind it is removed on the next run in that project, and
 `--check` names it, also without a record. Any other link stays. Nothing is read through a `.claude` or
 `.outerkit/rules` that is itself a link, and the command says so. `--remove` takes the links out of every
-project outerkit linked on this computer.
+project outerkit linked on this computer. A project whose `.claude` or `.claude/rules` is a link is skipped
+with a notice, and everything else still runs.
 
 ### Updating
 
