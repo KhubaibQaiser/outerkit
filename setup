@@ -965,8 +965,9 @@ case "${1:-}" in
   uninstall) cmd_uninstall ;;
   managed-install) cmd_managed_install ;;
   managed-uninstall) cmd_managed_uninstall ;;
+  show) node "$REPO/plugins/khubaib/lib/layers-cli.mjs" "$@" ;;
   *)
-    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall" >&2
+    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall|show [--json|--check]" >&2
     exit 2
     ;;
 esac

@@ -222,6 +222,19 @@ guard where a hook can check it, and asks before changing anything. The `learn` 
 when a prompt says "from now on", "new rule", "remember this" and similar. Only the owner's own words in
 chat count as a ruling, and he merges the PR.
 
+### What is in force
+
+`./setup show` prints the outerkit and baseline versions, those in the project's lock, the three layer
+folders, each guardrail and skill with `on` or `off` and the layer that decides it (held guardrails and
+`always` skills marked), each rule file with its layer, and every refused switch and invalid file. The
+home folder is shown as `~`. `--json` prints the same facts. It reads and writes nothing else: it asks
+no tool what is installed. It exits 1 when a layer file is broken or cannot be read.
+
+`./setup show --check` is the check for CI. It reads only the repository's own files: every
+`.outerkit/` folder in it, never the personal layer. It exits 1 on an invalid file, a held switch, an
+unknown guardrail id, a switch naming a skill that is neither in outerkit's inventory nor in the
+project's lock, and outside a Git repository.
+
 ### Updating
 
 To pick up a later change:

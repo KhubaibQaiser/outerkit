@@ -1228,6 +1228,18 @@ codex_hook "$cmd" "ls"
 check "and other commands run" '[ "$code" -eq 0 ]'
 unset CODEX_HOME
 
+echo "show prints what is in force, and its check fails on a held switch"
+fresh
+git -C "$T" -c init.defaultBranch=main init -q "$T/work"
+show() { (cd "$T/work" && PATH="$NODE_BIN:$PATH" "$S" show "$@"); }
+out=$(show) && code=0 || code=$?
+check "show runs in a fresh home" '[ "$code" -eq 0 ] && <<<"$out" grep -q "safety-guard  *on  *baseline  *held"'
+check "show --check passes with no .outerkit folder" 'show --check >/dev/null'
+mkdir "$T/work/.outerkit"
+echo '{"version":1,"switches":{"safety-guard":"off"}}' >"$T/work/.outerkit/guardrails.json"
+out=$(show --check) && code=0 || code=$?
+check "show --check fails on a held switch" '[ "$code" -eq 1 ] && <<<"$out" grep -q "safety-guard is held"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -57,7 +57,7 @@ function readPersonal(file) {
   }
 }
 
-function readLayers(env, cwd) {
+export function readLayers(env, cwd) {
   const files = {};
   const failed = [];
   const watched = [];
