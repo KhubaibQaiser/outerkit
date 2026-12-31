@@ -1,10 +1,13 @@
 # agent-guard
 
-Global guard for Cursor and Claude Code tool calls. `guard.mjs` started as a copy of
+Global guard for Cursor, Claude Code and Codex tool calls. `guard.mjs` started as a copy of
 `scripts/agent-hooks/guard.mjs` from KhubaibQaiser/fitness-app (branch feature/agent-hooks, commit 3ecc645).
 `run.sh` finds Node and starts it. Wired from `~/.cursor/hooks.json` and `~/.claude/settings.json`.
 In Claude Code it checks the shell (`Bash`) and every file tool: `Read`, `Grep`, `Glob`, `Edit`,
 `Write`, `MultiEdit` and `NotebookEdit`.
+In Codex it runs through `plugins/khubaib/hooks/codex-gate.sh` and answers `--tool codex`: a rule
+that asks refuses, a guard that fails refuses, and the guard's own settings include
+`.codex/hooks.json` and `.codex/config.toml`. See [other tools](../docs/other-tools.md).
 
 Policy: denies touching secrets files (the one exemption is writing a name such as `.env` into
 `.gitignore`), force-push, any push to main or master, `curl | sh`, `chmod 777` and adding

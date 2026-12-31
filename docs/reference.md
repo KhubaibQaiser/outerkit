@@ -129,7 +129,9 @@ commit when lint fails or can't run, and refuses and names a file whose content 
 what is staged. When the `lint` script is one direct `eslint` command and the installed ESLint
 accepts `--no-warn-ignored`, the check adds it, so a staged file that ESLint ignores does not fail
 `--max-warnings 0`. A project without a `lint` script is left alone. A commit from your own terminal is
-never checked. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
+never checked. Both checks run npm with `--silent`, so npm writes nothing of its own into the lint
+output, and an `npm run` inside the script inherits that level. When a failed run printed nothing, run
+`npm run lint` yourself to see why. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
 folder the session works in, also for a commit in another repository. A folder whose nearest
 `package.json` has no `lint` script is not checked, even when a folder above it has one.
 
@@ -275,6 +277,26 @@ project's root lock, a `.outerkit/` that is a repository of its own, and outside
 workflow worktree it judges the worktree's files. CI runs it on every pull request to this repository.
 
 `./setup doctor` also reports a bad rule file in the personal layer.
+
+### Delivering your layers
+
+`node plugins/khubaib/lib/layer-links.mjs` puts the skills and rules of the personal folder, and the
+rule files in `plugins/khubaib/rules/`, where each provider reads them: links under `~/.claude/skills`
+and `~/.claude/rules` for Claude Code, copies under `~/.cursor/skills` and `~/.cursor/rules` for Grok
+Build. A provider whose folder is absent gets nothing. A rule in the personal layer replaces the
+baseline rule of the same name.
+
+It lists every change and writes only after you type `yes` at a terminal, for `--remove` too. A file in
+the way is moved to `~/.claude-setup-backup/` first, and `--remove` puts that file back.
+
+It records what it wrote in `layer-links.json` in outerkit's state folder. It changes or removes only an
+entry that still matches that record. Anything you edited, added to or replaced is listed as left alone;
+move it away and run the command again to get a fresh one. A source you removed is removed from each
+provider on the next run. `--dry-run` only lists, and `--check` reports what is missing, out of date or
+left alone. Without the record, nothing is removed, and what looks like outerkit's is named. Only one run
+writes at a time; if a run was killed, delete `layer-links.lock` from the state folder as the message says.
+
+A project's `.outerkit/rules/` is not delivered yet. There is no `setup` command for this yet.
 
 ### Updating
 
@@ -538,6 +560,25 @@ T3 Code) or `question-tool` (the provider's question tool, which cannot be prove
 The profile is written only with a confirmation that the caller's check accepts. An existing file is
 replaced only when the confirmation says `replace`. Invalid data stops with a message that names the
 file and the field.
+
+## Scans of an existing project
+
+Three scans for setup read a project. No command or workflow calls them yet. They run no project code,
+install nothing and write nothing.
+
+| Module | Reads | Gives |
+|---|---|---|
+| [scan-facts.mjs](../plugins/khubaib/lib/scan-facts.mjs) | manifests, lock files, framework, linter, CI and hosting files, README headings, titles under `docs/` and `adr/` | facts, each with a file and line. What is detected is in [scan-table.json](../plugins/khubaib/lib/scan-table.json). From Python, Go and Rust manifests only dependency sections and `require` lines count ([scan-manifests.mjs](../plugins/khubaib/lib/scan-manifests.mjs)) |
+| [scan-history.mjs](../plugins/khubaib/lib/scan-history.mjs) `readHistory` | the git log, tags and changelog headings | number and dates of commits, share of commits per top folder and tags, each with a commit id, and headings with a file and line; never a commit message, author name or email. A shallow clone has no first commit date, and a folder inside a repository gets no tags |
+| `readLogs` in the same file | log files, up to 5 MB | line count, date range and counts of `error`, `warn` and `info`, with a file and line range; no line of a log |
+| [scan-check.mjs](../plugins/khubaib/lib/scan-check.mjs) | the files that an agent's statements cite | each statement, with the file and line of its source, and a `problem` if the source is wrong or is a file that the scans do not read. One without a source reads "not found, asking you". The check proves that a cited line exists, not that it supports the statement |
+
+The first two scans and `readLogs` return `skipped` and `unreadable` beside their results, so
+"nothing found" never stands for "not read". Skipped: links, other repositories inside the folder,
+dependency and build folders, files over the size limit, binary files and files that hold secrets,
+which are never opened. In headings, titles and tag names, phone numbers and address-like words are
+shown as `[removed]`. The list is in [scan-walk.mjs](../plugins/khubaib/lib/scan-walk.mjs). Without
+a commit, `readHistory` stops with "no commits".
 
 ## Tests
 
