@@ -28,8 +28,8 @@ owner sees it.
 
 A thread that belongs to an outerkit workflow works differently. It has a marker file,
 `outerkit-work.json`, in the worktree's own git folder (`git rev-parse --git-path outerkit-work.json`
-prints the path), which the workflow is to write (task 2.5). It holds three strings: `planFolder`
-(relative to the worktree root, or absolute), `role` and `mainCheckout`. Both folders must exist. With
+prints the path), which the workflow writes. It holds three strings: `planFolder` (relative to the
+worktree root, or absolute; it may not exist yet), `role` and `checkout`, the main checkout's folder, which must exist. With
 the marker, the workflow-ask hook tells the agent to return its questions as data for the workflow to
 ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file. When git
 can't say where the marker is, the workflow-ask hook warns and the two ask guards work as usual.

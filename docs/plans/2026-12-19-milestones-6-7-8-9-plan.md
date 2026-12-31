@@ -1238,17 +1238,16 @@ topic left `not-decided` comes back at the next change to the profile.
 `tests/run.sh`.
 
 **Interfaces, produced:**
-- `setup install-workflow [--dry-run]` links `workflows/outerkit-flow.ts` and its
+- `setup install-workflow [--dry-run]` copies `workflows/outerkit-flow.ts` and its
   `outerkit-flow/` folder, and `outerkit-setup.ts` (O-7-1), in T3 Code's workflows
-  folder to outerkit's shipped copy, on his yes at a terminal prompt (refused when not interactive).
-  The link is the ruled way (O-R14); T3 Code loaded a linked workflow in the test of 2026-12-20.
-  `setup uninstall` removes only links that setup made (`is_ours`).
-- The workflow definition carries `version: 1`; a changed workflow raises it and the install keeps
-  the old file while a run of the old version is unfinished (T3 Code's guide, rule 3). The installer
-  checks `t3 workflow list` for unfinished runs of the old version and, if there are any, refuses to
-  replace and says which.
-- `setup doctor` gets a row: installed or not, the version, and whether the link still points at
-  outerkit's shipped copy (broken or stale).
+  folder, on his yes at a terminal prompt (refused when not interactive).
+  A copy, not a link (O-S2-194): a link would change the code under an open run.
+  `setup uninstall` removes only files that setup installed.
+- The workflow definition carries a `version`; a changed workflow raises it. The installer
+  checks `t3 workflow list` for unfinished runs of outerkit and, if there are any, refuses to
+  replace and says which (O-S2-194).
+- `setup doctor` gets a row: installed or not, the version, and whether the copy still matches
+  outerkit's shipped files (changed or stale).
 - Where T3 Code's workflows folder is, and its name, are read from `t3` rather than written here;
   the first step finds the command that prints it.
 
