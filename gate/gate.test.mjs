@@ -37,7 +37,7 @@ const expected = {
   'mode-changed': ['mode-changed', 'path-outside-stage'],
   'mode-added': ['mode-changed', 'path-outside-stage'],
   'record-for-another-work': ['record-invalid'],
-  'allowance-for-another-pr': ['no-record-no-allowance'],
+  'allowance-for-another-pr': ['allowance-invalid', 'no-record-no-allowance'],
 }
 
 for (const [name, rules] of Object.entries(expected)) {

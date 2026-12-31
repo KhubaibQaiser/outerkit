@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBranch, writePlanLists, writeSteps } from './outerkit-flow/machine.ts'
+import { createBranch, markDone, writePlanLists, writeSteps } from './outerkit-flow/machine.ts'
 import { parseGrouping } from '../gate/steps.mjs'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'flow-steps-'))
@@ -85,4 +85,13 @@ test('a list of pull requests of another shape is refused', () => {
   for (const text of ['{', '[]', 'null', '{}', '{"a":[]}', '{"a":["x"]}', '{"A b":["01-a"]}', '{"a":"01-a"}', '{"a":["01-a","01-a"]}', '{"a":["01-a"],"b":["01-a"]}']) {
     assert.throws(() => parseGrouping(text), text)
   }
+})
+
+test('a chunk with an issue line and no status line is left as it is', async () => {
+  const chunk = '# A\n\nissue: DEMO-1\n'
+  const root = project({ [`${folder}/tasks/01-a.md`]: chunk })
+  await createBranch(root, branch, 'main')
+  const before = git(root, 'ls-remote', 'origin', `refs/heads/${branch}`)
+  await markDone(root, branch, work, ['01-a'])
+  assert.equal(git(root, 'ls-remote', 'origin', `refs/heads/${branch}`), before)
 })

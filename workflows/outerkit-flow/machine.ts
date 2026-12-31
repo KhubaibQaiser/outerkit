@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { newStatusFile } from './plan-folder.ts'
+import { newStatusFile, setChunkStatus, setStatusRow } from './plan-folder.ts'
 
 const exec = promisify(execFile)
 
@@ -84,6 +85,20 @@ async function inBranch<T>(root: string, branch: string, use: (worktree: string)
 export async function writeSteps(root: string, branch: string, work: string, slug: string, steps: readonly string[]): Promise<void> {
   await inBranch(root, branch, async (worktree) => {
     await commitFile(worktree, `docs/plans/${work}/prs/${slug}.json`, `${JSON.stringify({ steps })}\n`, 'chore: list the steps of this pull request')
+    await pushHead(worktree, branch)
+  })
+}
+
+export async function markDone(root: string, branch: string, work: string, chunks: readonly string[]): Promise<void> {
+  await inBranch(root, branch, async (worktree) => {
+    const status = `docs/plans/status/${work}.md`
+    for (const chunk of chunks) {
+      const file = `docs/plans/${work}/tasks/${chunk}.md`
+      const text = await readIn(worktree, file)
+      if (!/^Status:/mu.test(text)) continue
+      await commitFile(worktree, status, setStatusRow(await readIn(worktree, status), chunk, 'done'), `chore: set ${chunk} to done in the status file`)
+      await commitFile(worktree, file, setChunkStatus(text, 'done'), `chore: set ${chunk} to done`)
+    }
     await pushHead(worktree, branch)
   })
 }
@@ -203,6 +218,21 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
   }
 }
 
+export async function removeMarkers(worktrees: readonly string[], planFolder: string): Promise<string[]> {
+  const failed: string[] = []
+  for (const worktree of worktrees.filter((each) => existsSync(each))) {
+    try {
+      const path = resolve(worktree, await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json'))
+      if (!existsSync(path)) continue
+      const marker = JSON.parse(await readFile(path, 'utf8')) as { planFolder?: unknown }
+      if (marker.planFolder === planFolder) await rm(path)
+    } catch (error) {
+      failed.push(`${worktree}: ${String(error)}`)
+    }
+  }
+  return failed
+}
+
 export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {
   const path = await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json')
   await writeFile(resolve(worktree, path), `${JSON.stringify(marker, null, 2)}\n`)
@@ -241,3 +271,60 @@ export async function threadWorktree(id: string): Promise<string> {
 }
 
 export const threadError = async (id: string) => (await thread(id)).error ?? 'T3 Code shows no error text for this turn'
+
+export type Target = { url: string; repository: string; number: number; title: string; head: string; open: boolean; failedRun: string | null }
+
+export async function allowTarget(url: string): Promise<Target> {
+  const repository = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/u.exec(url)?.[1]
+  if (!repository) return { url, repository: '', number: 0, title: '', head: '', open: false, failedRun: null }
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,url,title,headRefOid,state,statusCheckRollup'])) as {
+    number: number
+    url: string
+    title: string
+    headRefOid: string
+    state: string
+    statusCheckRollup: object[]
+  }
+  const checks = (seen.statusCheckRollup.length > 0 ? JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,event,bucket,link'])) : []) as { name: string; event: string; bucket: string; link: string }[]
+  const gate = checks.findLast((each) => each.event === 'pull_request_target' && each.bucket === 'fail' && /(^|\/ )outerkit-gate$/u.test(each.name))
+  const failedRun = /\/actions\/runs\/(\d+)\//u.exec(gate?.link ?? '')?.[1] ?? null
+  return { url: seen.url, repository, number: seen.number, title: seen.title, head: seen.headRefOid, open: seen.state === 'OPEN', failedRun }
+}
+
+export async function leaveAllowance(target: Target, answer: { answeredBy: string; at: string; run: string }): Promise<void> {
+  const record = { v: 1, kind: 'allowance', pr: target.number, head: target.head, ...answer }
+  await run('gh', ['pr', 'comment', target.url, '--body', `<!-- outerkit-allowance -->\n${JSON.stringify(record)}`])
+}
+
+export async function rerunGate(repository: string, failedRun: string): Promise<void> {
+  await run('gh', ['run', 'rerun', failedRun, '--failed', '--repo', repository])
+}
+
+export async function writePlanRecord(worktree: string, branch: string, work: string, record: object): Promise<string> {
+  await syncWorktree(worktree, branch)
+  await commitFile(worktree, `docs/plans/${work}/record.json`, `${JSON.stringify(record)}\n`, 'chore: record the approvals of this plan')
+  return pushHead(worktree, branch)
+}
+
+export async function leaveRecord(url: string, record: object): Promise<void> {
+  const marker = '<!-- outerkit-record -->'
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,comments'])) as { number: number; comments: { body: string; viewerDidAuthor: boolean }[] }
+  const written = `${marker}\n${JSON.stringify({ ...record, pr: seen.number })}`
+  const own = seen.comments.find(({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(marker))
+  if (!own) await run('gh', ['pr', 'comment', url, '--body', written])
+  else if (own.body.replaceAll('\r', '').trimEnd() !== written) throw new Error(`the approval record on ${url} differs from the one this run writes`)
+}
+
+export async function rerunFailedGate(url: string): Promise<void> {
+  const { repository, failedRun } = await allowTarget(url)
+  if (failedRun) await rerunGate(repository, failedRun)
+}
+
+export async function refusedLines(repository: string, failedRun: string): Promise<string[]> {
+  const log = await run('gh', ['run', 'view', failedRun, '--repo', repository, '--log-failed'])
+  return log.split('\n').flatMap((each) => {
+    const [job, , stamped] = each.split('\t')
+    const line = stamped?.slice(stamped.indexOf(' ') + 1)
+    return job?.endsWith('outerkit-gate') && line && /^[a-z]+(-[a-z]+)+: /u.test(line) ? [line] : []
+  })
+}

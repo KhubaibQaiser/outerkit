@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import '../plugins/khubaib/lib/test-temp.mjs'
-import { createBranch, writePlanLists, writeSteps } from '../workflows/outerkit-flow/machine.ts'
+import { createBranch, markDone, writePlanLists, writeSteps } from '../workflows/outerkit-flow/machine.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const tmp = () => mkdtempSync(join(tmpdir(), 'gate-input-'))
@@ -97,7 +97,7 @@ const marked = (record, association, login) => comment(`${marker}\n${record}\n`,
 const granted = (permission) => () => ({ body: JSON.stringify({ permission, role_name: permission }) })
 const asksPermission = /^\/repos\/owner\/name\/collaborators\/([^/]+)\/permission$/u
 
-async function api(answer, permit) {
+async function api(answer, permit, reviews) {
   const seen = []
   const server = createServer((request, response) => {
     seen.push({ url: request.url, authorization: request.headers.authorization })
@@ -105,7 +105,9 @@ async function api(answer, permit) {
     const asked = asksPermission.exec(pathname)
     const { status: code = 200, body } = asked
       ? permit(decodeURIComponent(asked[1]))
-      : answer(Number(searchParams.get('page')))
+      : pathname.endsWith('/reviews')
+        ? pages(reviews)(Number(searchParams.get('page')))
+        : answer(Number(searchParams.get('page')))
     response.writeHead(code, { 'content-type': 'application/json' })
     response.end(body)
   })
@@ -115,14 +117,14 @@ async function api(answer, permit) {
 
 const pages = (comments) => (page) => ({ body: JSON.stringify(comments.slice((page - 1) * 100, page * 100)) })
 
-async function build(repo, { comments = [], answer = pages(comments), permit = granted('admin'), event = {}, env = {} } = {}) {
-  const server = await api(answer, permit)
+async function build(repo, { comments = [], answer = pages(comments), permit = granted('admin'), reviews = [], author = 'owner', ownerType = 'User', event = {}, env = {} } = {}) {
+  const server = await api(answer, permit, reviews)
   const scratch = tmp()
   const eventPath = join(scratch, 'event.json')
   const out = join(scratch, 'pr.json')
   const payload = {
-    pull_request: { number: 8, head: { sha: repo.head, ref: repo.ref }, base: { sha: repo.base, ref: 'main' } },
-    repository: { default_branch: 'main' },
+    pull_request: { number: 8, head: { sha: repo.head, ref: repo.ref }, base: { sha: repo.base, ref: 'main' }, user: { login: author } },
+    repository: { default_branch: 'main', owner: { login: 'owner', type: ownerType } },
     ...event,
   }
   writeFileSync(eventPath, JSON.stringify(payload))
@@ -618,13 +620,77 @@ test('the plan PR and a chunk PR as the workflow writes them pass the gate', asy
   assert.equal(plan.status, 0, plan.stdout)
 
   inOrigin('merge', '-q', '--no-ff', '--no-edit', 'work/demo')
-  await createBranch(author, workflowRef, 'main')
-  await writeSteps(author, workflowRef, work, 'login', [chunk])
-  inAuthor('fetch', '-q', 'origin')
-  inAuthor('checkout', '-q', '-B', workflowRef, `origin/${workflowRef}`)
-  write(author, { 'src/login.ts': 'new\n' })
-  inAuthor('commit', '-qam', 'build')
-  inAuthor('push', '-q', 'origin', `HEAD:${workflowRef}`)
-  const built = await judged(workflowRef, inAuthor('rev-parse', 'HEAD'), { comments: [marked(chunkRecord)] })
+  const planned = inOrigin('rev-parse', 'main')
+  const chunkPr = async (from, text) => {
+    await createBranch(author, workflowRef, from)
+    await writeSteps(author, workflowRef, work, 'login', [chunk])
+    inAuthor('fetch', '-q', 'origin')
+    inAuthor('checkout', '-q', '-B', workflowRef, `origin/${workflowRef}`)
+    write(author, { 'src/login.ts': text })
+    inAuthor('commit', '-qam', 'build')
+    inAuthor('push', '-q', 'origin', `HEAD:${workflowRef}`)
+    await markDone(author, workflowRef, work, [chunk])
+    inAuthor('pull', '-q', 'origin', workflowRef)
+    return inAuthor('rev-parse', 'HEAD')
+  }
+  const head = await chunkPr('main', 'new\n')
+  const built = await judged(workflowRef, head, { comments: [marked(chunkRecord)] })
   assert.equal(built.status, 0, built.stdout)
+
+  inOrigin('merge', '-q', '--no-ff', '--no-edit', workflowRef)
+  assert.match(inOrigin('show', `main:${chunkFile}`), /^Status: done$/mu)
+  assert.match(inOrigin('show', `main:${statusFile}`), /^## 01-login-form\nStatus: done$/mu)
+  inOrigin('branch', '-D', workflowRef)
+  inOrigin('branch', 'planned', inOrigin('commit-tree', `${planned}^{tree}`, '-p', planned, '-m', 'a later base'))
+  const second = await judged(workflowRef, await chunkPr('planned', 'again\n'), { comments: [marked(chunkRecord)] })
+  assert.equal(second.status, 1, second.stderr)
+  assert.match(second.stdout, /^chunk-not-open: 01-login-form: it is already done on the base$/mu)
+})
+
+const allowance = (run, login) => comment(`<!-- outerkit-allowance -->\n{"run":"${run}"}\n`, 'MEMBER', login)
+const change = { 'src/login.ts': 'new\n' }
+const settings = (account) => ({ ...planBase, '.outerkit/gate.json': `{"account":"${account}"}\n` })
+
+test('only the latest allowance comment of the account itself is read', async () => {
+  const repo = repos(planBase, change)
+  const comments = [allowance('old'), allowance('new'), allowance('theirs', 'teammate')]
+  const { input } = await build(repo, { comments })
+  assert.deepEqual([input.account, input.author, input.allowance, input.approvedBy, input.ignoredBy], ['owner', 'owner', '{"run":"new"}\n', null, null])
+  assert.equal((await build(repo, { comments: [allowance('theirs', 'teammate')] })).input.ignoredBy, 'teammate')
+  assert.equal((await build(repo, { author: 'stranger', comments: [allowance('mine')] })).input.ignoredBy, 'owner')
+  assert.equal((await build(repo, { comments: [allowance('old')], permit: granted('read') })).input.allowance, null)
+})
+
+test('the account is the one the base branch names, else an owner who is a person', async () => {
+  const named = repos(settings('teammate'), change)
+  const comments = [allowance('mine'), allowance('theirs', 'teammate')]
+  const { input } = await build(named, { author: 'teammate', ownerType: 'Organization', comments })
+  assert.deepEqual([input.account, input.allowance], ['teammate', '{"run":"theirs"}\n'])
+  const none = await build(repos(planBase, change), { author: 'teammate', ownerType: 'Organization', comments })
+  assert.deepEqual([none.input.account, none.input.allowance, none.input.approvedBy], [null, null, null])
+  const own = await build(repos(planBase, { ...change, '.outerkit/gate.json': '{"account":"stranger"}\n' }), { author: 'stranger' })
+  assert.equal(own.input.account, 'owner')
+  for (const text of ['SECRET', '{}', '{"account":""}', '{"account":"a","more":1}']) {
+    faulted(await build(repos({ ...planBase, '.outerkit/gate.json': text }, change)), text)
+  }
+})
+
+test('an approving review of a writer counts on the head of another author', async () => {
+  const repo = repos(planBase, change)
+  const review = (state = 'APPROVED', commit = repo.head, login = 'owner', type = 'User') => ({ state, commit_id: commit, user: { login, type } })
+  const by = async (options) => (await build(repo, { author: 'stranger', ...options })).input.approvedBy
+  assert.equal(await by({ reviews: [review(), review('COMMENTED')] }), 'owner')
+  assert.equal(await by({ reviews: [review('CHANGES_REQUESTED', repo.head, 'second'), review('APPROVED', repo.head, 'second'), review()] }), 'second')
+  for (const [label, reviews] of Object.entries({
+    'an older commit': [review('APPROVED', 'b'.repeat(40))],
+    'taken back': [review(), review('CHANGES_REQUESTED')],
+    'dismissed': [review('DISMISSED')],
+    'a bot': [review('APPROVED', repo.head, 'helper', 'Bot')],
+    'the author': [review('APPROVED', repo.head, 'stranger')],
+    'changes another writer asks for': [review('CHANGES_REQUESTED', 'b'.repeat(40), 'second'), review()],
+  })) {
+    assert.equal(await by({ reviews }), null, label)
+  }
+  assert.equal(await by({ reviews: [review()], permit: granted('read') }), null)
+  assert.equal(await by({ reviews: [review()], author: 'owner' }), null)
 })

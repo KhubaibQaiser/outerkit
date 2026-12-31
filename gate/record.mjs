@@ -6,7 +6,7 @@ const kinds = ['plan', 'chunk']
 const recordKeys = ['v', 'work', 'kind', 'stage', 'approvals', 'run']
 const chunkKeys = ['pr', 'chunk']
 const approvalKeys = ['what', 'answeredBy', 'at']
-const appAnswer = 'T3 Code Desktop'
+export const appAnswer = 'T3 Code Desktop'
 const chunkName = /^\d{2}-[a-z0-9-]+$/u
 const runId = /^[!-~]+$/u
 const utcTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/u
@@ -15,7 +15,7 @@ const isObject = (value) => typeof value === 'object' && value !== null && !Arra
 
 const matchesText = (shape, value) => typeof value === 'string' && shape.test(value)
 
-function timeOf(value) {
+export function timeOf(value) {
   if (!matchesText(utcTime, value)) return null
   const time = Date.parse(value)
   if (Number.isNaN(time) || !new Date(time).toISOString().startsWith(value.slice(0, 19))) return null
