@@ -40,6 +40,7 @@ const LENGTH = /^(\d+)([mhd])$/;
 const END_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 const TABLE_KEYS = ['presets', 'stages', 'agentsAtOnce'];
 const STATE_KEYS = ['mode', 'overrides', 'deadlineEnd', 'planFile', 'setAt'];
+const CONTROL = /[\p{Cc}\u2028\u2029]/u;
 const MINUTE = 60_000;
 const UNIT = { m: MINUTE, h: 60 * MINUTE, d: 24 * 60 * MINUTE };
 
@@ -74,7 +75,7 @@ export function checkState(state) {
   for (const key of Object.keys(state)) if (!STATE_KEYS.includes(key)) throw new ModeError(`unknown key "${key}" in a mode state. Keys: ${STATE_KEYS.join(', ')}`);
   checkYoloOptions(state);
   if (state.deadlineEnd != null && !isSavedDeadline(state.deadlineEnd)) throw new ModeError(`cannot read the deadline ${JSON.stringify(state.deadlineEnd)}`);
-  if (state.planFile != null && (typeof state.planFile !== 'string' || state.planFile === '')) throw new ModeError('"planFile" must be a path');
+  if (state.planFile != null && (typeof state.planFile !== 'string' || state.planFile === '' || CONTROL.test(state.planFile))) throw new ModeError('"planFile" must be a path');
   if (state.overrides === undefined) return;
   if (!isObject(state.overrides)) throw new ModeError('"overrides" must be an object');
   for (const [knob, raw] of Object.entries(state.overrides)) {
@@ -229,9 +230,11 @@ async function run(argv, { env, cwd, now, stdout }) {
   }
   const dir = stateDir(env);
   const { state, reason } = getSession(dir, args.session, now);
-  const last = lastForRepo(dir, here, now)?.mode;
+  const { state: used, reason: usedReason } = lastForRepo(dir, here, now);
+  const last = used?.mode;
   const lines = [state === null ? 'Delivery mode: not set' : report(state, now)];
   if (reason) lines.push(`The saved mode could not be used: ${reason}`);
+  if (usedReason) lines.push(`The last mode of this repo could not be used: ${usedReason}`);
   if (last) lines.push(`Last used in this repo: ${last}`);
   print({ state, reason, last }, lines);
 }
