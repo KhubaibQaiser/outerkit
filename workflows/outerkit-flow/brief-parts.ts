@@ -99,6 +99,7 @@ export const noFiles = ['None of the repository: edit, create, delete and commit
 export const install = 'A new worktree may lack packages: install what the lock file lists, with the repository\'s command and a frozen lock file.'
 
 export const person = 'The person merges on GitHub.'
+export const noTrial = 'Try no new package without asking in `questions` first.'
 
 export const findingsReturn = (where: string) => [
   `\`findings\`: a list, each with \`where\` (${where}), \`problem\`, \`example\` (the failing example) and \`fix\`; an empty list if there is no finding.`,

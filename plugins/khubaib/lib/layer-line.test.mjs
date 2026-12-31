@@ -191,6 +191,7 @@ test('a programming error is a fault, not a note', () => {
   const source = fileURLToPath(new URL('..', import.meta.url));
   cpSync(join(source, 'lib'), join(plugin, 'lib'), { recursive: true });
   cpSync(join(source, 'version.json'), join(plugin, 'version.json'));
+  cpSync(join(source, 'skills', 'skill-router'), join(plugin, 'skills', 'skill-router'), { recursive: true });
   put(join(plugin, 'skill-inventory.json'), 'null');
   const r = run(w, { script: join(plugin, 'lib', 'layer-line.mjs') });
   assert.equal(r.status, 1, r.stdout);

@@ -857,6 +857,15 @@ check_managed() {
   fi
 }
 
+check_rules() {
+  local out
+  if out=$(node "$REPO/plugins/khubaib/lib/layers-cli.mjs" rules 2>&1); then
+    good "personal rule files load"
+  else
+    problem "$out" "correct or remove the file"
+  fi
+}
+
 cmd_doctor() {
   problems=0
   check_links
@@ -866,6 +875,7 @@ cmd_doctor() {
   check_tools
   check_settings
   check_managed
+  check_rules
   echo
   if [ "$problems" -eq 0 ]; then
     echo "All good."
@@ -971,8 +981,9 @@ case "${1:-}" in
   uninstall) cmd_uninstall ;;
   managed-install) cmd_managed_install ;;
   managed-uninstall) cmd_managed_uninstall ;;
+  show) node "$REPO/plugins/khubaib/lib/layers-cli.mjs" "$@" ;;
   *)
-    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall" >&2
+    echo "usage: ./setup install|doctor|adopt <path>|uninstall|managed-install|managed-uninstall|show [--json|--check]" >&2
     exit 2
     ;;
 esac
