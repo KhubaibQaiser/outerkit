@@ -50,6 +50,11 @@ The command replaces nothing while a run of `outerkit-flow` or `outerkit-setup` 
 (`running`, `waiting` or `paused`), or when it can't tell, for example because T3 Code is closed or
 **Workflows** is off. It names each run: finish it, or cancel it, then run the command again.
 
+An update overwrites your own edits to any other file that outerkit installed.
+
+If T3 Code lists no workflow runs at all, the command asks you to look under **Open workflows**. When
+nothing is open there, run it again with `--no-open-runs`.
+
 A `roles.json` that you changed is kept. If the new version ships a different one, the command stops
 and tells you what to do. It also stops, and names them, if you added files of your own to
 `outerkit-flow/`: move them out first. If an install is interrupted, run the command again. It puts

@@ -10,6 +10,8 @@ const ENDED = ['completed', 'stopped', 'skipped', 'cancelled'];
 const RECORD = '.outerkit-installed.json';
 const REPLACED = [RECORD, 'outerkit-flow', 'outerkit-flow.ts', 'outerkit-setup.ts'];
 const PAGE = 500;
+const NO_OPEN_RUNS = '--no-open-runs';
+const EMPTY_LIST = `T3 Code lists no workflow runs. That can also mean that its workflow part did not start. Look under Open workflows in T3 Code. If nothing is open there, run the command again with ${NO_OPEN_RUNS}.`;
 
 class Stop extends Error {}
 
@@ -49,8 +51,10 @@ function allRuns() {
   return [...runs.values()];
 }
 
-function refuseOpenRuns() {
-  const open = allRuns().filter((run) => WORKFLOWS.includes(run.workflow) && !ENDED.includes(run.status));
+function refuseOpenRuns(askWhenEmpty) {
+  const runs = allRuns();
+  if (runs.length === 0 && askWhenEmpty) throw new Stop(EMPTY_LIST);
+  const open = runs.filter((run) => WORKFLOWS.includes(run.workflow) && !ENDED.includes(run.status));
   if (open.length === 0) return;
   const lines = open.map((run) => `  ${run.runId}  ${run.status}  ${run.workflow}  ${run.title ?? ''}\n    cancel it: t3 workflow cancel ${run.runId}`);
   throw new Stop(
@@ -87,11 +91,16 @@ function lastInstall(target) {
   const file = join(target, RECORD);
   const text = read(file);
   if (text === null) return { files: [], roles: null };
+  const damaged = (why, cause) => new Stop(`Nothing was replaced. ${file} is damaged: ${why}. Delete it, then run this again.`, { cause });
+  let record;
   try {
-    return JSON.parse(text);
+    record = JSON.parse(text);
   } catch (error) {
-    throw new Stop(`Nothing was replaced. ${file} is damaged: ${error.message}. Delete it, then run this again.`, { cause: error });
+    throw damaged(error.message, error);
   }
+  const listsFiles = Array.isArray(record?.files) && record.files.every((name) => typeof name === 'string');
+  if (!listsFiles || typeof record.roles !== 'string') throw damaged('it does not list the installed files');
+  return record;
 }
 
 function refuseOwnFiles(source, target) {
@@ -159,13 +168,13 @@ function isRunning(pid) {
   }
 }
 
-function clearInterrupted(work, target) {
+function clearInterrupted(work, target, lookedAlready) {
   const owner = join(work, 'pid');
   const pid = Number(read(owner));
   if (pid && isRunning(pid)) throw new Stop(`Another install is running (process ${pid}). If none is, delete ${owner} and run this again.`);
   const old = entries(join(work, 'old'));
   if (old.length > 0) {
-    refuseOpenRuns();
+    refuseOpenRuns(!lookedAlready);
     for (const item of old) {
       rmSync(join(target, item), { recursive: true, force: true });
       renameSync(join(work, 'old', item), join(target, item));
@@ -175,7 +184,10 @@ function clearInterrupted(work, target) {
   rmSync(work, { recursive: true, force: true });
 }
 
-function install() {
+function install(args) {
+  const unknown = args.filter((arg) => arg !== NO_OPEN_RUNS);
+  if (unknown.length > 0) throw new Stop(`Unknown argument: ${unknown.join(' ')}. The only one is ${NO_OPEN_RUNS}.`);
+  const lookedAlready = args.includes(NO_OPEN_RUNS);
   const { home, workflowsOverride } = t3Folders();
   if (workflowsOverride) {
     throw new Stop(`${workflowsOverride} is set, so this command can't tell which folder your T3 Code server reads. Nothing was installed.`);
@@ -185,8 +197,9 @@ function install() {
   const target = join(home, 'workflows');
   mkdirSync(target, { recursive: true });
   const work = join(target, '.outerkit-install');
-  clearInterrupted(work, target);
+  clearInterrupted(work, target, lookedAlready);
   refuseOwnFiles(source, target);
+  const installedBefore = ['outerkit-flow.ts', 'outerkit-setup.ts'].some((name) => existsSync(join(target, name)));
   mkdirSync(work);
   let keepWork = false;
   try {
@@ -198,7 +211,7 @@ function install() {
     writeFileSync(join(work, 'new', RECORD), JSON.stringify(record));
     const roles = editedRoles(source, target);
     if (roles !== null) writeFileSync(join(work, 'new', 'outerkit-flow', 'roles.json'), roles);
-    refuseOpenRuns();
+    refuseOpenRuns(installedBefore && !lookedAlready);
     swap(work, target);
     console.log(`Installed outerkit's workflows in ${target}.`);
     if (roles !== null) console.log('Kept your outerkit-flow/roles.json.');
@@ -212,7 +225,7 @@ function install() {
 }
 
 try {
-  install();
+  install(process.argv.slice(2));
 } catch (error) {
   if (error instanceof Stop) console.error(error.message);
   else if (error.code) console.error(`Install failed: ${error.message}\nFix that, then run this again.`);

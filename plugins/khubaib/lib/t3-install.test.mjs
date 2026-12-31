@@ -60,13 +60,13 @@ function machine() {
     write(join(repo, 'workflows/outerkit-flow/machine.ts'), `helper ${name}`);
     write(join(repo, 'workflows/outerkit-flow/roles.json'), roles);
   };
-  const t3 = (value) => writeFileSync(state, JSON.stringify({ runs: [], ...value }));
+  const t3 = (value) => writeFileSync(state, JSON.stringify({ runs: [run('completed', 'release')], ...value }));
   release('one');
   t3({});
   const preload = join(root, 'broken-rename.cjs');
   write(preload, brokenRename);
-  const install = (env = {}) =>
-    spawnSync(process.execPath, [...(env.BREAK ? ['--require', preload] : []), copy], {
+  const install = (env = {}, args = []) =>
+    spawnSync(process.execPath, [...(env.BREAK ? ['--require', preload] : []), copy, ...args], {
       encoding: 'utf8',
       env: { PATH: `${bin}:${dirname(process.execPath)}`, HOME: root, T3CODE_HOME: home, FAKE_T3: state, ...env },
     });
@@ -310,3 +310,73 @@ test('does not touch an install that is still running', () => {
   stops(m.install(), /is running/);
   assert.equal(existsSync(join(m.target, '.outerkit-install/pid')), true);
 });
+
+const QUIET =
+  'T3 Code lists no workflow runs. That can also mean that its workflow part did not start. Look under Open workflows in T3 Code. If nothing is open there, run the command again with --no-open-runs.';
+
+test('a first install does not ask about an empty run list', () => {
+  const m = machine();
+  m.t3({ runs: [] });
+  succeeds(m.install());
+});
+
+for (const file of ['outerkit-flow.ts', 'outerkit-setup.ts']) {
+  test(`asks you to look when ${file} is installed and no run is listed`, () => {
+    const m = machine();
+    write(join(m.target, file), 'by hand');
+    m.t3({ runs: [] });
+    const result = m.install();
+    stops(result, /lists no workflow runs/);
+    assert.equal(result.stderr.trim(), QUIET);
+    assert.deepEqual(readdirSync(m.target), [file]);
+  });
+}
+
+test('goes on over an empty run list with --no-open-runs', () => {
+  const m = machine();
+  succeeds(m.install());
+  m.release('two');
+  m.t3({ runs: [] });
+  succeeds(m.install({}, ['--no-open-runs']));
+  assert.deepEqual(m.installed(), TWO);
+});
+
+test('--no-open-runs does not get past a run that is listed as open', () => {
+  const m = machine();
+  succeeds(m.install());
+  m.release('two');
+  m.t3({ runs: [run('waiting')] });
+  stops(m.install({}, ['--no-open-runs']), /outerkit-flow-waiting/);
+  assert.deepEqual(m.installed(), ONE);
+});
+
+test('asks you to look before it restores an interrupted install over an empty run list', () => {
+  const m = machine();
+  succeeds(m.install());
+  m.release('two');
+  assert.equal(m.install({ BREAK: 'kill', BREAK_AT: '4' }).signal, 'SIGKILL');
+  m.t3({ runs: [] });
+  stops(m.install(), /lists no workflow runs/);
+  assert.equal(existsSync(join(m.target, '.outerkit-install/old/outerkit-flow')), true);
+  succeeds(m.install({}, ['--no-open-runs']));
+  assert.deepEqual(m.installed(), TWO);
+});
+
+test('stops on an argument it does not know', () => {
+  const m = machine();
+  stops(m.install({}, ['--no-open-run']), /--no-open-run\b/);
+  assert.equal(existsSync(m.target), false);
+});
+
+for (const record of ['{}', 'null', '{"files":1}', '{"files":[1],"roles":"x"}', '{"files":[],"roles":2}', 'not json']) {
+  test(`calls the record ${record} damaged`, () => {
+    const m = machine();
+    succeeds(m.install());
+    writeFileSync(join(m.target, '.outerkit-installed.json'), record);
+    m.release('two');
+    const result = m.install();
+    stops(result, /\.outerkit-installed\.json is damaged[\s\S]*Delete it/);
+    assert.doesNotMatch(result.stderr, /^\s+at /m);
+    assert.deepEqual(m.installed(), ONE);
+  });
+}
