@@ -377,6 +377,13 @@ test('installing what the lock file lists is expected, a new package stops for t
   has(make('builderBrief'), '`installs`', 'not yet installed at the chosen version', 'already installed at that version, go on', 'as they are, unedited', 'two or three options');
 });
 
+test('the steps that may want a package ask before trying one', () => {
+  has(make('planBrief'), 'ask before trying one');
+  for (const name of ['designBrief', 'planReviewBrief', 'codeReviewBrief', 'uiReviewBrief']) {
+    has(make(name), 'Try no new package without asking in `questions` first.');
+  }
+});
+
 test('a build step commits and does not push; a fixing step pushes to the named branch', () => {
   has(make('builderBrief'), 'Do not push', 'The person merges on GitHub');
   const fix = make('builderBrief', { findings: 'FINDING-TEXT', branch: 'work/export' });
