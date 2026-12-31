@@ -31,20 +31,24 @@ A thread that belongs to an outerkit workflow works differently. It has a marker
 prints the path), which the workflow writes. It holds three strings: `planFolder` (relative to the
 worktree root, or absolute; it may not exist yet), `role` and `checkout`, the main checkout's folder, which must exist. With
 the marker, the workflow-ask hook tells the agent to return its questions as data for the workflow to
-ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file. When git
-can't say where the marker is, the workflow-ask hook warns and the two ask guards work as usual.
+ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file, and the
+workflow-permission hook with them. When git can't say where the marker is, the workflow-ask and
+workflow-permission hooks warn and the two ask guards work as usual.
 
 A workflow thread also cannot be given a permission: nobody sees the request. When Claude Code is about
 to ask for one in such a thread or its subagents, the workflow-permission hook refuses it and tells the
 agent to stop trying and to return it in `questions`, or a chosen package in `installs`. This covers
-`AskUserQuestion` and plan prompts too. The hook looks for the marker in the session's folder and in the
-folder the agent works in. It never approves anything, and without a marker it says and decides nothing.
-When it cannot read its input or a marker, it warns and leaves the request as it was
+`AskUserQuestion` and plan prompts too. The hook looks for the marker of the folder the session started
+in (`CLAUDE_PROJECT_DIR`, which
+[stays the same](https://code.claude.com/docs/en/hooks#reference-scripts-by-path) when Claude enters a
+worktree or changes folder), and of the working folder only where that variable is not set. It never
+approves anything, and without a marker it says and decides nothing. When it cannot read its input or
+the marker, or git can't say where the marker is, it warns and leaves the request as it was
 ([hook reference](https://code.claude.com/docs/en/hooks#permissionrequest)).
 
-Because the plugin has a `PermissionRequest` hook, Claude Code keeps its prompt for a dangerous `rm`
-command on in every session that loads the plugin
-([permission modes](https://code.claude.com/docs/en/permission-modes)).
+A `PermissionRequest` hook also makes `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS` have no
+effect in a session that loads the plugin. The prompt for a dangerous `rm` command is on by default
+anyway ([permission modes](https://code.claude.com/docs/en/permission-modes#why-the-critical-path-removal-prompt-stays-on)).
 
 ### Backend quality bar
 

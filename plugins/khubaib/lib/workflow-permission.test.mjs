@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -86,9 +86,23 @@ test('a broken marker warns, names the file and leaves the request to Claude Cod
   }
 });
 
-test('one good marker is enough when the other is broken', () => {
+test('a session started outside a workflow is left alone after it moves into a workflow worktree', () => {
+  const marked = repo({});
+  for (const tool_name of ['Bash', 'AskUserQuestion']) silent(run(request(marked, { tool_name }), repo()));
+});
+
+test('the session folder decides, whatever marker the working folder holds', () => {
   denied(run(request(repo('{')), repo({})));
-  denied(run(request(repo({})), repo('{')));
+  const result = run(request(repo({})), repo('{'));
+  assert.deepEqual([result.status, result.stdout], [1, '']);
+});
+
+test('a marked folder git cannot read warns and leaves the request to Claude Code', () => {
+  const root = repo({});
+  rmSync(join(root, '.git/HEAD'));
+  const result = run(request(root), root);
+  assert.deepEqual([result.status, result.stdout], [1, '']);
+  assert.ok(result.stderr.includes(`marker for ${root}`), result.stderr);
 });
 
 test('unreadable input warns and decides nothing', () => {

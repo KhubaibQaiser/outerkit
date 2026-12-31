@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 import { emit, read, reply, sessionFolder, toolFromArgs } from './host.mjs';
 import { record } from './log.mjs';
-import { inWorkflowThread } from './workflow-ask.mjs';
+import { workflowThread } from './workflow-ask.mjs';
 
 const MESSAGE = [
   'Permission cannot be given inside a workflow: nobody sees the request.',
@@ -15,16 +15,7 @@ const MESSAGE = [
 
 export function check(input, folder) {
   if (typeof input.cwd !== 'string' || input.cwd === '') throw new Error('the hook input has no cwd');
-  const faults = [];
-  for (const each of [input.cwd, folder]) {
-    try {
-      if (inWorkflowThread(each)) return { kind: 'deny', text: MESSAGE };
-    } catch (error) {
-      faults.push(error);
-    }
-  }
-  if (faults.length > 0) throw faults[0];
-  return { kind: 'allow' };
+  return workflowThread(folder || input.cwd) ? { kind: 'deny', text: MESSAGE } : { kind: 'allow' };
 }
 
 function main() {
