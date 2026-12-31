@@ -29,11 +29,12 @@ function world({ cursor = true } = {}) {
   return { home, env, personal, at: (path) => join(home, path) };
 }
 
-async function run(w, args = [], { answer = 'yes', terminal = true, meanwhile = () => {} } = {}) {
+async function run(w, args = [], { answer = 'yes', terminal = true, meanwhile = () => {}, cwd = w.home } = {}) {
   const lines = [];
   const questions = [];
   const code = await runLayers({
     args,
+    cwd,
     env: w.env,
     home: w.home,
     terminal,
@@ -427,4 +428,92 @@ test('the command line counts a pipe as no terminal', () => {
   assert.equal(cli.status, 1, cli.stderr);
   assert.match(cli.stdout, /only at a terminal/);
   assert.deepEqual(nothing(w), []);
+});
+
+function project(w, at = 'work/app') {
+  const root = w.at(at);
+  mkdirSync(root, { recursive: true });
+  assert.equal(spawnSync('git', ['init', '-q', root], { env: w.env }).status, 0);
+  put(join(root, '.outerkit', 'rules', 'house.md'), 'Tabs.\n');
+  return root;
+}
+
+test("a project's rules are linked inside the project, relatively, for Claude Code only", async () => {
+  const w = world();
+  const cwd = project(w);
+  const r = await run(w, [], { cwd });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(readlinkSync(join(cwd, '.claude/rules/house.md')), '../../.outerkit/rules/house.md');
+  assert.equal(existsSync(join(cwd, '.cursor')), false);
+  assert.deepEqual(listed(w, '.claude/rules'), ['tone.md']);
+  assert.deepEqual(listed(w, '.cursor/rules'), ['outerkit-tone.mdc']);
+  const again = await run(w, [], { cwd });
+  assert.deepEqual([again.code, again.questions], [0, []]);
+});
+
+test("a run elsewhere leaves a project's links, and a rule removed from the project goes on its next run there", async () => {
+  const w = world();
+  const [one, two] = [project(w, 'work/one'), project(w, 'work/two')];
+  await run(w, [], { cwd: one });
+  await run(w, [], { cwd: two });
+  await run(w);
+  assert.deepEqual([listed(w, 'work/one/.claude/rules'), listed(w, 'work/two/.claude/rules')], [['house.md'], ['house.md']]);
+  rmSync(join(one, '.outerkit/rules/house.md'));
+  await run(w, [], { cwd: one });
+  assert.deepEqual([listed(w, 'work/one/.claude/rules'), listed(w, 'work/two/.claude/rules')], [[], ['house.md']]);
+  await run(w, ['--remove']);
+  assert.deepEqual([listed(w, 'work/two/.claude/rules'), nothing(w)], [[], []]);
+});
+
+test("the project's own file at a target is not replaced", async () => {
+  const w = world();
+  const cwd = project(w);
+  put(join(cwd, '.claude/rules/house.md'), 'committed\n');
+  const r = await run(w, [], { cwd });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /work\/app\/\.claude\/rules\/house\.md.*not replaced/);
+  assert.equal(readFileSync(join(cwd, '.claude/rules/house.md'), 'utf8'), 'committed\n');
+  assert.equal(existsSync(w.at('.claude-setup-backup')), false);
+});
+
+test('a project rule named like a personal one is linked, and the run says both load', async () => {
+  const w = world();
+  const cwd = project(w);
+  put(join(cwd, '.outerkit/rules/tone.md'), 'Be long.\n');
+  const r = await run(w, [], { cwd });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /tone\.md.*personal.*both/i);
+  assert.equal(readlinkSync(join(cwd, '.claude/rules/tone.md')), '../../.outerkit/rules/tone.md');
+  assert.equal(readlinkSync(w.at('.claude/rules/tone.md')), w.personal('rules/tone.md'));
+});
+
+test('in a package, the links sit beside the package that holds the rules', async () => {
+  const w = world();
+  const root = project(w);
+  put(join(root, 'web/.outerkit/rules/web.md'));
+  await run(w, [], { cwd: join(root, 'web') });
+  assert.equal(readlinkSync(join(root, 'web/.claude/rules/web.md')), '../../.outerkit/rules/web.md');
+});
+
+test('a project rules folder that leads out of the project, or into .outerkit, is refused', async () => {
+  for (const to of ['elsewhere', 'work/app/.outerkit/rules']) {
+    const w = world();
+    const cwd = project(w);
+    mkdirSync(w.at('elsewhere'), { recursive: true });
+    mkdirSync(join(cwd, '.claude'));
+    symlinkSync(w.at(to), join(cwd, '.claude/rules'));
+    const r = await run(w, [], { cwd });
+    assert.equal(r.code, 1, r.out);
+    assert.deepEqual([nothing(w).filter((name) => name !== 'house.md'), listed(w, 'elsewhere'), lstatSync(join(cwd, '.outerkit/rules/house.md')).isFile()], [[], [], true], to);
+  }
+});
+
+test('a record naming a link in a project that outerkit would not make is refused', async () => {
+  const w = world();
+  const cwd = project(w);
+  mkdirSync(join(cwd, '.claude/rules'), { recursive: true });
+  symlinkSync(w.at('elsewhere'), join(cwd, '.claude/rules/own.md'));
+  put(w.at('state/layer-links.json'), JSON.stringify({ v: 1, entries: { [join(cwd, '.claude/rules/own.md')]: { kind: 'link', link: w.at('elsewhere'), backup: null } } }));
+  assert.equal((await run(w, ['--remove'])).code, 1);
+  assert.equal(readlinkSync(join(cwd, '.claude/rules/own.md')), w.at('elsewhere'));
 });

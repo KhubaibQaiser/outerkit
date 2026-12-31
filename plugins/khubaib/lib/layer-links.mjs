@@ -7,7 +7,8 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { personalDir } from './layers.mjs';
-import { printable } from './layers-cli.mjs';
+import { nearestRules, printable } from './layers-cli.mjs';
+import { projectDirs, worktreeTop } from './project-layer.mjs';
 import { loadRules } from './rules-loader.mjs';
 import { readJson, stateDir, statePath, writeJsonAtomic } from './state.mjs';
 
@@ -24,7 +25,7 @@ const statOf = (path) => lstatSync(path, { throwIfNoEntry: false });
 const namesIn = (dir) => (statOf(dir) === undefined ? [] : readdirSync(dir).sort());
 const visibleIn = (dir) => namesIn(dir).filter((name) => !name.startsWith('.'));
 
-function places({ env, home }) {
+function places({ env, home, cwd }) {
   const personal = personalDir(env);
   const folders = [
     { provider: 'claude', type: 'skills', dir: join(home, '.claude', 'skills') },
@@ -34,7 +35,7 @@ function places({ env, home }) {
   ].filter(({ provider }) => statOf(join(home, `.${provider}`)) !== undefined);
   const sources = [join(personal, 'skills'), join(personal, 'rules'), join(PLUGIN_ROOT, 'rules')];
   const targets = ['claude', 'cursor'].flatMap((provider) => ['skills', 'rules'].map((type) => join(home, `.${provider}`, type)));
-  return { env, home, personal, folders, sources, targets };
+  return { env, home, cwd, personal, folders, sources, targets };
 }
 
 const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -82,7 +83,39 @@ function personalSkills({ personal }, problems) {
   });
 }
 
-function wanted(at) {
+function currentProject({ cwd, home, folders }) {
+  const top = folders.some(({ provider }) => provider === 'claude') ? worktreeTop(cwd) : null;
+  if (top === null || realpathSync(top) === realpathSync(home)) return { root: null, folders: [], files: [] };
+  const root = realpathSync(top);
+  const dirs = projectDirs(realpathSync(cwd), root);
+  return { root, folders: dirs, files: nearestRules(dirs) };
+}
+
+function refuseLinkedFolders(base) {
+  for (const dir of [join(base, '.claude'), join(base, '.claude', 'rules')]) {
+    if (statOf(dir)?.isSymbolicLink()) throw new Error(`${dir} is a link, so nothing is written`);
+  }
+}
+
+function projectRules(at, { files }) {
+  const { rules, conflicts, errors } = loadRules({ baselineDir: PLUGIN_ROOT, personalDir: at.personal, project: { files } });
+  const items = rules
+    .filter(({ layer }) => layer === 'project')
+    .map(({ name }) => {
+      const source = files.find((file) => basename(file) === name);
+      const base = dirname(dirname(dirname(source)));
+      refuseLinkedFolders(base);
+      const target = join(base, '.claude', 'rules', name);
+      return { kind: 'link', source: relative(dirname(target), source), target, ownFile: true };
+    });
+  return {
+    items,
+    problems: errors.filter(({ layer }) => layer === 'project').map(({ file, message }) => `${file}: ${message}`),
+    notes: conflicts.filter(({ winner }) => winner === 'project').map(({ name, loser }) => `${name}: the ${loser} rule of this name also loads here, so Claude Code gets both`),
+  };
+}
+
+function wanted(at, project) {
   const problems = [];
   const skills = personalSkills(at, problems);
   const { rules, errors } = loadRules({ baselineDir: PLUGIN_ROOT, personalDir: at.personal, project: { files: [] } });
@@ -100,7 +133,8 @@ function wanted(at) {
       return [{ kind: 'file', source, target: join(dir, `outerkit-${name.slice(0, -3)}.mdc`), content: `${RULE_HEADER}${text}` }];
     });
   });
-  return { items, problems };
+  const own = projectRules(at, project);
+  return { items: [...items, ...own.items], problems: [...problems, ...own.problems], notes: own.notes };
 }
 
 function wantedContent({ kind, source, content }) {
@@ -116,7 +150,9 @@ function readRecord(at) {
   const stored = readJson(recordFile(at));
   if (stored === null) return {};
   const inside = (path, folder) => typeof path === 'string' && resolve(path) === path && path.startsWith(`${folder}${sep}`);
-  const valid = ([target, entry]) => at.targets.includes(dirname(target)) && resolve(target) === target && ['link', 'file', 'tree'].includes(entry?.kind) && (entry.backup === null || inside(entry.backup, backupRoot(at)));
+  const inUserFolder = (target, entry) => at.targets.includes(dirname(target)) && ['link', 'file', 'tree'].includes(entry?.kind) && (entry.backup === null || inside(entry.backup, backupRoot(at)));
+  const inProject = (target, entry) => target.endsWith(join(sep, '.claude', 'rules', basename(target))) && entry?.kind === 'link' && entry.link === `../../.outerkit/rules/${basename(target)}` && entry.backup === null;
+  const valid = ([target, entry]) => resolve(target) === target && (inUserFolder(target, entry) || inProject(target, entry));
   if (typeof stored.entries !== 'object' || stored.entries === null || !Object.entries(stored.entries).every(valid)) throw new Error(`${recordFile(at)} is not a record this command wrote`);
   return stored.entries;
 }
@@ -139,7 +175,7 @@ function changeFor(item, recorded, renamed) {
   const desired = wantedContent(item);
   if (found === null) return { ...item, desired, action: 'add' };
   if (!renamed && same(found, desired)) return null;
-  if (recorded === undefined) return { ...item, desired, action: 'back up and replace' };
+  if (recorded === undefined) return { ...item, desired, action: item.ownFile ? 'in the way' : 'back up and replace' };
   return { ...item, desired, action: same(found, recorded) ? 'rewrite' : 'left alone' };
 }
 
@@ -180,17 +216,24 @@ function looksOurs({ personal, sources }, type, path) {
 const unrecorded = (at, record) =>
   at.folders.flatMap(({ type, dir }) => namesIn(dir).map((name) => join(dir, name)).filter((path) => !Object.keys(record).some((key) => key.toLowerCase() === path.toLowerCase() && sameEntry(key, path)) && looksOurs(at, type, path)));
 
-function plan(at, { items, problems }) {
+function inScope(at, { root, folders }, [target, recorded]) {
+  if (at.targets.includes(dirname(target))) return true;
+  if (root === null || !target.startsWith(`${root}${sep}`)) return false;
+  const source = resolve(dirname(target), recorded.link);
+  return statOf(source) === undefined || folders.includes(dirname(dirname(source)));
+}
+
+function plan(at, { items, problems, notes }, scope) {
   refuseTargetsInsideSources(at);
   const { record, renamed } = followRenames(readRecord(at), items);
   const targets = new Set(items.map(({ target }) => target));
   const changes = items.map((item) => changeFor(item, record[item.target], renamed.has(item.target))).filter(Boolean);
   const stale = Object.entries(record)
-    .filter(([target]) => !targets.has(target))
+    .filter(([target, recorded]) => !targets.has(target) && (scope === null || inScope(at, scope, [target, recorded])))
     .map(([target, recorded]) => removalFor(target, recorded));
   const strangers = unrecorded(at, record).map((target) => ({ target, action: 'unrecorded' }));
   const named = new Set(strangers.map(({ target }) => target));
-  return { items, problems, record, changes: [...changes.filter(({ target }) => !named.has(target)), ...stale, ...strangers] };
+  return { items, problems, notes, record, changes: [...changes.filter(({ target }) => !named.has(target)), ...stale, ...strangers] };
 }
 
 function backUp(at, target, stamp) {
@@ -246,10 +289,11 @@ function apply(at, { record, changes }, { now, say }) {
   }
 }
 
-const HELD_BACK = ['left alone', 'unrecorded'];
+const HELD_BACK = ['left alone', 'unrecorded', 'in the way'];
 
 const describe = ({ action, kind, target }) => {
   if (action === 'left alone') return `left alone: ${target} was ${CHANGED}`;
+  if (action === 'in the way') return `${target} is the project's own file, so it is not replaced`;
   if (action === 'unrecorded') return `left alone: ${target} ${UNRECORDED}`;
   if (action === 'forget') return `forget ${target}, which is gone`;
   return `${action}${kind === undefined ? '' : ` (${kind === 'link' ? 'link' : 'copy'})`} ${target}`;
@@ -272,7 +316,7 @@ function locked(at, run) {
   }
 }
 
-export async function runLayers({ args, env = process.env, home = homedir(), terminal, ask, write, now = new Date() }) {
+export async function runLayers({ args, env = process.env, home = homedir(), cwd = process.cwd(), terminal, ask, write, now = new Date() }) {
   const say = (line) => write(printableLine(line, home));
   const [option, ...rest] = args;
   if (rest.length > 0 || ![undefined, '--dry-run', '--check', '--remove'].includes(option)) {
@@ -280,11 +324,15 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
     return 2;
   }
   try {
-    const at = places({ env, home });
+    const at = places({ env, home, cwd });
     const removing = option === '--remove';
-    const look = () => plan(at, removing ? { items: [], problems: [] } : wanted(at));
+    const look = () => {
+      if (removing) return plan(at, { items: [], problems: [], notes: [] }, null);
+      const project = currentProject(at);
+      return plan(at, wanted(at, project), project);
+    };
     const planned = look();
-    const { items, problems, changes } = planned;
+    const { items, problems, notes, changes } = planned;
     if (option === '--check') {
       const behind = new Set(changes.map(({ target }) => target));
       for (const { target } of items.filter((item) => !behind.has(item.target))) write(`ok\t${printableLine(target, home)}`);
@@ -294,6 +342,7 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
     }
     if (!removing) say(`${at.personal} holds: ${PERSONAL_PARTS.flatMap((name) => (['skills', 'rules'].includes(name) ? visibleIn(join(at.personal, name)).map((file) => `${name}/${file}`) : [name].filter(() => statOf(join(at.personal, name))))).join(', ') || 'nothing'}`);
     for (const problem of problems) say(`skipped: ${problem}`);
+    for (const note of notes) say(`note: ${note}`);
     for (const change of changes) say(describe(change));
     if (writes(planned).length === 0) say('nothing to change');
     else if (option !== '--dry-run') {
@@ -315,7 +364,7 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
         return 1;
       }
     }
-    const heldBack = changes.some(({ action }) => action === 'unrecorded' || (action === 'left alone' && !removing));
+    const heldBack = changes.some(({ action }) => ['unrecorded', 'in the way'].includes(action) || (action === 'left alone' && !removing));
     return problems.length === 0 && !heldBack ? 0 : 1;
   } catch (error) {
     say(`setup layers: ${error.message}`);
