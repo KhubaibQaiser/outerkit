@@ -7,6 +7,7 @@ import { test } from 'node:test';
 
 import { SERVER_LIST_NOTICE, trustedPool } from './pool.mjs';
 
+const WITHOUT = 'Answer no to go on without MCP servers.';
 const NONE = 'No MCP servers configured. Use `claude mcp add` to add a server.\n';
 const PENDING = '⏸ Pending approval (run `claude` here and approve when asked)';
 const HEADING = 'Checking MCP server health…\n\n';
@@ -18,6 +19,8 @@ const LISTED = listing(
   'claude.ai Some Drive: https://drive.invalid/mcp - ✘ Connection error',
   'a.b: http://127.0.0.1:1/x - y (HTTP) - ✘ Failed to connect — ECONNREFUSED: refused - retry',
   'quiet: npx quiet - Not checked (folder not trusted; run `claude` here)',
+  'half: npx half - ! Connected · tools fetch failed',
+  "claude.ai Sam's A/B: Team (+me@work): https://team.invalid/mcp - ✔ Connected",
   `waiting: \${NOPE} - ${PENDING}`,
   'off: /bin/off - ⊘ Disabled for this project (re-enable via /mcp)',
   'blocked: /bin/blocked - ✘ Blocked by enterprise managed policy',
@@ -67,7 +70,7 @@ test('each source appears once with its own source', () => {
     { id: 'own', source: 'personal' },
   ]);
   assert.deepEqual(pool.plugins, [{ id: 'kit@market', source: 'plugin' }]);
-  assert.deepEqual(pool.mcp, ['a.b', 'claude.ai Some Drive', 'plugin:kit:docs', 'quiet', 'zeta'].map((id) => ({ id, source: 'configured' })));
+  assert.deepEqual(pool.mcp, ['a.b', "claude.ai Sam's A/B: Team (+me@work)", 'claude.ai Some Drive', 'half', 'plugin:kit:docs', 'quiet', 'zeta'].map((id) => ({ id, source: 'configured' })));
   assert.doesNotMatch(JSON.stringify(pool), /sekrit|invalid|127\.0|NOPE|waiting|blocked|empty|sly/);
 });
 
@@ -92,6 +95,11 @@ test('after a no the command is not run and the pool has no servers', () => {
   assert.deepEqual(made.calls, []);
 });
 
+test('an error names the server and the line it could not read', () => {
+  assert.throws(world({ stdout: listing('ok: x - ✔ Connected', 'odd: x - ✔ Sleeping') }).run, /server "odd" \(line 2\)/);
+  assert.throws(world({ stdout: listing('o<k>: x - ✔ Connected') }).run, /server line 1/);
+});
+
 test('the answer must be given, and the notice says what running the command does', () => {
   assert.throws(() => world().run(null), /listServers/);
   assert.match(SERVER_LIST_NOTICE, /claude mcp list/);
@@ -112,24 +120,30 @@ for (const [name, given] of [
   ['prints something unknown after the list', { stdout: `${listing('ok: x - ✔ Connected')}\nlater: https://secret.invalid - ✔ Connected\n` }],
 ]) {
   test(`a listing that ${name} throws, names the command and prints no address`, () => {
-    assert.throws(world(given).run, (error) => /claude mcp list/.test(error.message) && !/secret/.test(error.message));
+    assert.throws(world(given).run, (error) => /claude mcp list/.test(error.message) && error.message.endsWith(WITHOUT) && !/secret/.test(error.message));
   });
 }
 
-for (const [name, servers] of [
-  ['a command of two lines', { ok: { command: 'secret\nmore' } }],
-  ['an argument of two lines', { ok: { command: 'x', args: ['secret\nmore'] } }],
-  ['an address of two lines', { ok: { url: 'https://secret.invalid\r\nmore' } }],
-  ['a name of two lines', { 'ok\nmore': { command: 'secret' } }],
-  ['a name holding the separator', { 'ok: more': { command: 'secret' } }],
+for (const [name, servers, said] of [
+  ['a command of two lines', { ok: { command: 'secret\nmore' } }, /"ok".*command/],
+  ['an argument of two lines', { ok: { command: 'x', args: ['secret\nmore'] } }, /"ok".*argument/],
+  ['an address of two lines', { ok: { url: 'https://secret.invalid\r\nmore' } }, /"ok".*address/],
+  ['a name of two lines', { 'ok\nmore': { command: 'secret' } }, /"ok\\nmore".*name/],
+  ['a name holding the separator', { 'ok: more': { command: 'secret' } }, /"ok: more".*name/],
 ]) {
   test(`a project server file with ${name} throws before the command runs`, () => {
     const made = world();
     file(join(made.root, '.mcp.json'), JSON.stringify({ mcpServers: servers }));
-    assert.throws(made.run, (error) => /\.mcp\.json/.test(error.message) && !/secret/.test(error.message));
+    assert.throws(made.run, (error) => /\.mcp\.json/.test(error.message) && said.test(error.message) && error.message.endsWith(WITHOUT) && !/secret/.test(error.message));
     assert.deepEqual(made.calls, []);
   });
 }
+
+test('a project server file may start with a byte order mark and hold names with slashes, plus and at signs', () => {
+  const made = world();
+  file(join(made.root, '.mcp.json'), `\uFEFF${JSON.stringify({ mcpServers: { "@org/tool+x's": { command: 'x' } } })}`);
+  assert.deepEqual(made.run().mcp, []);
+});
 
 test('a project server file above the folder is checked too, and a plain one passes', () => {
   const made = world();
@@ -138,5 +152,5 @@ test('a project server file above the folder is checked too, and a plain one pas
   const ask = () => trustedPool({ env: made.env, repoRoot: inner, listServers: true, deps: { queryRows: () => [], loadInventory: () => ({ skills: [] }), spawn: () => ({ status: 0, stdout: NONE }) } });
   assert.deepEqual(ask().mcp, []);
   file(join(made.root, '.mcp.json'), '{');
-  assert.throws(ask, /\.mcp\.json is not JSON/);
+  assert.throws(ask, (error) => /\.mcp\.json is not JSON/.test(error.message) && error.message.endsWith(WITHOUT));
 });

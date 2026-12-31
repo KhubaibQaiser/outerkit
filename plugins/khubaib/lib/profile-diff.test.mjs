@@ -29,10 +29,16 @@ test('a not-decided topic is reopened when another topic changes', () => {
   assert.deepEqual(diffProfile(profile({ data: open }), profile({ data: open, backend: { answer: 'z' } })), { changed: ['backend'], reopened: ['data'] });
 });
 
-test('spaces and the order of lines are not a change', () => {
+test('spaces and empty lines are not a change', () => {
   const before = profile({ backend: { answer: 'one\ntwo' }, scope: { answer: { shortTerm: 'a\nb', longTerm: 'b' } } });
-  const after = profile({ backend: { answer: ' two \n\none ' }, scope: { answer: { shortTerm: 'b\na', longTerm: 'b ' } } });
+  const after = profile({ backend: { answer: ' one \n\ntwo ' }, scope: { answer: { shortTerm: 'a\n b\n', longTerm: 'b ' } } });
   assert.deepEqual(diffProfile(before, after), { changed: [], reopened: [] });
+});
+
+test('a new order of lines, or a line under another heading, is a change', () => {
+  const before = profile({ backend: { answer: 'one\ntwo' }, conventions: { answer: 'Always:\ntabs\nNever:' }, scope: { answer: { shortTerm: 'a\nb', longTerm: 'b' } } });
+  const after = profile({ backend: { answer: 'two\none' }, conventions: { answer: 'Always:\nNever:\ntabs' }, scope: { answer: { shortTerm: 'b\na', longTerm: 'b' } } });
+  assert.deepEqual(diffProfile(before, after).changed, ['scope', 'backend', 'conventions']);
 });
 
 test('a topic decided in this change is changed, not reopened', () => {

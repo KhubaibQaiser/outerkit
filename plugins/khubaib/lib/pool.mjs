@@ -11,11 +11,13 @@ const LIST = '"claude mcp list"';
 const LIST_TIMEOUT_MS = 120_000;
 const HEADING = 'Checking MCP server health…';
 const DIAGNOSTICS = 'MCP config diagnostics ⚠';
-const PLAIN_NAME = /^[\p{L}\p{N}_.:&()-]+(?: [\p{L}\p{N}_.:&()-]+)*$/u;
+const PLAIN_NAME = /^[\p{L}\p{N}_.:&()'’/+@-]+(?: [\p{L}\p{N}_.:&()'’/+@-]+)*$/u;
+const CONNECTOR_NAME = /^claude\.ai .+?(?=: https?:\/\/)/;
+const WITHOUT = 'Answer no to go on without MCP servers.';
 const LINE_BREAK = /[\n\r]/;
 const NOT_COUNTED =
   / - (?:⏸ Pending approval \(run `claude` here and approve when asked\)|⊘ Disabled for this project \(re-enable via \/mcp\)|✘ Blocked by enterprise managed policy|Rejected \(see disabledMcpjsonServers in settings\)|not configured)$/;
-const COUNTED = / - (?:✔ Connected|! Needs authentication|✘ Failed to connect(?: — .*)?|✘ Connection error|Not checked \(folder not trusted; run `claude` here\))$/;
+const COUNTED = / - (?:✔ Connected|! Connected · tools fetch failed|! Needs authentication|✘ Failed to connect(?: — .*)?|✘ Connection error|Not checked \(folder not trusted; run `claude` here\))$/;
 
 export const SERVER_LIST_NOTICE =
   'To see which MCP servers you already use, outerkit runs "claude mcp list". That briefly starts the approved servers. If you say no, setup goes on without MCP servers.';
@@ -54,9 +56,9 @@ function pluginSkills(plugins, home) {
   );
 }
 
-function unknown(what) {
-  return new Error(`${LIST} printed ${what}; run it yourself to see it`);
-}
+const isPlain = (name) => PLAIN_NAME.test(name) && !name.includes('://');
+const unread = (what, options) => new Error(`${what}. ${WITHOUT}`, options);
+const unknown = (what) => unread(`${LIST} printed ${what}; run it yourself to see it`);
 
 function serverIds(stdout) {
   const lines = stdout.split('\n');
@@ -72,11 +74,22 @@ function serverIds(stdout) {
   if (next !== undefined && next !== DIAGNOSTICS) throw unknown('a section after the server list that is not recognised');
   if (end === 0) throw unknown('no server under its heading');
   return after.slice(0, end).flatMap((line, index) => {
-    const name = line.slice(0, Math.max(line.indexOf(': '), 0));
+    const name = CONNECTOR_NAME.exec(line)?.[0] ?? line.slice(0, Math.max(line.indexOf(': '), 0));
     const counted = !NOT_COUNTED.test(line);
-    if (!PLAIN_NAME.test(name) || (counted && !COUNTED.test(line))) throw unknown(`a line that is not recognised (server line ${index + 1})`);
+    if (!isPlain(name)) throw unknown(`a name that could not be read, on server line ${index + 1}`);
+    if (counted && !COUNTED.test(line)) throw unknown(`a status that is not known for server ${JSON.stringify(name)} (line ${index + 1})`);
     return counted ? [name] : [];
   });
+}
+
+function problemWith(name, server) {
+  if (!isPlain(name) || name.includes(': ')) return 'name';
+  const fields = [
+    ['command', [server?.command]],
+    ['address', [server?.url]],
+    ['argument', [server?.args ?? []].flat()],
+  ];
+  return fields.find(([, values]) => values.some((value) => LINE_BREAK.test(value ?? '')))?.[0];
 }
 
 function checkProjectServerFile(file) {
@@ -84,15 +97,14 @@ function checkProjectServerFile(file) {
   if (text === null) return;
   let value;
   try {
-    value = JSON.parse(text);
+    value = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch (error) {
-    throw new Error(`${file} is not JSON`, { cause: error });
+    throw unread(`${file} is not JSON`, { cause: error });
   }
   for (const [name, server] of Object.entries(value?.mcpServers ?? {})) {
-    const fields = [name, server?.command, server?.url, ...[server?.args ?? []].flat()];
-    if (!PLAIN_NAME.test(name) || name.includes(': ') || fields.some((field) => LINE_BREAK.test(field ?? ''))) {
-      throw new Error(`${file}: every server needs a plain name, and a command, arguments and address of one line each`);
-    }
+    const problem = problemWith(name, server);
+    if (problem === 'name') throw unread(`${file}: server ${JSON.stringify(name)} does not have a plain name`);
+    if (problem) throw unread(`${file}: server ${JSON.stringify(name)} has a line break in its ${problem}`);
   }
 }
 
@@ -104,8 +116,8 @@ function checkProjectServerFiles(folder) {
 function configuredServers({ env, repoRoot, spawn }) {
   checkProjectServerFiles(resolve(repoRoot));
   const result = spawn('claude', ['mcp', 'list'], { cwd: repoRoot, env, encoding: 'utf8', timeout: LIST_TIMEOUT_MS, killSignal: 'SIGKILL' });
-  if (result.error) throw new Error(`could not run ${LIST}: ${result.error.message}`, { cause: result.error });
-  if (result.status !== 0) throw new Error(`${LIST} failed with ${result.signal ?? `exit code ${result.status}`}; run it yourself to see why`);
+  if (result.error) throw unread(`could not run ${LIST}: ${result.error.message}`, { cause: result.error });
+  if (result.status !== 0) throw unread(`${LIST} failed with ${result.signal ?? `exit code ${result.status}`}; run it yourself to see why`);
   return serverIds(result.stdout);
 }
 
