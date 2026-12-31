@@ -163,7 +163,7 @@ in one file by hand.
       marker treats the thread as not part of a workflow (O-R11, O-F5).
 - [ ] The hook that replaces the ask rule in workflow threads is built here, with the first
       workflow (O-R9, O-workflow-ask).
-- [ ] Each feature has `docs/plans/status/<work>.md`, and each chunk PR updates only its own row
+- [ ] Each feature has `docs/plans/status/<work>.md`, and each chunk PR updates only its own entry
       in it, on merge. `docs/plans/STATUS.md` is generated from those files on read by a
       command the workflow and the dashboard run, and is never committed (O-F1, O-G2).
 - [ ] The helper tests run and pass in CI.
@@ -186,7 +186,7 @@ recorded answer in the app, and the required CI checks decide (O-approval-identi
       change anything except `.outerkit/`, the gate, CI workflows, other chunks' files,
       dependency manifests and lock files, environment and secrets files, and lint and test
       configuration (O-3-3, O-call-3-3b). In the plan folder a chunk PR may change only its own
-      chunk file, and in the feature's status file only its own row (O-F1). It also fails a PR
+      chunk file, and in the feature's status file only its own entry (O-F1). It also fails a PR
       with no stage record and no allowance.
 - [ ] CI re-runs each chunk's acceptance checks: a `check:` command per criterion, plus the
       whole suite and lint; criteria without one are listed as not re-run (O-3-4). It never reads
@@ -203,7 +203,7 @@ recorded answer in the app, and the required CI checks decide (O-approval-identi
       replaces the GitHub-approval allowance of O-3-5 (O-R1).
 - [ ] A `yolo` stage record carries no merge approval; the gate reads the mode (O-R3). The plan
       folder's `mode` file is written before the plan PR merges, and CI fails any later PR that
-      changes it (O-R7, O-F2). Each feature's status file may change only in its own row (O-F1).
+      changes it (O-R7, O-F2). Each feature's status file may change only in its own entry (O-F1).
 
 ## 4. Grok Build guardrails
 

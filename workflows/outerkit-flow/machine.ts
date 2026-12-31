@@ -261,14 +261,15 @@ export type Target = { url: string; repository: string; number: number; title: s
 export async function allowTarget(url: string): Promise<Target> {
   const repository = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/u.exec(url)?.[1]
   if (!repository) return { url, repository: '', number: 0, title: '', head: '', open: false, failedRun: null }
-  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,url,title,headRefOid,state'])) as {
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,url,title,headRefOid,state,statusCheckRollup'])) as {
     number: number
     url: string
     title: string
     headRefOid: string
     state: string
+    statusCheckRollup: object[]
   }
-  const checks = JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,event,bucket,link'])) as { name: string; event: string; bucket: string; link: string }[]
+  const checks = (seen.statusCheckRollup.length > 0 ? JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,event,bucket,link'])) : []) as { name: string; event: string; bucket: string; link: string }[]
   const gate = checks.findLast((each) => each.event === 'pull_request_target' && each.bucket === 'fail' && /(^|\/ )outerkit-gate$/u.test(each.name))
   const failedRun = /\/actions\/runs\/(\d+)\//u.exec(gate?.link ?? '')?.[1] ?? null
   return { url: seen.url, repository, number: seen.number, title: seen.title, head: seen.headRefOid, open: seen.state === 'OPEN', failedRun }
