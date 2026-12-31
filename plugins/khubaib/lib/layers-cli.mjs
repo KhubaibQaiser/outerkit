@@ -21,7 +21,7 @@ const IDS = GUARDRAILS.map(({ id }) => id);
 
 const exists = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 const tilde = (path) => path.replaceAll(homedir(), '~');
-const printable = (text) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?');
+export const printable = (text) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?');
 const shown = (path) => printable(tilde(path));
 
 const NOTHING = { state: {}, switchedOff: [], refused: [], errors: [] };
