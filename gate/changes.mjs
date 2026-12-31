@@ -4,6 +4,8 @@ import { branchOf, parseSteps, stepsFile, workflowBranch } from './steps.mjs'
 const rawChange = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) [AMDT]$/u
 const noFile = '000000'
 const submodule = '160000'
+const workOfPath = /^docs\/plans\/(?:status\/([^/]+)\.md$|([^/]+)\/)/u
+export const workShape = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,150}$/u
 
 export class Fault extends Error {}
 
@@ -125,3 +127,10 @@ export function ownSteps(files, branch) {
     throw new Fault(`${own.path} is not a steps file`, { cause: error })
   }
 }
+
+export function worksIn(files) {
+  const named = files.flatMap(({ path }) => workOfPath.exec(path)?.slice(1).filter(Boolean) ?? [])
+  return [...new Set(named)].sort().filter((name) => workShape.test(name))
+}
+
+export const pickWork = (inFiles, named) => (inFiles.includes(named) ? named : (inFiles[0] ?? named ?? null))

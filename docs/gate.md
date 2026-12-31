@@ -61,6 +61,10 @@ or a copy of it blocks every commit, because the rest of the gate is not next to
 If the gate itself cannot run (no Node, a broken or incomplete clone), every commit in the repository
 is blocked until it is repaired. Update the clone, or install Node.
 
+A refusal in a marked worktree names the marker file. If no workflow runs there any more, delete it.
+Git does not run the hook for a clean merge, a cherry-pick, a revert or a rebase. There is no local
+allowance, and Node has to be on the `PATH` of the app that commits.
+
 A local hook can be skipped; GitHub's check decides.
 
 ## Where it reads from

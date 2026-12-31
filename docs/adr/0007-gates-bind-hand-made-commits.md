@@ -21,6 +21,20 @@ for every commit in a repository and is not told who makes it.
 
 ## Consequences
 
+What accepting this means:
+
 - A broken or outdated outerkit clone stops all commits in those repositories until it is repaired.
-- A commit of his own on a workflow's branch is held to the step's paths like any other.
+- A commit of his own on a workflow's branch, or in a marked worktree, is held to the step's paths
+  like any other. There is no local allowance: GitHub's allowance does not exist at commit time.
+- Node has to be on the `PATH` of every app that commits, also apps with a window, which may not get
+  the shell's `PATH`.
+- A marker left in a worktree after a workflow is over still counts. The refusal names the file, and
+  deleting it ends the marking.
+- Git does not run a `pre-commit` hook for a clean merge, a cherry-pick, a revert or a rebase. A
+  commit that ends a conflicted merge, cherry-pick or revert runs it, for the path rule only.
+- The lint part follows the `lint-commit` switch.
+- Every commit on the way is judged, which is stricter than GitHub: it sees only the pull request's
+  end result.
 - A local hook can be skipped; GitHub's check decides.
+
+Git's own list of hooks: [githooks](https://git-scm.com/docs/githooks).

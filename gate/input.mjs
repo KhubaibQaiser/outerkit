@@ -1,11 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { SETTINGS } from './check.mjs'
-import { changesBetween, Fault, filesOf, git, listTree, mergeBase, notesAt, ownSteps, textAt } from './changes.mjs'
+import { changesBetween, Fault, filesOf, git, listTree, mergeBase, notesAt, ownSteps, pickWork, textAt, worksIn, workShape } from './changes.mjs'
 import { stepsFile } from './steps.mjs'
 
-const workShape = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,150}$/u
 const commitId = /^[0-9a-f]{40}$/u
-const workOfPath = /^docs\/plans\/(?:status\/([^/]+)\.md$|([^/]+)\/)/u
 const marker = '<!-- outerkit-record -->'
 const allowanceMarker = '<!-- outerkit-allowance -->'
 const trusted = ['OWNER', 'MEMBER', 'COLLABORATOR']
@@ -129,15 +127,9 @@ function namedBy(record) {
 const builtAt = (commit, work) =>
   listTree(commit, `docs/plans/${work}/prs/`).flatMap(({ name }) => stepsFile.exec(name)?.[2] ?? [])
 
-const pick = (fromFiles, fromRecord) => (fromFiles.includes(fromRecord) ? fromRecord : (fromFiles[0] ?? fromRecord ?? null))
-
-const unique = (values) => [...new Set(values)].sort()
-
 function identify(files, comment, base, own) {
   const named = namedBy(comment)
-  const paths = files.map(({ path }) => path)
-  const works = unique(paths.flatMap((path) => workOfPath.exec(path)?.slice(1).filter(Boolean) ?? []))
-  const work = own?.work ?? pick(works.filter((name) => workShape.test(name)), named.work)
+  const work = own?.work ?? pickWork(worksIn(files), named.work)
   const none = { work: null, chunks: [], stepsFile: null, record: null, planRecord: null }
   if (work === null) return none
 

@@ -141,14 +141,14 @@ test('what a merge brings in from main is not counted as the change', () => {
 test('a marker and a branch that name different work block the commit', () => {
   const repo = sliceRepository()
   mark(repo, 'docs/plans/2026-01-02-other')
-  refused(repo, /gate fault/, /marker/, /2026-01-02-other/, /blocked until/)
+  refused(repo, /gate fault/, /2026-01-02-other/, /This commit is blocked\./, /outerkit-work\.json.*delete that file/)
 })
 
 test('a fault blocks the commit and says how to repair it', () => {
   const broken = sliceRepository()
   mark(broken)
   writeFileSync(git(broken, 'rev-parse', '--path-format=absolute', '--git-path', 'outerkit-work.json'), '{')
-  refused(broken, /gate fault/, /marker file/, /blocked until/)
+  refused(broken, /gate fault/, /outerkit-work\.json/, /Repair or delete the marker file/)
 
   const noMain = sliceRepository()
   git(noMain, 'symbolic-ref', '-d', 'refs/remotes/origin/HEAD')
@@ -158,7 +158,8 @@ test('a fault blocks the commit and says how to repair it', () => {
   const noSteps = repository()
   git(noSteps, 'switch', '-q', '-c', slice)
   put(noSteps, 'src/a.js')
-  refused(noSteps, /gate fault/, /prs\//)
+  refused(noSteps, /gate fault/, /prs\//, /made by hand takes a name/)
+  assert.doesNotMatch(commit(noSteps).said, /outerkit clone|Every commit/)
 })
 
 test('a fault in the gate itself blocks every commit, outside a workflow too', () => {
@@ -169,7 +170,7 @@ test('a fault in the gate itself blocks every commit, outside a workflow too', (
   hook(repo, join(copy, 'gate', 'pre-commit.sh'))
   passes(repo)
   writeFileSync(join(copy, 'gate', 'local.mjs'), 'const x = (\n')
-  refused(repo, /gate fault/, /update the outerkit clone/)
+  refused(repo, /gate fault/, /Every commit in this repository/, /Update the outerkit clone/)
   rmSync(join(copy, 'gate', 'pre-commit.mjs'))
   refused(repo, /blocked/, /update the outerkit clone/)
 })
@@ -209,4 +210,77 @@ test('the branch of the review fixes takes code and refuses the plan folder', ()
   passes(repo)
   put(repo, `${folder}/plan.md`)
   refused(repo, /outside what the build stage may change/, /holds the fixes of the review/)
+})
+
+test('a marker left on the default branch names itself in the refusal', () => {
+  const repo = repository()
+  put(repo, `${folder}/plan.md`)
+  git(repo, 'commit', '-q', '--no-verify', '-m', 'plan')
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+  mark(repo)
+  put(repo, 'docs/plans/STATUS.md')
+  refused(repo, /path-outside-stage/, /outerkit-work\.json.*delete that file/)
+})
+
+test('a branch that adds two steps files for its work is a fault', () => {
+  const tree = threadTree(sliceRepository())
+  mark(tree)
+  put(tree, `${folder}/prs/other.json`, `{"steps":["${chunk}"]}\n`)
+  refused(tree, /gate fault/, /more than one steps file/)
+})
+
+test("a marked worktree may not change the check's own files", () => {
+  const tree = threadTree(sliceRepository())
+  mark(tree)
+  put(tree, 'gate/paths.mjs')
+  refused(tree, /control-path-touched: "gate\/paths\.mjs"/)
+})
+
+test('a package change passes only with the decision note on the default branch', () => {
+  const manifest = (dependencies) => `${JSON.stringify({ dependencies }, null, 2)}\n`
+  const start = (note) => {
+    const repo = repository()
+    put(repo, 'package.json', manifest({ zod: '3.0.0' }))
+    if (note) put(repo, `${folder}/decisions/01-zod.md`, '# Decision\n\nChosen: zod@3.1.0\n')
+    git(repo, 'commit', '-q', '--no-verify', '-m', 'base')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git(repo, 'switch', '-q', '-c', slice)
+    put(repo, stepsPath, `{"steps":["${chunk}"]}\n`)
+    put(repo, 'package.json', manifest({ zod: '3.1.0' }))
+    return repo
+  }
+  passes(start(true))
+  refused(start(false), /"package\.json" is outside/)
+})
+
+test('of two plans with one name the one the commit changes is the work, else the latest', () => {
+  const repo = repository()
+  put(repo, 'docs/plans/2026-01-01-demo/plan.md')
+  put(repo, `${folder}/plan.md`)
+  git(repo, 'commit', '-q', '--no-verify', '-m', 'plans')
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+  git(repo, 'switch', '-q', '-c', 'work/demo')
+  put(repo, 'src/a.js')
+  refused(repo, new RegExp(`tasks stage of ${work},`))
+  git(repo, 'rm', '-qf', 'src/a.js')
+  put(repo, 'docs/plans/2026-01-01-demo/plan.md', 'b\n')
+  passes(repo)
+})
+
+test('a new plan folder that is not staged does not count', () => {
+  const repo = repository()
+  git(repo, 'switch', '-q', '-c', 'work/demo')
+  mkdirSync(join(repo, folder), { recursive: true })
+  writeFileSync(join(repo, folder, 'plan.md'), 'a\n')
+  put(repo, 'src/a.js')
+  passes(repo)
+})
+
+test('the default branch is the one origin/HEAD names', () => {
+  const repo = sliceRepository()
+  git(repo, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD')
+  git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+  git(repo, 'update-ref', '-d', 'refs/remotes/origin/main')
+  put(repo, 'src/a.js')
+  refused(repo, /gate fault/, /steps file/)
 })
