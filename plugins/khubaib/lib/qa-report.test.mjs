@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { exitOf, readQaReport, renderQaBlock, scoreOf, validateQaReport } from './qa-report.mjs';
+import './test-temp.mjs';
+
+const fixture = (name) => fileURLToPath(new URL(`fixtures/qa/${name}`, import.meta.url));
+const load = (name) => JSON.parse(readFileSync(fixture(name), 'utf8'));
+const chunk = load('chunk-criteria.json');
+
+function report(change = () => {}) {
+  const value = load('report.json');
+  change(value);
+  return value;
+}
+
+function problemsAfter(change) {
+  const { ok, problems } = validateQaReport(report(change), chunk);
+  assert.equal(ok, false);
+  return problems.join('\n');
+}
+
+function written(content) {
+  const file = join(mkdtempSync(join(tmpdir(), 'qa-')), 'qa.json');
+  writeFileSync(file, content);
+  return file;
+}
+
+test('a valid report has no problems', () => {
+  assert.deepEqual(validateQaReport(report(), chunk), { ok: true, problems: [] });
+});
+
+test('the score and the confidence are computed from the criteria', () => {
+  assert.deepEqual(scoreOf(report()), { passed: 4, total: 5, machineChecked: 3, confidence: 60 });
+});
+
+test('the confidence is never rounded up', () => {
+  const two = report((r) => { r.criteria = [r.criteria[0], r.criteria[1], r.criteria[4]]; });
+  assert.equal(scoreOf(two).confidence, 66);
+});
+
+test('a pass needs evidence', () => {
+  assert.match(problemsAfter((r) => { r.criteria[3].evidence = null; }), /criteria\[3\]\.evidence/);
+});
+
+test('a machine result needs a test or a command, not a screenshot', () => {
+  assert.match(problemsAfter((r) => { r.criteria[0].evidence.type = 'screenshot'; }), /criteria\[0\]\.evidence\.type/);
+  assert.match(problemsAfter((r) => { Object.assign(r.criteria[0], { result: 'fail', evidence: null }); }), /criteria\[0\]\.evidence/);
+});
+
+test('a check that did not run cannot be a pass or a fail', () => {
+  for (const result of ['pass', 'fail']) {
+    assert.match(problemsAfter((r) => { r.criteria[3].result = result; r.criteria[3].how = 'none'; }), /criteria\[3\]\.how/);
+  }
+});
+
+test('an unchecked criterion says it was not run and carries no evidence', () => {
+  assert.match(problemsAfter((r) => { r.criteria[4].how = 'reading'; }), /criteria\[4\]\.how/);
+  assert.match(problemsAfter((r) => { r.criteria[4].evidence = { type: 'test', ref: 'x' }; }), /criteria\[4\]\.evidence/);
+});
+
+test('the criteria are exactly the ones of the chunk', () => {
+  assert.match(problemsAfter((r) => { r.criteria.splice(1, 1); }), /criteria: "2" of the chunk is missing/);
+  assert.match(problemsAfter((r) => { r.criteria.push({ ...r.criteria[0], id: '9' }); }), /criteria\[5\]\.id: "9" is not a criterion/);
+  assert.match(problemsAfter((r) => { r.criteria.push(r.criteria[0]); }), /criteria\[5\]\.id: "1" is listed twice/);
+  assert.match(problemsAfter((r) => { r.criteria[0].text = 'Something easier'; }), /criteria\[0\]\.text/);
+});
+
+test('refuses a chunk with no criteria or a repeated id', () => {
+  assert.throws(() => validateQaReport(report(), []), /chunk criteria/);
+  assert.throws(() => validateQaReport(report(), [chunk[0], chunk[0]]), /chunk criteria/);
+});
+
+test('a number the agent wrote itself is refused', () => {
+  assert.match(problemsAfter((r) => { r.score = 100; }), /score: is not a field/);
+  assert.match(problemsAfter((r) => { r.criteria[0].confidence = 1; }), /criteria\[0\]\.confidence: is not a field/);
+  assert.match(problemsAfter((r) => { r.criteria[0].evidence.output = 'ok'; }), /criteria\[0\]\.evidence\.output: is not a field/);
+});
+
+test('names the field of every wrong value', () => {
+  const wrong = [
+    [(r) => { r.version = 2; }, /version:/],
+    [(r) => { r.pr = ''; }, /pr:/],
+    [(r) => { r.criteria = []; }, /criteria:/],
+    [(r) => { r.criteria[0] = null; }, /criteria\[0\]:/],
+    [(r) => { r.criteria[0].id = 1; }, /criteria\[0\]\.id:/],
+    [(r) => { r.criteria[0].result = 'passed'; }, /criteria\[0\]\.result:/],
+    [(r) => { r.criteria[0].how = 'guess'; }, /criteria\[0\]\.how:/],
+    [(r) => { r.criteria[0].evidence.type = 'opinion'; }, /criteria\[0\]\.evidence\.type:/],
+    [(r) => { r.criteria[0].evidence.ref = 'line one\nline two'; }, /criteria\[0\]\.evidence\.ref:/],
+    [(r) => { r.appRun.command = ''; }, /appRun\.command:/],
+    [(r) => { r.appRun.url = 'localhost'; }, /appRun\.url:/],
+  ];
+  for (const [change, field] of wrong) assert.match(problemsAfter(change), field);
+  assert.equal(validateQaReport(null, chunk).ok, false);
+});
+
+test('appRun may be left out', () => {
+  assert.equal(validateQaReport(report((r) => { delete r.appRun; }), chunk).ok, true);
+});
+
+test('the exit passes with unchecked criteria and names them', () => {
+  assert.deepEqual(exitOf(report()), { ok: true, needsHim: ['5: The total is readable on a small phone'] });
+});
+
+test('a failed criterion keeps the report valid and stops the exit', () => {
+  const failed = report((r) => { r.criteria[0].result = 'fail'; });
+  assert.equal(validateQaReport(failed, chunk).ok, true);
+  assert.equal(exitOf(failed).ok, false);
+  assert.equal(scoreOf(failed).passed, 3);
+});
+
+test('no score, exit or block comes from a malformed report', () => {
+  const bad = report((r) => { r.criteria[4].result = 'pass'; });
+  for (const use of [scoreOf, exitOf, renderQaBlock]) assert.throws(() => use(bad), /criteria\[4\]/);
+});
+
+test('the block shows the score, each criterion with its evidence, and what needs him', () => {
+  assert.equal(renderQaBlock(report((r) => { r.criteria[2].result = 'fail'; })), [
+    'QA: 3 of 5 criteria passed; 60% checked by a machine run',
+    '',
+    '- passed (machine run): 1: The total adds every line of the order (test: `total.test.mjs: adds every line`)',
+    '- passed (machine run): 2: An empty order totals zero (test: `total.test.mjs: empty order`)',
+    '- FAILED (machine run): 3: A negative quantity is refused (command: `npm run check:quantities`)',
+    '- passed (by reading): 4: The error names the line that was refused (screenshot: `docs/plans/2026-12-31-totals/evidence/error.png`)',
+    '- NOT CHECKED: 5: The total is readable on a small phone',
+    '',
+    'Needs you:',
+    '- 5: The total is readable on a small phone',
+  ].join('\n'));
+});
+
+test('the block says when nothing needs him', () => {
+  assert.match(renderQaBlock(report((r) => { r.criteria.pop(); })), /\n\nNeeds you: nothing$/);
+});
+
+test('the block keeps each criterion on one line and a backtick inside its evidence', () => {
+  const block = renderQaBlock(report((r) => {
+    r.criteria[0].text = 'The total adds up\n  check: npm test';
+    r.criteria[0].evidence.ref = 'echo `date`';
+  }));
+  assert.match(block, /- passed \(machine run\): 1: The total adds up check: npm test \(test: `` echo `date` ``\)\n/);
+});
+
+test('reads a valid report file', () => {
+  assert.deepEqual(readQaReport(fixture('report.json'), chunk), report());
+});
+
+test('a bad report file is refused with its name and the field', () => {
+  const file = written(JSON.stringify(report((r) => { r.pr = 7; })));
+  assert.throws(() => readQaReport(file, chunk), (error) => error.message.includes(file) && /pr:/.test(error.message));
+});
+
+test('a report file that is missing or not JSON is refused with its name', () => {
+  for (const file of [written('{'), join(tmpdir(), 'no-such-qa.json')]) {
+    assert.throws(() => readQaReport(file, chunk), (error) => error.message.includes(file));
+  }
+});

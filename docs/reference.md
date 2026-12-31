@@ -309,6 +309,46 @@ repository's `.outerkit/guardrails.json`:
 What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
 bundler's config, not in `tsconfig.json` or `jsconfig.json`.
 
+## QA report
+
+`plugins/khubaib/lib/qa-report.mjs` holds the format of the QA report of one pull request. No command
+or workflow step makes or reads a report yet.
+
+```json
+{
+  "version": 1,
+  "pr": "https://github.com/example/shop/pull/7",
+  "criteria": [
+    { "id": "1", "text": "An empty order totals zero", "result": "pass", "how": "machine",
+      "evidence": { "type": "test", "ref": "total.test.mjs: empty order" } },
+    { "id": "2", "text": "The total is readable on a small phone", "result": "unchecked", "how": "none",
+      "evidence": null }
+  ],
+  "appRun": { "command": "npm run dev", "url": "http://localhost:3000" }
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `result` | `pass`, `fail`, `unchecked` (the check did not run) |
+| `how` | `machine` (a test or a command ran), `reading`, `none` (only with `unchecked`) |
+| `evidence` | `null`, or `type` (`test`, `screenshot`, `command`) and a one-line `ref`. A `ref` names the proof; output is not pasted |
+| `appRun` | Optional. `command` and an http or https `url` |
+
+A `pass` needs evidence, and `machine` needs a `test` or a `command`. An unchecked criterion has
+`evidence: null`. No other fields are allowed, a score included.
+
+| Function | What it gives |
+| --- | --- |
+| `validateQaReport(report, chunkCriteria)` | `{ ok, problems }`, each problem starting with the field. `chunkCriteria` is a list of `{ id, text }`, and the report must hold exactly these. A `fail` is not a problem |
+| `readQaReport(file, chunkCriteria)` | The report from a JSON file. It throws with the file and the fields |
+| `scoreOf(report)` | `passed`, `total`, `machineChecked`, and `confidence`: the percentage checked by a machine run, rounded down |
+| `exitOf(report)` | `ok` when nothing failed, and `needsHim`: every unchecked criterion |
+| `renderQaBlock(report)` | The block for the pull request body |
+
+`scoreOf`, `exitOf` and `renderQaBlock` throw on a malformed report. They do not compare it with the
+chunk, so validate first.
+
 ## Workflow roles
 
 [workflows/outerkit-flow/roles.json](../workflows/outerkit-flow/roles.json) says which model each role
