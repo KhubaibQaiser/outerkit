@@ -24,7 +24,8 @@ jobs:
           set -euo pipefail
           os='["ubuntu-latest"]'
           scope=full
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          # Short runs only for pull requests into main, and a change under .github runs everything.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ] && git diff --quiet HEAD^1 HEAD -- .github; then
             scope=$(node .github/scripts/test-scope.mjs HEAD^1)
           fi
           if [ "$scope" != docs ] && { [ "$GITHUB_EVENT_NAME" = push ] || ! git diff --quiet HEAD^1 HEAD -- setup '*.sh' agent-guard plugins/khubaib/hooks plugins/khubaib/lib 'plugins/khubaib/skills/*/scripts/*' .github/workflows/ci.yml; }; then

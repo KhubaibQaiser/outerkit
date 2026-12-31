@@ -1,7 +1,7 @@
 import '../../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -22,13 +22,18 @@ function write(dir, name, text) {
   writeFileSync(join(dir, name), text);
 }
 
-function scope(change, base = 'HEAD^1') {
+function changed(change) {
   const dir = mkdtempSync(join(tmpdir(), 'test-scope-'));
   git(dir, 'init', '-q');
   for (const name of ['README.md', 'docs/a.md', 'docs/b.md', 'home/CLAUDE.md', 'app.mjs']) write(dir, name, `${name}\n`);
   commit(dir);
   change(dir);
   commit(dir);
+  return dir;
+}
+
+function scope(change, base = 'HEAD^1') {
+  const dir = changed(change);
   const r = spawnSync(process.execPath, [SCRIPT, base], { cwd: dir, env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
@@ -81,4 +86,47 @@ test('an empty diff runs everything', () => {
 
 test('a failed diff runs everything', () => {
   assert.equal(scope(edit('docs/a.md'), 'no-such-ref'), 'full\n');
+});
+
+const WORKFLOW = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8');
+const PICK = /id: pick\n +run: \|\n((?: {10}.*\n)+)/.exec(WORKFLOW)[1];
+
+function pick(change, { event = 'pull_request', base = 'main' } = {}) {
+  const dir = changed((at) => {
+    write(at, '.github/scripts/test-scope.mjs', readFileSync(SCRIPT, 'utf8'));
+    write(at, '.github/notes.md', 'notes\n');
+    commit(at);
+    change(at);
+  });
+  const out = join(dir, '.git', 'out');
+  const r = spawnSync('bash', ['-c', PICK], { cwd: dir, env: { ...env, GITHUB_EVENT_NAME: event, GITHUB_BASE_REF: base, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: join(dir, '.git', 'summary') }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return /^scope=(.*)$/m.exec(readFileSync(out, 'utf8'))[1];
+}
+
+test('the workflow runs the document tests for a document change into main', () => {
+  assert.equal(pick(edit('docs/a.md')), 'docs');
+});
+
+test('the workflow runs everything for a pull request into any other branch', () => {
+  assert.equal(pick(edit('docs/a.md'), { base: 'feature/x' }), 'full');
+  assert.equal(pick(edit('docs/a.md'), { base: '' }), 'full');
+});
+
+test('the workflow runs everything on a push', () => {
+  assert.equal(pick(edit('docs/a.md'), { event: 'push', base: '' }), 'full');
+});
+
+for (const name of ['.github/notes.md', '.github/scripts/test-scope.mjs', '.github/workflows/ci.yml']) {
+  test(`the workflow runs everything when ${name} changes, whatever the script says`, () => {
+    const change = (dir) => {
+      write(dir, '.github/scripts/test-scope.mjs', "console.log('docs');\n");
+      write(dir, name, "console.log('docs');\n");
+    };
+    assert.equal(pick(change), 'full');
+  });
+}
+
+test('the workflow runs everything when a file leaves .github', () => {
+  assert.equal(pick((dir) => renameSync(join(dir, '.github/notes.md'), join(dir, 'docs/notes.md'))), 'full');
 });
