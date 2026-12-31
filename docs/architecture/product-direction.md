@@ -576,7 +576,6 @@ interview ends.
 | O-S2-188 | One or two workflow files for the merge check in a project (tasks 3.4 and 3.5, 2026-12-30) | "Yes, one file (Recommended)" | One file, so a project adds one line. GitHub then shows one grey "skipped" line on each pull request, which `docs/gate.md` explains |
 | O-S2-189 | Which lint the acceptance checks run in outerkit's own repository (task 3.5, 2026-12-31) | "Leave it red for now", against the recommendation (shellcheck) | outerkit gets no `lint` script for now, so its own acceptance check stays red with "no lint script". That red does not hold up a merge in outerkit. Other projects are not affected: their own lint runs as planned |
 | O-S2-190 | Who merges in `yolo`, after "Don't auto merge" (task 5.4, 2026-12-31) | "Agents merge in yolo only", against the recommendation (he merges in every mode) | One exception to O-S2-96: in `yolo` the workflow merges each slice pull request into `main` once its checks pass, as O-yolo-merge and O-R2 say. In `critical`, `standard` and `poc` it never merges, and he does it on GitHub. The modes arrive in milestone 5, so until then the workflow merges nothing |
-| O-S2-191 | Whether a project may switch off the check that refuses an edit which disables a lint rule (task 6b.7, 2026-12-31) | "No, always on (Recommended)" | `lint-disable-edit` joins the held quality guards, so no layer can switch it off |
 
 ### The roles table (W3), as he corrected it
 
