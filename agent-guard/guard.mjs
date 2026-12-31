@@ -5,7 +5,8 @@
 // It is a seatbelt, not a sandbox: it matches command text, so it catches mistakes, not a
 // determined script.
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 
 // What a call gets when the guard itself fails (input that is not hook JSON, or a bug here):
 // 'ask' shows the user the error and lets them decide, 'deny' blocks the call, 'allow' lets it
@@ -569,13 +570,39 @@ const CONTROL_FILES = [
   [/(^|\/)\.t3\/workflows(\/|$)/i, "T3 Code's workflows folder"],
   [/(^|\/)docs\/plans\/[^/]+\/mode$/i, "a work's mode file"],
   [/(^|[/\s])outerkit-work\.json[)`]?$/i, 'the workflow marker file'],
+  [/(^|\/)\.outerkit(\/|$)/i, "the project's outerkit settings"],
+  [/(^|\/)docs\/plans\/[^/]+\/record\.json$/i, "a work's stage record"],
+  [/(^|[/\s])outerkit-copy-id[)`]?$/i, "the id of this copy's layer notes"],
 ];
-const isT3Home = (path) => path.replace(/\/$/, '').toLowerCase() === `${HOME}/.t3`.toLowerCase();
+// The same folders as personalDir and statePath in plugins/khubaib/lib, which the guard can't
+// import: it is installed apart from the plugin. guard.test.mjs holds them together.
+const baseFolder = (...paths) => paths.find((path) => path && isAbsolute(path));
+const CONFIG = join(baseFolder(process.env.XDG_CONFIG_HOME, join(homedir(), '.config')), 'outerkit');
+const STATE = baseFolder(
+  process.env.OUTERKIT_STATE_DIR,
+  baseFolder(process.env.XDG_STATE_HOME) && join(process.env.XDG_STATE_HOME, 'outerkit'),
+  join(homedir(), '.local', 'state', 'outerkit'),
+);
+const CONTROL_FOLDERS = [
+  [join(CONFIG, 'personal'), "the user's personal outerkit folder"],
+  [join(STATE, 'layers'), "outerkit's saved switch answers"],
+];
+// Removing or replacing one of these takes a protected folder with it.
+const HOLDERS = [
+  [`${HOME}/.t3`, "T3 Code's folder"],
+  [CONFIG, "the folder of the user's personal outerkit settings"],
+  [STATE, "outerkit's state folder"],
+];
+const sameFolder = (path, folder) => path.replace(/\/$/, '').toLowerCase() === folder.toLowerCase();
+const inFolder = (path, folder) =>
+  sameFolder(path, folder) || path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+const controlled = (path) =>
+  CONTROL_FILES.find(([re]) => re.test(path))?.[1] ??
+  CONTROL_FOLDERS.find(([folder]) => inFolder(path, folder))?.[1] ??
+  HOLDERS.find(([folder]) => sameFolder(path, folder))?.[1];
 const checkControlWrite = (paths) => {
   for (const path of paths) {
-    const what = isT3Home(path)
-      ? "T3 Code's folder"
-      : CONTROL_FILES.find(([re]) => re.test(path))?.[1];
+    const what = controlled(path);
     if (what) return ['deny', `writing ${path} (${what}). That change is for the user to make`];
   }
   return undefined;
