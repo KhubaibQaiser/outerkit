@@ -92,6 +92,21 @@ for (const [name, script] of [
   });
 }
 
+test('the output is what the linter wrote, with nothing from npm that could land inside it', () => {
+  const root = folder({ 'package.json': pkg('node say.js'), 'say.js': "console.log('a-violation'); process.exitCode = 1;" });
+  assert.equal(runLint(root).output, 'a-violation\n');
+});
+
+test('violations with nothing printed still say how to see why', () => {
+  const result = runLint(folder({ 'package.json': pkg('exit 1') }));
+  assert.equal(result.ok, false);
+  assert.match(result.output, /printed nothing.*npm run lint/s);
+});
+
+test('a fault with nothing printed still says how to see why', () => {
+  assert.throws(() => runLint(folder({ 'package.json': pkg('exit 2') })), /exit code 2.*printed nothing.*npm run lint/s);
+});
+
 test('a fault keeps the linter output', () => {
   const say = "console.log('out-config'); console.error('broken-config'); process.exitCode = 2;";
   const root = folder({ 'package.json': pkg('node say.js'), 'say.js': say });
