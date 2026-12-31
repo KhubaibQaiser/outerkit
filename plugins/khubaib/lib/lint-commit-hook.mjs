@@ -11,7 +11,6 @@ import { answerFor, guardrailOn, switchedOff } from './switches.mjs';
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const OUTPUT_BUDGET = 8000;
 const BATCH_BYTES = 100_000;
-const NPM_ECHO = /^\n?(?:> .*\n)+\n/;
 
 const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
@@ -91,7 +90,7 @@ function lintPackage({ root, sources }) {
   const failures = batches(sources)
     .map((files) => runLint(root, files))
     .filter((result) => !result.ok);
-  return { root, ok: failures.length === 0, output: failures.map((result) => result.output.replace(NPM_ECHO, '')).join('\n') };
+  return { root, ok: failures.length === 0, output: failures.map((result) => result.output).join('\n') };
 }
 
 const markedReason = (lines) =>
