@@ -584,6 +584,7 @@ interview ends.
 | O-S2-196 | Which full test run a PR of this build needs before it merges (2026-12-31). He asked to "speed things up" | "Yes, GitHub's run counts (Recommended)" | GitHub's full run is green on the PR's exact commit: Ubuntu always, macOS where O-S2-157 starts it. The builder still runs everything once on this Mac. The reviewer runs only the tests for what they attack. Replaces the reviewer's Mac run of O-S2-25 |
 | O-S2-197 | How many reviewers work at once (2026-12-31) | "Yes, four reviewers (Recommended)" | Four instead of the two of O-S2-15. The number of builders stays five. He is still asked at 80% of the weekly limit |
 | O-S2-198 | Whether a working copy without control files says that there is no earlier record (task 6.6, 2026-12-31) | "Yes, stay silent (Recommended)" | The line of O-S2-102 appears only in a copy that has outerkit's control files |
+| O-S2-199 | Which model each role uses (task 5.2, 2026-12-31). The table gave the designer the lowest level in `poc` and `yolo`, which was Haiku | "designer primary Fable secondary Astra". He changed no other name | The designer is Fable at every level, and GPT Astra is the suggested counterpart when Fable fails. The workflow still asks before it switches (O-S2-7, O-S2-169). The other names in `levels.json` stay as proposed: Opus, Sonnet and Haiku for Claude, GPT Astra through Cursor. The levels in the roles table do not change |
 
 ### The roles table (W3), as he corrected it
 
