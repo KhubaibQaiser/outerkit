@@ -602,19 +602,32 @@ test('a choice made while the same question is open is not undone by a reset of 
 });
 
 test('a thread that is already open moves before its next turn when its model was replaced for the run', async () => {
+  const asked = gate();
+  const sent = gate();
   let cut = 0;
-  let changed = 0;
+  let changedAt = null;
   const flow = start({
     setting: LINEAR_SETTING,
-    fails: (name) => (name.startsWith('track-one-review') && !cut++ ? "the agent's turn was cut short: failed" : null),
-    answer: (name, options) => {
-      if (name.startsWith('tracker-failed')) return switchTo('gpt-6.3-astra')(name, options);
-      return name.startsWith('handover-one') && !changed++ ? { choice: 'Change something', reason: 'rename it' } : undefined;
+    hold: (name) => (name === 'pr-two-1' ? asked.passed : undefined),
+    fails: (name) => {
+      if (name === 'pr-two-1') sent.open();
+      return name.startsWith('track-one-review') && !cut++ ? "the agent's turn was cut short: failed" : null;
+    },
+    answer: async (name, options) => {
+      if (name.startsWith('tracker-failed')) {
+        asked.open();
+        await sent.passed;
+        return switchTo('gpt-6.3-astra')(name, options);
+      }
+      if (!name.startsWith('handover-one') || changedAt !== null) return undefined;
+      changedAt = flow.seen.briefs.length;
+      return { choice: 'Change something', reason: 'rename it' };
     },
   });
   await flow.run();
-  const after = flow.seen.briefs.slice(flow.seen.briefs.findIndex((b) => b.name.startsWith('track-one-review')) + 1);
-  assert.ok(after.some((b) => b.input.kind === 'prHandler'));
+  assert.equal(flow.seen.briefs.find((b) => b.name === 'pr-two-1').model.model, 'haiku');
+  const after = flow.seen.briefs.slice(changedAt);
+  assert.ok(after.some((b) => b.name.startsWith('pr-one-') && b.input.kind === 'prHandler'));
   assert.deepEqual(after.filter((b) => b.model.model === 'haiku').map((b) => b.name), []);
 });
 
