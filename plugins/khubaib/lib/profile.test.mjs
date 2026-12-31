@@ -1,0 +1,123 @@
+import './test-temp.mjs';
+
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { TOPICS } from './interview.mjs';
+import { parseProfile, PROFILE_VERSION, writeProfile } from './profile.mjs';
+
+const at = '2026-01-02T03:04:05Z';
+const yes = { questionSetId: 'q-1', at, channel: 'app' };
+const deps = { verifyConfirmation: () => true };
+
+function repo() {
+  const root = mkdtempSync(join(tmpdir(), 'repo-'));
+  writeFileSync(join(root, 'package.json'), 'one\ntwo\nthree\n');
+  return root;
+}
+
+function profile(change = {}) {
+  const topic = (key) => ({ answer: key === 'scope' ? { shortTerm: 'a', longTerm: 'b' } : 'a', status: 'confirmed', sources: [], confirmedAt: at });
+  return { version: PROFILE_VERSION, topics: { ...Object.fromEntries(TOPICS.map(({ key }) => [key, topic(key)])), ...change } };
+}
+
+const backend = (change) => profile({ backend: { answer: 'a', status: 'confirmed', sources: [], confirmedAt: at, ...change } });
+const fileOf = (root) => join(root, '.outerkit', 'profile.json');
+const read = (root) => readFileSync(fileOf(root), 'utf8');
+
+function refuses(value, message, confirmation = yes, dependencies = deps) {
+  const root = repo();
+  assert.throws(() => writeProfile(root, value, confirmation, dependencies), message);
+  assert.equal(existsSync(join(root, '.outerkit')), false);
+}
+
+test('a full profile round-trips, with the channel of the confirmation', () => {
+  const root = repo();
+  const value = backend({ sources: [{ file: 'package.json', line: 3 }, { file: 'package.json', from: 1, to: 2 }, { commit: 'abc1234' }] });
+  value.topics.data = { answer: '', status: 'not-decided', sources: [], confirmedAt: at };
+  writeProfile(root, value, { ...yes, channel: 'question-tool' }, deps);
+  assert.deepEqual(parseProfile(read(root), 'profile.json'), { ...value, channel: 'question-tool' });
+  const written = JSON.parse(read(root));
+  assert.deepEqual(Object.keys(written), ['version', 'topics', 'channel']);
+  assert.deepEqual(Object.keys(written.topics), TOPICS.map(({ key }) => key));
+  assert.deepEqual(readdirSync(join(root, '.outerkit')), ['profile.json']);
+});
+
+test('nothing is written without a valid confirmation that the adapter accepts', () => {
+  refuses(profile(), /there is no confirmation/, null);
+  refuses(profile(), /questionSetId/, { ...yes, questionSetId: '' });
+  refuses(profile(), /confirmation\.at/, { ...yes, at: 'today' });
+  refuses(profile(), /confirmation\.channel/, { ...yes, channel: 'chat' });
+  refuses(profile(), /not accepted/, yes, { verifyConfirmation: () => false });
+  refuses(profile(), /not accepted/, yes, { verifyConfirmation: () => 'yes' });
+  refuses(profile(), /verifyConfirmation/, yes, {});
+});
+
+test('an open or missing topic and bad fields are refused, naming file, topic and field', () => {
+  refuses(backend({ status: 'open' }), /profile\.json: topics\.backend\.status/);
+  const { backend: _, ...rest } = profile().topics;
+  refuses({ version: 1, topics: rest }, /profile\.json: topics\.backend is missing/);
+  refuses(profile({ extra: {} }), /topics\.extra/);
+  refuses({ ...profile(), note: 'x' }, /unknown key "note"/);
+  refuses({ ...profile(), version: 2 }, /"version"/);
+  refuses(backend({ answer: ' ' }), /topics\.backend\.answer/);
+  refuses(backend({ status: 'not-decided' }), /topics\.backend\.answer/);
+  refuses(profile({ scope: { answer: 'x', status: 'confirmed', sources: [], confirmedAt: at } }), /topics\.scope\.answer/);
+  refuses(backend({ confirmedAt: '2026-13-01T00:00:00Z' }), /topics\.backend\.confirmedAt/);
+  refuses(backend({ quote: 'x' }), /topics\.backend\.quote/);
+});
+
+test('a source is one of three kinds, with no quoted text', () => {
+  const bad = [
+    { file: 'package.json', line: 0 },
+    { file: 'package.json', line: 1, text: 'quoted' },
+    { file: 'package.json', from: 2, to: 1 },
+    { file: '../package.json', line: 1 },
+    { file: '/etc/hosts', line: 1 },
+    { commit: 'HEAD' },
+    { file: 'package.json' },
+  ];
+  for (const source of bad) refuses(backend({ sources: [source] }), /topics\.backend\.sources\[0\]/);
+  refuses(backend({ sources: 'package.json' }), /topics\.backend\.sources/);
+});
+
+test('a cited file must exist in the repository and hold the cited line', () => {
+  refuses(backend({ sources: [{ file: 'missing.json', line: 1 }] }), /topics\.backend\.sources\[0\].*missing\.json/);
+  refuses(backend({ sources: [{ file: 'package.json', line: 4 }] }), /topics\.backend\.sources\[0\].*3 lines/);
+  refuses(backend({ sources: [{ file: 'package.json', from: 3, to: 9 }] }), /3 lines/);
+  const root = repo();
+  const outside = join(repo(), 'package.json');
+  symlinkSync(outside, join(root, 'linked.json'));
+  assert.throws(() => writeProfile(root, backend({ sources: [{ file: 'linked.json', line: 1 }] }), yes, deps), /outside the repository/);
+});
+
+test('an existing profile is replaced only when the confirmation says so', () => {
+  const root = repo();
+  writeProfile(root, profile(), yes, deps);
+  const before = read(root);
+  assert.throws(() => writeProfile(root, backend({ answer: 'new' }), yes, deps), /profile\.json: .*replace/);
+  assert.equal(read(root), before);
+  let seen;
+  writeProfile(root, backend({ answer: 'new' }), { ...yes, replace: true }, { verifyConfirmation: (_, context) => { seen = context; return true; } });
+  assert.equal(seen.replaces, before);
+  assert.equal(seen.text, read(root));
+  assert.equal(JSON.parse(read(root)).topics.backend.answer, 'new');
+});
+
+test('a .outerkit that is a link is refused and nothing is written through it', () => {
+  const root = repo();
+  const elsewhere = join(repo(), 'folder');
+  mkdirSync(elsewhere);
+  symlinkSync(elsewhere, join(root, '.outerkit'));
+  assert.throws(() => writeProfile(root, profile(), yes, deps), /must be a folder/);
+  assert.deepEqual(readdirSync(elsewhere), []);
+});
+
+test('parseProfile names the file for text that is not a profile', () => {
+  assert.throws(() => parseProfile('{', 'x/profile.json'), /x\/profile\.json: not JSON/);
+  assert.throws(() => parseProfile('[]', 'x/profile.json'), /not a JSON object/);
+  assert.throws(() => parseProfile('{"version":1,"version":1}', 'x/profile.json'), /duplicate key "version"/);
+});

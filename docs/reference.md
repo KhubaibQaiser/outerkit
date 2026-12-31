@@ -318,6 +318,42 @@ Each role names a T3 Code provider `instance`, a `model`, the model's `vendor` a
 instance, such as `cursor` (shown as Grok Build), can serve models of several vendors. Code sent
 through `cursor` reaches that service as well as the model's vendor.
 
+## Setup interview and project profile
+
+Parts of project setup that no command or workflow calls yet.
+
+[interview.mjs](../plugins/khubaib/lib/interview.mjs) holds the interview on the twelve topics of
+[interview-topics.json](../plugins/khubaib/lib/interview-topics.json). Each topic is `open`,
+`confirmed` or `not-decided`, and is followed up until the person confirms an answer or says it is not
+decided yet. The `scope` answer has two parts, `shortTerm` and `longTerm`. The tracker is not a topic:
+setup asks for it separately and saves it in `.outerkit/tracker.json`.
+
+[profile.mjs](../plugins/khubaib/lib/profile.mjs) reads and writes `.outerkit/profile.json`:
+
+```json
+{
+  "version": 1,
+  "topics": {
+    "backend": {
+      "answer": "A REST API on Node",
+      "status": "confirmed",
+      "sources": [{ "file": "package.json", "line": 3 }],
+      "confirmedAt": "2026-01-02T03:04:05Z"
+    }
+  },
+  "channel": "app"
+}
+```
+
+The file holds all twelve topics; the example shows one. A `not-decided` topic has an empty answer.
+A source is `{ "file", "line" }`, `{ "commit" }` or `{ "file", "from", "to" }`, with a path inside the
+repository and no quoted text. `channel` says how the last write was confirmed: `app` (an answer in
+T3 Code) or `question-tool` (the provider's question tool, which cannot be proven).
+
+The profile is written only with a confirmation that the caller's check accepts. An existing file is
+replaced only when the confirmation says `replace`. Invalid data stops with a message that names the
+file and the field.
+
 ## Tests
 
 ```bash
