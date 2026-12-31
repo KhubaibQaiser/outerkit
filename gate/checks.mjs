@@ -54,9 +54,10 @@ function stepsAt(head, path) {
 
 function rowsOf(text) {
   const rows = new Map()
+  let chunk = null
   for (const line of (text ?? '').split(/\r?\n/u)) {
-    const cells = line.split('|').map((cell) => cell.trim())
-    if (cells.length === 4 && chunkShape.test(cells[1])) rows.set(cells[1], `${rows.get(cells[1]) ?? ''}${cells[2]}\n`)
+    if (line.startsWith('## ')) chunk = chunkShape.test(line.slice(3)) ? line.slice(3) : null
+    if (chunk && /^(## |Status:)/u.test(line)) rows.set(chunk, `${rows.get(chunk) ?? ''}${line}\n`)
   }
   return rows
 }
