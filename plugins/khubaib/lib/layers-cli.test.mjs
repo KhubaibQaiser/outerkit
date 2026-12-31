@@ -250,7 +250,7 @@ for (const [name, make, expected] of FAILING) {
   });
 }
 
-const git = (w, cwd, ...args) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd, env: w.env }).status, 0, args.join(' '));
+const git = (w, cwd, ...args) => assert.equal(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { cwd, env: w.env }).status, 0, args.join(' '));
 
 test('--check fails on an .outerkit that is a repository of its own, as show does', () => {
   const w = world();
