@@ -50,6 +50,7 @@ test('every mode of the preset resolves at the levels of the table', () => {
 
 test('the designer is its own model in every mode', () => {
   assert.deepEqual(MODES.map((mode) => resolved(mode).roles.designer.model), ['fable', 'fable', 'fable', 'fable']);
+  assert.deepEqual(MODES.map((mode) => resolved(mode).roles.designer.vendor), ['anthropic', 'anthropic', 'anthropic', 'anthropic']);
 });
 
 for (const mode of MODES) {

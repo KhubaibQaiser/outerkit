@@ -31,8 +31,12 @@ A thread that belongs to an outerkit workflow works differently. It has a marker
 prints the path), which the workflow writes. It holds three strings: `planFolder` (relative to the
 worktree root, or absolute; it may not exist yet), `role` and `checkout`, the main checkout's folder, which must exist. With
 the marker, the workflow-ask hook tells the agent to return its questions as data for the workflow to
-ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file. When git
-can't say where the marker is, the workflow-ask hook warns and the two ask guards work as usual.
+ask, and the two ask guards and the summary-block check stand down. A broken marker makes all four
+warn, naming the file, and the two reply checks still check the reply. When git can't say where the
+marker is, the workflow-ask hook warns and the other three work as usual.
+
+Each reply check (summary-block and ask-via-tool) sends a reply back once per turn. A second broken
+reply in the same turn stands, with a warning, and is logged as `sendback-capped`.
 
 ### Backend quality bar
 
