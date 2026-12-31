@@ -178,7 +178,8 @@ memories), `sessions/`, `history.jsonl`, `cache/`, `plugins/` (installed copies)
   him a warning naming what was missing so the rule can be tuned. A second broken reply in the same
   turn stands, with a warning, and is logged as `sendback-capped`. Each check keeps a marker under
   `sendback/` in the state folder; when it can't use the marker it follows `stop_hook_active` and
-  says why. It leaves headless runs alone, and when the hook itself fails it warns and lets the
+  says why. It leaves threads of an outerkit workflow alone (ruled on 2026-12-31: the workflow reads
+  their replies, not him), as the ask-via-tool hook does. It also leaves headless runs alone, and when the hook itself fails it warns and lets the
   reply stand. There is no `KHUBAIB_REPLY_CAP` any more.
 - **Ask-via-tool hook.** A second `khubaib:adhd-replies` `Stop` hook, after the summary-block one.
   If the reply asks Khubaib for input in plain text (a question to him, "your call", "let me know",

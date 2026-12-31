@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
 import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
+import { inWorkflowThread } from '../../../lib/workflow-ask.mjs';
 import { sendbackGate, unkept } from './sendback-cap.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -108,6 +109,7 @@ export function analyze(text) {
 export function check(input, env = process.env) {
   if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('Stop input is not an object');
   if (typeof input.lastMessage !== 'string') throw new Error(`Stop input has no ${fields[input.tool].lastMessage} string`);
+  if (inWorkflowThread(input.cwd)) return { kind: 'allow' };
   const seen = attended(input.tool, env);
   const allow = { kind: 'allow', attended: seen };
   if (seen.state === 'unattended') return allow; // headless: nobody reads a recap

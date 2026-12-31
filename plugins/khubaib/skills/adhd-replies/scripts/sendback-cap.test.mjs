@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,24 +31,6 @@ test('two threads keep separate markers', () => {
   const env = freshEnv();
   sendbackGate('summary-block', turn('p1'), env, now);
   assert.equal(sendbackGate('summary-block', turn('p1', { sessionId: 'session-2' }), env, now).allowed, true);
-});
-
-function workflowRepo(work) {
-  const cwd = temp('outerkit-repo-');
-  assert.equal(spawnSync('git', ['init', '-q', cwd]).status, 0);
-  mkdirSync(join(cwd, 'docs', 'plans', work), { recursive: true });
-  writeFileSync(join(cwd, '.git', 'outerkit-work.json'), JSON.stringify({ planFolder: `docs/plans/${work}`, role: 'builder', checkout: cwd }));
-  return cwd;
-}
-
-test('in a workflow thread the marker is also keyed by the piece of work', () => {
-  const env = freshEnv();
-  const first = workflowRepo('first-work');
-  const second = workflowRepo('second-work');
-  assert.equal(sendbackGate('summary-block', turn('p1', { cwd: first }), env, now).allowed, true);
-  assert.equal(sendbackGate('summary-block', turn('p1', { cwd: second }), env, now).allowed, true);
-  assert.equal(sendbackGate('summary-block', turn('p1', { cwd: first }), env, now).allowed, false);
-  assert.equal(markers(env).length, 2);
 });
 
 test('with no usable session id or prompt id it follows stop_hook_active, says why, and writes nothing', () => {

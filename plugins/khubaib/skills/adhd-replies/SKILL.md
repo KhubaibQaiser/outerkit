@@ -44,7 +44,8 @@ Replies to Khubaib are easy to scan and easy to act on. The response is as long 
      placed first has the body under it), the hook sends it back as Stop hook feedback, once per turn,
      and shows him a warning naming what was wrong, so the rule can be tuned in the script. A second reply in
      the same turn that still breaks the rule stands, with a warning that names it. The send-back asks for the
-     block alone, so the summary arrives as a short message after the response. The hook leaves headless runs alone
+     block alone, so the summary arrives as a short message after the response. The hook leaves threads of an
+     outerkit workflow alone, because the workflow reads their replies, not him. It also leaves headless runs alone
      (`CLAUDE_CODE_ENTRYPOINT` starts with `sdk`, as `claude -p` sets). If it fails itself, it warns
      and lets the reply stand.
 4. **Visuals.** Pick the one that matches the content:

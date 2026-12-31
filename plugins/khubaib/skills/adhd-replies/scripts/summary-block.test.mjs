@@ -1,7 +1,7 @@
 // Tests for the summary-block Stop hook. Run: node --test plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -101,6 +101,28 @@ test("another stop hook's send-back does not use up this check's one", () => {
   const out = JSON.parse(run(stop(lines(12), { session_id: 'other-hook', prompt_id: 'p1', stop_hook_active: true })).stdout);
   assert.ok(out.hookSpecificOutput);
   assert.doesNotMatch(out.systemMessage, /repeat|again/);
+});
+
+function repo(marker) {
+  const cwd = mkdtempSync(join(tmpdir(), 'sb-repo-'));
+  assert.equal(spawnSync('git', ['init', '-q', cwd]).status, 0);
+  if (marker !== undefined) writeFileSync(join(cwd, '.git', 'outerkit-work.json'), marker);
+  return cwd;
+}
+
+test('a marked workflow thread is left alone, because the workflow reads the reply', () => {
+  const marked = repo(JSON.stringify({ planFolder: 'docs/plans/work', role: 'builder', checkout: '.' }));
+  assert.ok(silent(run(stop(lines(12), { cwd: marked }))));
+});
+
+test('a repository with no marker is checked', () => {
+  assert.ok(sentBack(run(stop(lines(12), { cwd: repo() }))));
+});
+
+test('a broken marker is reported, and is not taken for a workflow thread', () => {
+  const r = run(stop(lines(12), { cwd: repo('not json') }));
+  assert.equal(r.status, 0);
+  assert.match(JSON.parse(r.stdout).systemMessage, /this reply was not checked: the marker file .*outerkit-work\.json can't be read/);
 });
 
 test('a headless run is left alone, because nobody reads a recap there', () => {

@@ -1,17 +1,10 @@
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 import { checkSessionId, prune, readJson, StateError, stateDir, writeJsonAtomic } from '../../../lib/state.mjs';
-import { workflowThread } from '../../../lib/workflow-ask.mjs';
 
 const PRUNE_DAYS = 30;
 
 const fromField = (input, why) => ({ allowed: input.stopActive !== true, by: 'field', why });
-
-function workSuffix(cwd) {
-  const thread = workflowThread(cwd);
-  return thread ? `.${createHash('sha256').update(thread.planFolder).digest('hex').slice(0, 16)}` : '';
-}
 
 export function sendbackGate(hook, input, env, now) {
   let sessionId;
@@ -22,10 +15,9 @@ export function sendbackGate(hook, input, env, now) {
   }
   const { promptId } = input;
   if (typeof promptId !== 'string' || promptId === '') return fromField(input, 'no usable prompt id');
-  const name = `${sessionId}.${hook}${workSuffix(input.cwd)}.json`;
   try {
     const dir = join(stateDir(env), 'sendback');
-    const file = join(dir, name);
+    const file = join(dir, `${sessionId}.${hook}.json`);
     const marker = readJson(file);
     if (marker !== null && typeof marker.promptId !== 'string') throw new StateError('parse', file, 'holds no promptId');
     if (marker?.promptId === promptId) return { allowed: false, by: 'marker' };
