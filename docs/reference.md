@@ -72,8 +72,10 @@ switched off, with its layer, every refused switch and every invalid `guardrails
 prompt of a session the line also says which control files were added, changed or removed since the
 last session in this working copy, which skills marked `always` are off, which rule files replace
 another, and whether the project lock names another version. A working copy seen for the first time
-lists the project's control files instead. You see that first line as a message; later lines go to the
-agent only. It reports and never blocks, and it has no switch.
+lists the project's control files instead. At most ten changed files are named. The first line is also
+sent as a `systemMessage`, the hook field meant for you; whether the app shows it has not been checked.
+Later lines go to the agent only. An unattended run does not use up the change notes: they are shown
+to the first attended session. The hook reports and never blocks, and it has no switch.
 
 ### Lint after an edit
 
