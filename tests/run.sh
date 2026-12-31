@@ -52,7 +52,7 @@ fresh() {
   stub_tools "$T/bin"
   export PATH="$T/bin:/usr/bin:/bin"
   # The state folder goes under the throwaway HOME, never a real one.
-  unset OUTERKIT_STATE_DIR XDG_STATE_HOME CODEX_HOME
+  unset OUTERKIT_STATE_DIR XDG_STATE_HOME XDG_CONFIG_HOME CODEX_HOME
   S="$REPO/setup"
   # The managed install goes to a temp folder, never the system one. The space matches macOS.
   export OUTERKIT_MANAGED_DIR="$T/system dir/ClaudeCode"
@@ -1340,7 +1340,7 @@ check "after a stopped run, doctor names the file to delete" '<<<"$out" grep -q 
 out=$(at_terminal yes "$S" uninstall) && code=0 || code=$?
 check "and uninstall stops with nothing removed" '[ "$code" -ne 0 ] && [ -L "$L" ] && [ -L "$HOME/.claude/CLAUDE.md" ]'
 rm "$state/layer-links.lock"
-rm "$L"
+rm -f "$L"
 echo "half" >"$L"
 out=$(doctor) || true
 check "a rule a stopped run left behind is named with the next step" '<<<"$out" grep -q "FAIL left alone: ~/.claude/rules/tone.md .*move it away and run again"'
