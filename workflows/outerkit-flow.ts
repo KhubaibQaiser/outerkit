@@ -102,6 +102,9 @@ workflow(
     const request = oneLine(input.request)
     const short = request.length > 60 ? `${request.slice(0, 60)}…` : request
 
+    let unmarkAll: () => Generator<unknown, void, any> = function* () {}
+    let markerNote = () => ''
+
     function* flow() {
       yield* title(`${short}: starting`)
       const repo = yield* io('repository', record({ root: text, remote: text, defaultBranch: text }), () => repository(input.project))
@@ -151,7 +154,9 @@ workflow(
       const reviewsFor = (writers: Level[]) => reviewPlan(roles, consented, writers)
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
-      const { open, openSure, turn, review, offers, listed, stuck, on, used, failedOn, onThread, limits, switches, untracked } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
+      const { open, openSure, turn, review, offers, listed, stuck, on, used, failedOn, onThread, limits, switches, untracked, unmark, markerNote: noted } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
+      unmarkAll = () => unmark('end', () => true)
+      markerNote = noted
       const reader = checksReader(name, repo.root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
@@ -821,7 +826,7 @@ workflow(
         }
       }
 
-      function* buildPr(pr: Grouping, report: Report, tracked: Tracking) {
+      function* buildPr(pr: Grouping, report: Report, tracked: Tracking, theirs: Set<string>) {
         const branch = prBranch(work, pr.slug)
         const heading = oneLine(pr.title)
         const built: Built[] = []
@@ -833,8 +838,10 @@ workflow(
         const choice: Choosing = { pr: pr.slug }
         const together: Chunk = { ...chunkOf(names[0] as string), text: names.map((n) => chunkOf(n).text).join('\n\n') }
 
+        const seated = (base: string) => (theirs.add(base), base)
+
         function* fix(label: string, what: string) {
-          const fixed = yield* builderWork({ base: `fix-${pr.slug}-${label}`, from: branch, target: branch, chunk: together, findings: what, heard, choice, wrote: vendors, soft: true })
+          const fixed = yield* builderWork({ base: seated(`fix-${pr.slug}-${label}`), from: branch, target: branch, chunk: together, findings: what, heard, choice, wrote: vendors, soft: true })
           if ('failed' in fixed) {
             unfixed = `the builder could not fix it: ${fixed.failed}`
             return false
@@ -858,7 +865,7 @@ workflow(
               chunksOfStep.map((chunkName, at) =>
                 Effect.gen(function* () {
                   try {
-                    return { name: chunkName, ...((yield* builderWork({ base: `build-${pr.slug}-${chunkName}`, from: branch, chunk: chunkOf(chunkName), heard: asked[at] as Heard, choice: chosen[at] as Choosing, wrote: vendors })) as Work) }
+                    return { name: chunkName, ...((yield* builderWork({ base: seated(`build-${pr.slug}-${chunkName}`), from: branch, chunk: chunkOf(chunkName), heard: asked[at] as Heard, choice: chosen[at] as Choosing, wrote: vendors })) as Work) }
                   } catch (error) {
                     if (!(error instanceof Stopped)) throw error
                     return { stopped: `${chunkName}: ${error.message}` }
@@ -910,7 +917,7 @@ workflow(
 
         const chunksForReview = built.map(({ name, text }) => ({ name, text }))
         const issues = tracked.off ? undefined : issuesOf(keys, built.map((chunk) => chunk.name))
-        let prRef = yield* openSure(`pr-${pr.slug}`, 'prHandler', roles.roles.prHandler, branch)
+        let prRef = yield* openSure(seated(`pr-${pr.slug}`), 'prHandler', roles.roles.prHandler, branch)
         const opened = yield* handlerTurn(
           prRef, (shared, decisions) => prHandlerBrief({ ...shared, decisions, branch, title: heading, chunks: built, ...(issues ? { issues } : {}) }), heard, branch,
         )
@@ -1053,6 +1060,7 @@ workflow(
           const answer = yield* shown(`handover-${pr.slug}`, handover(`"${heading}": ${state}`), [{ label: heading, url }])
           if (Option.isNone(answer) || answer.value.choice === TAKE_OVER) {
             yield* judged()
+            yield* unmark(`taken-${pr.slug}`, (base) => theirs.has(base))
             break
           }
           const reply = answer.value as { reason?: string }
@@ -1069,12 +1077,14 @@ workflow(
           Effect.gen(function* () {
             const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false, reviewed: false, tracker: null }
             const tracked: Tracking = { pr: pr.slug, off: false, note: null, ref: null }
+            const theirs = new Set<string>()
             try {
-              yield* buildPr(pr, report, tracked)
+              yield* buildPr(pr, report, tracked, theirs)
             } catch (error) {
               if (!(error instanceof Stopped)) throw error
               Object.assign(report, { state: `stopped: ${error.message}`, checks: null, reviewed: false, crossReviewed: false })
               yield* track(tracked, pr.slug, 'stopped', pr.steps.flat(), 'stopped', report.url)
+              yield* unmark(`stopped-${pr.slug}`, (base) => theirs.has(base))
             }
             report.tracker = tracked.note
             return report
@@ -1086,11 +1096,29 @@ workflow(
       return { work, planPullRequest: planUrl, planCrossReviewed, pullRequests: reports, limits: [...limits].sort(), switches: [...switches].sort(), untracked: [...untracked].sort() }
     }
 
-    try {
-      return yield* flow()
-    } catch (error) {
-      if (!(error instanceof Stopped)) throw error
-      return yield* stop(`${error.message}${unapproved}`)
-    }
+    let stopping = false
+    const beside = (message: string) => [message, markerNote()].filter(Boolean).join('\n')
+    return yield* Effect.tapError(
+      Effect.gen(function* () {
+        try {
+          const result = yield* flow()
+          yield* unmarkAll()
+          return markerNote() ? { ...result, unremoved: markerNote() } : result
+        } catch (error) {
+          yield* unmarkAll()
+          if (error instanceof Stopped) {
+            stopping = true
+            return yield* stop(beside(`${error.message}${unapproved}`))
+          }
+          if (!markerNote()) throw error
+          throw new Error(beside(String(error)), { cause: error })
+        }
+      }),
+      (failure) =>
+        Effect.gen(function* () {
+          yield* unmarkAll()
+          if (!stopping && markerNote()) yield* stop(beside(String(failure)))
+        }),
+    )
   }),
 )

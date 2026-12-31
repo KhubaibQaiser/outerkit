@@ -84,15 +84,11 @@ test('a run does not see the choice of another run, and removes its own when it 
 });
 
 test('every worktree is marked with the role of its thread and the plan folder', async () => {
-  const flow = start();
+  const seen = new Map();
+  const flow = start({ fails: (name, input, info) => void seen.set(info.dir, JSON.parse(readFileSync(join(git(info.dir, 'rev-parse', '--absolute-git-dir'), 'outerkit-work.json'), 'utf8'))) });
   await flow.run();
-  const dirs = git(flow.at.root, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)).slice(1);
-  assert.ok(dirs.length > 5);
-  for (const dir of dirs) {
-    const marker = join(git(dir, 'rev-parse', '--absolute-git-dir'), 'outerkit-work.json');
-    assert.ok(existsSync(marker), dir);
-    assert.match(JSON.parse(readFileSync(marker, 'utf8')).planFolder, /^docs\/plans\/[0-9]{4}-/);
-  }
+  assert.ok(seen.size > 5);
+  for (const marker of seen.values()) assert.match(marker.planFolder, /^docs\/plans\/[0-9]{4}-/);
 });
 
 const stateOf = (brief) => brief.input.items.slice(1).map((item) => `${item.id.split('/')[1]} ${item.status}`).join(', ');

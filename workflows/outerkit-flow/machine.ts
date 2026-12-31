@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
@@ -215,6 +216,21 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
     failing: [...new Set(latest.filter((each) => each.failed).map((each) => each.name))],
     latest,
   }
+}
+
+export async function removeMarkers(worktrees: readonly string[], planFolder: string): Promise<string[]> {
+  const failed: string[] = []
+  for (const worktree of worktrees.filter((each) => existsSync(each))) {
+    try {
+      const path = resolve(worktree, await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json'))
+      if (!existsSync(path)) continue
+      const marker = JSON.parse(await readFile(path, 'utf8')) as { planFolder?: unknown }
+      if (marker.planFolder === planFolder) await rm(path)
+    } catch (error) {
+      failed.push(`${worktree}: ${String(error)}`)
+    }
+  }
+  return failed
 }
 
 export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {

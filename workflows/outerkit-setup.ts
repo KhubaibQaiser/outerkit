@@ -63,6 +63,9 @@ workflow(
     const { io, put, settle } = basics(name)
     let scratch = ''
 
+    let unmarkAll: () => Generator<unknown, void, any> = function* () {}
+    let markerNote = () => ''
+
     function* flow() {
       yield* title('Setup: starting')
       const start: Start = yield* io('start', START, () => startCheck(input.project))
@@ -145,7 +148,9 @@ workflow(
         untracked.push(ref.worktree)
         return false
       }
-      const { openSure, turn, review, stuck, on, limits, switches, untracked } = seats({ name, run: run.id, root, work, roles, consented, keep })
+      const { openSure, turn, review, stuck, on, limits, switches, untracked, unmark, markerNote: noted } = seats({ name, run: run.id, root, work, roles, consented, keep })
+      unmarkAll = () => unmark('end', () => true)
+      markerNote = noted
       const reader = checksReader(name, root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       const fence = (language: string, content: string) => `\`\`\`${language}\n${content.replace(/\n$/u, '')}\n\`\`\``
@@ -578,19 +583,33 @@ workflow(
       scratch = ''
       yield* io('remove-folder', Schema.Void, () => removePrepared(folder))
     }
+    function* cleanUp() {
+      yield* removeFolder()
+      yield* unmarkAll()
+    }
+    let stopping = false
+    const beside = (message: string) => [message, markerNote()].filter(Boolean).join('\n')
     return yield* Effect.tapError(
       Effect.gen(function* () {
         try {
           const result = yield* flow()
-          yield* removeFolder()
-          return result
+          yield* cleanUp()
+          return markerNote() ? { ...result, unremoved: markerNote() } : result
         } catch (error) {
-          if (!(error instanceof Stopped)) throw error
-          yield* removeFolder()
-          return yield* stop(error.message)
+          yield* cleanUp()
+          if (error instanceof Stopped) {
+            stopping = true
+            return yield* stop(beside(error.message))
+          }
+          if (!markerNote()) throw error
+          throw new Error(beside(String(error)), { cause: error })
         }
       }),
-      () => Effect.gen(removeFolder),
+      (failure) =>
+        Effect.gen(function* () {
+          yield* cleanUp()
+          if (!stopping && markerNote()) yield* stop(beside(String(failure)))
+        }),
     )
   }),
 )
