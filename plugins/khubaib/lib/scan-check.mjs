@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { TOPICS } from './interview.mjs';
-import { describe, isObject } from './layers.mjs';
+import { isObject } from './layers.mjs';
 import { isBinary, lineCount, MAX_FILE_BYTES, readText, redact, skipReason } from './scan-walk.mjs';
 
 export const NOT_FOUND = 'not found, asking you';
@@ -18,7 +18,7 @@ function sourceProblem(source, root) {
   const skipped = parts.map((part, index) => skipReason(part, index < parts.length - 1)).find(Boolean);
   if (skipped) return `source.file is in ${skipped}`;
   if (isLogFile(file)) return 'source.file is a log, which is cited only by line range and never shown';
-  if (!Number.isInteger(line) || line < 1) return `source.line must be a line number from 1, got ${describe(line)}`;
+  if (!Number.isInteger(line) || line < 1) return 'source.line must be a line number from 1';
   try {
     const path = join(root, file);
     if (realpathSync(path) !== path) return 'source.file goes through a link';
@@ -35,17 +35,17 @@ function sourceProblem(source, root) {
 }
 
 export function checkStatements(statements, repoRoot) {
-  if (!Array.isArray(statements)) throw new Error(`statements must be a list, got ${describe(statements)}`);
+  if (!Array.isArray(statements)) throw new Error('statements must be a list');
   const root = realpathSync(repoRoot);
   return statements.map((statement, index) => {
-    const fail = (field, got) => {
-      throw new Error(`statements[${index}].${field} is missing or wrong, got ${describe(got)}`);
+    const fail = (field) => {
+      throw new Error(`statements[${index}].${field} is missing or wrong`);
     };
-    if (!isObject(statement)) throw new Error(`statements[${index}] must be an object, got ${describe(statement)}`);
+    if (!isObject(statement)) throw new Error(`statements[${index}] must be an object`);
     const { topic, text, source } = statement;
-    if (!TOPICS.some(({ key }) => key === topic)) fail('topic', topic);
-    if (typeof text !== 'string' || text.trim() === '') fail('text', text);
-    if (source === undefined) fail('source', source);
+    if (!TOPICS.some(({ key }) => key === topic)) fail('topic');
+    if (typeof text !== 'string' || text.trim() === '') fail('text');
+    if (source === undefined) fail('source');
     if (source === null) return { topic, text: NOT_FOUND, source: null };
     const problem = sourceProblem(source, root);
     return { topic, text: redact(text), source, ...(problem && { problem }) };

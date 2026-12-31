@@ -66,3 +66,11 @@ test('data that is not a statement stops with the field', () => {
   assert.throws(() => checkStatements([statement(null, ' ')], root), /statements\[0\]\.text/);
   assert.throws(() => checkStatements([{ topic: 'data', text: 'x' }], root), /statements\[0\]\.source/);
 });
+
+test('a message never repeats what a statement holds', () => {
+  const private_ = 'my private words';
+  const bad = [{ ...statement(null), topic: private_ }, { ...statement(null), text: [private_] }, private_];
+  for (const value of bad) assert.throws(() => checkStatements([value], root), (error) => !error.message.includes(private_));
+  assert.throws(() => checkStatements(private_, root), (error) => !error.message.includes(private_));
+  assert.ok(!check({ file: 'src/app.js', line: private_ }).problem.includes(private_));
+});
