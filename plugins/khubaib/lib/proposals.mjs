@@ -1,5 +1,6 @@
 import { isHeld } from './guardrail-registry.mjs';
 import { isObject } from './layers.mjs';
+import { SERVER_LIST_NOTICE, trustedPool } from './pool.mjs';
 
 const STATES = ['on', 'off'];
 const REASON_LIMIT = 160;
@@ -37,6 +38,11 @@ function problemOf(proposal, known) {
 }
 
 const orderKey = ({ kind, id }) => JSON.stringify([kind, id]);
+
+export async function gatherPool({ env, repoRoot, ask, deps }) {
+  const listServers = await ask(SERVER_LIST_NOTICE);
+  return trustedPool({ env, repoRoot, listServers, deps });
+}
 
 export function proposeAll({ profile, pool, registry, sources }) {
   const accepted = new Map();

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate as later } from 'node:timers/promises';
 
 import { GUARDRAILS } from './guardrail-registry.mjs';
-import { proposeAll } from './proposals.mjs';
+import { SERVER_LIST_NOTICE } from './pool.mjs';
+import { gatherPool, proposeAll } from './proposals.mjs';
 
 const pool = {
   skills: [{ id: 'kit:lint', source: 'plugin' }, { id: 'linear', source: 'personal' }],
@@ -71,4 +73,41 @@ test('the same kind and id twice keeps the first and rejects the second', () => 
 
 test('a source that does not return a list throws', () => {
   assert.throws(() => run(undefined), /list/);
+});
+
+function listing(answer) {
+  const events = [];
+  const deps = {
+    loadInventory: () => ({ skills: [] }),
+    queryRows: () => [],
+    spawn: () => {
+      events.push('command run');
+      return { status: 0, stdout: 'No MCP servers configured.' };
+    },
+  };
+  const ask = async (notice) => {
+    events.push(notice);
+    await later();
+    events.push('answered');
+    return answer;
+  };
+  return { events, run: () => gatherPool({ env: { HOME: '/nowhere' }, repoRoot: '/nowhere', ask, deps }) };
+}
+
+test('the notice is shown and answered before the server list command runs', async () => {
+  const made = listing(true);
+  await made.run();
+  assert.deepEqual(made.events, [SERVER_LIST_NOTICE, 'answered', 'command run']);
+});
+
+test('after a no the command never runs', async () => {
+  const made = listing(false);
+  assert.deepEqual((await made.run()).mcp, []);
+  assert.deepEqual(made.events, [SERVER_LIST_NOTICE, 'answered']);
+});
+
+test('an answer that is not yes or no runs nothing', async () => {
+  const made = listing(undefined);
+  await assert.rejects(made.run(), /listServers/);
+  assert.deepEqual(made.events, [SERVER_LIST_NOTICE, 'answered']);
 });
