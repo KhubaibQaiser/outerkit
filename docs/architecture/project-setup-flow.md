@@ -61,7 +61,7 @@ PR      SETUP: the app, ci.yml, .outerkit/tracker.json. Nothing else.           
 
 OWNER   start the feature run: "a page that shows today's exchange rates"
 PR      PLAN      docs/plans/<work>/        the owner merges; nothing is built before               (O-S2-98)
-PR      FEATURE   the chunks, each reviewed and checked by ci.yml     the owner merges. The run never merges.  (O-S2-96)
+PR      FEATURE   the chunks, each reviewed and checked by ci.yml     the owner merges. The run never merges, except in yolo.  (O-S2-96, O-S2-190)
 
 END     the report says: branch protection is off, here is the page to switch it on
 ```
