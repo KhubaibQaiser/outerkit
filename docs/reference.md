@@ -31,9 +31,13 @@ A thread that belongs to an outerkit workflow works differently. It has a marker
 prints the path), which the workflow writes. It holds three strings: `planFolder` (relative to the
 worktree root, or absolute; it may not exist yet), `role` and `checkout`, the main checkout's folder, which must exist. With
 the marker, the workflow-ask hook tells the agent to return its questions as data for the workflow to
-ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file, and the
-workflow-permission hook with them. When git can't say where the marker is, the workflow-ask and
-workflow-permission hooks warn and the two ask guards work as usual.
+ask, and the two ask guards and the summary-block check stand down. A broken marker makes all four
+warn, naming the file, the workflow-permission hook warns too, and the two reply checks still check the
+reply. When git can't say where the marker is, the workflow-ask and workflow-permission hooks warn and
+the other three work as usual.
+
+Each reply check (summary-block and ask-via-tool) sends a reply back once per turn. A second broken
+reply in the same turn stands, with a warning, and is logged as `sendback-capped`.
 
 A workflow thread also cannot be given a permission: nobody sees the request. When Claude Code is about
 to ask for one in such a thread or its subagents, the workflow-permission hook refuses it and tells the
@@ -337,6 +341,48 @@ repository's `.outerkit/guardrails.json`:
 What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
 bundler's config, not in `tsconfig.json` or `jsconfig.json`.
 
+## QA report
+
+`plugins/khubaib/lib/qa-report.mjs` holds the format of the QA report of one pull request. No command
+or workflow step makes or reads a report yet.
+
+```json
+{
+  "version": 1,
+  "pr": "https://github.com/example/shop/pull/7",
+  "criteria": [
+    { "id": "1", "text": "An empty order totals zero", "result": "pass", "how": "machine",
+      "evidence": { "type": "test", "ref": "total.test.mjs: empty order" } },
+    { "id": "2", "text": "The total is readable on a small phone", "result": "unchecked", "how": "none",
+      "evidence": null }
+  ],
+  "appRun": { "command": "npm run dev", "url": "http://localhost:3000" }
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `result` | `pass`, `fail`, `unchecked` (the check did not run) |
+| `how` | `machine` (a test or a command ran), `reading`, `none` (only with `unchecked`) |
+| `evidence` | `null`, or `type` (`test`, `screenshot`, `command`) and a one-line `ref` of at most 1000 characters. A `ref` names the proof; output is not pasted |
+| `appRun` | Optional. `command` and an http or https `url` |
+
+A `pass` needs evidence, and `machine` needs a `test` or a `command`. An unchecked criterion has
+`evidence: null`. No other fields are allowed, a score included. A file that gives a key twice is refused.
+The block shows every value from the report and the chunk as plain text, in a
+[code span](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#quoting-code).
+
+| Function | What it gives |
+| --- | --- |
+| `validateQaReport(report, chunkCriteria)` | `{ ok, problems }`, each problem starting with the field. `chunkCriteria` is a list of `{ id, text }`, and the report must hold exactly these. A `fail` is not a problem |
+| `readQaReport(file, chunkCriteria)` | The report from a JSON file. It throws with the file and the fields |
+| `scoreOf(report)` | `passed`, `total`, `machineChecked`, and `confidence`: the percentage checked by a machine run, rounded down |
+| `exitOf(report)` | `ok` when nothing failed, and `needsHim`: every unchecked criterion. `ok` does not mean passed: it is true when nothing was checked at all |
+| `renderQaBlock(report)` | The block for the pull request body |
+
+`scoreOf`, `exitOf` and `renderQaBlock` throw on a malformed report. They do not compare it with the
+chunk, so validate first.
+
 ## Workflow roles
 
 [workflows/outerkit-flow/roles.json](../workflows/outerkit-flow/roles.json) says which model each role
@@ -345,6 +391,69 @@ Each role names a T3 Code provider `instance`, a `model`, the model's `vendor` a
 (`low`, `mid` or `frontier`). `builderUp` is optional. The vendor is stored per role because one
 instance, such as `cursor` (shown as Grok Build), can serve models of several vendors. Code sent
 through `cursor` reaches that service as well as the model's vendor.
+
+### Roles per mode (not used by the workflow yet)
+
+A project's roles table is `.outerkit/config.json`. The workflow does not read it yet and still runs on
+`roles.json`. Copy
+[config.default.json](../workflows/outerkit-flow/config.default.json) to start.
+
+```json
+{ "version": 1,
+  "modes": { "standard": { "agentsAtOnce": 3,
+    "roles": { "planner": { "level": "frontier", "instance": "claudeAgent" } } } } }
+```
+
+The example is cut short: the file holds all four modes (`critical`, `standard`, `poc`, `yolo`), each
+with `planner`, `designer`, `taskCreator`, `builder`, `uiReviewer`, `codeReviewer`, `prHandler` and
+`tracker`. No key names a default mode.
+
+- `level` is `low`, `mid` or `frontier`. `uiReviewer` may also be `none`, without an `instance`. The code reviewer always runs.
+- `instance` is the provider's id in T3 Code.
+- There is no `builderUp` row: it is the level above the builder's on the same provider, and there is
+  none when the builder is `frontier`.
+
+[levels.json](../workflows/outerkit-flow/levels.json) says which model and vendor each level means for
+each provider. A provider's `designer` entry replaces the model for that role at the levels it lists:
+the designer is Fable on Claude at every level, and GPT Astra on `cursor`, which is what a run offers
+when Fable fails. It asks before it switches.
+A level the file does not list for a provider is refused, not replaced by another one.
+
+## Setup interview and project profile
+
+Parts of project setup that no command or workflow calls yet.
+
+[interview.mjs](../plugins/khubaib/lib/interview.mjs) holds the interview on the twelve topics of
+[interview-topics.json](../plugins/khubaib/lib/interview-topics.json). Each topic is `open`,
+`confirmed` or `not-decided`, and is followed up until the person confirms an answer or says it is not
+decided yet. The `scope` answer has two parts, `shortTerm` and `longTerm`. The tracker is not a topic:
+setup asks for it separately and saves it in `.outerkit/tracker.json`.
+
+[profile.mjs](../plugins/khubaib/lib/profile.mjs) reads and writes `.outerkit/profile.json`:
+
+```json
+{
+  "version": 1,
+  "topics": {
+    "backend": {
+      "answer": "A REST API on Node",
+      "status": "confirmed",
+      "sources": [{ "file": "package.json", "line": 3 }],
+      "confirmedAt": "2026-01-02T03:04:05Z"
+    }
+  },
+  "channel": "app"
+}
+```
+
+The file holds all twelve topics; the example shows one. A `not-decided` topic has an empty answer.
+A source is `{ "file", "line" }`, `{ "commit" }` or `{ "file", "from", "to" }`, with a path inside the
+repository and no quoted text. `channel` says how the last write was confirmed: `app` (an answer in
+T3 Code) or `question-tool` (the provider's question tool, which cannot be proven).
+
+The profile is written only with a confirmation that the caller's check accepts. An existing file is
+replaced only when the confirmation says `replace`. Invalid data stops with a message that names the
+file and the field.
 
 ## Tests
 

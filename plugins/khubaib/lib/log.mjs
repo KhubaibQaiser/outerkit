@@ -12,7 +12,7 @@ import { stateDir, statePath } from './state.mjs';
 
 export const FIELDS = ['ts', 'tool', 'event', 'hook', 'decision', 'rule', 'sessionId', 'promptId', 'agentId', 'model', 'attended', 'attendedSource', 'launcher', 'toolVersion', 'layer', 'weakened'];
 // The host edge's decision kinds, plus `error` for a fault path. A later stage adds the values it first writes (O-C12).
-export const DECISIONS = ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'stand', 'fault', 'error', 'stage-refused', 'allowance', 'switched-off', 'switch-off', 'switch-refused', 'layer-invalid', 'layer-conflict', 'control-changed'];
+export const DECISIONS = ['allow', 'context', 'deny', 'ask', 'feedback', 'sendback', 'sendback-capped', 'stand', 'fault', 'error', 'stage-refused', 'allowance', 'switched-off', 'switch-off', 'switch-refused', 'layer-invalid', 'layer-conflict', 'control-changed'];
 export const MAX_BYTES = 5 * 1024 * 1024; // O10: 5 MB, then one older file
 const FILE = 'events.jsonl';
 const OLD = 'events.1.jsonl';
@@ -74,7 +74,7 @@ export function record({ metaUrl, argv, event, decision, input }, env = process.
         tool,
         event,
         hook: hookName(metaUrl, args),
-        decision: d.kind === 'fault' ? 'error' : weakened ? 'deny' : d.kind,
+        decision: d.capped ? 'sendback-capped' : d.kind === 'fault' ? 'error' : weakened ? 'deny' : d.kind,
         weakened: weakened ? d.kind : undefined,
         rule: d.rule,
         sessionId: input?.sessionId,
