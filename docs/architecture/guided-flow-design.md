@@ -753,8 +753,9 @@ result. The first scenarios:
 paths. It gains decision values for: a stage refused, an allowance, a switched-off guardrail, a
 refused switch, and a role started with its level and vendor. Each line carries a 16-character
 repository key, with no path, so one project's lines can be picked out (O-call-C9-4).
-With several threads in one run, the send-back cap's marker and the allowance counter are keyed
-by thread and by piece of work (O-C8).
+With several threads in one run, the allowance counter is keyed by thread and by piece of work
+(O-C8). The send-back cap's marker is keyed by thread and turn only (O-S2-200): both reply checks
+stand down in workflow threads (O-S2-195).
 
 ## 10. Roadmap
 
