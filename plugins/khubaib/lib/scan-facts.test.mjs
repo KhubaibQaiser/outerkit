@@ -190,6 +190,9 @@ test('a very long section header is read quickly', () => {
 test('package names, versions, dates and build numbers stay in titles', () => {
   const kept = [
     'Move to @acme/ui and pkg@1.2.0',
+    'Using `@acme/ui`',
+    'Setup (@acme/cli)',
+    '[@scope/ui] 2.0.0',
     'On 20261231, 2026-12-31 and 31.12.2026',
     'v20261231 build 1234567 release-7654321 rc 1234567',
     'Version 10.0.19045.3803',
@@ -206,6 +209,15 @@ test('a number that is no date goes, and one that starts with + or ( goes with 7
   assert.deepEqual(
     scanFacts(root).facts.map(({ statement }) => statement),
     ['Order [removed]', 'Desk [removed]', 'Changes (2024)', 'Desk +1 555', 'Years (2024 - 2025)'].map((title) => `README.md has the heading "${title}"`),
+  );
+});
+
+test('a full date in brackets stays', () => {
+  const kept = ['1.2.0 (2026-12-31)', '[1.3.0] (2026-12-31)', 'Released (31.12.2026)'];
+  const root = repo({ 'README.md': kept.map((title) => `## ${title}\n`).join('') });
+  assert.deepEqual(
+    scanFacts(root).facts.map(({ statement }) => statement),
+    kept.map((title) => `README.md has the heading "${title}"`),
   );
 });
 

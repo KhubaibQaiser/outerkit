@@ -43,7 +43,7 @@ function withoutDate(found, year, separator, month, day, dayFirst, monthSecond, 
 }
 
 function withoutPhone(run, at, text) {
-  const all = run.match(/\d+/g);
+  const all = run.replace(DATE, withoutDate).match(/\d+/g) ?? [];
   if (all.every((group) => YEAR.test(group)) || all.join('').length < 7) return run;
   if (!/^[+(]/.test(run)) {
     const own = NUMBERED.test(text.slice(Math.max(0, at - 10), at)) ? run.replace(/^\d+(\.\d+)*/, '') : run;
@@ -58,7 +58,7 @@ function withoutPhone(run, at, text) {
 export const shownTitle = (text) =>
   redact(text)
     .split(/(\s+)/)
-    .map((word) => (/.@\p{L}/u.test(word) ? '[removed]' : word))
+    .map((word) => (/[\p{L}\p{N}._%+-]@\p{L}/u.test(word) ? '[removed]' : word))
     .join('')
     .replace(PHONE, withoutPhone);
 
