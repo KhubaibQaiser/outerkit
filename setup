@@ -878,6 +878,7 @@ check_layers() {
     case $state in
       ok) good "$text"; rows=1 ;;
       fail) problem "$text" "./setup layers"; rows=1 ;;
+      note) warn "$text" ;;
     esac
   done <<<"$out"
   if [ "$code" -ne 0 ] && [ "$rows" -eq 0 ]; then
