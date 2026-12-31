@@ -139,8 +139,8 @@ in one file by hand.
 - [ ] One live run on a real piece of work he chooses, from Align to PRs he merges himself, with every
       approval question answered by him in the app. A dated note records each step, approval, PR,
       review and merge.
-- [ ] A merge happens only after his "merge" answer to that PR's question in the app, which the
-      workflow records. Every approval is a workflow `ask` answered in the app; a store key or a
+- [ ] He merges each PR on GitHub, and that merge is his approval (O-S2-96, O-S2-192). Every other
+      approval is a workflow `ask` answered in the app and recorded by the workflow; a store key or a
       signal is never a gate (O-store-gate). The record is not treated as proof that no agent
       answered (O-approval-identity).
 - [ ] Workflow agents never ask the person directly: open questions go in their returned result,
@@ -429,8 +429,8 @@ profile and proposes the skills, guardrails, linter and workflow settings for th
       above the repository root's (O-7-2).
 - [ ] Setup creates a fixed layout (the step the design calls `outerkit init`): `.outerkit/design/` for tokens and mocks, the plan
       folder, and evidence screenshots under the work's plan folder (O-8-1/4/5).
-- [ ] `setup` installs the workflow into T3 Code's workflows folder with his yes, as a link to
-      outerkit's shipped copy (O-R14).
+- [ ] `setup` installs the workflow into T3 Code's workflows folder with his yes, as a copy of
+      outerkit's shipped files, and only while no run is open (O-S2-194).
 - [ ] To a project with a database, setup proposes the database checks of O-6b-4 as proposals he
       accepts or declines; declined ones go in the lock's `declined` list (O-R17).
 - [ ] `setup profile review` compares with the last committed profile, and the files setup writes
