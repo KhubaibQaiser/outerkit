@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { readConfig, readLevels, resolveRoles } from './outerkit-flow/config.ts';
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts';
 import { nextAttempt } from './outerkit-flow/retry.ts';
+import { providerChoices } from './outerkit-flow/decide.ts';
 
 const file = (name) => readFileSync(new URL(`./outerkit-flow/${name}`, import.meta.url), 'utf8');
 const preset = () => JSON.parse(file('config.default.json'));
@@ -47,10 +48,19 @@ test('every mode of the preset resolves at the levels of the table', () => {
   }
 });
 
-test('the designer keeps its own model at frontier and mid and takes the level model at low', () => {
-  const models = MODES.map((mode) => resolved(mode).roles.designer.model);
-  assert.deepEqual(models, ['fable', 'fable', 'haiku', 'haiku']);
+test('the designer is its own model in every mode', () => {
+  assert.deepEqual(MODES.map((mode) => resolved(mode).roles.designer.model), ['fable', 'fable', 'fable', 'fable']);
 });
+
+for (const mode of MODES) {
+  test(`in ${mode} a failed designer is offered Astra at cursor, and a designer set to cursor is Astra`, () => {
+    const roles = resolved(mode);
+    const [first] = providerChoices(roles, roles.roles.designer, true);
+    assert.deepEqual([first.instance, first.model], ['cursor', 'gpt-6.3-astra']);
+    const moved = resolved(mode, (v) => (v.modes[mode].roles.designer.instance = 'cursor'));
+    assert.equal(moved.roles.designer.model, 'gpt-6.3-astra');
+  });
+}
 
 test('builderUp is the next level above the builder on the same provider, and none at frontier', () => {
   assert.equal('builderUp' in resolved('critical').roles, false);

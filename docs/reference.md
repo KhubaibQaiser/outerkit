@@ -340,7 +340,9 @@ with `planner`, `designer`, `taskCreator`, `builder`, `uiReviewer`, `codeReviewe
   none when the builder is `frontier`.
 
 [levels.json](../workflows/outerkit-flow/levels.json) says which model and vendor each level means for
-each provider. A provider's `designer` entry replaces the model for that role at the levels it lists.
+each provider. A provider's `designer` entry replaces the model for that role at the levels it lists:
+the designer is Fable on Claude at every level, and GPT Astra on `cursor`, which is what a run offers
+when Fable fails. It asks before it switches.
 A level the file does not list for a provider is refused, not replaced by another one.
 
 ## Tests
