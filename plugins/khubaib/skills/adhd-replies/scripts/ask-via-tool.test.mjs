@@ -231,3 +231,16 @@ test('a long reply is checked quickly, even with pathological brackets', () => {
     assert.ok(ms < 300, `${text.slice(0, 8)}… took ${ms} ms of processor time`);
   }
 });
+
+test('hook: a broken marker does not switch the check off, and every reply carries the warning', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'ask-repo-'));
+  assert.equal(spawnSync('git', ['init', '-q', cwd]).status, 0);
+  writeFileSync(join(cwd, '.git', 'outerkit-work.json'), '{');
+  const warning = /the marker file .*outerkit-work\.json can't be read/;
+  const asked = JSON.parse(runEnv({ ...stop(ASK_REPLY), cwd, session_id: 'broken-marker', prompt_id: 'p1' }).stdout);
+  assert.ok(asked.hookSpecificOutput);
+  assert.match(asked.systemMessage, warning);
+  const quiet = JSON.parse(runEnv({ ...stop('Merged and cleaned up.'), cwd }).stdout);
+  assert.equal(quiet.hookSpecificOutput, undefined);
+  assert.match(quiet.systemMessage, warning);
+});

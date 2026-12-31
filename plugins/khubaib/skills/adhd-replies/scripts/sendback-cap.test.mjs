@@ -46,18 +46,22 @@ test('with no usable session id or prompt id it follows stop_hook_active, says w
   }
 });
 
-test('a broken marker is named and left in place, and the field decides', () => {
+test('a broken marker is named and set aside, the field decides, and the next turn has a marker again', () => {
   for (const broken of ['not json', '{"v":2,"promptId":"p1"}', '{"v":1}']) {
     const env = freshEnv();
     const dir = join(env.OUTERKIT_STATE_DIR, 'sendback');
     mkdirSync(dir);
-    const file = join(dir, 'session-1.summary-block.json');
-    writeFileSync(file, broken);
+    writeFileSync(join(dir, 'session-1.summary-block.json'), broken);
     const gate = sendbackGate('summary-block', turn('p1', { stopActive: true }), env, now);
     assert.equal(gate.allowed, false, broken);
     assert.equal(gate.by, 'field');
-    assert.match(gate.why, /session-1\.summary-block\.json/);
-    assert.equal(readFileSync(file, 'utf8'), broken);
+    assert.match(gate.why, /session-1\.summary-block\.json.*set aside/);
+    const [marker, aside] = markers(env);
+    assert.equal(marker, 'session-1.summary-block.json');
+    assert.match(aside, /^session-1\.summary-block\.json\.bad-/);
+    assert.equal(readFileSync(join(dir, aside), 'utf8'), broken);
+    assert.deepEqual(sendbackGate('summary-block', turn('p1'), env, now), { allowed: false, by: 'marker' });
+    assert.deepEqual(sendbackGate('summary-block', turn('p2', { stopActive: true }), env, now), { allowed: true, by: 'marker' });
   }
 });
 

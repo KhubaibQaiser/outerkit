@@ -119,10 +119,28 @@ test('a repository with no marker is checked', () => {
   assert.ok(sentBack(run(stop(lines(12), { cwd: repo() }))));
 });
 
-test('a broken marker is reported, and is not taken for a workflow thread', () => {
-  const r = run(stop(lines(12), { cwd: repo('not json') }));
-  assert.equal(r.status, 0);
-  assert.match(JSON.parse(r.stdout).systemMessage, /this reply was not checked: the marker file .*outerkit-work\.json can't be read/);
+test('a broken marker does not switch the check off, and every reply carries the warning', () => {
+  const cwd = repo('{');
+  const warning = /the marker file .*outerkit-work\.json can't be read/;
+  const long = JSON.parse(run(stop(lines(12), { cwd, session_id: 'broken-marker', prompt_id: 'p1' })).stdout);
+  assert.ok(long.hookSpecificOutput);
+  assert.match(long.systemMessage, /12 prose lines and no block/);
+  assert.match(long.systemMessage, warning);
+  const short = JSON.parse(run(stop(lines(2), { cwd })).stdout);
+  assert.equal(short.hookSpecificOutput, undefined);
+  assert.match(short.systemMessage, warning);
+});
+
+test('a capped reply says when the send-back marker was not used', () => {
+  const out = JSON.parse(run(stop(lines(12), { stop_hook_active: true })).stdout);
+  assert.equal(out.hookSpecificOutput, undefined);
+  assert.match(out.systemMessage, /already sent a reply back.*The send-back marker was not used: invalid session id/);
+});
+
+test('both checks send the same turn back once each', () => {
+  const reply = stop(`${lines(12)}\nShould I merge it now?`, { session_id: 'both-checks', prompt_id: 'p1' });
+  assert.ok(sentBack(run(reply)));
+  assert.ok(sentBack(runAsk(reply)));
 });
 
 test('a headless run is left alone, because nobody reads a recap there', () => {
@@ -247,6 +265,7 @@ test('runs from a plain copy of the script, as in the plugin cache', () => {
     mkdirSync(join(dir, 'skills', 'adhd-replies', 'scripts'), { recursive: true });
     copyFileSync(script, copy);
     copyFileSync(fileURLToPath(new URL('./sendback-cap.mjs', import.meta.url)), join(dir, 'skills', 'adhd-replies', 'scripts', 'sendback-cap.mjs'));
+    copyFileSync(fileURLToPath(new URL('./workflow-marker.mjs', import.meta.url)), join(dir, 'skills', 'adhd-replies', 'scripts', 'workflow-marker.mjs'));
     cpSync(fileURLToPath(new URL('../../../lib/', import.meta.url)), join(dir, 'lib'), { recursive: true });
     const r = spawnSync(process.execPath, [copy], { input: JSON.stringify(stop(lines(12))), encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'cli' } });
     assert.equal(r.status, 0);

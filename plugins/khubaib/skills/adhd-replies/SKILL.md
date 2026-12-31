@@ -131,7 +131,10 @@ check (Recommended)" (the migration can't be undone) and "Ship as is".
 - Each reply check keeps its own marker for the turn, under `sendback/` in outerkit's state folder.
   When the marker can't be used (no session or prompt id, a broken file, a folder that can't be
   written), the check follows the tool's `stop_hook_active` instead, which is one send-back a turn
-  for all stop hooks together, and its warning says why.
+  for all stop hooks together, and its warning says why. A broken marker is renamed to
+  `<name>.bad-<time>`, so the next turn has a working one.
+- A broken workflow marker file does not switch the reply checks off: they check the reply and add
+  a warning that names the file.
 - The brief guard checks that the brief exists and has the five sections filled. Any `.md` path the
   question names may be the brief. Only the five section headings start a section, so sub-headings
   and headings inside code blocks stay inside theirs. It doesn't check where the brief lives, how old
