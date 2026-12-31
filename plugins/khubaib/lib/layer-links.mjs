@@ -219,7 +219,7 @@ function apply(at, { record, changes }, { now, say }) {
   const entries = { ...record };
   for (const change of changes) {
     const { action, kind, target, desired } = change;
-    if (HELD_BACK.includes(action)) continue;
+    if (KEPT.includes(action)) continue;
     const kept = entries[target]?.backup ?? null;
     if (action === 'remove') rmSync(target, { recursive: true });
     if (action === 'remove' || action === 'restore' || action === 'forget') {
@@ -246,7 +246,7 @@ function apply(at, { record, changes }, { now, say }) {
   }
 }
 
-const HELD_BACK = ['left alone', 'unrecorded'];
+const KEPT = ['left alone', 'unrecorded'];
 
 const describe = ({ action, kind, target }) => {
   if (action === 'left alone') return `left alone: ${target} was ${CHANGED}`;
@@ -255,7 +255,7 @@ const describe = ({ action, kind, target }) => {
   return `${action}${kind === undefined ? '' : ` (${kind === 'link' ? 'link' : 'copy'})`} ${target}`;
 };
 
-const writes = ({ changes }) => changes.filter(({ action }) => !HELD_BACK.includes(action));
+const writes = ({ changes }) => changes.filter(({ action }) => !KEPT.includes(action));
 
 function locked(at, run) {
   const lock = join(stateDir(at.env), LOCK);
@@ -288,7 +288,7 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
     if (option === '--check') {
       const behind = new Set(changes.map(({ target }) => target));
       for (const { target } of items.filter((item) => !behind.has(item.target))) write(`ok\t${printableLine(target, home)}`);
-      for (const change of changes) write(`fail\t${printableLine(HELD_BACK.includes(change.action) ? describe(change) : `${change.target} is out of date (${change.action})`, home)}`);
+      for (const change of changes) write(`fail\t${printableLine(KEPT.includes(change.action) ? describe(change) : `${change.target} is out of date (${change.action})`, home)}`);
       for (const problem of problems) write(`fail\t${printableLine(problem, home)}`);
       return changes.length + problems.length === 0 ? 0 : 1;
     }
