@@ -50,10 +50,10 @@ function markedMain(cwd, git) {
   topFolder(cwd, git);
   const thread = workflowThread(cwd);
   if (thread === null) return null;
-  const main = real(thread.mainCheckout);
+  const main = real(thread.checkout);
   const top = topFolder(main, git);
-  if (top === null || real(top) !== main) throw new Error(`the marker file ${thread.path} names a mainCheckout that is not a repository: ${main}`);
-  if (commonDir(cwd, git) !== commonDir(main, git)) throw new Error(`the marker file ${thread.path} names a mainCheckout that is not a worktree of this repository: ${main}`);
+  if (top === null || real(top) !== main) throw new Error(`the marker file ${thread.path} names a checkout that is not a repository: ${main}`);
+  if (commonDir(cwd, git) !== commonDir(main, git)) throw new Error(`the marker file ${thread.path} names a checkout that is not a worktree of this repository: ${main}`);
   return top;
 }
 
