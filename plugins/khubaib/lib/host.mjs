@@ -99,6 +99,7 @@ const KINDS_BY_EVENT = {
     PreToolUse: ['deny', 'ask'],
     PostToolUse: ['feedback'],
     Stop: ['sendback', 'stand'],
+    PermissionRequest: ['deny'],
   },
   codex: {
     PreToolUse: ['deny', 'ask'],
@@ -147,7 +148,10 @@ export function reply(tool, event, decision) {
     case 'deny':
     case 'ask': {
       if (tool === 'codex') return { stdout: '', stderr: line(needText(d)), exitCode: 2 };
-      const out = json({ hookSpecificOutput: { hookEventName: event, permissionDecision: d.kind, permissionDecisionReason: needText(d) } });
+      const verdict = event === 'PermissionRequest'
+        ? { decision: { behavior: 'deny', message: needText(d) } }
+        : { permissionDecision: d.kind, permissionDecisionReason: needText(d) };
+      const out = json({ hookSpecificOutput: { hookEventName: event, ...verdict } });
       return { stdout: d.newline ? line(out) : out, stderr: '', exitCode: 0 };
     }
     case 'feedback':
