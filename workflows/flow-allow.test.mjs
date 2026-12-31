@@ -44,10 +44,14 @@ const url = 'https://github.com/owner/name/pull/8';
 const bin = mkdtempSync(join(tmpdir(), 'allow-bin-'));
 const calls = join(bin, 'calls');
 const view = join(bin, 'view.json');
+const log = join(bin, 'log.txt');
+const line = (job, text) => `${job}\tCheck it\t2026-01-02T03:04:05.000Z ${text}`;
+const refused = ['no-record-no-allowance: the PR has no stage record', 'control-path-touched: "gate/check.mjs" is part of the gate'];
+writeFileSync(log, [line('merge / outerkit-gate', '##[group]Run node gate.mjs'), ...refused.map((text) => line('merge / outerkit-gate', text)), line('lint', 'no-unused-vars: other job'), line('merge / outerkit-gate', '##[error]Process completed with exit code 1.')].join('\n'));
 writeFileSync(join(bin, 'gh'), `#!${process.execPath}
 const { appendFileSync, readFileSync } = require('node:fs');
 const args = process.argv.slice(2);
-if (args[1] === 'view') process.stdout.write(readFileSync(${JSON.stringify(view)}, 'utf8'));
+if (args[1] === 'view') process.stdout.write(readFileSync(args[0] === 'run' ? ${JSON.stringify(log)} : ${JSON.stringify(view)}, 'utf8'));
 else appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
 `);
 chmodSync(join(bin, 'gh'), 0o755);
@@ -69,18 +73,13 @@ test('an answer in the app leaves an allowance for that commit and runs the chec
   const { made } = await start(app);
   assert.equal(asked.length, 1);
   assert.match(asked[0].title, /#8 .*aaaaaaa/u);
+  assert.equal(asked[0].data.body.split('\n').filter((each) => each.startsWith('    ')).join('\n'), refused.map((text) => `    ${text}`).join('\n'));
   const [comment, rerun] = made;
   assert.deepEqual(comment.slice(0, 4), ['pr', 'comment', url, '--body']);
   const [marker, record] = comment[4].split('\n');
   assert.equal(marker, '<!-- outerkit-allowance -->');
   assert.equal(allowanceProblem(record, { number: 8, head }), null);
   assert.deepEqual(rerun, ['run', 'rerun', '5', '--failed', '--repo', 'owner/name']);
-});
-
-test('without a failed merge check on the pull request it says so and runs nothing again', async () => {
-  const { made, result } = await start(app, { checks: [{ ...gate, conclusion: 'SUCCESS' }] });
-  assert.equal(made.length, 1);
-  assert.match(result.next, /no failed outerkit-gate check/u);
 });
 
 test('nothing but Allow in the app leaves an allowance', async () => {
@@ -90,6 +89,7 @@ test('nothing but Allow in the app leaves an allowance', async () => {
     ['an answer by command', { ...app, answeredBy: 't3 workflow signal' }],
     ['a closed pull request', app, { state: 'MERGED' }],
     ['not a pull request URL', app, { request: '8' }],
+    ['no failed merge check to show', app, { checks: [{ ...gate, conclusion: 'SUCCESS' }] }],
   ]) {
     await assert.rejects(start(answer, options), Stop, label);
     assert.ok(!existsSync(calls) || readFileSync(calls, 'utf8') === '', label);

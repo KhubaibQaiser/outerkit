@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { SETTINGS } from './check.mjs'
 import { branchOf, parseSteps, stepsFile, workflowBranch } from './steps.mjs'
 
 const workShape = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,150}$/u
@@ -53,9 +54,10 @@ function readEvent(path) {
   if (typeof main !== 'string' || pr.base.ref !== main) throw new Fault('the pull request is not into the default branch')
   if (typeof pr.head.ref !== 'string') throw new Fault('the event names no head branch')
   const author = pr.user?.login
-  const owner = event.repository.owner?.login
-  if (typeof author !== 'string' || typeof owner !== 'string') throw new Fault('the event names no author and repository owner')
-  return { number: pr.number, head: pr.head.sha, base: pr.base.sha, branch: pr.head.ref, byOwner: author === owner, author }
+  const owner = event.repository.owner
+  if (typeof author !== 'string' || typeof owner?.login !== 'string') throw new Fault('the event names no author and repository owner')
+  const person = owner.type === 'User' ? owner.login : null
+  return { number: pr.number, head: pr.head.sha, base: pr.base.sha, branch: pr.head.ref, author, person }
 }
 
 function mergeBase(base, head) {
@@ -182,11 +184,26 @@ async function markedComments(number, env, writes) {
   for (const { body, author_association: association, user } of comments) {
     const [first, ...rest] = body.split(/\r?\n/u)
     if (![marker, allowanceMarker].includes(first) || !trusted.includes(association)) continue
-    if (await writes(user?.login)) marked.push({ first, text: rest.join('\n') })
+    if (await writes(user?.login)) marked.push({ first, login: user.login, text: rest.join('\n') })
   }
   const records = marked.filter(({ first }) => first === marker)
   if (records.length > 1) throw new Fault('more than one marked comment holds a record')
-  return { record: records[0]?.text ?? null, allowance: marked.findLast(({ first }) => first === allowanceMarker)?.text ?? null }
+  return { record: records[0]?.text ?? null, allowances: marked.filter(({ first }) => first === allowanceMarker) }
+}
+
+function accountAt(commit, person) {
+  const text = textAt(commit, SETTINGS)
+  if (text === null) return person
+  let value
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    throw new Fault(`${SETTINGS} on the base is not JSON`, { cause: error })
+  }
+  if (Object.keys(value ?? {}).join() !== 'account' || typeof value.account !== 'string' || value.account === '') {
+    throw new Fault(`${SETTINGS} on the base must be {"account":"<login>"}`)
+  }
+  return value.account
 }
 
 async function approverOf({ number, head, author }, env, writes) {
@@ -195,11 +212,14 @@ async function approverOf({ number, head, author }, env, writes) {
   for (const review of reviews) {
     if (review.state !== 'COMMENTED') latest.set(review.user?.login, review)
   }
+  let approver = null
   for (const [login, { state, commit_id: commit, user }] of latest) {
-    if (state !== 'APPROVED' || commit !== head || user?.type !== 'User' || login === author) continue
-    if (await writes(login)) return login
+    const approves = state === 'APPROVED' && commit === head && user?.type === 'User'
+    if ((!approves && state !== 'CHANGES_REQUESTED') || login === author || !(await writes(login))) continue
+    if (!approves) return null
+    approver ??= login
   }
-  return null
+  return approver
 }
 
 function namedBy(record) {
@@ -256,8 +276,12 @@ async function buildInput(env) {
   const files = filesOf(changesBetween(mergeBase(base, head), head))
   const own = ownSteps(files, branch)
   const writes = writers(env)
-  const { record: comment, allowance } = await markedComments(number, env, writes)
-  const approvedBy = event.byOwner ? null : await approverOf(event, env, writes)
+  const { record: comment, allowances } = await markedComments(number, env, writes)
+  const account = accountAt(base, event.person)
+  const same = (login) => login.toLowerCase() === account?.toLowerCase()
+  const fromAccount = same(event.author)
+  const allowance = fromAccount ? (allowances.findLast(({ login }) => same(login))?.text ?? null) : null
+  const approvedBy = account === null || fromAccount ? null : await approverOf(event, env, writes)
   const { work, chunks, stepsFile: listed, record, planRecord } = identify(files, comment, base, own)
   return {
     complete: true,
@@ -266,6 +290,8 @@ async function buildInput(env) {
     record,
     allowance,
     approvedBy,
+    account,
+    author: event.author,
     base: {
       record: planRecord,
       notes: chunks.length === 0 ? [] : notesAt(base, work),

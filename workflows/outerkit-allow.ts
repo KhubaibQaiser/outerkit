@@ -1,4 +1,4 @@
-import { allowTarget, leaveAllowance, rerunGate } from './outerkit-flow/machine.ts'
+import { allowTarget, leaveAllowance, refusedLines, rerunGate } from './outerkit-flow/machine.ts'
 import { namer } from './outerkit-flow/names.ts'
 import { Stopped, basics } from './outerkit-flow/shared.ts'
 
@@ -21,11 +21,14 @@ workflow(
       const target = yield* io('read', TARGET, () => allowTarget(input.request.trim()))
       if (!target.open) throw new Stopped(`${input.request} is not the URL of an open pull request`)
       yield* title(`Allow ${target.repository}#${target.number}`)
+      const failedRun = target.failedRun
+      const refused: string[] = failedRun === null ? [] : yield* io('refused', Schema.Array(text), () => refusedLines(target.repository, failedRun))
+      if (refused.length === 0) throw new Stopped(`#${target.number} has no failed outerkit-gate check to show. Start this again after the check has failed.`)
       const answer = yield* put(
         'allow',
         {
           title: `Allow #${target.number} "${target.title}" to pass the merge check at commit ${target.head.slice(0, 7)}?`,
-          body: 'The check still lists what it would refuse, and lets this commit through. A later commit needs a new answer.',
+          body: `Allow lets this commit through, with all of this:\n\n${refused.map((each) => `    ${each}`).join('\n')}\n\nA later commit needs a new answer.`,
           choices: [{ value: ALLOW }, { value: "Don't allow" }],
         },
         [{ label: 'Pull request', url: target.url }],
@@ -34,8 +37,7 @@ workflow(
       const { answeredBy, answeredAt } = answer
       if (answeredBy !== APP) throw new Stopped('only an answer in the app is your allowance')
       yield* io('record', Schema.Void, () => leaveAllowance(target, { answeredBy, at: answeredAt as string, run: run.id }))
-      if (target.failedRun === null) return { next: `The allowance is on ${target.url}, which has no failed outerkit-gate check to run again.` }
-      yield* io('rerun', Schema.Void, () => rerunGate(target.repository, target.failedRun as string))
+      yield* io('rerun', Schema.Void, () => rerunGate(target.repository, failedRun as string))
       return { next: `The merge check of ${target.url} is running again.` }
     } catch (error) {
       if (!(error instanceof Stopped)) throw error

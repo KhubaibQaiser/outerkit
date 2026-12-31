@@ -268,3 +268,12 @@ export async function leaveAllowance(target: Target, answer: { answeredBy: strin
 export async function rerunGate(repository: string, failedRun: string): Promise<void> {
   await run('gh', ['run', 'rerun', failedRun, '--failed', '--repo', repository])
 }
+
+export async function refusedLines(repository: string, failedRun: string): Promise<string[]> {
+  const log = await run('gh', ['run', 'view', failedRun, '--repo', repository, '--log-failed'])
+  return log.split('\n').flatMap((each) => {
+    const [job, , stamped] = each.split('\t')
+    const line = stamped?.slice(stamped.indexOf(' ') + 1)
+    return job?.endsWith('outerkit-gate') && line && /^[a-z]+(-[a-z]+)+: /u.test(line) ? [line] : []
+  })
+}

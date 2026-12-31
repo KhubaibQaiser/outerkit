@@ -11,6 +11,7 @@ export const GATE_IMPORTS = [
   'plugins/khubaib/lib/state.mjs',
 ]
 
+export const SETTINGS = '.outerkit/gate.json'
 const gateWorkflow = '.github/workflows/gate.yml'
 const modeFile = /^docs\/plans\/([^/]+)\/mode$/iu
 const chunkName = /^\d{2}-[a-z0-9-]+$/u
@@ -126,11 +127,19 @@ function changesMode({ path, base }, pr) {
 export function checkPr(input) {
   const failures = refusals(input)
   if (failures.length === 0) return { ok: true, failures }
-  const { pr, allowance, approvedBy } = input
-  const problem = allowance === null ? null : allowanceProblem(allowance, pr)
-  if (approvedBy !== null || (allowance !== null && problem === null)) return { ok: true, failures, allowed: true }
-  if (problem !== null) failures.push(failure('allowance-invalid', `the allowance does not count: ${problem}`))
+  const problem = permissionProblem(input)
+  if (problem === null) return { ok: true, failures, allowed: true }
+  if (problem !== '') failures.push(failure('allowance-invalid', `the allowance does not count: ${problem}`))
   return { ok: false, failures }
+}
+
+function permissionProblem({ pr, allowance, approvedBy, account, author }) {
+  if (account === null) return `no account is set: add ${SETTINGS} with {"account":"<login>"} on the base branch`
+  if (account.toLowerCase() !== author.toLowerCase()) {
+    if (approvedBy !== null) return null
+    return allowance === null ? '' : 'another account opened this pull request, so it needs an approving review'
+  }
+  return allowance === null ? '' : allowanceProblem(allowance, pr)
 }
 
 function refusals({ pr, files, record, base }) {
@@ -192,6 +201,8 @@ function assertInput(input) {
       record: isTextOrNull,
       allowance: isTextOrNull,
       approvedBy: isTextOrNull,
+      account: isTextOrNull,
+      author: isText,
       base: isObject,
     },
     'the PR file',
