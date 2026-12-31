@@ -46,7 +46,8 @@ agent to stop trying and to return it in `questions`, or a chosen package in `in
 in (`CLAUDE_PROJECT_DIR`, which
 [stays the same](https://code.claude.com/docs/en/hooks#reference-scripts-by-path) when Claude enters a
 worktree or changes folder), and of the working folder only where that variable is not set. It never
-approves anything, and without a marker it says and decides nothing. When it cannot read its input or
+approves anything, and without a marker it says and decides nothing. The refusal lasts as long as
+the worktree is marked. When it cannot read its input or
 the marker, or git can't say where the marker is, it warns and leaves the request as it was
 ([hook reference](https://code.claude.com/docs/en/hooks#permissionrequest)).
 
