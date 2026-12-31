@@ -186,7 +186,7 @@ branch without its own file fails the check. Builders may not write the file.
 ### What runs
 
 The chunk file is read from the base, never from the PR. A chunk is one that the PR's steps file
-names, or whose file, or row in the work's status file, the PR changes. Then, in the repository's
+names, or whose file, or status in the work's status file, the PR changes. Then, in the repository's
 root folder:
 
 1. `npm ci`, when there is a `package-lock.json` or an `npm-shrinkwrap.json`.
