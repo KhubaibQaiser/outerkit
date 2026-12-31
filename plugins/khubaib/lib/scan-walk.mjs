@@ -29,7 +29,6 @@ export function skipReason(name, isFolder) {
 
 const looksSecret = (run) => KNOWN_TOKEN.test(run) || HEX.test(run) || (run.length >= 24 && /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run));
 
-// ponytail: a guess by shape; a value of one letter case with no known prefix gets through, so add its shape when one does
 export const redact = (text) => text.replace(URL_LOGIN, '//[removed]@').replace(LONG_RUN, (run) => (looksSecret(run) ? '[removed]' : run));
 
 export const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
