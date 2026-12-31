@@ -147,7 +147,8 @@ const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const url = process.argv[4];
 const key = url.split('/').pop();
 const heads = execFileSync('git', ['-C', process.env.FLOW_ORIGIN, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads'], { encoding: 'utf8' });
-const head = heads.trim().split('\\n').map((line) => line.split(' ')).find(([, name]) => name.replace(/\\W/g, '') === key);
+const numbered = (text) => String([...text].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 100000, 0));
+const head = heads.trim().split('\\n').map((line) => line.split(' ')).find(([, name]) => [name.replace(/\\W/g, ''), numbered(name)].includes(key));
 const dir = ${JSON.stringify(bin)};
 const left = (file) => {
   const n = existsSync(dir + file) ? Number(readFileSync(dir + file, 'utf8')) : 0;
@@ -170,12 +171,16 @@ const views = () => {
 const read = (file, none) => (existsSync(dir + file) ? readFileSync(dir + file, 'utf8') : none);
 const body = read('/body-' + key, 'opened');
 const comments = () => JSON.parse(read('/comments-' + key, '[]'));
+if (process.argv[2] === 'run') {
+  writeFileSync(dir + '/reruns', read('/reruns', '') + process.argv.slice(2).join(' ') + '\\n');
+  process.exit(0);
+}
 if (process.argv[3] === 'comment') {
   writeFileSync(dir + '/comments-' + key, JSON.stringify([...comments(), { body: process.argv[6], viewerDidAuthor: true }]));
   process.exit(0);
 }
 if (process.argv.includes('number,comments')) {
-  console.log(JSON.stringify({ number: 7, comments: comments() }));
+  console.log(JSON.stringify({ number: Number(key) || 7, comments: comments() }));
   process.exit(0);
 }
 if (process.argv.includes('state,baseRefName,headRefOid,isDraft,labels')) {
@@ -226,6 +231,10 @@ const twice = () => {
   ];
 };
 const listed = () => [{ name: 'lint', conclusion: 'SUCCESS' }, ...twice(), ...skipsDrafts(), ...contract(), ...(read('/optional', '') ? [{ name: 'optional', conclusion: 'SKIPPED' }] : []), ...(red && key.includes(red) ? [{ name: 'gate', conclusion: 'FAILURE' }] : [])];
+if (process.argv[3] === 'checks' && process.argv.includes('name,event,bucket,link')) {
+  console.log(JSON.stringify([{ name: 'merge / outerkit-gate', event: 'pull_request_target', bucket: 'fail', link: 'https://github.com/o/r/actions/runs/' + key + '/job/1' }]));
+  process.exit(0);
+}
 if (process.argv[3] === 'checks') {
   console.log(JSON.stringify([...new Map(listed().map((each) => [each.name + each.workflowName + each.event, { name: each.name, workflow: each.workflowName ?? '', event: each.event ?? '', state: each.conclusion, bucket: { SKIPPED: 'skipping', IN_PROGRESS: 'pending' }[each.conclusion] ?? 'pass', startedAt: each.startedAt ?? '', link: each.detailsUrl ?? '' }])).values()]));
   process.exit(0);
@@ -378,6 +387,7 @@ export function start(script = {}) {
       const scripted = await script.answer?.(name, options);
       if (scripted !== undefined) return scripted;
       if (name.startsWith('approve-plan')) return { choice: 'Approve', answeredBy: 'T3 Code Desktop', answeredAt: '2026-01-02T01:00:00.000Z' };
+      if (name.startsWith('repair-') || name.startsWith('recut')) return { choice: 'Approve', answeredBy: 'T3 Code Desktop', answeredAt: '2026-01-02T02:00:00.000Z' };
       if (name.startsWith('alignment-')) return { choice: 'Approve', answeredBy: 'T3 Code Desktop', answeredAt: '2026-01-02T00:00:00.000Z' };
       if (name.startsWith('plan-')) {
         git(at.root, 'fetch', '-q', 'origin');

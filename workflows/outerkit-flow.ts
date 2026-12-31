@@ -22,7 +22,7 @@ import type { Attempt } from './outerkit-flow/retry.ts'
 import { readRoles, reviewPlan } from './outerkit-flow/roles.ts'
 import type { Role } from './outerkit-flow/roles.ts'
 import { SETUP_COMMAND, isSetUp } from './outerkit-flow/setup-state.ts'
-import { HERE, REVIEW_RETURNS, SEEN, Stopped, forTheRun, forget, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
+import { APP, HERE, REVIEW_RETURNS, SEEN, Stopped, forTheRun, forget, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
 import type { Ref, Sent } from './outerkit-flow/shared.ts'
 import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, trackerFailed } from './outerkit-flow/tracker.ts'
 
@@ -84,6 +84,8 @@ type Report = { slug: string; url: string | null; state: string; checks: Checks 
 const oneLine = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
 type Answered = { answeredBy?: string; answeredAt?: string }
+
+const recorded = (what: string, by: Answered) => ({ what, answeredBy: by.answeredBy, at: by.answeredAt })
 
 workflow(
   'outerkit-flow',
@@ -361,6 +363,15 @@ workflow(
         return found
       }
 
+      function* approved(base: string, asked: Ask, links: { label: string; url: string }[]) {
+        let shownTitle = asked.title
+        for (;;) {
+          const reply = yield* put(base, { ...asked, title: shownTitle }, links)
+          if (reply.choice === CHANGE || reply.answeredBy === APP) return reply
+          shownTitle = `${asked.title}\nThat answer did not come from the T3 Code desktop app, so it was not taken. Answer in the app.`
+        }
+      }
+
       yield* title(`${short}: interview`)
       let planner = yield* openSure('planner', 'planner', roles.roles.planner, repo.defaultBranch, planBranch)
       let alignment = ''
@@ -374,7 +385,7 @@ workflow(
         planner = aligned.ref
         ui = aligned.value.ui
         alignment = yield* read(planner, `${folder}/alignment.md`)
-        const reply = yield* put(
+        const reply = yield* approved(
           'alignment',
           approval(`${short}: approve what we agreed?\n${aligned.value.summary}`),
           link('alignment.md', aligned.sha, `${folder}/alignment.md`),
@@ -481,17 +492,19 @@ workflow(
         taskCreator ??= yield* openSure('task-creator', 'taskCreator', roles.roles.taskCreator, planBranch)
         const listed = yield* cutChunks([])
 
-        const approved = yield* put(
+        const answer = yield* approved(
           'approve-plan',
-          approval(`${short}: approve the plan?\n${grouping.length} pull request(s): ${grouping.map((pr) => pr.title).join('; ')}${planOpen.length > 0 ? `\n${planOpen.length} review finding(s) are still open.` : ''}`),
+          approval(`${short}: approve the plan and its ${chunks.length} step(s)?\nSteps: ${chunks.map((chunk) => chunk.name).join(', ')}\n${grouping.length} pull request(s): ${grouping.map((pr) => pr.title).join('; ')}${planOpen.length > 0 ? `\n${planOpen.length} review finding(s) are still open.` : ''}`),
           [...link('plan.md', listed, `${folder}/plan.md`), ...chunks.flatMap((chunk) => link(`${chunk.name}.md`, listed, `${folder}/tasks/${chunk.name}.md`))],
         )
-        if (approved.choice === CHANGE) {
-          findings = `The person wants this changed: ${approved.reason ?? ''}`
+        if (answer.choice === CHANGE) {
+          findings = `The person wants this changed: ${answer.reason ?? ''}`
           continue
         }
-        approvals = [['alignment', alignedBy] as const, ['plan', approved] as const, ['chunks', approved] as const].map(([what, by]) => ({ what, answeredBy: by.answeredBy, at: by.answeredAt }))
-        yield* io('plan-record', text, () => writePlanRecord((taskCreator as Ref).worktree, planBranch, work, { v: 1, work, kind: 'plan', stage: 'tasks', approvals, run: run.id }))
+        const writeRecord = () => io('plan-record', text, () => writePlanRecord((taskCreator as Ref).worktree, planBranch, work, { v: 1, work, kind: 'plan', stage: 'tasks', approvals, run: run.id }))
+        const approve = (by: Answered) => (approvals = [recorded('alignment', alignedBy), recorded('plan', by), recorded('chunks', by)])
+        approve(answer)
+        yield* writeRecord()
 
         handler ??= yield* openSure('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
         yield* io('sync-plan-pr', Schema.Void, () => syncWorktree((handler as Ref).worktree, planBranch))
@@ -585,8 +598,11 @@ workflow(
             for (;;) {
               yield* recutPlan(why, checkoutLatest)
               const links = chunks.flatMap((chunk) => link(`${chunk.name}.md`, sha, `${folder}/tasks/${chunk.name}.md`))
-              const verdict = yield* put('recut', approval(`${short}: the merged plan changed after its chunk files were cut. Approve the new ones?\n${grouping.length} pull request(s): ${grouping.map((pr) => pr.title).join('; ')}`), links)
-              if (verdict.choice !== CHANGE) break
+              const verdict = yield* approved('recut', approval(`${short}: the merged plan changed after its chunk files were cut. Approve the new ones?\n${grouping.length} pull request(s): ${grouping.map((pr) => pr.title).join('; ')}`), links)
+              if (verdict.choice !== CHANGE) {
+                approve(verdict)
+                break
+              }
               why = `The person wants this changed: ${verdict.reason ?? ''}`
             }
           } else {
@@ -605,11 +621,13 @@ workflow(
           chunks = found.chunks
           planText = yield* read(planner, `${folder}/plan.md`)
           const links = changed.flatMap((path) => link(path, sha, path))
-          const verdict = yield* put('repair', approval(`${short}: approve the repair of the plan?\nChanged to repair the checks, and seen by no review: ${changed.join(', ')}`), links)
+          const verdict = yield* approved('repair', approval(`${short}: approve the repair of the plan?\nChanged to repair the checks, and seen by no review: ${changed.join(', ')}`), links)
           if (verdict.choice === CHANGE) {
             findings = `The person wants this changed: ${verdict.reason ?? ''}`
             continue
           }
+          approve(verdict)
+          if (yield* stillOpen()) sha = yield* writeRecord()
           unapproved = ''
         }
 

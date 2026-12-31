@@ -270,6 +270,7 @@ export async function rerunGate(repository: string, failedRun: string): Promise<
 }
 
 export async function writePlanRecord(worktree: string, branch: string, work: string, record: object): Promise<string> {
+  await syncWorktree(worktree, branch)
   await commitFile(worktree, `docs/plans/${work}/record.json`, `${JSON.stringify(record)}\n`, 'chore: record the approvals of this plan')
   return pushHead(worktree, branch)
 }
@@ -277,8 +278,10 @@ export async function writePlanRecord(worktree: string, branch: string, work: st
 export async function leaveRecord(url: string, record: object): Promise<void> {
   const marker = '<!-- outerkit-record -->'
   const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,comments'])) as { number: number; comments: { body: string; viewerDidAuthor: boolean }[] }
-  if (seen.comments.some(({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(marker))) return
-  await run('gh', ['pr', 'comment', url, '--body', `${marker}\n${JSON.stringify({ ...record, pr: seen.number })}`])
+  const written = `${marker}\n${JSON.stringify({ ...record, pr: seen.number })}`
+  const own = seen.comments.find(({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(marker))
+  if (!own) await run('gh', ['pr', 'comment', url, '--body', written])
+  else if (own.body.replaceAll('\r', '').trimEnd() !== written) throw new Error(`the approval record on ${url} differs from the one this run writes`)
 }
 
 export async function rerunFailedGate(url: string): Promise<void> {

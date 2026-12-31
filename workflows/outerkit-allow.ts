@@ -1,11 +1,10 @@
 import { allowTarget, leaveAllowance, refusedLines, rerunGate } from './outerkit-flow/machine.ts'
 import { namer } from './outerkit-flow/names.ts'
-import { Stopped, basics } from './outerkit-flow/shared.ts'
+import { APP, Stopped, basics } from './outerkit-flow/shared.ts'
 
 const { workflow, title, stop } = T3
 
 const ALLOW = 'Allow'
-const APP = 'T3 Code Desktop'
 
 const text = Schema.String
 const record = (fields: Record<string, unknown>) => Schema.Struct(fields)
