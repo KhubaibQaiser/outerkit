@@ -23,7 +23,7 @@ const done = (text) => text.replace('Status: todo', 'Status: done')
 const checked = (...commands) => criteria(...commands.map((command, index) => `- item ${index + 1}\n  check: ${command}`))
 const manifest = (extra = {}, scripts = { test: 'echo suite-ran', lint: 'echo lint-ran' }) =>
   JSON.stringify({ name: 'demo', version: '1.0.0', scripts, ...extra })
-const rows = (first, second = 'todo') => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${first} |\n| 02-logout | ${second} |\n`
+const rows = (first, second = 'todo') => `## ${chunk}\nStatus: ${first}\n\n## 02-logout\nStatus: ${second}\n`
 
 const mail = ['a', 'example.test'].join('@')
 const env = {

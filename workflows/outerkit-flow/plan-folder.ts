@@ -146,24 +146,17 @@ export function newStatusFile(chunks: { name: string }[]): string {
   if (names.length === 0 || new Set(names).size !== names.length || !names.every((name) => CHUNK_NAME.test(name))) {
     throw new Error(`a status file needs chunk names, each once: ${JSON.stringify(names)}`)
   }
-  return ['| Chunk | Status |', '| --- | --- |', ...names.map((name) => `| ${name} | todo |`), ''].join('\n')
+  return names.map((name) => `## ${name}\nStatus: todo\n`).join('\n')
 }
-
-const cellsOf = (line: string) => line.split('|').map((cell) => cell.trim())
 
 export function setStatusRow(text: string, chunk: string, status: string): string {
   assertStatus(status)
   const lines = text.split('\n')
-  if (!lines.some((line) => cellsOf(line).join('|') === '|Chunk|Status|')) throw new Error('the status file has no table')
-  const rows = lines.flatMap((line, index) => {
-    const cells = cellsOf(line)
-    return cells.length === 4 && cells[0] === '' && cells[1] === chunk && cells[3] === '' ? [index] : []
-  })
-  if (rows.length !== 1) throw new Error(`the status file needs exactly one row for ${chunk}, found ${rows.length}`)
-  const parts = lines[rows[0]].split('|')
-  if (!STATUSES.includes(parts[2].trim() as Status)) throw new Error(`the row of ${chunk} holds an unknown status`)
-  parts[2] = ` ${status} `
-  lines[rows[0]] = parts.join('|')
+  const under = lines.flatMap((line, index) => (line.replace(/\r$/u, '') === `## ${chunk}` ? [index + 1] : []))
+  if (under.length !== 1) throw new Error(`the status file needs exactly one heading for ${chunk}, found ${under.length}`)
+  const match = statusLine.exec(lines[under[0]] ?? '')
+  if (!match) throw new Error(`the heading of ${chunk} needs a "Status:" line with a known value under it`)
+  lines[under[0]] = `Status: ${status}${match[2]}`
   return lines.join('\n')
 }
 

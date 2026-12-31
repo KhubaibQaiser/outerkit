@@ -99,7 +99,7 @@ test('a record written for another pull request fails', () => {
   assert.match(detailsOf(withRecord(pr, { pr: 9 })), /^record: pr: must be 8/u)
 })
 
-const statusFile = (state) => `| Chunk | Status |\n| --- | --- |\n| 01-login-form | ${state} |\n| 02-other | done |\n`
+const statusFile = (state) => `## 01-login-form\nStatus: ${state}\n\n## 02-other\nStatus: done\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 const onBase = (pr, change) => ({ ...pr, base: { ...pr.base, ...change } })
 
@@ -117,11 +117,11 @@ test('a chunk the base plan does not have, or one that is done there, is refused
     'two status lines': { chunk: `${chunkText('todo')}Status: todo\n` },
     'an unknown status': { chunk: chunkText('finished') },
     'no status file': { status: null },
-    'no table': { status: '| 01-login-form | todo |\n' },
-    'no row': { status: '| Chunk | Status |\n| --- | --- |\n| 02-other | todo |\n' },
-    'two rows': { status: `${statusFile('todo')}| 01-login-form | todo |\n` },
-    'a row with an unknown status': { status: statusFile('finished') },
-    'a row with a cell too many': { status: '| Chunk | Status |\n| --- | --- |\n| 01-login-form | todo || x |\n' },
+    'no heading': { status: 'Status: todo\n' },
+    'no entry': { status: '## 02-other\nStatus: todo\n' },
+    'two entries': { status: `${statusFile('todo')}\n## 01-login-form\nStatus: todo\n` },
+    'an entry with an unknown status': { status: statusFile('finished') },
+    'an entry with words after the status': { status: '## 01-login-form\nStatus: todo || x\n' },
   })) {
     assert.deepEqual(rulesOf(onBase(pr, change)), ['chunk-not-open'], label)
   }

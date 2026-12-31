@@ -22,8 +22,8 @@
     {
       "path": "docs/plans/status/2026-01-02-demo.md",
       "mode": "100644",
-      "base": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n",
-      "head": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | done |\n"
+      "base": "## 01-login-form\nStatus: building\n",
+      "head": "## 01-login-form\nStatus: done\n"
     }
   ],
   "record": null,
@@ -32,6 +32,6 @@
     "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"plan\",\"stage\":\"tasks\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"}],\"run\":\"run-1\"}",
     "notes": [],
     "chunk": "# Login form\n\nStatus: building\n",
-    "status": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n"
+    "status": "## 01-login-form\nStatus: building\n"
   }
 }

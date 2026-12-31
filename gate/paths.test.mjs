@@ -21,12 +21,11 @@ test('align, plan and tasks may change only the plan folder', () => {
   }
 })
 
-const rows = (...names) => names.map((name) => `| ${name} | todo |\n`).join('')
-const header = '| Chunk | Status |\n| --- | --- |\n'
+const rows = (...names) => names.map((name) => `## ${name}\nStatus: todo\n`).join('\n')
 const newStatus = (head) => file(statusFile, { base: null, head })
 const chunkFiles = ['01-a', '02-b'].map((name) => file(`${folder}/tasks/${name}.md`, { base: null }))
 const planPr = (head) => run('tasks', [...chunkFiles, newStatus(head)])
-const freshStatus = `# Status\n\n${header}${rows('01-a', '02-b')}`
+const freshStatus = `# Status\n\n${rows('01-a', '02-b')}`
 
 test('the tasks stage may also create the work status file, and nothing else', () => {
   assert.ok(planPr(freshStatus).ok)
@@ -40,30 +39,29 @@ test('the tasks stage may also create the work status file, and nothing else', (
 
 test('C: a new status file holds only a title and this work rows, each todo', () => {
   for (const good of [
-    `${header}${rows('01-a', '02-b')}`,
-    `${header}${rows('02-b', '01-a')}\n\n`,
+    rows('01-a', '02-b'),
+    `${rows('02-b', '01-a')}\n\n`,
     freshStatus.replaceAll('\n', '\r\n'),
   ]) {
     assert.ok(planPr(good).ok, good)
   }
   for (const bad of [
     '',
-    header,
-    `${header}${rows('01-a')}`,
-    `${header}${rows('01-a', '02-b', '03-c')}`,
-    `${header}${rows('01-a', '01-a', '02-b')}`,
-    `${header}${rows('01-a', '02-b').replace('todo', 'done')}`,
+    '# Status\n',
+    rows('01-a'),
+    rows('01-a', '02-b', '03-c'),
+    rows('01-a', '01-a', '02-b'),
+    rows('01-a', '02-b').replace('todo', 'done'),
     `${freshStatus}\nAll approved.\n`,
-    `${freshStatus}\n${header}${rows('01-a')}`,
-    `# Status\n# More\n\n${header}${rows('01-a', '02-b')}`,
-    `Notes\n\n${header}${rows('01-a', '02-b')}`,
-    `| Chunk | Status | Note |\n| --- | --- | --- |\n| 01-a | todo | x |\n| 02-b | todo | y |\n`,
-    `| Chunk | Status |\n${rows('01-a', '02-b')}`,
-    `${header}| 01-a | todo |\n\n| 02-b | todo |\n`,
-    `| Name | State |\n| --- | --- |\n${rows('01-a', '02-b')}`,
-    `| Chunk | Status |\nAll approved.\n${rows('01-a', '02-b')}`,
-    `${header}| 01-a | todo | x |\n${rows('02-b')}`,
-    `${header}x | 01-a | todo |\n${rows('02-b')}`,
+    `${freshStatus}\n${rows('01-a')}`,
+    `# Status\n# More\n\n${rows('01-a', '02-b')}`,
+    `Notes\n\n${rows('01-a', '02-b')}`,
+    rows('01-a', '02-b').replace('\n\n', '\n'),
+    rows('01-a', '02-b').replace('\n\n', '\n\n\n'),
+    rows('01-a', '02-b').replace('## 01-a\n', '## 01-a\n\n'),
+    rows('01-a', '02-b').replace('Status: todo\n', 'Status: todo\nAll approved.\n'),
+    rows('01-a', '02-b').replace('## 01-a', '### 01-a'),
+    `| Chunk | Status |\n| --- | --- |\n| 01-a | todo |\n| 02-b | todo |\n`,
   ]) {
     assert.ok(!planPr(bad).ok, String(bad))
   }
@@ -131,22 +129,24 @@ test('a chunk PR cannot change the plan, the mode, other chunks or generated sta
   }
 })
 
-const table = (first, second) => `# Status\n\n| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${first} |\n| 02-b | ${second} |\n`
-const status = (over) => file(statusFile, { base: table('planned', 'planned'), head: table('done', 'planned'), ...over })
+const table = (first, second) => `# Status\n\n## ${chunk}\nStatus: ${first}\n\n## 02-b\nStatus: ${second}\n`
+const status = (over) => file(statusFile, { base: table('todo', 'todo'), head: table('done', 'todo'), ...over })
 
-test('a chunk PR may change its own status row only', () => {
+test('a chunk PR may change its own status entry only', () => {
   assert.ok(!outside('build', status()))
-  assert.ok(outside('build', status({ head: table('planned', 'done') })))
+  assert.ok(outside('build', status({ head: table('todo', 'done') })))
   assert.ok(outside('build', status({ head: table('done', 'done') })))
-  assert.ok(outside('build', status({ head: `${table('done', 'planned')}| 03-c | done |\n` })))
-  assert.ok(outside('build', status({ head: table('done', 'planned').replace(`| ${chunk} |`, '| 03-c |') })))
-  assert.ok(outside('build', status({ head: table('done | extra', 'planned') })))
+  assert.ok(outside('build', status({ head: `${table('done', 'todo')}\n## 03-c\nStatus: done\n` })))
+  assert.ok(outside('build', status({ head: table('done', 'todo').replace(`## ${chunk}`, '## 03-c') })))
+  assert.ok(outside('build', status({ head: table('done | extra', 'todo') })))
   assert.ok(outside('build', status({ head: null })))
   assert.ok(outside('build', status({ base: null })))
   assert.ok(outside('build', status({ mode: '120000', head: 'x' })))
   assert.ok(outside('build', status(), { notes: [] }))
-  const noTable = status({ base: `| ${chunk} | planned |\n`, head: `| ${chunk} | done |\n` })
-  assert.ok(outside('build', noTable))
+  const noHeading = status({ base: 'Status: todo\n', head: 'Status: done\n' })
+  assert.ok(outside('build', noHeading))
+  const twice = `${table('todo', 'todo')}\n## ${chunk}\nStatus: todo\n`
+  assert.ok(outside('build', status({ base: twice, head: twice.replace('Status: todo', 'Status: done') })))
 })
 
 const chunkText = (lines, criteria = 'works') =>
@@ -469,12 +469,8 @@ test('R2: sharp s in a protected name is outside', () => {
   assert.ok(!outside('build', 'src/stra\u00DFe.ts'))
 })
 
-test('R3: a row with cells after an empty one is refused', () => {
-  assert.ok(!planPr(`${header}| 01-a | todo || x |\n${rows('02-b')}`).ok)
-})
-
 test('R3: a new status file needs at least one chunk file', () => {
-  assert.ok(!run('tasks', [newStatus(header)]).ok)
+  assert.ok(!run('tasks', [newStatus('# Status\n')]).ok)
 })
 
 test('R3: a deleted chunk file needs no row', () => {
@@ -535,10 +531,10 @@ test('b, c: names beside the protected ones stay ordinary', () => {
 
 test('d: an own status row takes only the five words', () => {
   for (const value of ['todo', 'building', 'in review', 'done', 'stopped']) {
-    assert.ok(!outside('build', status({ head: table(value, 'planned') })), value)
+    assert.ok(!outside('build', status({ head: table(value, 'todo') })), value)
   }
   for (const value of ['planned', 'shipped', 'Done', '']) {
-    assert.ok(outside('build', status({ base: table('todo', 'planned'), head: table(value, 'planned') })), value)
+    assert.ok(outside('build', status({ base: table('todo', 'todo'), head: table(value, 'todo') })), value)
   }
 })
 
@@ -674,10 +670,10 @@ test('k: .outerkit/design/ counts only at the repository root', () => {
   }
 })
 
-test('l: a status file keeps its row count, and another row cannot become the own one', () => {
-  const trimmed = table('todo', 'planned').trimEnd()
-  assert.ok(outside('build', status({ base: trimmed, head: `${trimmed}\n| ${chunk} | done |` })))
-  assert.ok(outside('build', status({ head: table('planned', 'planned').replace('| 02-b | planned |', `| ${chunk} | done |`) })))
+test('l: a status file keeps its line count, and another entry cannot become the own one', () => {
+  const trimmed = table('todo', 'todo').trimEnd()
+  assert.ok(outside('build', status({ base: trimmed, head: `${trimmed}\n## ${chunk}\nStatus: done` })))
+  assert.ok(outside('build', status({ head: table('todo', 'todo').replace('## 02-b\nStatus: todo', `## ${chunk}\nStatus: done`) })))
   const text = chunkText('Status: todo').trimEnd()
   assert.ok(outside('build', own(`${text}\nmore`, text)))
 })

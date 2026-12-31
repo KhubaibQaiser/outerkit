@@ -240,29 +240,27 @@ test('setChunkStatus refuses an unknown status and a text without exactly one st
 
 const chunks = [{ name: '01-a' }, { name: '02-b' }]
 
-test('a new status file has one todo row per chunk', () => {
-  assert.equal(newStatusFile(chunks), '| Chunk | Status |\n| --- | --- |\n| 01-a | todo |\n| 02-b | todo |\n')
+test('a new status file has one todo entry per chunk', () => {
+  assert.equal(newStatusFile(chunks), '## 01-a\nStatus: todo\n\n## 02-b\nStatus: todo\n')
   for (const bad of [[], [{ name: '01-A' }], [{ name: '01-a' }, { name: '01-a' }]]) {
     assert.throws(() => newStatusFile(bad), /chunk/u, JSON.stringify(bad))
   }
 })
 
-test('setStatusRow changes only the named chunk row', () => {
+test('setStatusRow changes only the named chunk entry', () => {
   for (const text of [newStatusFile(chunks), newStatusFile(chunks).replaceAll('\n', '\r\n'), newStatusFile(chunks).trimEnd()]) {
-    assert.equal(setStatusRow(text, '02-b', 'in review'), text.replace('| 02-b | todo |', '| 02-b | in review |'))
-    assert.equal(setStatusRow(text, '01-a', 'done'), text.replace('| 01-a | todo |', '| 01-a | done |'))
+    assert.equal(setStatusRow(text, '02-b', 'in review'), text.replace(/(## 02-b\r?\nStatus: )todo/u, '$1in review'))
+    assert.equal(setStatusRow(text, '01-a', 'done'), text.replace(/(## 01-a\r?\nStatus: )todo/u, '$1done'))
   }
 })
 
-test('setStatusRow refuses a missing or doubled row, an unknown status and a file that is not a status table', () => {
+test('setStatusRow refuses a missing or doubled entry and an unknown status', () => {
   const text = newStatusFile(chunks)
-  assert.throws(() => setStatusRow(text, '03-c', 'done'), /row/u)
-  assert.throws(() => setStatusRow(`${text}| 01-a | todo |\n`, '01-a', 'done'), /row/u)
+  assert.throws(() => setStatusRow(text, '03-c', 'done'), /heading/u)
+  assert.throws(() => setStatusRow(`${text}\n## 01-a\nStatus: todo\n`, '01-a', 'done'), /heading/u)
   assert.throws(() => setStatusRow(text, '01-a', 'planned'), /unknown status/u)
-  assert.throws(() => setStatusRow(text.replace('| Chunk | Status |\n', ''), '01-a', 'done'), /table/u)
-  assert.throws(() => setStatusRow(text.replace('| 01-a | todo |', '| 01-a | later |'), '01-a', 'done'), /01-a/u)
-  for (const row of ['| 01-a | todo | extra |', '| 01-a | todo | extra', '| 01-a | todo | | extra |']) {
-    assert.throws(() => setStatusRow(text.replace('| 01-a | todo |', row), '01-a', 'done'), /row/u, row)
+  for (const line of ['Status: later', 'Status: todo | extra', '', 'Notes']) {
+    assert.throws(() => setStatusRow(text.replace('## 01-a\nStatus: todo', `## 01-a\n${line}`), '01-a', 'done'), /01-a/u, line)
   }
 })
 
@@ -443,8 +441,8 @@ function repository() {
   return { root, git, tried }
 }
 
-test('three chunk branches merge one after the other when each writes its row again on main', () => {
-  const { root, git, tried } = repository()
+test('pull requests of neighbouring chunks merge one after the other without a conflict', () => {
+  const { root, git } = repository()
   const names = ['01-a', '02-b', '03-c']
   const table = join(root, statusPath)
   mkdirSync(join(root, 'docs/plans/status'), { recursive: true })
@@ -452,28 +450,15 @@ test('three chunk branches merge one after the other when each writes its row ag
     git('add', '.')
     git('commit', '--quiet', '-m', message)
   }
-  writeFileSync(table, newStatusFile(names.map((name) => ({ name }))))
+  const planned = newStatusFile(names.map((name) => ({ name })))
+  writeFileSync(table, planned)
   commit('plan')
   for (const name of names) {
     git('switch', '--quiet', '-c', name, 'main')
-    writeFileSync(table, setStatusRow(readFileSync(table, 'utf8'), name, 'done'))
-    writeFileSync(join(root, name), name)
+    writeFileSync(table, setStatusRow(planned, name, 'done'))
     commit(name)
     git('switch', '--quiet', 'main')
   }
-  git('merge', '--quiet', '--no-ff', '-m', 'merge 01-a', '01-a')
-
-  assert.notEqual(tried('merge-tree', '--write-tree', 'main', '02-b').status, 0)
-
-  for (const name of names.slice(1)) {
-    git('switch', '--quiet', name)
-    tried('merge', '--no-ff', '--no-commit', 'main')
-    writeFileSync(table, setStatusRow(git('show', `main:${statusPath}`), name, 'done'))
-    git('add', statusPath)
-    assert.equal(git('diff', '--name-only', '--diff-filter=U'), '')
-    git('commit', '--quiet', '--no-edit')
-    git('switch', '--quiet', 'main')
-    git('merge', '--quiet', '--no-ff', '-m', `merge ${name}`, name)
-  }
-  assert.equal(readFileSync(table, 'utf8'), newStatusFile(names.map((name) => ({ name }))).replaceAll('todo', 'done'))
+  for (const name of names) git('merge', '--quiet', '--no-ff', '-m', `merge ${name}`, name)
+  assert.equal(readFileSync(table, 'utf8'), planned.replaceAll('todo', 'done'))
 })
