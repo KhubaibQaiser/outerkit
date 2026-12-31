@@ -95,7 +95,7 @@ export async function markDone(root: string, branch: string, work: string, chunk
       const file = `docs/plans/${work}/tasks/${chunk}.md`
       const text = await readIn(worktree, file)
       if (!/^Status:/mu.test(text)) continue
-      await commitFile(worktree, status, setStatusRow(await readIn(worktree, status), chunk, 'done'), `chore: set the row of ${chunk} to done`)
+      await commitFile(worktree, status, setStatusRow(await readIn(worktree, status), chunk, 'done'), `chore: set ${chunk} to done in the status file`)
       await commitFile(worktree, file, setChunkStatus(text, 'done'), `chore: set ${chunk} to done`)
     }
     await pushHead(worktree, branch)
