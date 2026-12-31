@@ -117,9 +117,9 @@ export function parseProfile(text, file) {
   return value;
 }
 
-function checkConfirmation(confirmation, file) {
+export function checkConfirmation(confirmation, file, layer = 'project') {
   const fail = (detail) => {
-    throw refuse(file, `not written: ${detail}`);
+    throw new LayerError(`not written: ${detail}`, { file, layer });
   };
   if (!isObject(confirmation)) fail('there is no confirmation');
   const { questionSetId, at, channel, replace = false } = confirmation;

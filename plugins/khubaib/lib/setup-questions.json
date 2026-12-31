@@ -1,0 +1,54 @@
+{
+  "intent-problem": {
+    "context": "Everything proposed later is judged against what the product is for.",
+    "example": "Bakers lose orders taken by phone, so the shop app takes them online."
+  },
+  "direction": {
+    "context": "Where the product is heading decides what is worth preparing for.",
+    "example": "One shop today, then many shops, then a phone app for buyers."
+  },
+  "scope": {
+    "context": "Work outside the scope is left out until you move it in.",
+    "example": "Now: orders and payment. In the long term: deliveries and stock."
+  },
+  "repo-shape": {
+    "context": "The layout decides where new code goes and what is checked together.",
+    "example": "One repository with apps/web, apps/api and packages/ui."
+  },
+  "frontend": {
+    "context": "The front end stack decides which rules and checks apply to screens.",
+    "example": "Next.js, with product pages rendered on the server."
+  },
+  "backend": {
+    "context": "The backend's shape decides which rules apply to endpoints and jobs.",
+    "example": "A small HTTP API in Node, plus one job that sends receipts."
+  },
+  "data": {
+    "context": "Stored data decides how careful migrations and backups must be.",
+    "example": "Orders and customers in Postgres, pictures in object storage."
+  },
+  "ci-cd": {
+    "context": "This says what already guards a change before it is released.",
+    "example": "GitHub Actions runs the tests on each pull request; a merge deploys."
+  },
+  "hosting": {
+    "context": "Environments decide where a change can be tried safely.",
+    "example": "Vercel for the web app, with a preview for each pull request and one production."
+  },
+  "auth-security": {
+    "context": "Security-sensitive parts get stricter review.",
+    "example": "Sign-in by email link; payments and the admin pages are sensitive."
+  },
+  "testing": {
+    "context": "This says what a change must prove before it is accepted.",
+    "example": "Unit tests for prices and totals, and one browser test of checkout."
+  },
+  "conventions": {
+    "context": "Rules the team already follows are kept, not replaced.",
+    "example": "Files in kebab-case, one folder per feature, commit messages like \"fix: ...\"."
+  },
+  "layout": {
+    "context": "The folder layout of this stack is asked once and suggested in your later projects.",
+    "example": "One folder per feature, each with its models, views and tests."
+  }
+}
