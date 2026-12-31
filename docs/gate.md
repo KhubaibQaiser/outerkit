@@ -52,6 +52,21 @@ the check.
 No record holds a `merge` approval, in any mode: your merge on GitHub is the approval (O-S2-192). A
 record that holds one is `record-invalid`, like any other unknown value.
 
+The workflow records your answers in the app. After the alignment, and again before it opens the plan
+PR, it asks you; the second answer approves the plan, its chunks and their pull requests. It writes
+both into `record.json` in the plan PR and into the record comment of each chunk PR (O-S2-203).
+Only an answer in the desktop app is taken; any other is asked again. When the plan is repaired or
+cut again and you approve it, the newer answer is recorded. A plan that was already merged keeps its
+first answer in `record.json`; the chunk PRs carry the newer one.
+
+The workflow never merges in `critical`, `standard` and `poc`: you merge each pull request on GitHub
+(O-S2-96). Merging in `yolo` comes with milestone 5 (O-S2-190).
+
+What GitHub can prove about a merge:
+
+- who merged: the account, not whether a person or an agent used it
+- that the checks passed, only when branch protection requires them
+
 ## A PR outside the workflow
 
 A PR made by hand has no stage record. It passes only when you allow it, and an allowance also lets
@@ -103,14 +118,17 @@ A chunk PR's steps file has to hold the steps of its name, in that order. A chun
 the list. A list that has to change after the plan is merged cannot be changed by a PR that passes
 this check, so it needs a new plan or an allowance. The workflow keeps the list while it
 builds. The one exception: when the plan is merged with a `plan.md` that its chunk files were not cut
-for, the workflow cuts them again after the merge. That new list is not on the base, so PRs that
-differ from the old one fail here.
+for, the workflow cuts them again after the merge. That new list is not on the base, so the check
+refuses the later pull requests.
 
 A push while the check runs cancels that run and starts one for the new commit.
 
 ## Finished chunks
 
-A chunk PR may set the chunks it holds to `done`. Once the base says `done`, in the chunk file or in the
+A chunk PR may set the chunks it holds to `done`, and the workflow does so before it opens the
+PR: its own chunks and their entries in the status file, no other. A chunk with no status line is
+left as it is. The workflow writes status lines in a repository with a tracker too today, so those
+chunks are set as well. Once the base says `done`, in the chunk file or in the
 status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance.
 
 ## What it does not cover
@@ -121,8 +139,8 @@ status file, no further PR passes for that chunk: a later fix needs a new chunk 
 - Editing or deleting the record comment starts no run, so the last result stays until the next one.
 - A re-run uses the event it was started with, so its base commit is the old one. When the plan record
   reached the base after that event, the re-run refuses until the PR gets a new event.
-- A repository that uses a tracker writes no status in its chunk files. For a chunk whose file on the
-  base has an `issue:` line and no status line, the check skips the status part (O-S2-92): a chunk the
+- For a chunk whose file on the base has an `issue:` line and no status line, the form for a
+  repository with a tracker, the check skips the status part (O-S2-92): a chunk the
   plan does not have is still refused, but a second PR for a finished chunk is not.
 - A comment from someone with write access whom GitHub does not mark as owner, member or collaborator
   is not counted.

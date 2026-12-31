@@ -38,7 +38,7 @@ globalThis.T3 = {
   stop: (reason) => effect(async () => { throw new Stop(reason); }),
 };
 await import('./outerkit-allow.ts');
-const { allowTarget } = await import('./outerkit-flow/machine.ts');
+const { allowTarget, leaveRecord, rerunFailedGate } = await import('./outerkit-flow/machine.ts');
 
 const head = 'a'.repeat(40);
 const url = 'https://github.com/owner/name/pull/8';
@@ -104,6 +104,37 @@ test('nothing but Allow in the app leaves an allowance', async () => {
     await assert.rejects(start(answer, options), Stop, label);
     assert.ok(!existsSync(calls) || readFileSync(calls, 'utf8') === '', label);
   }
+});
+
+test('a record comment is left once, and only a failed merge check runs again', async () => {
+  const made = () => readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)[1]);
+  const seen = (extra) => writeFileSync(view, JSON.stringify({ number: 8, url, title: 't', headRefOid: head, state: 'OPEN', comments: [], statusCheckRollup: [], ...extra }));
+  writeFileSync(calls, '');
+  seen({ comments: [{ body: '<!-- outerkit-record -->\n{}', viewerDidAuthor: false }] });
+  await leaveRecord(url, { v: 1 });
+  seen({ comments: [{ body: '<!-- outerkit-record -->\n{"v":1,"pr":8}', viewerDidAuthor: true }] });
+  await leaveRecord(url, { v: 1 });
+  assert.deepEqual(made(), ['comment']);
+  seen({ statusCheckRollup: [{}] });
+  writeFileSync(listed, JSON.stringify([{ ...gate, bucket: 'pass' }]));
+  await rerunFailedGate(url);
+  writeFileSync(listed, JSON.stringify([gate]));
+  await rerunFailedGate(url);
+  assert.deepEqual(made(), ['comment', 'rerun']);
+});
+
+test('an approval record already on the pull request is kept only when it says the same', async () => {
+  const record = { v: 1, run: 'new' };
+  const left = async (comments) => {
+    writeFileSync(calls, '');
+    writeFileSync(view, JSON.stringify({ number: 8, comments }));
+    await leaveRecord(url, record);
+    return readFileSync(calls, 'utf8');
+  };
+  const own = (value) => ({ viewerDidAuthor: true, body: `<!-- outerkit-record -->\r\n${JSON.stringify(value)}` });
+  assert.match(await left([]), /outerkit-record/u);
+  assert.equal(await left([own({ ...record, pr: 8 })]), '');
+  await assert.rejects(left([own({ v: 1, run: 'old', pr: 8 })]), /differs/u);
 });
 
 test('a pull request with no check yet has nothing to run again, and a gh error stops', async () => {

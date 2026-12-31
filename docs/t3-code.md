@@ -103,10 +103,15 @@ t3 workflow start outerkit-flow --input '{"project":"/full/path/to/your/project"
 `--key` is a name for this run. Use a new one for each run.
 
 ```text
-questions for you → mockups → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
+questions for you → mockups → plan → YOU APPROVE → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
 ```
 
-Your part in a feature run:
+The run never merges. You merge each pull request on GitHub, and that is your approval. GitHub can
+prove which account merged, and that the checks passed only when branch protection requires them.
+Merging by agents in `yolo` mode is not built yet. For a pull request you made by hand, see
+[A PR outside the workflow](gate.md#a-pr-outside-the-workflow).
+
+### In the app
 
 1. Answer the interview. It can take several rounds.
 2. Approve what you agreed.
