@@ -259,6 +259,21 @@ workflow worktree it judges the worktree's files. CI runs it on every pull reque
 
 `./setup doctor` also reports a bad rule file in the personal layer.
 
+### Delivering your layers
+
+`node plugins/khubaib/lib/layer-links.mjs` puts the skills and rules of the personal folder, and the
+rule files in `plugins/khubaib/rules/`, where each provider reads them: links under `~/.claude/skills`
+and `~/.claude/rules` for Claude Code, copies under `~/.cursor/skills` and `~/.cursor/rules` for Grok
+Build. A provider whose folder is absent gets nothing. A rule in the personal layer replaces the
+baseline rule of the same name.
+
+It lists every change and writes only after you type `yes` at a terminal. A file in the way is moved to
+`~/.claude-setup-backup/` first. A source you removed is removed from each provider on the next run.
+`--dry-run` only lists, `--check` reports what is missing or has drifted, and `--remove` takes every
+link and copy away and restores the backups. A change you made to a copy is lost on the next run.
+
+A project's `.outerkit/rules/` is not delivered yet. There is no `setup` command for this yet.
+
 ### Updating
 
 To pick up a later change:
