@@ -208,10 +208,10 @@ test('a session marker older than 30 days is removed', () => {
   assert.ok(!existsSync(old));
 });
 
-test('the same rule in the root and a package is not an invalid file', () => {
+test('of the same rule in the root and a package, the nearest one is read', () => {
   const w = world();
   put(w.personal('rules/style.md'));
-  put(w.project('rules/style.md'));
+  put(w.project('rules/style.md'), 'x'.repeat(20_000));
   put(join(w.root, 'web', '.outerkit', 'rules', 'style.md'));
   const { context } = line(w, { cwd: join(w.root, 'web') });
   assert.doesNotMatch(context, /invalid/);
