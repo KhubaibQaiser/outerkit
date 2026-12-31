@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { t3Folders } from './host.mjs';
 
 const WORKFLOWS = ['outerkit-flow', 'outerkit-setup'];
 const UNFINISHED = ['running', 'waiting', 'paused'];
@@ -119,12 +119,13 @@ function createWorkFolder(work) {
 }
 
 function install() {
-  if (process.env.T3CODE_WORKFLOWS) {
-    throw new Stop("T3CODE_WORKFLOWS is set, so this command can't tell which folder your T3 Code server reads. Nothing was installed.");
+  const { home, workflowsOverride } = t3Folders();
+  if (workflowsOverride) {
+    throw new Stop(`${workflowsOverride} is set, so this command can't tell which folder your T3 Code server reads. Nothing was installed.`);
   }
   const source = fileURLToPath(new URL('../../../workflows/', import.meta.url));
   if (!existsSync(join(source, 'outerkit-flow.ts'))) throw new Stop(`No workflow files in ${source}. Run this from a clone of the outerkit repository.`);
-  const target = join(process.env.T3CODE_HOME?.trim() || join(homedir(), '.t3'), 'workflows');
+  const target = join(home, 'workflows');
   mkdirSync(target, { recursive: true });
   const work = join(target, '.outerkit-install');
   createWorkFolder(work);

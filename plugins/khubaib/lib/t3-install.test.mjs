@@ -37,6 +37,7 @@ function machine() {
   const copy = join(repo, 'plugins/khubaib/lib/t3-install.mjs');
   mkdirSync(dirname(copy), { recursive: true });
   copyFileSync(script, copy);
+  copyFileSync(join(dirname(script), 'host.mjs'), join(dirname(copy), 'host.mjs'));
   write(join(bin, 't3'), fakeT3);
   chmodSync(join(bin, 't3'), 0o755);
   const release = (name, roles = 'roles-1') => {
