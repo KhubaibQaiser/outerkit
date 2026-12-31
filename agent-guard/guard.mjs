@@ -259,7 +259,7 @@ const readCommands = (text) => {
       i += 1;
     } while (depth && i < text.length);
   };
-  const expansion = () => {
+  const expansion = (inDouble = false) => {
     const start = i;
     if (text.startsWith('$((', i)) {
       i += 1;
@@ -269,7 +269,17 @@ const readCommands = (text) => {
       list(')');
     } else if (text.startsWith('${', i)) {
       i += 2;
-      until('}');
+      while (i < text.length && text[i] !== '}') {
+        if (text[i] === '\\') i += 2;
+        else if (text[i] === "'" && !inDouble) {
+          i += 1;
+          until("'");
+        } else if (text[i] === '"') {
+          i += 1;
+          doubleQuoted();
+        } else if (expansion(inDouble) === undefined) i += 1;
+      }
+      i += 1;
     } else if (text[i] === '`') {
       i += 1;
       list('`');
@@ -282,7 +292,7 @@ const readCommands = (text) => {
       if (text[i] === '\\' && '"\\$`\n'.includes(text[i + 1])) {
         if (text[i + 1] !== '\n') value += text[i + 1];
         i += 2;
-      } else value += expansion() ?? text[i++];
+      } else value += expansion(true) ?? text[i++];
     }
     i += 1;
     return value;
@@ -401,10 +411,13 @@ const WRAPPERS = new Map([
   ['nohup', []],
   ['nice', ['-n']],
   ['sudo', ['-u', '-g']],
-  ['timeout', ['-k', '-s']],
+  ['timeout', ['-k', '-s', '--kill-after', '--signal']],
   ['npx', ['-p', '--package']],
+  ['bunx', ['-p', '--package']],
   ['xargs', ['-I', '-n', '-P', '-L', '-d', '-E', '-s']],
 ]);
+const RUNNERS = new Set(['pnpm', 'yarn']);
+const RUN_NEXT = /^(dlx|exec|t3(@.*)?)$/;
 const baseName = (path) => path.split('/').pop();
 const program = (all) => {
   let wrapper;
@@ -412,25 +425,56 @@ const program = (all) => {
   for (; i < all.length; i += 1) {
     const word = all[i];
     if (KEYWORDS.has(word) || /^[A-Za-z_]\w*=/.test(word)) continue;
-    if (WRAPPERS.has(baseName(word))) wrapper = baseName(word);
+    if (RUNNERS.has(baseName(word)) && RUN_NEXT.test(all[i + 1] ?? '')) {
+      if (/^(dlx|exec)$/.test(all[i + 1])) i += 1;
+      wrapper = 'npx';
+    } else if (WRAPPERS.has(baseName(word))) wrapper = baseName(word);
     else if (wrapper && word.startsWith('-')) i += WRAPPERS.get(wrapper).includes(word) ? 1 : 0;
     else if (wrapper !== 'timeout' || !/^[\d.]+[smhd]?$/.test(word)) break;
   }
-  return [baseName(all[i] ?? ''), all.slice(i + 1)];
+  return [baseName(all[i] ?? '').replace(/^t3@.*/, 't3'), all.slice(i + 1)];
 };
 
-const commandsRun = (text) =>
-  readCommands(text).flatMap((command) => {
+const findRuns = (args) => {
+  const at = args.findIndex((a) => /^-(exec|execdir|ok|okdir)$/.test(a));
+  if (at === -1) return [];
+  const end = args.findIndex((a, i) => i > at && (a === ';' || a === '+'));
+  const words = args.slice(at + 1, end === -1 ? undefined : end);
+  const [name, rest] = program(words.flatMap((w) => (w === '{}' ? found(args) : [w])));
+  return [{ name, args: rest, writes: [] }];
+};
+const found = (args) => {
+  const first = args.findIndex((a) => /^[-(!]/.test(a));
+  const starts = first === -1 ? args : args.slice(0, first);
+  const [, pattern] = /^-i?name$/.test(args[args.indexOf('-name')] ?? '')
+    ? args.slice(args.indexOf('-name'))
+    : [];
+  return pattern ? starts.map((s) => `${s}/${pattern}`) : starts;
+};
+
+const commandsRun = (text) => {
+  const read = new Set();
+  return readCommands(text).flatMap((command) => {
     const [name, args] = program(command.words);
     const inner = [];
     if (SHELLS.has(name)) {
       const flag = args.findIndex((a) => /^-[a-z]*c/.test(a));
       if (flag !== -1) inner.push(args.slice(flag + 1).find((a) => !a.startsWith('-')) ?? '');
-      else for (let from = command; from; from = from.from) inner.push(...from.docs);
+      else {
+        for (let from = command; from && !read.has(from); from = from.from) {
+          read.add(from);
+          inner.push(...from.docs);
+        }
+      }
     }
     if (name === 'eval') inner.push(args.join(' '));
-    return [{ name, args, writes: command.writes }, ...inner.flatMap((s) => commandsRun(s))];
+    return [
+      { name, args, writes: command.writes },
+      ...(name === 'find' ? findRuns(args) : []),
+      ...inner.flatMap((s) => commandsRun(s)),
+    ];
   });
+};
 
 const options = (args, takesValue) => {
   const rest = [];
@@ -466,7 +510,7 @@ const GH_VALUE_FLAGS = {
 const APPROVAL = ['deny', 'approving a pull request is for the user to do'];
 const SETTINGS = ['ask', 'changing GitHub merge protection, visibility or workflow settings'];
 const GUARDING_MUTATION =
-  /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b/;
+  /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b|\bupdateRepository\b[\s\S]*\bvisibility\b/;
 const APPROVE_MUTATION = /\b(?:addPullRequestReview|submitPullRequestReview)\b[\s\S]*\bAPPROVE\b/;
 const GUARDED_ENDPOINT =
   /\/branches\/.+\/protection\b|^(?:repos|orgs)\/(?:.+\/)?rulesets(?:\/|$)|\/actions\/(?:workflows\/[^/]+\/disable|permissions)\b/;
@@ -486,7 +530,10 @@ const checkApi = (endpoint, found) => {
     return GUARDING_MUTATION.test(query) ? SETTINGS : undefined;
   }
   if (method === 'GET') return undefined;
-  if (/\/pulls\/[^/]+\/reviews(?:\/|$)/.test(path) && fields.includes('event=APPROVE')) return APPROVAL;
+  if (/\/pulls\/[^/]+\/reviews(?:\/|$)/.test(path)) {
+    if (fields.includes('event=APPROVE')) return APPROVAL;
+    if (input) return ['ask', 'sending a pull request review from a file, which may approve it'];
+  }
   const repository =
     /^repos\/(?:[^/]+\/[^/]+|\$[^/]*)$/.test(path) &&
     (method === 'DELETE' || input || fields.some((f) => /^(?:visibility|private)=/.test(f)));
@@ -498,7 +545,8 @@ const checkGh = (args) => {
   const key = head[0] === 'api' ? 'api' : head.slice(0, 2).join(' ');
   const [rest, found] = options(args, [...GH_GLOBAL_FLAGS, ...(GH_VALUE_FLAGS[key] ?? [])]);
   if (key === 'api') return checkApi(rest[1] ?? '', found);
-  if (key === 'pr review' && (found.has('-a') || found.has('--approve'))) return APPROVAL;
+  const approves = valuesOf(found, '-a', '--approve').some((v) => v !== 'false');
+  if (key === 'pr review' && approves) return APPROVAL;
   if (key === 'pr merge' && found.has('--admin')) return ['ask', 'merging past the required checks'];
   if (key === 'repo edit' && found.has('--visibility')) return ['ask', 'changing repository visibility'];
   if (key === 'workflow disable') return ['ask', 'switching a GitHub workflow off'];
@@ -507,19 +555,23 @@ const checkGh = (args) => {
 
 const checkT3 = (args) => {
   const [[group, action]] = options(args, ['--log-level', '--base-dir', '--completions']);
+  if (args.includes('--help') || args.includes('-h')) return undefined;
   return group === 'workflow' && /^(?:signal|withdraw|cancel|store)$/.test(action)
     ? ['deny', 't3 workflow signal, withdraw, cancel and store are for the user to run']
     : undefined;
 };
 
 const CONTROL_FILES = [
-  [/(^|\/)\.t3(\/workflows(\/|$)|\/?$)/i, "T3 Code's workflows folder"],
+  [/(^|\/)\.t3\/workflows(\/|$)/i, "T3 Code's workflows folder"],
   [/(^|\/)docs\/plans\/[^/]+\/mode$/i, "a work's mode file"],
   [/(^|[/\s])outerkit-work\.json[)`]?$/i, 'the workflow marker file'],
 ];
+const isT3Home = (path) => path.replace(/\/$/, '').toLowerCase() === `${HOME}/.t3`.toLowerCase();
 const checkControlWrite = (paths) => {
   for (const path of paths) {
-    const what = CONTROL_FILES.find(([re]) => re.test(path))?.[1];
+    const what = isT3Home(path)
+      ? "T3 Code's folder"
+      : CONTROL_FILES.find(([re]) => re.test(path))?.[1];
     if (what) return ['deny', `writing ${path} (${what}). That change is for the user to make`];
   }
   return undefined;
@@ -528,14 +580,31 @@ const checkControlWrite = (paths) => {
 const REMOVERS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'tee', 'touch', 'truncate', 'chmod', 'chown', 'sponge', 'patch']);
 const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
 const INTERPRETERS = new Set(['node', 'python', 'python3', 'perl', 'ruby', 'bun', 'deno']);
-const WRITING_CODE =
-  /writeFile|appendFile|createWriteStream|unlink|rmSync|rename|copyFile|cpSync|write_text|write_bytes|\.write\(|\bremove\(|open\([^)]*,\s*['"][wa]/;
+const TEXT = `(?:'([^'\\n]*)'|"([^"\\n]*)"|\`([^\`]*)\`)`;
+const ARGUMENT = `(?:'[^'\\n]*'|"[^"\\n]*"|[^,'"()]|\\([^()]*\\))+`;
+const WRITE_CALLS = [
+  `\\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|unlink|unlinkSync|rmSync|truncateSync|remove|File\\.write)\\(\\s*${TEXT}`,
+  `\\b(?:rename|renameSync)\\(\\s*${TEXT}(?:\\s*,\\s*${TEXT})?`,
+  `\\b(?:copyFile|copyFileSync|cpSync|copyfile|shutil\\.copy|shutil\\.move)\\(${ARGUMENT},\\s*${TEXT}`,
+  `\\bopen\\(\\s*${TEXT}\\s*,\\s*(?:mode\\s*=\\s*)?['"][wa]`,
+  `\\bPath\\(\\s*${TEXT}\\s*\\)\\s*\\.(?:write_text|write_bytes|unlink|rename|open\\(\\s*['"][wa])`,
+].map((source) => new RegExp(source, 'g'));
+const namedByWrites = (code) =>
+  WRITE_CALLS.flatMap((call) => [...code.matchAll(call)]).flatMap((m) => m.slice(1).filter(Boolean));
+
+const REFERENCE_FLAGS = {
+  touch: ['-r', '--reference', '-d', '--date', '-t'],
+  truncate: ['-r', '--reference', '-s', '--size'],
+};
+const ONLY_ADDS_READING = /^[ugoa]*\+[rX]+$/;
 
 const filesWritten = ({ name, args }) => {
-  if (REMOVERS.has(name)) return options(args, [])[0];
+  if (name === 'chmod' && args.some((a) => ONLY_ADDS_READING.test(a))) return [];
+  if (REMOVERS.has(name)) return options(args, REFERENCE_FLAGS[name] ?? [])[0];
+  if (name === 'find') return args.includes('-delete') ? found(args) : [];
   if (COPIERS.has(name)) {
-    const [rest, found] = options(args, ['-t', '--target-directory']);
-    const [named] = valuesOf(found, '-t', '--target-directory');
+    const [rest, flags] = options(args, ['-t', '--target-directory']);
+    const [named] = valuesOf(flags, '-t', '--target-directory');
     const to = named ?? (rest.length > 1 ? rest.at(-1) : undefined);
     const from = named ? rest : rest.slice(0, -1);
     if (to === undefined) return [];
@@ -543,21 +612,25 @@ const filesWritten = ({ name, args }) => {
   }
   if (name === 'dd') return args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3));
   if (name === 'git') {
-    const [[action, ...rest]] = options(args, ['-C', '-c']);
-    return ['checkout', 'restore', 'rm', 'mv'].includes(action) ? rest : [];
+    const [[action, ...rest], flags] = options(args, ['-C', '-c']);
+    const indexOnly =
+      action === 'restore' &&
+      (args.includes('--staged') || args.includes('-S')) &&
+      !args.includes('--worktree') &&
+      !args.includes('-W');
+    if (indexOnly || !['checkout', 'restore', 'rm', 'mv'].includes(action)) return [];
+    const [folder] = valuesOf(flags, '-C');
+    return folder ? rest.map((path) => (/^[/~$]/.test(path) ? path : `${folder}/${path}`)) : rest;
   }
   const inPlace = args.some((a) => /^(-[a-zA-Z]*i|--in-place)/.test(a));
   if (['sed', 'gsed', 'perl'].includes(name) && inPlace) {
-    const [rest, found] = options(args, ['-e', '-f']);
+    const [rest, flags] = options(args, ['-e', '-f']);
     const files = rest.filter(Boolean);
-    return found.has('-e') || found.has('-f') ? files : files.slice(1);
+    return flags.has('-e') || flags.has('-f') ? files : files.slice(1);
   }
   if (!INTERPRETERS.has(name)) return [];
-  const [, found] = options(args, ['-e', '-c', '-p', '--eval', '--print']);
-  return valuesOf(found, '-e', '-c', '-p', '--eval', '--print')
-    .map(String)
-    .filter((code) => WRITING_CODE.test(code))
-    .flatMap((code) => [...code.matchAll(/(['"`])((?:(?!\1).)*)\1/g)].map((m) => m[2]));
+  const [, flags] = options(args, ['-e', '-c', '-p', '--eval', '--print']);
+  return valuesOf(flags, '-e', '-c', '-p', '--eval', '--print').map(String).flatMap(namedByWrites);
 };
 
 const checkWorkflowControls = (command, cwd) => {
@@ -566,7 +639,7 @@ const checkWorkflowControls = (command, cwd) => {
   const at = (path) => resolve(dir, path.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME));
   for (const run of commandsRun(command)) {
     if (run.name === 'cd') {
-      dir = at(run.args[0] ?? '~');
+      dir = at(run.args.find((a) => !/^-[LPe@-]+$/.test(a)) ?? '~');
       continue;
     }
     const found =
@@ -592,9 +665,11 @@ const decide = ({ command, paths, written, patched, cwd }) => {
   const push = checkPushToMain(command);
   if (push) return push;
   for (const [re, why] of DENY) if (re.test(command)) return ['deny', why];
+  const install = checkInstall(command);
+  if (install?.[0] === 'deny') return install;
   const controls = checkWorkflowControls(command, cwd);
   if (controls?.[0] === 'deny') return controls;
-  const early = checkInstall(command) ?? rm ?? checkGuardEdit(command, cwd) ?? controls;
+  const early = install ?? rm ?? checkGuardEdit(command, cwd) ?? controls;
   if (early) return early;
   for (const [re, why] of ASK) if (re.test(command)) return ['ask', why];
   return ['allow'];

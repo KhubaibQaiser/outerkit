@@ -36,8 +36,7 @@ These rules read a command the way a shell splits it: quoted text, comments and 
 text, not commands, except where a shell runs them (`bash -c`, `eval`, a heredoc fed to a shell).
 The older rules above still match the whole command text.
 
-These are early warnings, not checks: an agent can get past a hook from the shell, and agents act
-with the user's GitHub login. A terminal of the user's own runs no hook.
+These are early warnings, not checks. A terminal of the user's own runs no hook.
 
 When the guard itself fails (input that isn't hook JSON, a bug, no Node found), the call gets the
 answer `ON_GUARD_ERROR` sets at the top of `guard.mjs`: `ask`, Khubaib's call on 2026-11-28, because
