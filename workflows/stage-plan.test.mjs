@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import modes from './outerkit-flow/modes.json' with { type: 'json' };
 import { stagePlan } from './outerkit-flow/stage-plan.ts';
 
 const common = { tasks: true };
@@ -22,4 +23,31 @@ test('the UI reviewer of a mode agrees with the preset roles table', () => {
 
 test('an unknown mode throws', () => {
   for (const bad of ['fast', 'toString', '', undefined]) assert.throws(() => stagePlan(bad), /unknown mode/, String(bad));
+});
+
+const damaged = (table, column, value, check) => {
+  const row = modes[table].standard;
+  const kept = row[column];
+  if (value === undefined) delete row[column];
+  else row[column] = value;
+  try {
+    check();
+  } finally {
+    row[column] = kept;
+  }
+};
+
+test('a damaged or missing cell is refused, naming the table, mode and column', () => {
+  const cells = {
+    stages: ['Align', 'Plan', 'Tasks', 'Review', 'His answer'],
+    presets: ['plan', 'prSize', 'tests', 'reviews', 'reviewAt'],
+  };
+  for (const [table, columns] of Object.entries(cells)) {
+    for (const column of columns) {
+      for (const value of ['x', 0, undefined]) {
+        damaged(table, column, value, () =>
+          assert.throws(() => stagePlan('standard'), new RegExp(`modes\\.json: ${table}\\.standard\\.${column} `), `${column} ${value}`));
+      }
+    }
+  }
 });

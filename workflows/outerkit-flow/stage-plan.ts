@@ -14,9 +14,15 @@ export type StagePlan = {
   answerEach: boolean;
 };
 
-function read<T>(cell: string, meanings: readonly (readonly [RegExp, T])[]): T {
-  const found = meanings.find(([pattern]) => pattern.test(cell));
-  if (!found) throw new Error(`modes.json: the stage cell ${JSON.stringify(cell)} is not understood`);
+function oneOf<const T>(value: unknown, allowed: readonly T[], cell: string): T {
+  const found = allowed.find((one) => one === value);
+  if (found === undefined) throw new Error(`modes.json: ${cell} is ${JSON.stringify(value)}, not one of ${allowed.join(', ')}`);
+  return found;
+}
+
+function read<T>(value: string, meanings: readonly (readonly [RegExp, T])[], cell: string): T {
+  const found = meanings.find(([pattern]) => pattern.test(value));
+  if (!found) throw new Error(`modes.json: ${cell} is ${JSON.stringify(value)}, which is not understood`);
   return found[1];
 }
 
@@ -24,16 +30,19 @@ export function stagePlan(mode: Mode): StagePlan {
   if (!Object.hasOwn(modes.stages, mode)) throw new Error(`unknown mode: ${mode}`);
   const stages = modes.stages[mode];
   const preset = modes.presets[mode];
+  const stage = <T>(column: keyof typeof stages, meanings: readonly (readonly [RegExp, T])[]) =>
+    read(stages[column], meanings, `stages.${mode}.${column}`);
+  const knob = <const T>(column: keyof typeof preset, allowed: readonly T[]) => oneOf(preset[column], allowed, `presets.${mode}.${column}`);
   return {
-    align: read(stages.Align, [[/^Full$/, 'full'], [/^Short$/, 'short']]),
-    plan: preset.plan as StagePlan['plan'],
-    planReviewed: read(stages.Plan, [[/not reviewed/, false], [/reviewed/, true]]),
-    tasks: read(stages.Tasks, [[/^Yes$/, true]]),
-    prSize: preset.prSize as StagePlan['prSize'],
-    tests: preset.tests as StagePlan['tests'],
-    reviewRounds: preset.reviews as StagePlan['reviewRounds'],
-    reviewers: { ui: read(stages.Review, [[/^UI and code/, true], [/^Code only/, false]]), code: true },
-    reviewAt: preset.reviewAt as StagePlan['reviewAt'],
-    answerEach: read(stages['His answer'], [[/^Each PR/, true], [/^None/, false]]),
+    align: stage('Align', [[/^Full$/, 'full'], [/^Short$/, 'short']]),
+    plan: knob('plan', ['design-doc', 'plan', 'short']),
+    planReviewed: stage('Plan', [[/not reviewed$/, false], [/reviewed( by the other provider)?$/, true]]),
+    tasks: stage('Tasks', [[/^Yes$/, true]]),
+    prSize: knob('prSize', ['task', 'slice']),
+    tests: knob('tests', ['test-first-edges', 'test-first', 'breakable-logic', 'none']),
+    reviewRounds: knob('reviews', [1, 2, 3]),
+    reviewers: { ui: stage('Review', [[/^UI and code/, true], [/^Code only/, false]]), code: true },
+    reviewAt: knob('reviewAt', ['each-pr', 'end']),
+    answerEach: stage('His answer', [[/^Each PR/, true], [/^None/, false]]),
   };
 }
