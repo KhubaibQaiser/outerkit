@@ -65,6 +65,18 @@ lets everything through and logs one `switched-off` line. Held guardrails, the q
 `workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
 
+### What the layers changed
+
+On each prompt and subagent start a hook (`layer-line`) adds one line naming every guardrail that is
+switched off, with its layer, every refused switch and every invalid `guardrails.json`. On the first
+prompt of a session the line also says which control files were added, changed or removed since the
+last session in this working copy, which skills marked `always` are off, which rule files replace
+another, and whether the project lock names another version. A working copy seen for the first time
+lists the project's control files instead. At most ten changed files are named. The first line is also
+sent as a `systemMessage`, the hook field meant for you; whether the app shows it has not been checked.
+Later lines go to the agent only. A run that says it is unattended does not use up the change notes.
+The hook reports and never blocks, and it has no switch.
+
 ### Lint after an edit
 
 After an agent's `Edit` or `Write` of a JavaScript or TypeScript file, a hook runs the project's own
