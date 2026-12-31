@@ -1,0 +1,103 @@
+import { closeSync, constants, openSync, readdirSync, readFileSync, readSync, lstatSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const MAX_FILE_BYTES = 1024 * 1024;
+
+const SKIPPED_FOLDERS = new Set(['.git', 'node_modules', 'dist', 'build', 'out', 'target', 'coverage', 'vendor', '.next', '.turbo', '.cache', '.output', '.vercel', '.expo', '.venv', 'venv', '__pycache__', 'Pods']);
+const SECRET_FOLDERS = new Set(['.ssh', '.aws', '.gnupg']);
+const SECRET_NAMES = [
+  /^\.env/,
+  /\.(env|pem|key|p12|pfx|jks|keystore|p8|ppk|der|tfstate|tfvars)(\.backup)?$/,
+  /^id_(rsa|dsa|ecdsa|ed25519)/,
+  /^\.(npmrc|netrc|pypirc|htpasswd|git-credentials|pgpass)$/,
+  /(^|[-_.])(secrets?|credentials|service-?account)([-_][^.]*)?(\.(local|dev|prod|production|staging))?(\.(json|ya?ml|toml|ini|txt|xml|properties))?$/,
+];
+const LONG_RUN = /[A-Za-z0-9_+=-]{20,}/g;
+const KNOWN_TOKEN = /^(sk-|ghp_|gho_|ghs_|github_pat_|xox[a-z]-|AKIA)/;
+const HEX = /^[a-f0-9]{32,}$/i;
+const URL_LOGIN = /\/\/[^/\s]*@/g;
+
+export const isSecretName = (name) => SECRET_NAMES.some((pattern) => pattern.test(name.toLowerCase()));
+
+export function skipReason(name, isFolder) {
+  if (isFolder) {
+    if (SECRET_FOLDERS.has(name)) return 'a secrets folder';
+    return SKIPPED_FOLDERS.has(name) ? `a ${name} folder` : null;
+  }
+  return isSecretName(name) ? 'a secrets file (not opened)' : null;
+}
+
+const looksSecret = (run) => KNOWN_TOKEN.test(run) || HEX.test(run) || (run.length >= 24 && /[a-z]/.test(run) && /[A-Z]/.test(run) && /\d/.test(run));
+
+// ponytail: a guess by shape; a value of one letter case with no known prefix gets through, so add its shape when one does
+export const redact = (text) => text.replace(URL_LOGIN, '//[removed]@').replace(LONG_RUN, (run) => (looksSecret(run) ? '[removed]' : run));
+
+export const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
+export function unreadableEntry(path, error) {
+  if (typeof error.code !== 'string') throw error;
+  return { path, reason: `could not be read (${error.code})` };
+}
+
+export function walk(repoRoot) {
+  const root = realpathSync(repoRoot);
+  const found = { root, files: [], skipped: [], unreadable: [] };
+  const folders = [''];
+  while (folders.length > 0) {
+    const folder = folders.pop();
+    let entries;
+    try {
+      entries = readdirSync(join(root, folder), { withFileTypes: true });
+    } catch (error) {
+      if (folder === '') throw error;
+      found.unreadable.push(unreadableEntry(folder, error));
+      continue;
+    }
+    if (folder !== '' && entries.some(({ name }) => name === '.git')) {
+      found.skipped.push({ path: folder, reason: 'another repository' });
+      continue;
+    }
+    for (const entry of entries) {
+      const path = folder === '' ? entry.name : `${folder}/${entry.name}`;
+      if (entry.name === '.git') continue;
+      const reason = entry.isSymbolicLink() ? 'a link' : skipReason(entry.name, entry.isDirectory());
+      if (reason) found.skipped.push({ path, reason });
+      else if (entry.isDirectory()) folders.push(path);
+      else if (!entry.isFile()) found.skipped.push({ path, reason: 'not a regular file' });
+      else {
+        try {
+          found.files.push({ path, size: lstatSync(join(root, path)).size });
+        } catch (error) {
+          found.unreadable.push(unreadableEntry(path, error));
+        }
+      }
+    }
+  }
+  for (const list of [found.files, found.skipped, found.unreadable]) list.sort(byPath);
+  return found;
+}
+
+const FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+export function isBinary(file) {
+  const handle = openSync(file, FLAGS);
+  try {
+    const start = Buffer.alloc(8192);
+    return start.subarray(0, readSync(handle, start)).includes(0);
+  } finally {
+    closeSync(handle);
+  }
+}
+
+export function readText(file) {
+  const handle = openSync(file, FLAGS);
+  try {
+    return readFileSync(handle, 'utf8');
+  } finally {
+    closeSync(handle);
+  }
+}
+
+export function lineCount(text) {
+  return text.split('\n').length - (text === '' || text.endsWith('\n') ? 1 : 0);
+}
