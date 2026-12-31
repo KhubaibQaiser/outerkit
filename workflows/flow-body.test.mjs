@@ -400,6 +400,8 @@ test('one request ends in the plan pull request and then each pull request, none
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'one'), '01-a.txt'), 'built');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'one'), '02-b.txt'), 'built');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
+  const listFile = git(flow.at.origin, 'ls-tree', '-r', '--name-only', 'trunk').split('\n').find((path) => path.endsWith('/pull-requests.json'));
+  assert.deepEqual(JSON.parse(onOrigin(flow.at, 'trunk', listFile)), { one: ['01-a', '02-b'], two: ['03-c'] });
   assert.equal(git(flow.at.origin, 'log', '--format=%s', `${trunkBefore}..trunk`).includes('01-a'), false);
   const asked = flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')).sort();
   assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner']);
@@ -2383,6 +2385,16 @@ test('a repaired chunk file that you merged during the repair is what gets built
     await flow.run();
     assert.match(built(flow, '01-a').input.chunkText, /is repaired/);
     assert.equal(asks(flow, 'recut-').length, 0);
+  } finally {
+    forgetClosed();
+  }
+});
+
+test('a merged list of pull requests that no cut of the run wrote stops the run', async () => {
+  const flow = repairingPlanner({ file: 'pull-requests.json', text: '{"one":["01-a"],"two":["02-b","03-c"]}\n' }, true);
+  try {
+    await assert.rejects(flow.run(), /do not match the pull requests/);
+    assert.equal(built(flow, '01-a'), undefined);
   } finally {
     forgetClosed();
   }

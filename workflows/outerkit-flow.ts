@@ -10,8 +10,8 @@ import {
 import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
-  checkoutLatest, createBranch, changedFiles, headOf, remoteHead, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
-  threadError, unsaved, writeSteps,
+  checkoutLatest, createBranch, changedFiles, headOf, remoteHead, groupingText, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
+  threadError, unsaved, writeGrouping, writeSteps,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
@@ -466,7 +466,7 @@ workflow(
             if (!problem) {
               chunks = found.chunks
               grouping = tasked.value.pullRequests
-              return tasked.sha
+              return yield* io('grouping', text, () => writeGrouping(tasked.ref.worktree, planBranch, folder, grouping))
             }
             refused.push({ question: 'The chunk files or the pull requests you returned were refused. Fix them.', answer: problem })
             if (refused.length > MAX_ROUNDS) yield* put('failed-tasks', retryAsk(`${work}: the chunk files are still refused: ${problem}`))
@@ -484,7 +484,6 @@ workflow(
         planUrl = opened.url
         let sha: string = yield* io('plan-head', text, () => headOf((taskCreator as Ref).worktree))
         const before = sha
-        const agreedGrouping = grouping
         const stillOpen = () => io('plan-open', flag, async () => (await pullRequestSeen(repo.root, planUrl, planBranch)).open)
         let cut = before
 
@@ -561,7 +560,8 @@ workflow(
           planText = yield* read(planner as Ref, `${folder}/plan.md`)
           const files = filesOf(found.chunks)
           const cutFor = (cuts.findLast((each) => each.files === files && each.plan === planText) ?? cuts.findLast((each) => each.files === files) ?? cuts.at(-1)) as (typeof cuts)[number]
-          const fits = [cutFor.grouping, agreedGrouping, grouping].find((each) => !groupingProblem(each, found.chunks.map((c) => c.name)))
+          const merged: string = yield* io('merged-grouping', text, () => readIn((planner as Ref).worktree, `${folder}/pull-requests.json`))
+          const fits = cuts.findLast((each) => groupingText(each.grouping) === merged && !groupingProblem(each.grouping, found.chunks.map((c) => c.name)))?.grouping
           if (found.problem) throw new Stopped(`${work}: the plan pull request is closed and ${repo.defaultBranch} does not hold a plan that can be built: ${found.problem}`)
           if (cutFor.plan !== planText) {
             let why = `The plan was merged as below, and the chunk files were not cut again for it. Cut them again for this plan.md:\n${planText}`

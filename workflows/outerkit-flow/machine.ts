@@ -87,6 +87,14 @@ export async function writeSteps(root: string, branch: string, work: string, slu
   })
 }
 
+export const groupingText = (pullRequests: readonly { slug: string; steps: readonly string[][] }[]) =>
+  `${JSON.stringify(Object.fromEntries(pullRequests.map(({ slug, steps }) => [slug, steps.flat()])))}\n`
+
+export async function writeGrouping(worktree: string, branch: string, folder: string, pullRequests: readonly { slug: string; steps: readonly string[][] }[]): Promise<string> {
+  await commitFile(worktree, `${folder}/pull-requests.json`, groupingText(pullRequests), 'chore: list the pull requests of this plan')
+  return pushHead(worktree, branch)
+}
+
 export function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {
   return inBranch(root, branch, async (worktree) => {
     const conflicts: Commit[] = []
