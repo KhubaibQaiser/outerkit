@@ -42,9 +42,9 @@ folder the agent works in. It never approves anything, and without a marker it s
 When it cannot read its input or a marker, it warns and leaves the request as it was
 ([hook reference](https://code.claude.com/docs/en/hooks#permissionrequest)).
 
-Because the plugin has a `PermissionRequest` hook, the prompt for a dangerous `rm` command stays on in
-`bypassPermissions` mode, even for a session started with the
-[variable that turns it off](https://code.claude.com/docs/en/permission-modes#turn-off-the-critical-path-removal-prompt-in-bypasspermissions-mode).
+Because the plugin has a `PermissionRequest` hook, Claude Code keeps its prompt for a dangerous `rm`
+command on in every session that loads the plugin
+([permission modes](https://code.claude.com/docs/en/permission-modes)).
 
 ### Backend quality bar
 
