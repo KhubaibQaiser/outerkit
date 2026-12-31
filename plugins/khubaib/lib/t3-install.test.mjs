@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import './test-temp.mjs';
-import { swap } from './t3-install.mjs';
 
 const script = fileURLToPath(new URL('./t3-install.mjs', import.meta.url));
 
@@ -17,9 +16,24 @@ const args = process.argv.slice(2);
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 if (state.fail) { console.error(state.fail); process.exit(1); }
 if (state.output !== undefined) { process.stdout.write(state.output); process.exit(0); }
-const runs = state.runs.filter((run) => run.status === value('--status'));
+const runs = state.runs;
 const from = value('--before') ? runs.findIndex((run) => run.runId === value('--before')) + 1 : 0;
 process.stdout.write(JSON.stringify(runs.slice(from, from + Number(value('--limit')))));
+`;
+
+const brokenRename = `const fs = require('node:fs');
+const { syncBuiltinESMExports } = require('node:module');
+const real = fs.renameSync;
+let calls = 0;
+fs.renameSync = (from, to) => {
+  calls += 1;
+  const at = Number(process.env.BREAK_AT);
+  if (process.env.BREAK === 'kill' && calls === at) process.kill(process.pid, 'SIGKILL');
+  if (process.env.BREAK === 'once' && calls === at) throw new Error('disk full');
+  if (process.env.BREAK === 'for-good' && calls >= at) throw new Error('disk gone');
+  return real(from, to);
+};
+syncBuiltinESMExports();
 `;
 
 const write = (file, content) => {
@@ -49,8 +63,10 @@ function machine() {
   const t3 = (value) => writeFileSync(state, JSON.stringify({ runs: [], ...value }));
   release('one');
   t3({});
+  const preload = join(root, 'broken-rename.cjs');
+  write(preload, brokenRename);
   const install = (env = {}) =>
-    spawnSync(process.execPath, [copy], {
+    spawnSync(process.execPath, [...(env.BREAK ? ['--require', preload] : []), copy], {
       encoding: 'utf8',
       env: { PATH: `${bin}:${dirname(process.execPath)}`, HOME: root, T3CODE_HOME: home, FAKE_T3: state, ...env },
     });
@@ -58,7 +74,7 @@ function machine() {
     ['outerkit-flow.ts', 'outerkit-setup.ts', 'outerkit-flow/machine.ts', 'outerkit-flow/roles.json'].map((file) =>
       readFileSync(join(target, file), 'utf8'),
     );
-  return { root, repo, bin, target, release, t3, install, installed };
+  return { root, repo, home, bin, target, release, t3, install, installed };
 }
 
 const succeeds = (result) => assert.equal(result.status, 0, result.stderr);
@@ -79,7 +95,7 @@ test('installs copies, says no restart is needed, and replaces them on the next 
   m.release('two');
   succeeds(m.install());
   assert.deepEqual(m.installed(), TWO);
-  assert.deepEqual(readdirSync(m.target).sort(), ['.outerkit-roles.json', 'outerkit-flow', 'outerkit-flow.ts', 'outerkit-setup.ts']);
+  assert.deepEqual(readdirSync(m.target).sort(), ['.outerkit-installed.json', 'outerkit-flow', 'outerkit-flow.ts', 'outerkit-setup.ts']);
 });
 
 for (const status of ['running', 'waiting', 'paused']) {
@@ -98,9 +114,18 @@ for (const status of ['running', 'waiting', 'paused']) {
   }
 }
 
+for (const [name, status] of [['with a status it does not know', 'queued'], ['that moved on since it was first seen', 'running']]) {
+  test(`replaces nothing for a run ${name}`, () => {
+    const m = machine();
+    m.t3({ runs: [run(status)] });
+    stops(m.install(), new RegExp(`outerkit-flow-${status}`));
+    assert.equal(existsSync(join(m.target, 'outerkit-flow.ts')), false);
+  });
+}
+
 test('ended runs and other workflows do not hold the install back', () => {
   const m = machine();
-  m.t3({ runs: [run('completed'), run('cancelled'), run('stopped'), run('running', 'release')] });
+  m.t3({ runs: [run('completed'), run('cancelled'), run('stopped'), run('skipped'), run('running', 'release')] });
   succeeds(m.install());
 });
 
@@ -116,6 +141,8 @@ for (const [name, state, reason] of [
   ['the output is not JSON', { output: 'r1  waiting  outerkit-flow' }, /Can't tell/],
   ['the output is not a list of runs', { output: '{"runs":[]}' }, /Can't tell/],
   ['a run lacks its fields', { output: '[{"id":"r1"}]' }, /Can't tell/],
+  ['a run has no status', { output: '[{"runId":"r1","workflow":"outerkit-flow"}]' }, /Can't tell/],
+  ['a page repeats', { output: '[{"runId":"r1","workflow":"release","status":"completed"}]' }, /Can't tell/],
 ]) {
   test(`replaces nothing when ${name}`, () => {
     const m = machine();
@@ -127,10 +154,60 @@ for (const [name, state, reason] of [
   });
 }
 
-test('stops when the t3 command is missing', () => {
+test('stops when the t3 command is missing, and says what to do', () => {
   const m = machine();
-  stops(m.install({ PATH: dirname(m.bin) }), /Can't tell/);
+  const result = m.install({ PATH: dirname(m.bin) });
+  stops(result, /Can't tell/);
+  assert.match(result.stderr, /Install it, or add it to PATH/);
   assert.equal(existsSync(join(m.target, 'outerkit-flow.ts')), false);
+});
+
+test('expands ~ in T3CODE_HOME, as T3 Code does', () => {
+  const m = machine();
+  succeeds(m.install({ T3CODE_HOME: '~/custom' }));
+  assert.equal(readFileSync(join(m.root, 'custom/workflows/outerkit-flow.ts'), 'utf8'), 'flow one');
+});
+
+test('says what failed, without a stack, when it may not write', () => {
+  const m = machine();
+  mkdirSync(m.home);
+  chmodSync(m.home, 0o500);
+  const result = m.install();
+  stops(result, /EACCES[\s\S]*run this again/);
+  assert.doesNotMatch(result.stderr, /^\s+at /m);
+});
+
+test('stops over a roles.json it cannot read', () => {
+  const m = machine();
+  succeeds(m.install());
+  writeFileSync(join(m.target, 'outerkit-flow/roles.json'), 'mine');
+  chmodSync(join(m.target, 'outerkit-flow/roles.json'), 0o000);
+  m.release('two');
+  stops(m.install(), /EACCES/);
+  assert.equal(readFileSync(join(m.target, 'outerkit-flow.ts'), 'utf8'), 'flow one');
+});
+
+test('stops over files of your own in outerkit-flow and names them', () => {
+  const m = machine();
+  succeeds(m.install());
+  write(join(m.target, 'outerkit-flow/my-notes.md'), 'notes');
+  write(join(m.target, 'outerkit-flow/old/roles.json.bak'), 'backup');
+  m.release('two');
+  const result = m.install();
+  stops(result, /my-notes\.md/);
+  assert.match(result.stderr, /roles\.json\.bak/);
+  assert.deepEqual(m.installed(), ONE);
+  assert.equal(readFileSync(join(m.target, 'outerkit-flow/my-notes.md'), 'utf8'), 'notes');
+});
+
+test('removes a file that an earlier version installed and this one does not have', () => {
+  const m = machine();
+  write(join(m.repo, 'workflows/outerkit-flow/gone.ts'), 'gone');
+  succeeds(m.install());
+  rmSync(join(m.repo, 'workflows/outerkit-flow/gone.ts'));
+  write(join(m.target, 'outerkit-flow/.DS_Store'), 'finder');
+  succeeds(m.install());
+  assert.equal(existsSync(join(m.target, 'outerkit-flow/gone.ts')), false);
 });
 
 test('stops when T3CODE_WORKFLOWS points the server elsewhere', () => {
@@ -182,40 +259,54 @@ test('a copy that fails while staging leaves the old files', () => {
   assert.equal(existsSync(join(m.target, '.outerkit-install')), false);
 });
 
-test('a swap that fails half way puts every old file back', () => {
+for (const at of [2, 4, 6, 8]) {
+  test(`a swap that fails at rename ${at} puts every old file back`, () => {
+    const m = machine();
+    succeeds(m.install());
+    m.release('two');
+    stops(m.install({ BREAK: 'once', BREAK_AT: String(at) }), /old files are back[\s\S]*disk full/);
+    assert.deepEqual(m.installed(), ONE);
+    assert.equal(existsSync(join(m.target, '.outerkit-install')), false);
+  });
+
+  test(`a run killed at rename ${at} is put right by the next one`, () => {
+    const m = machine();
+    succeeds(m.install());
+    writeFileSync(join(m.target, 'outerkit-flow/roles.json'), 'mine');
+    m.release('two');
+    assert.equal(m.install({ BREAK: 'kill', BREAK_AT: String(at) }).signal, 'SIGKILL');
+    const result = m.install();
+    succeeds(result);
+    assert.deepEqual(m.installed(), ['flow two', 'setup two', 'helper two', 'mine']);
+    assert.equal(existsSync(join(m.target, '.outerkit-install')), false);
+  });
+}
+
+test('keeps the old files when they cannot be put back, and the next run restores them', () => {
   const m = machine();
   succeeds(m.install());
+  m.release('two');
   const work = join(m.target, '.outerkit-install');
-  for (const file of ['outerkit-flow.ts', 'outerkit-setup.ts', 'outerkit-flow/machine.ts', '.outerkit-roles.json']) write(join(work, 'new', file), 'new');
-  mkdirSync(join(work, 'old'));
-  let calls = 0;
-  const failing = (from, to) => {
-    calls += 1;
-    if (calls === 4) throw new Error('disk full');
-    renameSync(from, to);
-  };
-  assert.throws(() => swap(work, m.target, failing), /old files are back.*disk full/);
+  stops(m.install({ BREAK: 'for-good', BREAK_AT: '4' }), /could not be put back[\s\S]*Run this again/);
+  assert.equal(existsSync(join(work, 'old')), true);
+  m.t3({ runs: [run('waiting')] });
+  stops(m.install(), /outerkit-flow-waiting/);
+  assert.equal(existsSync(join(work, 'old')), true);
+  m.t3({});
+  succeeds(m.install());
+  assert.deepEqual(m.installed(), TWO);
+});
+
+test('clears what a run killed before it replaced anything left behind', () => {
+  const m = machine();
+  write(join(m.target, '.outerkit-install/new/outerkit-flow.ts'), 'half');
+  succeeds(m.install());
   assert.deepEqual(m.installed(), ONE);
 });
 
-test('keeps the old files and says where when they cannot be put back', () => {
+test('does not touch an install that is still running', () => {
   const m = machine();
-  succeeds(m.install());
-  const work = join(m.target, '.outerkit-install');
-  write(join(work, 'new/outerkit-flow/machine.ts'), 'new');
-  mkdirSync(join(work, 'old'));
-  let calls = 0;
-  const failing = (from, to) => {
-    calls += 1;
-    if (calls > 1) throw new Error('disk gone');
-    renameSync(from, to);
-  };
-  assert.throws(() => swap(work, m.target, failing), (error) => error.keepWork && error.message.includes(join(work, 'old')));
-});
-
-test('does not start over an install that was interrupted', () => {
-  const m = machine();
-  write(join(m.target, '.outerkit-install/old/outerkit-flow.ts'), 'flow zero');
-  stops(m.install(), /interrupted/);
-  assert.equal(readFileSync(join(m.target, '.outerkit-install/old/outerkit-flow.ts'), 'utf8'), 'flow zero');
+  write(join(m.target, '.outerkit-install/pid'), String(process.pid));
+  stops(m.install(), /is running/);
+  assert.equal(existsSync(join(m.target, '.outerkit-install/pid')), true);
 });

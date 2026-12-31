@@ -51,7 +51,9 @@ The command replaces nothing while a run of `outerkit-flow` or `outerkit-setup` 
 **Workflows** is off. It names each run: finish it, or cancel it, then run the command again.
 
 A `roles.json` that you changed is kept. If the new version ships a different one, the command stops
-and tells you what to do.
+and tells you what to do. It also stops, and names them, if you added files of your own to
+`outerkit-flow/`: move them out first. If an install is interrupted, run the command again. It puts
+the old files back before it starts over.
 
 No restart is needed: T3 Code 0.1.18 reloads changed workflows and their helper files by itself.
 
@@ -264,7 +266,7 @@ comes with [milestone 3](plans/roadmap.md#3-the-gate).
 3. Remove the workflows:
 
    ```bash
-   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/.outerkit-roles.json
+   rm -r ~/.t3/workflows/outerkit-flow ~/.t3/workflows/outerkit-flow.ts ~/.t3/workflows/outerkit-setup.ts ~/.t3/workflows/.outerkit-installed.json
    ```
 
 4. Delete the `~/outerkit` folder. If you ran `./setup install` from it, run `./setup uninstall`
