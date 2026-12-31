@@ -639,3 +639,96 @@ test('differs on purpose: a substitution stays in its word, so the guard sees wh
 test('differs on purpose: redirect targets are kept, because the guard checks writes', () => {
   assert.deepEqual(readCommands('ls > a 2>&1 >> "b c" < d')[0].writes, ['a', 'b c']);
 });
+
+test('differs on purpose: quotes and expansions are read as bash reads them', () => {
+  for (const [command, words, reader] of [
+    ['echo "a\\nb"', ['echo', 'a\\nb'], ['echo', 'anb']],
+    ['echo ${a:-b c}', ['echo', '${a:-b c}'], ['echo', '${a:-b', 'c}']],
+    ['echo $((1 + 2))', ['echo', '$((1 + 2))'], ['echo', '\u0001']],
+  ]) {
+    assert.deepEqual(ours(command), [words], command);
+    assert.deepEqual(theirs(command), [reader], command);
+  }
+  assert.deepEqual(ours('diff <(ls a) b').at(-1), ['diff', '<(ls a)', 'b']);
+  assert.deepEqual(theirs('diff <(ls a) b').at(-1), ['diff', '\u0001', 'b']);
+});
+
+const home = { HOME: '/srv/h' };
+
+test('an old deny stays a deny when the newer reader cannot finish', () => {
+  denied([`${'$('.repeat(20000)}npm add zod${')'.repeat(20000)}`]);
+});
+
+test('only what a write call names counts as written', () => {
+  allowed([
+    `node -e "process.stdout.write(require('fs').readFileSync('docs/plans/w/mode','utf8'))"`,
+    `python3 -c "import sys; sys.stdout.write(open('docs/plans/w/mode').read())"`,
+    `node -e "const f=require('fs'); f.writeFileSync('/tmp/m', f.readFileSync('docs/plans/w/mode'))"`,
+    `python3 -c "open('/tmp/m','w').write(open('docs/plans/w/mode').read())"`,
+    `node -e "require('fs').copyFileSync('docs/plans/w/mode','/tmp/m')"`,
+  ]);
+  denied([
+    `node -e "require('fs').copyFileSync('/tmp/m','docs/plans/w/mode')"`,
+    `node -e "require('fs').renameSync('docs/plans/w/mode','/tmp/m')"`,
+    `python3 -c "from pathlib import Path; Path('docs/plans/w/mode').write_text('x')"`,
+    `ruby -e "File.write('docs/plans/w/mode','x')"`,
+  ]);
+});
+
+test('copying the whole T3 Code folder out is free, and changing the one in the home folder is not', () => {
+  allowed(
+    ['cp -R ~/.t3 /tmp/backup/', 'cp -a ~/.t3 /tmp/backup', 'rsync -a ~/.t3 /tmp/backup/', 'chmod -R u+r ~/.t3'],
+    home,
+  );
+  denied(['rm -rf ~/.t3', 'mv ~/.t3 /tmp/old', 'mv /srv/h/.T3/ /tmp/old', 'cp -R /tmp/x/.t3 ~', 'chmod -R u-w ~/.t3'], home);
+});
+
+test('a command that only reads or asks for help is free', () => {
+  allowed([
+    'git restore --staged docs/plans/w/mode',
+    'touch -r docs/plans/w/mode /tmp/s',
+    't3 workflow cancel --help',
+    'gh pr review 5 --approve=false',
+    "find ~/.t3/workflows -name '*.ts' -exec cat {} \\;",
+    'find . -name node_modules -prune',
+  ]);
+  denied([
+    'git restore --staged --worktree docs/plans/w/mode',
+    'touch -r /tmp/s docs/plans/w/mode',
+    'gh pr review 5 --approve=true',
+  ]);
+});
+
+test('other ways to write the same commands are caught', () => {
+  denied(
+    [
+      'cd -P docs/plans/w && echo x > mode',
+      'git -C docs/plans/w checkout -- mode',
+      'timeout --signal KILL 5 t3 workflow cancel r1',
+      'pnpm dlx t3 workflow cancel r1',
+      'pnpm exec t3 workflow cancel r1',
+      'yarn t3 workflow cancel r1',
+      'bunx t3 workflow cancel r1',
+      'npx -y t3@latest workflow cancel r1',
+      "echo ${a:-'}'}; t3 workflow cancel r1",
+      'find ~/.t3/workflows -delete',
+      'find . -name outerkit-work.json -delete',
+      "find ~/.t3/workflows -name '*.ts' -exec rm {} \\;",
+      'sudo -u someone t3 workflow cancel r1',
+      'echo x > DOCS/Plans/w/MODE',
+      'gh pr merge 5 --admin; t3 workflow cancel r1',
+      '((a>b)); t3 workflow cancel r1',
+    ],
+    home,
+  );
+  asked([
+    `gh api graphql -f query='mutation{updateRepository(input:{repositoryId:"x",visibility:PUBLIC}){clientMutationId}}'`,
+    'gh api repos/o/r/pulls/5/reviews --input review.json',
+  ]);
+});
+
+test('many piped shells with heredocs are read quickly', () => {
+  const started = Date.now();
+  shell(`${'sh <<E | '.repeat(3000)}sh\n${'echo hi\nE\n'.repeat(3000)}`);
+  assert.ok(Date.now() - started < 8000);
+});
