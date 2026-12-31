@@ -9,7 +9,7 @@ const stages = ['align', 'plan', 'tasks', 'build']
 const chunk = '01-login-form'
 
 const file = (path, over = {}) => ({ path, mode: '100644', base: 'a\n', head: 'b\n', ...over })
-const run = (stage, files, context = { chunk, notes: [] }) => checkPaths(stage, folder, files, context)
+const run = (stage, files, context = { chunks: [chunk], stepsFile: null, notes: [] }) => checkPaths(stage, folder, files, context)
 const outside = (stage, entry, context) => !run(stage, [typeof entry === 'string' ? file(entry) : entry], context).ok
 
 test('align, plan and tasks may change only the plan folder', () => {
@@ -142,7 +142,7 @@ test('a chunk PR may change its own status entry only', () => {
   assert.ok(outside('build', status({ head: null })))
   assert.ok(outside('build', status({ base: null })))
   assert.ok(outside('build', status({ mode: '120000', head: 'x' })))
-  assert.ok(outside('build', status(), { notes: [] }))
+  assert.ok(outside('build', status(), { chunks: [], stepsFile: null, notes: [] }))
   const noHeading = status({ base: 'Status: todo\n', head: 'Status: done\n' })
   assert.ok(outside('build', noHeading))
   const twice = `${table('todo', 'todo')}\n## ${chunk}\nStatus: todo\n`
@@ -175,7 +175,7 @@ test('a chunk PR may change only the status line of its own chunk file', () => {
   assert.ok(outside('build', own(chunkText('issue: DEMO-2'), chunkText('issue: DEMO-1'))))
   assert.ok(outside('build', own(chunkText('Status: done'), null)))
   assert.ok(outside('build', own(chunkText('Status: done'), undefined, { mode: '120000' })))
-  assert.ok(outside('build', own(chunkText('Status: done')), { notes: [] }))
+  assert.ok(outside('build', own(chunkText('Status: done')), { chunks: [], stepsFile: null, notes: [] }))
 })
 
 const manifest = (dependencies, scripts = { test: 'node --test' }) =>
@@ -186,11 +186,11 @@ const notes = ['# Decision\n\nChosen: zod@3.1.0\n']
 const pkg = (head, base = before) => file('package.json', { base, head })
 
 test('package.json may change exactly the approved package line', () => {
-  const context = { chunk, notes }
+  const context = { chunks: [chunk], stepsFile: null, notes }
   assert.ok(!outside('build', pkg(after), context))
   assert.ok(!outside('build', file('apps/a/package.json', { base: before, head: after }), context))
   const added = manifest({ 'left-pad': '1.0.0', zod: '3.0.0', '@a/b': '2.0.0' })
-  assert.ok(!outside('build', pkg(added), { chunk, notes: ['Chosen: @a/b@2.0.0'] }))
+  assert.ok(!outside('build', pkg(added), { chunks: [chunk], stepsFile: null, notes: ['Chosen: @a/b@2.0.0'] }))
   for (const head of [
     manifest({ 'left-pad': '1.0.0', zod: '^3.1.0' }),
     manifest({ 'left-pad': '1.0.0', zod: '3.2.0' }),
@@ -206,13 +206,13 @@ test('package.json may change exactly the approved package line', () => {
     assert.ok(outside('build', pkg(head), context), String(head))
   }
   assert.ok(outside('build', pkg(after, null), context))
-  assert.ok(outside('build', pkg(after), { chunk, notes: [] }))
+  assert.ok(outside('build', pkg(after), { chunks: [chunk], stepsFile: null, notes: [] }))
   assert.ok(outside('plan', pkg(after), context))
   assert.ok(outside('build', file('gate/package.json', { base: before, head: after }), context))
 })
 
 test('a lock file may change only when package.json passes', () => {
-  const context = { chunk, notes }
+  const context = { chunks: [chunk], stepsFile: null, notes }
   const lock = file('package-lock.json')
   assert.ok(run('build', [pkg(after), lock], context).ok)
   assert.deepEqual(run('build', [lock], context).outside, ['package-lock.json'])
@@ -222,7 +222,7 @@ test('a lock file may change only when package.json passes', () => {
 })
 
 test('a package.json that is not JSON throws', () => {
-  assert.throws(() => run('build', [pkg('{')], { chunk, notes }), SyntaxError)
+  assert.throws(() => run('build', [pkg('{')], { chunks: [chunk], stepsFile: null, notes }), SyntaxError)
 })
 
 test('a path that escapes the repository is outside', () => {
@@ -259,7 +259,7 @@ test('an unknown stage or a plan folder of another shape throws', () => {
   }
 })
 
-const approved = { chunk, notes }
+const approved = { chunks: [chunk], stepsFile: null, notes }
 
 test('a: every added or changed link and submodule is outside in every stage', () => {
   for (const mode of ['120000', '160000']) {
@@ -424,7 +424,7 @@ test('D1: patches/ is protected at the root and directly inside a workspace pack
 })
 
 test('R1: a note with markup or an unseparated Chosen: line is refused', () => {
-  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  const check = (note) => run('build', [pkg(after)], { chunks: [chunk], stepsFile: null, notes: [note] })
   for (const bad of [
     '<div hidden>\n\nChosen: zod@3.1.0',
     '<!DOCTYPE\n\nChosen: zod@3.1.0',
@@ -447,7 +447,7 @@ test('R1: a note with markup or an unseparated Chosen: line is refused', () => {
 })
 
 test('R1: only spaces and tabs make a line blank, and only LF, CRLF and CR end one', () => {
-  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  const check = (note) => run('build', [pkg(after)], { chunks: [chunk], stepsFile: null, notes: [note] })
   for (const look of ['\u00A0', '\f', '\v', '\u3000', '\u2028', '\uFEFF', '\u2002']) {
     const code = look.codePointAt(0).toString(16)
     assert.throws(() => check(`text\n${look}\nChosen: zod@3.1.0`), /approval note/, `before ${code}`)
@@ -501,7 +501,7 @@ test('D2: a secret or secrets file is ordinary only with a code ending', () => {
 })
 
 test('3: a note with an HTML comment or a code fence anywhere is refused', () => {
-  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  const check = (note) => run('build', [pkg(after)], { chunks: [chunk], stepsFile: null, notes: [note] })
   for (const bad of [
     '<!--\n\nChosen: zod@3.1.0',
     '```\n\nChosen: zod@3.1.0',
@@ -551,7 +551,7 @@ test('f: in build every work plan folder is outside', () => {
 })
 
 test('B, E, g: an approval note ends with its only Chosen: line, at an exact version', () => {
-  const check = (note) => run('build', [pkg(after)], { chunk, notes: [note] })
+  const check = (note) => run('build', [pkg(after)], { chunks: [chunk], stepsFile: null, notes: [note] })
   for (const good of [
     'Chosen: zod@3.1.0',
     'Chosen: zod@3.1.0\r\n\r\n',
@@ -559,7 +559,7 @@ test('B, E, g: an approval note ends with its only Chosen: line, at an exact ver
   ]) {
     assert.ok(check(good).ok, good)
   }
-  assert.ok(run('build', [], { chunk, notes: ['Chosen: @a/b@1.2.3-rc.1+build.5'] }).ok)
+  assert.ok(run('build', [], { chunks: [chunk], stepsFile: null, notes: ['Chosen: @a/b@1.2.3-rc.1+build.5'] }).ok)
   for (const bad of [
     '',
     '  Chosen: zod@3.1.0',
