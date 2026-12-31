@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -951,4 +951,121 @@ test('the guard finds the personal and state folders where outerkit keeps them',
       assert.equal(claudeDecision(claude('Write', { file_path: file }, env)), 'deny', file);
     }
   }
+});
+
+const projectAndOutside = (t) => {
+  const project = mkdtempSync(join(tmpdir(), 'guard-project-'));
+  const outside = mkdtempSync(join(tmpdir(), 'guard-outside-'));
+  mkdirSync(join(project, '.git'));
+  t.after(() => [project, outside].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+  return { project, outside };
+};
+
+test('copying control files out of a project is reading, copying them into one is a write', (t) => {
+  const { project, outside } = projectAndOutside(t);
+  allowed(
+    [
+      `cp -r .outerkit ${outside}/backup`,
+      `cp -R .outerkit ${outside}`,
+      `rsync -a .outerkit ${outside}/backup`,
+      `cp .git/outerkit-copy-id ${outside}`,
+    ],
+    LAYER_ENV,
+    project,
+  );
+  denied(
+    [
+      `cp -r ${outside}/.outerkit .`,
+      `cp -R ${outside}/.outerkit ${project}`,
+      `rsync -a ${outside}/.outerkit ./`,
+      `rsync -t ${outside}/a.json .outerkit`,
+      'cp -r .outerkit packages/web',
+      `mv .outerkit ${outside}`,
+      `cp -r ${outside}/x .outerkit`,
+    ],
+    LAYER_ENV,
+    project,
+  );
+});
+
+test('a folder change ends with its subshell, and a new branch name is not a file', () => {
+  allowed(
+    [
+      '(cd .outerkit && ls) && echo x > notes.txt',
+      'echo "$(cd .outerkit && ls)" > notes.txt',
+      "bash -c 'cd .outerkit && ls' && echo x > notes.txt",
+      'cd .outerkit && git checkout -b newbranch',
+      'cd .outerkit && git checkout -B newbranch main',
+    ],
+    LAYER_ENV,
+  );
+  denied(
+    [
+      '(cd .outerkit && echo x > a.json)',
+      'cd .outerkit && (echo x > a.json)',
+      "cd .outerkit && bash -c 'echo x > a.json'",
+      "eval 'cd .outerkit' && echo x > a.json",
+      'cd .outerkit && git checkout -- a.json',
+    ],
+    LAYER_ENV,
+  );
+});
+
+const heredoc = (first, ...body) => [`${first} <<'EOF'`, ...body, 'EOF'].join('\n');
+const unified = (file) => [`--- a/${file}`, `+++ b/${file}`, '@@ -1 +1 @@', '-a', '+b'];
+const native = (file) => ['*** Begin Patch', `*** Update File: ${file}`, '@@', '-a', '+b', '*** End Patch'];
+
+test('a patch written in a shell command is checked by the files it names', () => {
+  const file = '.outerkit/guardrails.json';
+  denied(
+    [
+      heredoc('patch -p1', ...unified(file)),
+      heredoc('git apply', ...unified(file)),
+      heredoc('apply_patch', ...native(file)),
+      `${heredoc('cat', ...unified(file))}`.replace("<<'EOF'", "<<'EOF' | git apply"),
+    ],
+    LAYER_ENV,
+  );
+  allowed(
+    [
+      heredoc('patch -p1', ...unified('src/a.ts')),
+      heredoc('git apply --check', ...unified(file)),
+      heredoc('apply_patch', ...native('src/a.ts')),
+      heredoc('cat > /tmp/a.diff', ...unified(file)),
+    ],
+    LAYER_ENV,
+  );
+});
+
+test('a script given to an interpreter on its input is read like one given as an argument', () => {
+  const node = "require('fs').writeFileSync('.outerkit/a.json', '{}')";
+  const python = "open('.outerkit/a.json', 'w').write('{}')";
+  denied(
+    [heredoc('node -', node), heredoc('node', node), heredoc('python3 -', python)],
+    LAYER_ENV,
+  );
+  allowed(
+    [
+      heredoc('python3 -', "open('.outerkit/a.json').read()"),
+      heredoc('node tools/read.mjs', node),
+    ],
+    LAYER_ENV,
+  );
+});
+
+test('a folder whose name only starts like a protected one stays writable', () => {
+  for (const file of [
+    '/h/.config/outerkit/personal-old/a.json',
+    '/h/.local/state/outerkit/layers-old/a.json',
+    '/p/.outerkit-old/a.json',
+  ]) {
+    assert.equal(claudeDecision(claude('Write', { file_path: file }, LAYER_ENV)), 'allow', file);
+  }
+});
+
+test('a refused control write says the user can make the change', () => {
+  const answer = claude('Write', { file_path: '/p/.outerkit/a.json' }, LAYER_ENV);
+  const why = answer.hookSpecificOutput.permissionDecisionReason;
+  assert.match(why, /ask the user to make it themselves, in their own editor or terminal/);
+  assert.doesNotMatch(why, /run it manually/);
 });

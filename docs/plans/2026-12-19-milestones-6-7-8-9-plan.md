@@ -570,6 +570,8 @@ is a seatbelt: it matches command text and file tool paths, and an agent can get
 script. The checks that hold are the required CI checks of branch protection (which cannot require an
 approving review, O-approval-identity), the gate of stage 3, and the digests of task 6.6.
 
+Since O-S2-100 the designer has no exception; what this task says about one is out of date.
+
 **Files protected.** The personal folder (every path under `personalDir`) and every path under any
 `.outerkit/` folder (O-6-6). The mode record is `docs/plans/*/mode` (stage 5, task 5.3, which adds
 that path to the guard itself; this task extends the same list). Plan-folder `mode` files join the
