@@ -42,9 +42,13 @@ test('one request ends in the plan pull request and then each pull request, none
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'one'), '01-a.txt'), 'built');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'one'), '02-b.txt'), 'built');
   assert.equal(onOrigin(flow.at, branchOf(flow.at, 'two'), '03-c.txt'), 'built');
+  const listFile = git(flow.at.origin, 'ls-tree', '-r', '--name-only', 'trunk').split('\n').find((path) => path.endsWith('/pull-requests.json'));
+  assert.deepEqual(JSON.parse(onOrigin(flow.at, 'trunk', listFile)), { one: ['01-a', '02-b'], two: ['03-c'] });
+  const stepsOn = (slug) => JSON.parse(onOrigin(flow.at, branchOf(flow.at, slug), listFile.replace('pull-requests.json', `prs/${slug}.json`)));
+  assert.deepEqual([stepsOn('one'), stepsOn('two')], [{ steps: ['01-a', '02-b'] }, { steps: ['03-c'] }]);
   assert.equal(git(flow.at.origin, 'log', '--format=%s', `${trunkBefore}..trunk`).includes('01-a'), false);
   const asked = flow.world.asked.map((q) => q.name.replace(/-\d+$/, '')).sort();
-  assert.deepEqual(asked, ['alignment', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner']);
+  assert.deepEqual(asked, ['alignment', 'approve-plan', 'consent', 'handover-one', 'handover-two', 'mockup', 'plan', 'question-planner']);
   assert.deepEqual([...flow.world.pools].filter((pool) => !pool.startsWith('outerkit-merge-')), ['outerkit-builders 3']);
   assert.match(readFileSync(join(bin, 'opened'), 'utf8'), /mockups\/tabs\.html/);
   assert.match(shown(flow.world.asked.find((q) => q.name.startsWith('plan-'))), /2 pull request\(s\).*First; Second[\s\S]*Two, they stand alone/);
@@ -598,19 +602,32 @@ test('a choice made while the same question is open is not undone by a reset of 
 });
 
 test('a thread that is already open moves before its next turn when its model was replaced for the run', async () => {
+  const asked = gate();
+  const sent = gate();
   let cut = 0;
-  let changed = 0;
+  let changedAt = null;
   const flow = start({
     setting: LINEAR_SETTING,
-    fails: (name) => (name.startsWith('track-one-review') && !cut++ ? "the agent's turn was cut short: failed" : null),
-    answer: (name, options) => {
-      if (name.startsWith('tracker-failed')) return switchTo('gpt-6.3-astra')(name, options);
-      return name.startsWith('handover-one') && !changed++ ? { choice: 'Change something', reason: 'rename it' } : undefined;
+    hold: (name) => (name === 'pr-two-1' ? asked.passed : undefined),
+    fails: (name) => {
+      if (name === 'pr-two-1') sent.open();
+      return name.startsWith('track-one-review') && !cut++ ? "the agent's turn was cut short: failed" : null;
+    },
+    answer: async (name, options) => {
+      if (name.startsWith('tracker-failed')) {
+        asked.open();
+        await sent.passed;
+        return switchTo('gpt-6.3-astra')(name, options);
+      }
+      if (!name.startsWith('handover-one') || changedAt !== null) return undefined;
+      changedAt = flow.seen.briefs.length;
+      return { choice: 'Change something', reason: 'rename it' };
     },
   });
   await flow.run();
-  const after = flow.seen.briefs.slice(flow.seen.briefs.findIndex((b) => b.name.startsWith('track-one-review')) + 1);
-  assert.ok(after.some((b) => b.input.kind === 'prHandler'));
+  assert.equal(flow.seen.briefs.find((b) => b.name === 'pr-two-1').model.model, 'haiku');
+  const after = flow.seen.briefs.slice(changedAt);
+  assert.ok(after.some((b) => b.name.startsWith('pr-one-') && b.input.kind === 'prHandler'));
   assert.deepEqual(after.filter((b) => b.model.model === 'haiku').map((b) => b.name), []);
 });
 

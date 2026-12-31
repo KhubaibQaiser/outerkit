@@ -117,7 +117,7 @@ test('every path on the list is one the merge check refuses in a build', () => {
   assert.ok(listed().length > 80);
   for (const path of listed()) {
     const entry = { path, mode: '100644', base: 'a', head: 'b' };
-    assert.equal(checkPaths('build', folder, [entry], { chunk: '01-x', notes: [] }).ok, false, path);
+    assert.equal(checkPaths('build', folder, [entry], { chunks: ['01-x'], stepsFile: null, notes: [] }).ok, false, path);
   }
 });
 
@@ -345,12 +345,20 @@ test('a note written to the brief passes the merge check, and the forbidden form
     base: '{\n  "dependencies": {\n    "a": "1.0.0"\n  }\n}\n',
     head: '{\n  "dependencies": {\n    "a": "1.0.0",\n    "left-pad": "1.3.0"\n  }\n}\n',
   };
-  const check = (note) => checkPaths('build', folder, [entry], { chunk: '01-x', notes: [note] });
+  const check = (note) => checkPaths('build', folder, [entry], { chunks: ['01-x'], stepsFile: null, notes: [note] });
   const body = '# left-pad\n\n- left-pad: small, unmaintained.\n- String.prototype.padStart: built in.\n';
   assert.equal(check(`${body}\n${form}\n`).ok, true);
   for (const extra of ['```\nx\n```\n', '<b>x</b>\n', '[x](<https://example.com>)\n']) assert.throws(() => check(`${body}${extra}\n${form}\n`));
   assert.throws(() => check(body));
 });
+
+test('the task creator is told how a check line is written', () => {
+  has(section(make('taskCreatorBrief'), 'Rules'), 'one command on one line, without backticks')
+})
+
+test('the reviewers are told that the steps file is the workflow\'s', () => {
+  for (const kind of ['codeReviewBrief', 'uiReviewBrief']) has(section(make(kind), 'Rules'), `docs/plans/${work}/prs/`)
+})
 
 test('the task creator writes chunk files the plan folder can read', () => {
   const text = make('taskCreatorBrief');

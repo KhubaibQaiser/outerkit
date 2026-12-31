@@ -57,6 +57,7 @@ function machine() {
   const release = (name, roles = 'roles-1') => {
     write(join(repo, 'workflows/outerkit-flow.ts'), `flow ${name}`);
     write(join(repo, 'workflows/outerkit-setup.ts'), `setup ${name}`);
+    write(join(repo, 'workflows/outerkit-allow.ts'), `allow ${name}`);
     write(join(repo, 'workflows/outerkit-flow/machine.ts'), `helper ${name}`);
     write(join(repo, 'workflows/outerkit-flow/roles.json'), roles);
   };
@@ -71,7 +72,7 @@ function machine() {
       env: { PATH: `${bin}:${dirname(process.execPath)}`, HOME: root, T3CODE_HOME: home, FAKE_T3: state, ...env },
     });
   const installed = () =>
-    ['outerkit-flow.ts', 'outerkit-setup.ts', 'outerkit-flow/machine.ts', 'outerkit-flow/roles.json'].map((file) =>
+    ['outerkit-flow.ts', 'outerkit-setup.ts', 'outerkit-allow.ts', 'outerkit-flow/machine.ts', 'outerkit-flow/roles.json'].map((file) =>
       readFileSync(join(target, file), 'utf8'),
     );
   return { root, repo, home, bin, target, release, t3, install, installed };
@@ -82,8 +83,8 @@ const stops = (result, reason) => {
   assert.equal(result.status, 1, result.stdout);
   assert.match(result.stderr, reason);
 };
-const ONE = ['flow one', 'setup one', 'helper one', 'roles-1'];
-const TWO = ['flow two', 'setup two', 'helper two', 'roles-1'];
+const ONE = ['flow one', 'setup one', 'allow one', 'helper one', 'roles-1'];
+const TWO = ['flow two', 'setup two', 'allow two', 'helper two', 'roles-1'];
 const run = (status, workflow = 'outerkit-flow', runId = `${workflow}-${status}`) => ({ runId, status, workflow, title: 'Save cities' });
 
 test('installs copies, says no restart is needed, and replaces them on the next run', () => {
@@ -95,11 +96,11 @@ test('installs copies, says no restart is needed, and replaces them on the next 
   m.release('two');
   succeeds(m.install());
   assert.deepEqual(m.installed(), TWO);
-  assert.deepEqual(readdirSync(m.target).sort(), ['.outerkit-installed.json', 'outerkit-flow', 'outerkit-flow.ts', 'outerkit-setup.ts']);
+  assert.deepEqual(readdirSync(m.target).sort(), ['.outerkit-installed.json', 'outerkit-allow.ts', 'outerkit-flow', 'outerkit-flow.ts', 'outerkit-setup.ts']);
 });
 
 for (const status of ['running', 'waiting', 'paused']) {
-  for (const workflow of ['outerkit-flow', 'outerkit-setup']) {
+  for (const workflow of ['outerkit-flow', 'outerkit-setup', 'outerkit-allow']) {
     test(`replaces nothing while a ${workflow} run is ${status}, and names it`, () => {
       const m = machine();
       succeeds(m.install());
@@ -225,7 +226,7 @@ test('keeps an edited roles.json while outerkit ships the same one, however ofte
     const result = m.install();
     succeeds(result);
     assert.match(result.stdout, /Kept your/);
-    assert.equal(m.installed()[3], 'mine');
+    assert.equal(m.installed()[4], 'mine');
   }
 });
 
@@ -234,7 +235,7 @@ test('replaces an untouched roles.json when outerkit ships a new one', () => {
   succeeds(m.install());
   m.release('two', 'roles-2');
   succeeds(m.install());
-  assert.equal(m.installed()[3], 'roles-2');
+  assert.equal(m.installed()[4], 'roles-2');
 });
 
 for (const [name, first] of [['edited after an install', true], ['copied there by hand', false]]) {
@@ -259,7 +260,7 @@ test('a copy that fails while staging leaves the old files', () => {
   assert.equal(existsSync(join(m.target, '.outerkit-install')), false);
 });
 
-for (const at of [2, 4, 6, 8]) {
+for (const at of [2, 4, 6, 8, 10]) {
   test(`a swap that fails at rename ${at} puts every old file back`, () => {
     const m = machine();
     succeeds(m.install());
@@ -277,7 +278,7 @@ for (const at of [2, 4, 6, 8]) {
     assert.equal(m.install({ BREAK: 'kill', BREAK_AT: String(at) }).signal, 'SIGKILL');
     const result = m.install();
     succeeds(result);
-    assert.deepEqual(m.installed(), ['flow two', 'setup two', 'helper two', 'mine']);
+    assert.deepEqual(m.installed(), ['flow two', 'setup two', 'allow two', 'helper two', 'mine']);
     assert.equal(existsSync(join(m.target, '.outerkit-install')), false);
   });
 }
@@ -320,7 +321,7 @@ test('a first install does not ask about an empty run list', () => {
   succeeds(m.install());
 });
 
-for (const file of ['outerkit-flow.ts', 'outerkit-setup.ts']) {
+for (const file of ['outerkit-flow.ts', 'outerkit-setup.ts', 'outerkit-allow.ts']) {
   test(`asks you to look when ${file} is installed and no run is listed`, () => {
     const m = machine();
     write(join(m.target, file), 'by hand');

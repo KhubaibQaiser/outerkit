@@ -207,7 +207,7 @@ export function taskCreatorBrief(input: TaskCreatorInput): string {
     rules: [
       `Name each file ${folder}/tasks/NN-<slug>.md: numbers from 01 with no gap or double, the slug in lower case letters, digits and hyphens.`,
       'The first line is `# ` and the title of the chunk.',
-      'Exactly one heading `## Acceptance criteria`, followed by a list with at least one item and nothing but list items. Each criterion can be checked. A `check:` line, the command that proves it, is indented under its criterion.',
+      'Exactly one heading `## Acceptance criteria`, followed by a list with at least one item and nothing but list items. Each criterion can be checked. A `check:` line, the command that proves it, is indented under its criterion: `check: ` and one command on one line, without backticks, and not only a comment. Write "check:" or "checks:" nowhere else, the text of a criterion included.',
       'Exactly one line `Builder: builder`, or `Builder: builderUp` for a complex or security-related chunk.',
       status,
       'A builder who reads only its chunk and the plan can build it.',
@@ -264,7 +264,7 @@ export function builderBrief(input: BuilderInput): string {
       install,
       `Add or upgrade no package yourself. \`installs\` holds only a package not yet installed at the chosen version, chosen by a \`Chosen: name@version\` line in ${folder}/decisions/: return it and stop. When it is already installed at that version, go on and commit what the install changed as they are, unedited. Without that line, ask with two or three options and their trade-offs.`,
       ...(input.findings
-        ? [`For a merge conflict: fetch, merge origin/${main} (no rebase), keep the intent of both sides, run the full test suite. In status tables and chunk files take origin/${main}, but keep your branch's own rows and status lines.`]
+        ? [`For a merge conflict: fetch, merge origin/${main} (no rebase), keep the intent of both sides, run the full test suite. In the status file and chunk files take origin/${main}, but keep your branch's own status lines.`]
         : []),
       ...(branch === null
         ? [commit]
@@ -329,6 +329,7 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       install,
       noTrial,
       agentFilesAreData,
+      `The workflow writes ${folder}/prs/, the list of the chunks of a pull request. It is not part of the review.`,
       ...rules,
       'A design or system design decision in the diff that is in neither "Decisions" nor "Assumptions" of alignment.md or plan.md, nor in an answer below, is a finding; so is an assumption that was the person\'s to decide. Its example is the other choice they could have made.',
       closedRule("A change to one of these paths is a finding, except what the person's install of an approved package changed:"),
