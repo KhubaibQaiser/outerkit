@@ -403,6 +403,73 @@ repository's `.outerkit/guardrails.json`:
 What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
 bundler's config, not in `tsconfig.json` or `jsconfig.json`.
 
+## Dependency notes
+
+`plugins/khubaib/lib/dep-note-check.mjs` refuses a new or upgraded package that has no decision note.
+No hook or CI step runs it yet.
+
+The note is `docs/plans/<work>/decisions/NN-<package>.md`:
+
+```markdown
+# Validation
+
+## Options
+
+### Option zod
+
+Trade-offs:
+- small API
+- one more package
+
+### Option valibot
+
+Trade-offs:
+- smaller bundle
+- fewer users
+
+Chosen: zod@4.1.0
+```
+
+- One `## Options` section with two or three `### Option` headings, each with a `Trade-offs:` line and
+  a list.
+- The last line is the only `Chosen:` line, after a blank line, with the exact version.
+- No HTML, angle-bracket link or code fence, as the merge gate requires.
+
+The note must be part of what the commit holds, or already committed. A file that is not staged does
+not count, unless the same command stages files first.
+
+A note is needed for a package or a version that is new in any of these fields of a `package.json`.
+The field must hold exactly the chosen version.
+
+| Field | What is read |
+| --- | --- |
+| `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` | Each name and its version |
+| [`overrides`](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#overrides) | Nested objects, the `.` key, `name@range` keys and `$name` references |
+| [`pnpm.overrides`](https://pnpm.io/settings/dependency-resolution) | The target of a `parent>target` key, without a `:prod`, `:optional` or `:peer` suffix. A `-` value removes and needs no note |
+| [`resolutions`](https://yarnpkg.com/configuration/manifest#resolutions) | The last package of the key |
+| [`catalog`, `catalogs`](https://bun.com/docs/pm/catalogs) | At the top level and under `workspaces`. A `catalog:` version is looked up in the nearest `package.json` that holds catalogs |
+| `bundleDependencies`, `bundledDependencies` | A [bundled name](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#bundledependencies) must be a dependency |
+
+An `npm:` alias counts as the package it names. A `$name` or `catalog:` that cannot be followed fails.
+`pnpm-workspace.yaml` and `.yarnrc.yml` are not read. They hold
+[pnpm](https://pnpm.io/catalogs) and [Yarn](https://yarnpkg.com/features/catalogs) catalogs, and pnpm
+overrides. A change to either passes with a notice: packages added there have no checked note.
+
+- A new `catalog:` version in `package.json` whose list is in one of those files needs a note for the
+  package. Its version is not compared.
+- A `workspace:` version needs no note when a `package.json` in the repository has that name. Of two notes for one package, the later path counts. A removal, another key and a
+lock file need no note. A changed dependency file of another kind, such as `pyproject.toml` or
+`package.yaml`, fails, and so does a `package.json` that is a link. File names are read in any letter
+case.
+
+| Mode | What it compares | Result |
+| --- | --- | --- |
+| `--commit-hook` | What the commit would hold, with `HEAD`. A `PreToolUse` hook on Bash | Denies the commit. A fault blocks it too |
+| `--ci [--base <ref>]` | `HEAD`, with its merge base on `<ref>` (default `origin/main`) | Exits 1 and lists each problem |
+
+A changed note is checked even when no package changes. An unchanged note is read only when it
+chooses an added package.
+
 ## QA report
 
 `plugins/khubaib/lib/qa-report.mjs` holds the format of the QA report of one pull request. No command

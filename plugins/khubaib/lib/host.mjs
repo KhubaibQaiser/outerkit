@@ -96,13 +96,13 @@ const KINDS_BY_EVENT = {
   claude: {
     UserPromptSubmit: ['context'],
     SubagentStart: ['context'],
-    PreToolUse: ['deny', 'ask'],
+    PreToolUse: ['deny', 'ask', 'stand'],
     PostToolUse: ['feedback'],
     Stop: ['sendback', 'stand'],
     PermissionRequest: ['deny'],
   },
   codex: {
-    PreToolUse: ['deny', 'ask'],
+    PreToolUse: ['deny', 'ask', 'stand'],
   },
 };
 
