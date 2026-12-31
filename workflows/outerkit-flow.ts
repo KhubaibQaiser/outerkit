@@ -11,7 +11,7 @@ import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
   checkoutLatest, createBranch, changedFiles, headOf, remoteHead, groupingText, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
-  threadError, unsaved, leaveRecord, rerunFailedGate, writePlanLists, writePlanRecord, writeSteps,
+  threadError, unsaved, leaveRecord, markDone, rerunFailedGate, writePlanLists, writePlanRecord, writeSteps,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
@@ -884,6 +884,11 @@ workflow(
         }
 
         const [keys] = yield* beside(() => track(tracked, pr.slug, 'building', names, 'building', null), buildSteps)
+        yield* within(
+          `outerkit-merge-${repo.remote}`,
+          { limit: 1 },
+          io(`done-${pr.slug}`, Schema.Void, () => markDone(repo.root, branch, work, names)),
+        )
 
         const chunksForReview = built.map(({ name, text }) => ({ name, text }))
         const issues = tracked.off ? undefined : issuesOf(keys, built.map((chunk) => chunk.name))

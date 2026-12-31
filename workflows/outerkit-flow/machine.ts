@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { newStatusFile } from './plan-folder.ts'
+import { newStatusFile, setChunkStatus, setStatusRow } from './plan-folder.ts'
 
 const exec = promisify(execFile)
 
@@ -84,6 +84,20 @@ async function inBranch<T>(root: string, branch: string, use: (worktree: string)
 export async function writeSteps(root: string, branch: string, work: string, slug: string, steps: readonly string[]): Promise<void> {
   await inBranch(root, branch, async (worktree) => {
     await commitFile(worktree, `docs/plans/${work}/prs/${slug}.json`, `${JSON.stringify({ steps })}\n`, 'chore: list the steps of this pull request')
+    await pushHead(worktree, branch)
+  })
+}
+
+export async function markDone(root: string, branch: string, work: string, chunks: readonly string[]): Promise<void> {
+  await inBranch(root, branch, async (worktree) => {
+    const status = `docs/plans/status/${work}.md`
+    for (const chunk of chunks) {
+      const file = `docs/plans/${work}/tasks/${chunk}.md`
+      const text = await readIn(worktree, file)
+      if (!/^Status:/mu.test(text)) continue
+      await commitFile(worktree, status, setStatusRow(await readIn(worktree, status), chunk, 'done'), `chore: set the row of ${chunk} to done`)
+      await commitFile(worktree, file, setChunkStatus(text, 'done'), `chore: set ${chunk} to done`)
+    }
     await pushHead(worktree, branch)
   })
 }

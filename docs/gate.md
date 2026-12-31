@@ -120,7 +120,8 @@ A push while the check runs cancels that run and starts one for the new commit.
 
 ## Finished chunks
 
-A chunk PR may set the chunks it holds to `done`. Once the base says `done`, in the chunk file or in the
+A chunk PR may set the chunks it holds to `done`, and the workflow does so before it opens the
+PR: its own chunks and rows, no other. With a tracker there is no status line, so nothing is set. Once the base says `done`, in the chunk file or in the
 status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance.
 
 ## What it does not cover

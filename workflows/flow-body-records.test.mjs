@@ -1,4 +1,4 @@
-import { asks, bodyFile, onOrigin, start } from './flow-body-harness.mjs';
+import { asks, bodyFile, branchOf, onOrigin, start } from './flow-body-harness.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -40,4 +40,16 @@ test('a change asked at the plan approval goes back to the planner', async () =>
   assert.equal(asked, 2);
   const { work } = flow.seen.briefs[0].input;
   assert.match(onOrigin(flow.at, 'trunk', `docs/plans/${work}/plan.md`), /add a map/u);
+});
+
+test('each pull request sets its own chunks to done and no other', async () => {
+  const flow = start();
+  await flow.run();
+  const { work } = flow.seen.briefs[0].input;
+  const status = (branch) => onOrigin(flow.at, branch, `docs/plans/status/${work}.md`).split('\n').slice(2);
+  const rows = (...states) => ['01-a', '02-b', '03-c'].map((name, at) => `| ${name} | ${states[at]} |`);
+  assert.deepEqual(status(branchOf(flow.at, 'one')), rows('done', 'done', 'todo'));
+  assert.deepEqual(status(branchOf(flow.at, 'two')), rows('todo', 'todo', 'done'));
+  assert.match(onOrigin(flow.at, branchOf(flow.at, 'one'), `docs/plans/${work}/tasks/01-a.md`), /^Status: done$/mu);
+  assert.match(onOrigin(flow.at, branchOf(flow.at, 'one'), `docs/plans/${work}/tasks/03-c.md`), /^Status: todo$/mu);
 });

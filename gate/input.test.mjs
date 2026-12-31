@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import '../plugins/khubaib/lib/test-temp.mjs'
-import { createBranch, writePlanLists, writeSteps } from '../workflows/outerkit-flow/machine.ts'
+import { createBranch, markDone, writePlanLists, writeSteps } from '../workflows/outerkit-flow/machine.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const tmp = () => mkdtempSync(join(tmpdir(), 'gate-input-'))
@@ -620,15 +620,31 @@ test('the plan PR and a chunk PR as the workflow writes them pass the gate', asy
   assert.equal(plan.status, 0, plan.stdout)
 
   inOrigin('merge', '-q', '--no-ff', '--no-edit', 'work/demo')
-  await createBranch(author, workflowRef, 'main')
-  await writeSteps(author, workflowRef, work, 'login', [chunk])
-  inAuthor('fetch', '-q', 'origin')
-  inAuthor('checkout', '-q', '-B', workflowRef, `origin/${workflowRef}`)
-  write(author, { 'src/login.ts': 'new\n' })
-  inAuthor('commit', '-qam', 'build')
-  inAuthor('push', '-q', 'origin', `HEAD:${workflowRef}`)
-  const built = await judged(workflowRef, inAuthor('rev-parse', 'HEAD'), { comments: [marked(chunkRecord)] })
+  const planned = inOrigin('rev-parse', 'main')
+  const chunkPr = async (from, text) => {
+    await createBranch(author, workflowRef, from)
+    await writeSteps(author, workflowRef, work, 'login', [chunk])
+    inAuthor('fetch', '-q', 'origin')
+    inAuthor('checkout', '-q', '-B', workflowRef, `origin/${workflowRef}`)
+    write(author, { 'src/login.ts': text })
+    inAuthor('commit', '-qam', 'build')
+    inAuthor('push', '-q', 'origin', `HEAD:${workflowRef}`)
+    await markDone(author, workflowRef, work, [chunk])
+    inAuthor('pull', '-q', 'origin', workflowRef)
+    return inAuthor('rev-parse', 'HEAD')
+  }
+  const head = await chunkPr('main', 'new\n')
+  const built = await judged(workflowRef, head, { comments: [marked(chunkRecord)] })
   assert.equal(built.status, 0, built.stdout)
+
+  inOrigin('merge', '-q', '--no-ff', '--no-edit', workflowRef)
+  assert.match(inOrigin('show', `main:${chunkFile}`), /^Status: done$/mu)
+  assert.match(inOrigin('show', `main:${statusFile}`), /\| 01-login-form \| done \|/u)
+  inOrigin('branch', '-D', workflowRef)
+  inOrigin('branch', 'planned', planned)
+  const second = await judged(workflowRef, await chunkPr('planned', 'again\n'), { comments: [marked(chunkRecord)] })
+  assert.equal(second.status, 1, second.stderr)
+  assert.match(second.stdout, /^chunk-not-open: 01-login-form: it is already done on the base$/mu)
 })
 
 const allowance = (run, login) => comment(`<!-- outerkit-allowance -->\n{"run":"${run}"}\n`, 'MEMBER', login)
