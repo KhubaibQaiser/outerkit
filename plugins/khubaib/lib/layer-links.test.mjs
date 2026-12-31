@@ -476,17 +476,6 @@ test("the project's own file at a target is not replaced", async () => {
   assert.equal(existsSync(w.at('.claude-setup-backup')), false);
 });
 
-test('a project rule named like a personal one is linked, and the run says both load', async () => {
-  const w = world();
-  const cwd = project(w);
-  put(join(cwd, '.outerkit/rules/tone.md'), 'Be long.\n');
-  const r = await run(w, [], { cwd });
-  assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /tone\.md.*personal.*both/i);
-  assert.equal(readlinkSync(join(cwd, '.claude/rules/tone.md')), '../../.outerkit/rules/tone.md');
-  assert.equal(readlinkSync(w.at('.claude/rules/tone.md')), w.personal('rules/tone.md'));
-});
-
 test('in a package, the links sit beside the package that holds the rules', async () => {
   const w = world();
   const root = project(w);
@@ -660,4 +649,158 @@ test("a bad file in a project's rules is reported and fails the run", async () =
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, /bad\.txt/, String(args));
   }
+});
+
+const settingsOf = (root) => join(root, '.claude', 'settings.local.json');
+const readSettings = (root) => JSON.parse(readFileSync(settingsOf(root), 'utf8'));
+const personalLink = (w, name = 'tone.md') => w.at(join('.claude', 'rules', name));
+
+function sameName(w, name = 'tone.md') {
+  const root = project(w);
+  put(join(root, '.outerkit/rules', name), 'Be long.\n');
+  put(join(root, '.gitignore'), '.claude/settings.local.json\n');
+  return root;
+}
+
+test("a project rule named like a personal one replaces it there, after the yes", async () => {
+  const w = world();
+  const cwd = sameName(w);
+  const no = await run(w, [], { cwd, answer: 'no' });
+  assert.match(no.out, /leave out ~\/\.claude\/rules\/tone\.md .*settings\.local\.json/);
+  assert.equal(existsSync(settingsOf(cwd)), false);
+  const r = await run(w, [], { cwd });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(readSettings(cwd), { claudeMdExcludes: [personalLink(w)] });
+  assert.doesNotMatch(r.out, /both|does not ignore/);
+  const again = await run(w, ['--check'], { cwd });
+  assert.equal(again.code, 0, again.out);
+});
+
+test('the personal rule is left out under its own capitals', async () => {
+  const w = world();
+  const cwd = sameName(w, 'Tone.md');
+  await run(w, [], { cwd });
+  assert.deepEqual(readSettings(cwd).claudeMdExcludes, [personalLink(w)]);
+});
+
+test("the user's settings and excludes are kept, and only outerkit's entry is taken out again", async () => {
+  const w = world();
+  const cwd = sameName(w);
+  put(join(cwd, '.outerkit/rules/mine.md'));
+  put(w.personal('rules/mine.md'));
+  put(settingsOf(cwd), JSON.stringify({ model: 'x', claudeMdExcludes: ['**/other.md', personalLink(w, 'mine.md')] }));
+  await run(w, [], { cwd });
+  assert.deepEqual(readSettings(cwd), { model: 'x', claudeMdExcludes: ['**/other.md', personalLink(w, 'mine.md'), personalLink(w)] });
+  rmSync(join(cwd, '.outerkit/rules/tone.md'));
+  rmSync(join(cwd, '.outerkit/rules/mine.md'));
+  const r = await run(w, [], { cwd });
+  assert.match(r.out, /load ~\/\.claude\/rules\/tone\.md again/);
+  assert.deepEqual(readSettings(cwd), { model: 'x', claudeMdExcludes: ['**/other.md', personalLink(w, 'mine.md')] });
+});
+
+test('--remove takes the entry out, and a run elsewhere leaves it', async () => {
+  const w = world();
+  const cwd = sameName(w);
+  await run(w, [], { cwd });
+  const other = project(w, 'work/other');
+  await run(w, [], { cwd: other });
+  await run(w);
+  assert.deepEqual(readSettings(cwd).claudeMdExcludes, [personalLink(w)]);
+  const r = await run(w, ['--remove']);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(readSettings(cwd), {});
+});
+
+test('a settings file that cannot be merged stops the run and stays as it is', async () => {
+  for (const text of ['{', '[]', '{"claudeMdExcludes":"a"}', '{"claudeMdExcludes":[1]}']) {
+    const w = world();
+    const cwd = sameName(w);
+    put(settingsOf(cwd), text);
+    const r = await run(w, [], { cwd });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /settings\.local\.json/);
+    assert.deepEqual([readFileSync(settingsOf(cwd), 'utf8'), r.questions, nothing(w)], [text, [], []], text);
+  }
+});
+
+test('a settings file that is a link is not written through', async () => {
+  const w = world();
+  const cwd = sameName(w);
+  put(w.at('elsewhere.json'), '{}');
+  mkdirSync(join(cwd, '.claude'), { recursive: true });
+  symlinkSync(w.at('elsewhere.json'), settingsOf(cwd));
+  const r = await run(w, [], { cwd });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /settings\.local\.json is a link/);
+  assert.equal(readFileSync(w.at('elsewhere.json'), 'utf8'), '{}');
+});
+
+test('a settings file git does not ignore is named', async () => {
+  const w = world();
+  const cwd = sameName(w);
+  rmSync(join(cwd, '.gitignore'));
+  assert.match((await run(w, [], { cwd })).out, /git does not ignore .*settings\.local\.json/);
+});
+
+test("in a worktree the entry goes into the main checkout's settings, which Claude Code reads there", async () => {
+  const w = world();
+  const main = sameName(w);
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { env: w.env }).status, 0, args.join(' '));
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  git('worktree', 'add', '-q', '../tree');
+  const tree = w.at('work/tree');
+  const r = await run(w, [], { cwd: tree });
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(readSettings(main).claudeMdExcludes, [personalLink(w)]);
+  assert.equal(existsSync(settingsOf(tree)), false);
+});
+
+test("a package's rule cannot replace a personal one for the package only, so both load and the run says it", async () => {
+  const w = world();
+  const root = project(w);
+  put(join(root, 'web/.outerkit/rules/tone.md'));
+  const r = await run(w, [], { cwd: join(root, 'web') });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /tone\.md.*both/);
+  assert.equal(existsSync(settingsOf(root)), false);
+  assert.equal(existsSync(settingsOf(join(root, 'web'))), false);
+});
+
+test("a run in a package keeps the root's replacement", async () => {
+  const w = world();
+  const root = sameName(w);
+  put(join(root, 'web/.outerkit/rules/tone.md'));
+  await run(w, [], { cwd: root });
+  const r = await run(w, [], { cwd: join(root, 'web') });
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /load .* again/);
+  assert.deepEqual(readSettings(root).claudeMdExcludes, [personalLink(w)]);
+});
+
+test('a record naming settings entries outerkit would not write is refused', async () => {
+  const w = world();
+  const cwd = sameName(w);
+  for (const entry of [{ kind: 'excludes', excludes: ['**/x.md'], backup: null }, { kind: 'excludes', excludes: 'x', backup: null }]) {
+    put(w.at('state/layer-links.json'), JSON.stringify({ v: 1, entries: { [settingsOf(cwd)]: entry } }));
+    assert.match((await run(w, ['--remove'])).out, /not a record this command wrote/, JSON.stringify(entry));
+  }
+});
+
+test('a project that replaces nothing leaves a settings file unread', async () => {
+  const w = world();
+  const cwd = project(w);
+  put(settingsOf(cwd), '{');
+  assert.equal((await run(w, [], { cwd })).code, 0);
+});
+
+test('an entry that is already gone from the settings is only forgotten', async () => {
+  const w = world();
+  const cwd = sameName(w);
+  await run(w, [], { cwd });
+  rmSync(settingsOf(cwd));
+  const r = await run(w, ['--remove']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(existsSync(settingsOf(cwd)), false);
+  assert.doesNotMatch(r.out, /wrote/);
 });

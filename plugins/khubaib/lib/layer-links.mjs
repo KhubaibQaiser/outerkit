@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { personalDir } from './layers.mjs';
 import { nearestRules, printable } from './layers-cli.mjs';
 import { projectDirs, worktreeTop } from './project-layer.mjs';
-import { loadRules } from './rules-loader.mjs';
+import { loadRules, ruleKey } from './rules-loader.mjs';
 import { readJson, stateDir, statePath, writeJsonAtomic } from './state.mjs';
 
 const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -124,7 +124,69 @@ function danglingLinks({ env }, { root }, record) {
     .map((target) => ({ target, action: 'remove' }));
 }
 
-function projectRules(at, { files }) {
+const SETTINGS = join('.claude', 'settings.local.json');
+
+function gitIn({ env }, root, args) {
+  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...clean } = env;
+  const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env: clean });
+  if (result.status !== 0 && !(args[0] === 'check-ignore' && result.status === 1)) throw new Error(`git ${args[0]} failed in ${root}: ${result.error?.message ?? result.stderr.trim()}`, { cause: result.error });
+  return result;
+}
+
+function settingsRoot(at, root) {
+  const [gitDir, common] = gitIn(at, root, ['rev-parse', '--absolute-git-dir', '--path-format=absolute', '--git-common-dir']).stdout.split('\n');
+  if (gitDir === common) return root;
+  const [first] = gitIn(at, root, ['worktree', 'list', '--porcelain', '-z']).stdout.split('\0\0');
+  const [path, ...rest] = first.split('\0');
+  return rest.includes('bare') ? root : realpathSync(path.slice('worktree '.length));
+}
+
+function readSettings(file) {
+  if (isLink(file)) throw new Error(`${file} is a link, so nothing is written`);
+  if (statOf(file) === undefined) return null;
+  let settings;
+  try {
+    settings = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`${file} is not valid JSON, so nothing is written: ${error.message}`, { cause: error });
+  }
+  const excludes = settings?.claudeMdExcludes ?? [];
+  if (typeof settings !== 'object' || settings === null || Array.isArray(settings) || !Array.isArray(excludes) || !excludes.every((entry) => typeof entry === 'string')) throw new Error(`${file} is not a settings object with a list in claudeMdExcludes, so nothing is written`);
+  return settings;
+}
+
+function settingsChange(file, wantedExcludes, recorded) {
+  const settings = readSettings(file);
+  const found = settings?.claudeMdExcludes ?? [];
+  const ours = recorded?.excludes ?? [];
+  const removed = ours.filter((entry) => !wantedExcludes.includes(entry));
+  const added = wantedExcludes.filter((entry) => !found.includes(entry));
+  const kept = [...ours.filter((entry) => wantedExcludes.includes(entry) && found.includes(entry)), ...added];
+  const gone = removed.filter((entry) => found.includes(entry));
+  const desired = { kind: 'excludes', excludes: kept, backup: null };
+  if (added.length === 0 && gone.length === 0) return removed.length === 0 ? null : { kind: 'settings', action: 'forget', target: file, desired };
+  const excludes = [...found.filter((entry) => !gone.includes(entry)), ...added];
+  const { claudeMdExcludes, ...others } = settings ?? {};
+  const next = excludes.length === 0 ? others : { ...settings, claudeMdExcludes: excludes };
+  return { kind: 'settings', action: added.length > 0 ? 'exclude' : 'include', target: file, added, removed: gone, content: `${JSON.stringify(next, null, 2)}\n`, desired };
+}
+
+function settingsChanges(at, project, record) {
+  if (project === null) {
+    return Object.entries(record)
+      .filter(([, entry]) => entry.kind === 'excludes')
+      .map(([file, entry]) => settingsChange(file, [], entry));
+  }
+  if (project.root === null) return [];
+  const file = join(settingsRoot(at, project.root), SETTINGS);
+  if (project.excludes.length === 0 && record[file] === undefined) return [];
+  const change = settingsChange(file, project.excludes, record[file]);
+  if (change === null) return [];
+  refuseLinkedFolders(dirname(dirname(file)));
+  return [change];
+}
+
+function projectRules(at, { root, files }) {
   const { rules, conflicts, errors } = loadRules({ baselineDir: PLUGIN_ROOT, personalDir: at.personal, project: { files } });
   const items = rules
     .filter(({ layer }) => layer === 'project')
@@ -135,10 +197,17 @@ function projectRules(at, { files }) {
       const target = join(base, '.claude', 'rules', name);
       return { kind: 'link', source: relative(dirname(target), source), target, ownFile: true };
     });
+  const hidden = conflicts.filter(({ winner }) => winner === 'project');
+  const atRoot = root === null ? [] : loadRules({ baselineDir: PLUGIN_ROOT, personalDir: at.personal, project: { files: nearestRules([join(root, '.outerkit')]) } }).conflicts;
+  const replaced = new Set(atRoot.filter(({ winner, loser }) => winner === 'project' && loser === 'personal').map(({ name }) => ruleKey(name)));
+  const excludes = visibleIn(join(at.personal, 'rules'))
+    .filter((name) => replaced.has(ruleKey(name)))
+    .map((name) => join(at.home, '.claude', 'rules', name));
   return {
     items,
+    excludes,
     problems: errors.filter(({ layer }) => layer === 'project').map(({ file, message }) => `${file}: ${message}`),
-    notes: conflicts.filter(({ winner }) => winner === 'project').map(({ name, loser }) => `${name}: the ${loser} rule of this name also loads here, so Claude Code gets both`),
+    notes: hidden.filter(({ name }) => !replaced.has(ruleKey(name))).map(({ name, loser }) => `${name}: the ${loser} rule of this name also loads here, so Claude Code gets both`),
   };
 }
 
@@ -162,7 +231,7 @@ function wanted(at, project) {
   });
   const own = projectRules(at, project);
   const linked = linkedFolders(project);
-  return { items: [...items, ...own.items], problems: [...problems, ...own.problems, ...linked.problems], notes: [...own.notes, ...linked.notes] };
+  return { items: [...items, ...own.items], excludes: own.excludes, problems: [...problems, ...own.problems, ...linked.problems], notes: [...own.notes, ...linked.notes] };
 }
 
 function wantedContent({ kind, source, content }) {
@@ -180,7 +249,8 @@ function readRecord(at) {
   const inside = (path, folder) => typeof path === 'string' && resolve(path) === path && path.startsWith(`${folder}${sep}`);
   const inUserFolder = (target, entry) => at.targets.includes(dirname(target)) && ['link', 'file', 'tree'].includes(entry?.kind) && (entry.backup === null || inside(entry.backup, backupRoot(at)));
   const inProject = (target, entry) => target.endsWith(join(sep, '.claude', 'rules', basename(target))) && entry?.kind === 'link' && entry.link === `../../.outerkit/rules/${basename(target)}` && entry.backup === null;
-  const valid = ([target, entry]) => resolve(target) === target && (inUserFolder(target, entry) || inProject(target, entry));
+  const inSettings = (target, entry) => target.endsWith(join(sep, SETTINGS)) && entry?.kind === 'excludes' && entry.backup === null && Array.isArray(entry.excludes) && entry.excludes.every((path) => inside(path, join(at.home, '.claude', 'rules')));
+  const valid = ([target, entry]) => resolve(target) === target && (inUserFolder(target, entry) || inProject(target, entry) || inSettings(target, entry));
   if (typeof stored.entries !== 'object' || stored.entries === null || !Object.entries(stored.entries).every(valid)) throw new Error(`${recordFile(at)} is not a record this command wrote`);
   return stored.entries;
 }
@@ -251,18 +321,19 @@ function inScope(at, { root, folders }, [target, recorded]) {
   return statOf(source) === undefined || dirname(dirname(source)) === folders[0];
 }
 
-function plan(at, { items, problems, notes }, scope) {
+function plan(at, { items, excludes, problems, notes }, scope) {
   refuseTargetsInsideSources(at);
   const { record, renamed } = followRenames(readRecord(at), items);
   const targets = new Set(items.map(({ target }) => target));
   const changes = items.map((item) => changeFor(item, record[item.target], renamed.has(item.target))).filter(Boolean);
   const stale = Object.entries(record)
-    .filter(([target, recorded]) => !targets.has(target) && (scope === null || inScope(at, scope, [target, recorded])))
+    .filter(([target, recorded]) => recorded.kind !== 'excludes' && !targets.has(target) && (scope === null || inScope(at, scope, [target, recorded])))
     .map(([target, recorded]) => removalFor(target, recorded));
   const dangling = scope === null ? [] : danglingLinks(at, scope, record);
+  const settings = settingsChanges(at, scope === null ? null : { root: scope.root, excludes }, record);
   const strangers = unrecorded(at, record).map((target) => ({ target, action: 'unrecorded' }));
   const named = new Set(strangers.map(({ target }) => target));
-  return { items, problems, notes, record, changes: [...changes.filter(({ target }) => !named.has(target)), ...stale, ...dangling, ...strangers] };
+  return { items, problems, notes, record, changes: [...changes.filter(({ target }) => !named.has(target)), ...stale, ...dangling, ...settings, ...strangers] };
 }
 
 function backUp(at, target, stamp) {
@@ -286,12 +357,27 @@ function writeItem({ kind, source, target, content }) {
   else copyTree(source, target);
 }
 
+function writeSettings({ target, content }) {
+  mkdirSync(dirname(target), { recursive: true });
+  const draft = `${target}.${process.pid}.tmp`;
+  writeFileSync(draft, content, { flag: 'wx', mode: statOf(target)?.mode });
+  renameSync(draft, target);
+}
+
 function apply(at, { record, changes }, { now, say }) {
   const stamp = `${now.toISOString().replaceAll(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${process.pid}`;
   const entries = { ...record };
   for (const change of changes) {
     const { action, kind, target, desired } = change;
     if (KEPT.includes(action)) continue;
+    if (kind === 'settings') {
+      if (action !== 'forget') writeSettings(change);
+      if (desired.excludes.length === 0) delete entries[target];
+      else entries[target] = desired;
+      writeRecord(at, entries);
+      if (action !== 'forget') say(`wrote ${target}`);
+      continue;
+    }
     const kept = entries[target]?.backup ?? null;
     if (action === 'remove') rmSync(target, { recursive: true });
     if (action === 'remove' || action === 'restore' || action === 'forget') {
@@ -320,7 +406,8 @@ function apply(at, { record, changes }, { now, say }) {
 
 const KEPT = ['left alone', 'unrecorded', 'in the way'];
 
-const describe = ({ action, kind, target }) => {
+const describe = ({ action, kind, target, added, removed }) => {
+  if (kind === 'settings' && action !== 'forget') return [...added.map((path) => `leave out ${path} in ${target}: the project's rule replaces it there, in every worktree of the project`), ...removed.map((path) => `load ${path} again in ${target}`)].join('\n');
   if (action === 'left alone') return `left alone: ${target} was ${CHANGED}`;
   if (action === 'in the way') return `${target} is the project's own file, so it is not replaced`;
   if (action === 'unrecorded') return `left alone: ${target} ${UNRECORDED}`;
@@ -330,8 +417,16 @@ const describe = ({ action, kind, target }) => {
 
 const writes = ({ changes }) => changes.filter(({ action }) => !KEPT.includes(action));
 
+function ignoreNote(at, planned) {
+  return writes(planned)
+    .filter(({ action }) => action === 'exclude')
+    .map(({ target }) => [target, dirname(dirname(target))])
+    .filter(([target, root]) => gitIn(at, root, ['check-ignore', '-q', target]).status === 1)
+    .map(([target]) => `git does not ignore ${target}. It holds paths of this computer: add it to .gitignore or .git/info/exclude.`);
+}
+
 function projectNote(at, planned, removing) {
-  if (writes(planned).every(({ target }) => at.targets.includes(dirname(target)))) return [];
+  if (writes(planned).every(({ kind, target }) => kind === 'settings' || at.targets.includes(dirname(target)))) return [];
   if (removing) return ["This takes outerkit's links out of every project it linked on this computer, not only this one. Commit the removal in each."];
   return ["Commit the changes in the project's .claude/rules/ folders, so a teammate and a fresh clone get the same links."];
 }
@@ -362,7 +457,7 @@ export async function runLayers({ args, env = process.env, home = homedir(), cwd
     const at = places({ env, home, cwd });
     const removing = option === '--remove';
     const look = () => {
-      if (removing) return plan(at, { items: [], problems: [], notes: [] }, null);
+      if (removing) return plan(at, { items: [], excludes: [], problems: [], notes: [] }, null);
       const project = currentProject(at);
       return plan(at, wanted(at, project), project);
     };
@@ -379,8 +474,8 @@ export async function runLayers({ args, env = process.env, home = homedir(), cwd
     if (!removing) say(`${at.personal} holds: ${PERSONAL_PARTS.flatMap((name) => (['skills', 'rules'].includes(name) ? visibleIn(join(at.personal, name)).map((file) => `${name}/${file}`) : [name].filter(() => statOf(join(at.personal, name))))).join(', ') || 'nothing'}`);
     for (const problem of problems) say(`skipped: ${problem}`);
     for (const note of notes) say(`note: ${note}`);
-    for (const change of changes) say(describe(change));
-    for (const line of projectNote(at, planned, removing)) say(line);
+    for (const change of changes) for (const line of describe(change).split('\n').filter(Boolean)) say(line);
+    for (const line of [...projectNote(at, planned, removing), ...ignoreNote(at, planned)]) say(line);
     if (writes(planned).length === 0) say('nothing to change');
     else if (option !== '--dry-run') {
       if (!terminal || env.CLAUDECODE || env.OUTERKIT_UNATTENDED === '1') {
