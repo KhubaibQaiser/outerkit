@@ -29,7 +29,7 @@ You need T3 Code 0.1.16 or later, Git, [Node.js](https://nodejs.org) 24, and the
    ```
 
    ```bash
-   mkdir -p ~/.t3/workflows && cp -R ~/outerkit/workflows/outerkit-flow ~/outerkit/workflows/outerkit-flow.ts ~/outerkit/workflows/outerkit-setup.ts ~/.t3/workflows/
+   mkdir -p ~/.t3/workflows && cp -R ~/outerkit/workflows/outerkit-flow ~/outerkit/workflows/outerkit-flow.ts ~/outerkit/workflows/outerkit-setup.ts ~/outerkit/workflows/outerkit-allow.ts ~/.t3/workflows/
    ```
 
 To update later, run `git -C ~/outerkit pull` and the copy command again. The copy replaces

@@ -241,3 +241,30 @@ export async function threadWorktree(id: string): Promise<string> {
 }
 
 export const threadError = async (id: string) => (await thread(id)).error ?? 'T3 Code shows no error text for this turn'
+
+export type Target = { url: string; repository: string; number: number; title: string; head: string; open: boolean; failedRun: string | null }
+
+export async function allowTarget(url: string): Promise<Target> {
+  const repository = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/u.exec(url)?.[1]
+  if (!repository) return { url, repository: '', number: 0, title: '', head: '', open: false, failedRun: null }
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,url,title,headRefOid,state,statusCheckRollup'])) as {
+    number: number
+    url: string
+    title: string
+    headRefOid: string
+    state: string
+    statusCheckRollup: { name?: string; conclusion?: string; detailsUrl?: string }[]
+  }
+  const gate = seen.statusCheckRollup.findLast((each) => /(^|\/ )outerkit-gate$/u.test(each.name ?? '') && each.conclusion === 'FAILURE')
+  const failedRun = /\/actions\/runs\/(\d+)\//u.exec(gate?.detailsUrl ?? '')?.[1] ?? null
+  return { url: seen.url, repository, number: seen.number, title: seen.title, head: seen.headRefOid, open: seen.state === 'OPEN', failedRun }
+}
+
+export async function leaveAllowance(target: Target, answer: { answeredBy: string; at: string; run: string }): Promise<void> {
+  const record = { v: 1, kind: 'allowance', pr: target.number, head: target.head, ...answer }
+  await run('gh', ['pr', 'comment', target.url, '--body', `<!-- outerkit-allowance -->\n${JSON.stringify(record)}`])
+}
+
+export async function rerunGate(repository: string, failedRun: string): Promise<void> {
+  await run('gh', ['run', 'rerun', failedRun, '--failed', '--repo', repository])
+}

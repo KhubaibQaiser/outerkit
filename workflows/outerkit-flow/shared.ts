@@ -73,7 +73,7 @@ export function basics(name: Name) {
     const answer = yield* shown(base, asked, links)
     if (Option.isNone(answer)) throw new Stopped(`no answer to: ${asked.title}`)
     if (answer.value.choice === STOP && asked.choices.includes(stopChoice)) throw new Stopped('you chose to stop')
-    return answer.value as { choice: string; reason?: string }
+    return answer.value as { choice: string; reason?: string; answeredBy?: string; answeredAt?: string }
   }
 
   function* settle(base: string, open: readonly Question[]) {

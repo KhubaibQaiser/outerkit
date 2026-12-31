@@ -7,6 +7,7 @@ const commitId = /^[0-9a-f]{40}$/u
 const workOfPath = /^docs\/plans\/(?:status\/([^/]+)\.md$|([^/]+)\/)/u
 const rawChange = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) [AMDT]$/u
 const marker = '<!-- outerkit-record -->'
+const allowanceMarker = '<!-- outerkit-allowance -->'
 const trusted = ['OWNER', 'MEMBER', 'COLLABORATOR']
 const permissions = ['admin', 'write', 'read', 'none']
 const writeAccess = ['admin', 'write']
@@ -51,7 +52,10 @@ function readEvent(path) {
   const main = event.repository?.default_branch
   if (typeof main !== 'string' || pr.base.ref !== main) throw new Fault('the pull request is not into the default branch')
   if (typeof pr.head.ref !== 'string') throw new Fault('the event names no head branch')
-  return { number: pr.number, head: pr.head.sha, base: pr.base.sha, branch: pr.head.ref }
+  const author = pr.user?.login
+  const owner = event.repository.owner?.login
+  if (typeof author !== 'string' || typeof owner !== 'string') throw new Fault('the event names no author and repository owner')
+  return { number: pr.number, head: pr.head.sha, base: pr.base.sha, branch: pr.head.ref, byOwner: author === owner, author }
 }
 
 function mergeBase(base, head) {
@@ -144,25 +148,17 @@ async function apiJson(path, { GITHUB_API_URL: api, GITHUB_REPOSITORY: repositor
   return response.json()
 }
 
-async function commentPage(number, page, env) {
-  const comments = await apiJson(`issues/${number}/comments?per_page=${pageSize}&page=${page}`, env, 'the comments')
-  if (!Array.isArray(comments) || !comments.every((comment) => typeof comment?.body === 'string')) {
-    throw new Fault('GitHub answered with something that is not a list of comments')
-  }
-  return comments
-}
-
-async function markedComments(number, env) {
-  const marked = []
+async function listed(path, env, what, isEntry) {
+  const all = []
   for (let page = 1; page <= pageLimit; page += 1) {
-    const comments = await commentPage(number, page, env)
-    for (const { body, author_association: association, user } of comments) {
-      const [first, ...rest] = body.split(/\r?\n/u)
-      if (first === marker && trusted.includes(association)) marked.push({ login: user?.login, record: rest.join('\n') })
+    const entries = await apiJson(`${path}?per_page=${pageSize}&page=${page}`, env, `the ${what}`)
+    if (!Array.isArray(entries) || !entries.every(isEntry)) {
+      throw new Fault(`GitHub answered with something that is not a list of ${what}`)
     }
-    if (comments.length < pageSize) return marked
+    all.push(...entries)
+    if (entries.length < pageSize) return all
   }
-  throw new Fault('the pull request has too many comments to read')
+  throw new Fault(`the pull request has too many ${what} to read`)
 }
 
 async function canWrite(login, env) {
@@ -172,15 +168,38 @@ async function canWrite(login, env) {
   return writeAccess.includes(answer.permission)
 }
 
-async function markedRecord(number, env) {
-  const marked = await markedComments(number, env)
-  const writers = new Map()
-  for (const { login } of marked) {
-    if (!writers.has(login)) writers.set(login, await canWrite(login, env))
+function writers(env) {
+  const known = new Map()
+  return async (login) => {
+    if (!known.has(login)) known.set(login, await canWrite(login, env))
+    return known.get(login)
   }
-  const records = marked.filter(({ login }) => writers.get(login))
+}
+
+async function markedComments(number, env, writes) {
+  const comments = await listed(`issues/${number}/comments`, env, 'comments', (entry) => typeof entry?.body === 'string')
+  const marked = []
+  for (const { body, author_association: association, user } of comments) {
+    const [first, ...rest] = body.split(/\r?\n/u)
+    if (![marker, allowanceMarker].includes(first) || !trusted.includes(association)) continue
+    if (await writes(user?.login)) marked.push({ first, text: rest.join('\n') })
+  }
+  const records = marked.filter(({ first }) => first === marker)
   if (records.length > 1) throw new Fault('more than one marked comment holds a record')
-  return records[0]?.record ?? null
+  return { record: records[0]?.text ?? null, allowance: marked.findLast(({ first }) => first === allowanceMarker)?.text ?? null }
+}
+
+async function approverOf({ number, head, author }, env, writes) {
+  const reviews = await listed(`pulls/${number}/reviews`, env, 'reviews', (entry) => typeof entry?.state === 'string')
+  const latest = new Map()
+  for (const review of reviews) {
+    if (review.state !== 'COMMENTED') latest.set(review.user?.login, review)
+  }
+  for (const [login, { state, commit_id: commit, user }] of latest) {
+    if (state !== 'APPROVED' || commit !== head || user?.type !== 'User' || login === author) continue
+    if (await writes(login)) return login
+  }
+  return null
 }
 
 function namedBy(record) {
@@ -231,18 +250,22 @@ function identify(files, comment, base, own) {
 }
 
 async function buildInput(env) {
-  const { number, head, base, branch } = readEvent(env.GITHUB_EVENT_PATH)
+  const event = readEvent(env.GITHUB_EVENT_PATH)
+  const { number, head, base, branch } = event
   git(['fetch', '--quiet', '--no-tags', 'origin', head])
   const files = filesOf(changesBetween(mergeBase(base, head), head))
   const own = ownSteps(files, branch)
-  const comment = await markedRecord(number, env)
+  const writes = writers(env)
+  const { record: comment, allowance } = await markedComments(number, env, writes)
+  const approvedBy = event.byOwner ? null : await approverOf(event, env, writes)
   const { work, chunks, stepsFile: listed, record, planRecord } = identify(files, comment, base, own)
   return {
     complete: true,
     pr: { number, head, work, chunks, stepsFile: listed },
     files,
     record,
-    allowance: null,
+    allowance,
+    approvedBy,
     base: {
       record: planRecord,
       notes: chunks.length === 0 ? [] : notesAt(base, work),

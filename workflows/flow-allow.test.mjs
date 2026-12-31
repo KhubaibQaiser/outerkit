@@ -1,0 +1,97 @@
+import '../plugins/khubaib/lib/test-temp.mjs';
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { allowanceProblem } from '../gate/allowance.mjs';
+
+const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
+async function drive(generator) {
+  let input;
+  for (;;) {
+    const { value, done } = generator.next(input);
+    if (done) return value;
+    input = await value.run();
+  }
+}
+class Stop extends Error {}
+const schema = new Proxy(function () {}, { get: () => schema, apply: () => schema });
+let body;
+let reply;
+let asked;
+globalThis.Schema = schema;
+globalThis.Schedule = schema;
+globalThis.Option = { isNone: (o) => !o.some };
+globalThis.Effect = {
+  fn: (generator) => (...args) => effect(() => drive(generator(...args))),
+  tryPromise: ({ try: work, catch: wrap }) => effect(() => work().catch((error) => { throw new Error(wrap(error)); })),
+};
+globalThis.T3 = {
+  workflow: (name, options, run) => { body = run; },
+  step: (name, options, inner) => inner,
+  ask: (name, options) => effect(async () => {
+    asked.push(options);
+    return reply === null ? { some: false } : { some: true, value: reply };
+  }),
+  title: () => effect(async () => {}),
+  stop: (reason) => effect(async () => { throw new Stop(reason); }),
+};
+await import('./outerkit-allow.ts');
+
+const head = 'a'.repeat(40);
+const url = 'https://github.com/owner/name/pull/8';
+const bin = mkdtempSync(join(tmpdir(), 'allow-bin-'));
+const calls = join(bin, 'calls');
+const view = join(bin, 'view.json');
+writeFileSync(join(bin, 'gh'), `#!${process.execPath}
+const { appendFileSync, readFileSync } = require('node:fs');
+const args = process.argv.slice(2);
+if (args[1] === 'view') process.stdout.write(readFileSync(${JSON.stringify(view)}, 'utf8'));
+else appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
+`);
+chmodSync(join(bin, 'gh'), 0o755);
+process.env.PATH = `${bin}:${process.env.PATH}`;
+
+const app = { choice: 'Allow', answeredBy: 'T3 Code Desktop', answeredAt: '2026-01-02T03:04:05.000Z' };
+const gate = { name: 'merge / outerkit-gate', conclusion: 'FAILURE', detailsUrl: 'https://github.com/owner/name/actions/runs/5/job/77' };
+
+async function start(answer, { request = url, state = 'OPEN', checks = [gate] } = {}) {
+  reply = answer;
+  asked = [];
+  writeFileSync(calls, '');
+  writeFileSync(view, JSON.stringify({ number: 8, url, title: 'fix: a typo', headRefOid: head, state, statusCheckRollup: checks }));
+  const result = await body({ request }, { id: 'run-1' }).run();
+  return { result, made: readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
+}
+
+test('an answer in the app leaves an allowance for that commit and runs the check again', async () => {
+  const { made } = await start(app);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].title, /#8 .*aaaaaaa/u);
+  const [comment, rerun] = made;
+  assert.deepEqual(comment.slice(0, 4), ['pr', 'comment', url, '--body']);
+  const [marker, record] = comment[4].split('\n');
+  assert.equal(marker, '<!-- outerkit-allowance -->');
+  assert.equal(allowanceProblem(record, { number: 8, head }), null);
+  assert.deepEqual(rerun, ['run', 'rerun', '5', '--failed', '--repo', 'owner/name']);
+});
+
+test('without a failed merge check on the pull request it says so and runs nothing again', async () => {
+  const { made, result } = await start(app, { checks: [{ ...gate, conclusion: 'SUCCESS' }] });
+  assert.equal(made.length, 1);
+  assert.match(result.next, /no failed outerkit-gate check/u);
+});
+
+test('nothing but Allow in the app leaves an allowance', async () => {
+  for (const [label, answer, options] of [
+    ['no answer in time', null],
+    ['refused', { ...app, choice: "Don't allow" }],
+    ['an answer by command', { ...app, answeredBy: 't3 workflow signal' }],
+    ['a closed pull request', app, { state: 'MERGED' }],
+    ['not a pull request URL', app, { request: '8' }],
+  ]) {
+    await assert.rejects(start(answer, options), Stop, label);
+    assert.ok(!existsSync(calls) || readFileSync(calls, 'utf8') === '', label);
+  }
+});

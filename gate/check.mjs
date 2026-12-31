@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { append } from '../plugins/khubaib/lib/log.mjs'
+import { allowanceProblem } from './allowance.mjs'
 import { checkPaths, chunkStatus, rowStatus } from './paths.mjs'
 import { validateRecord } from './record.mjs'
 import { parseGrouping, stepsFile } from './steps.mjs'
@@ -122,12 +123,19 @@ function changesMode({ path, base }, pr) {
   return !addedByItsPlanPr
 }
 
-export function checkPr({ pr, files, record, allowance, base }) {
+export function checkPr(input) {
+  const failures = refusals(input)
+  if (failures.length === 0) return { ok: true, failures }
+  const { pr, allowance, approvedBy } = input
+  const problem = allowance === null ? null : allowanceProblem(allowance, pr)
+  if (approvedBy !== null || (allowance !== null && problem === null)) return { ok: true, failures, allowed: true }
+  if (problem !== null) failures.push(failure('allowance-invalid', `the allowance does not count: ${problem}`))
+  return { ok: false, failures }
+}
+
+function refusals({ pr, files, record, base }) {
   const failures = []
-  if (record === null) {
-    const note = allowance === null ? '' : '; no allowance is accepted until task 3.7'
-    failures.push(failure('no-record-no-allowance', `the PR has no stage record${note}`))
-  }
+  if (record === null) failures.push(failure('no-record-no-allowance', 'the PR has no stage record'))
   for (const entry of files) {
     const name = JSON.stringify(entry.path)
     if (isControlPath(entry.path)) failures.push(failure('control-path-touched', `${name} is part of the gate`))
@@ -143,7 +151,7 @@ export function checkPr({ pr, files, record, allowance, base }) {
   if (unplanned !== null) failures.push(failure('steps-not-planned', unplanned))
   if (pr.work === null) {
     if (record !== null) failures.push(failure('record-invalid', 'record: the PR belongs to no work'))
-    return { ok: failures.length === 0, failures }
+    return failures
   }
 
   const planFolder = `docs/plans/${pr.work}`
@@ -155,8 +163,7 @@ export function checkPr({ pr, files, record, allowance, base }) {
   for (const path of outside) {
     failures.push(failure('path-outside-stage', `${JSON.stringify(path)} is outside what the ${stage} stage may change`))
   }
-  const all = record === null ? failures : failures.concat(stageFailures(pr, record, base, planFolder))
-  return { ok: all.length === 0, failures: all }
+  return record === null ? failures : failures.concat(stageFailures(pr, record, base, planFolder))
 }
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -184,6 +191,7 @@ function assertInput(input) {
       files: (value) => Array.isArray(value) && value.length > 0,
       record: isTextOrNull,
       allowance: isTextOrNull,
+      approvedBy: isTextOrNull,
       base: isObject,
     },
     'the PR file',
@@ -245,12 +253,24 @@ function logRefusals(failures, work) {
   if (unwritten.length > 0) process.stderr.write('gate: the decision log could not be written\n')
 }
 
+function logAllowance(work) {
+  const rule = work === null ? 'allowance' : `allowance:${work}`
+  if (!append({ ts: new Date().toISOString(), hook: 'gate', decision: 'allowance', rule })) {
+    process.stderr.write('gate: the decision log could not be written\n')
+  }
+}
+
 export function main(args) {
   try {
     const input = readInput(args)
-    const { ok, failures } = checkPr(input)
+    const { ok, failures, allowed } = checkPr(input)
     for (const { rule, detail } of failures) process.stdout.write(`${rule}: ${detail}\n`)
     if (!ok) logRefusals(failures, input.pr.work)
+    if (allowed) {
+      const by = input.approvedBy === null ? 'your allowance' : `the approving review of ${input.approvedBy}`
+      process.stdout.write(`allowed by ${by} for this commit\n`)
+      logAllowance(input.pr.work)
+    }
     return ok ? 0 : 1
   } catch (error) {
     const reason = error instanceof GateFault ? error.message : `a check threw ${error.name}`

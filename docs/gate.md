@@ -14,6 +14,7 @@ Each blocks a merge only when branch protection requires it (task 3.9).
 | Rule | When |
 |---|---|
 | `no-record-no-allowance` | the PR has no stage record |
+| `allowance-invalid` | the PR is refused and its allowance does not count |
 | `record-invalid` | a record is malformed, or is for another work, kind, stage or pull request, or for a step the PR does not hold |
 | `approval-not-from-app` | a record lists an approval that was not answered in the app |
 | `path-outside-stage` | a file is outside what the PR's stage may change |
@@ -50,6 +51,30 @@ the check.
 
 No record holds a `merge` approval, in any mode: your merge on GitHub is the approval (O-S2-192). A
 record that holds one is `record-invalid`, like any other unknown value.
+
+## A PR outside the workflow
+
+A PR made by hand has no stage record. It passes only when you allow it, and an allowance also lets
+through every other refusal above, a change of the check's own files included. The check still prints
+what it would have refused.
+
+- **Your own PR:** start `outerkit-allow` and answer its question in the app:
+
+  ```bash
+  t3 workflow start outerkit-allow --input '{"request":"<pull request URL>"}' --key allow-1
+  ```
+
+  On Allow, the workflow leaves a PR comment whose first line is `<!-- outerkit-allowance -->`,
+  followed by the PR's number, the head commit, `answeredBy` and the time. It then runs the failed
+  `outerkit-gate` again, with no new commit. A question that gets no answer allows nothing.
+- **Another author's PR:** an approving review on the head commit, from a person with write access,
+  is the allowance (O-S2-118). Then run the failed `outerkit-gate` again from the PR's Checks tab. A
+  later "changes requested" or a dismissal takes it back. "Another author" means any author but the
+  repository's owner, so in an organisation's repository a teammate's approval counts for every PR.
+
+An allowance holds for one commit: a new commit needs a new one. The comment counts by the same rule
+as a chunk record, so it has the same limit: a record of an answer is not proof that no agent gave
+it. Each allowed PR writes one `allowance` line in the check's log.
 
 ## The plan's list of pull requests
 
