@@ -127,8 +127,9 @@ A push while the check runs cancels that run and starts one for the new commit.
 
 A chunk PR may set the chunks it holds to `done`, and the workflow does so before it opens the
 PR: its own chunks and their entries in the status file, no other. A chunk with no status line is
-left as it is. The workflow writes status lines in a repository with a tracker too today, so those
-chunks are set as well. Once the base says `done`, in the chunk file or in the
+left as it is, which is the case in a repository with a tracker: there the chunk file names its
+task in an `issue:` line and there is no status file (O-S2-214). A plan you go on with while the
+tracker cannot be reached has status lines and a status file (O-S2-215). Once the base says `done`, in the chunk file or in the
 status file, no further PR passes for that chunk: a later fix needs a new chunk or an allowance.
 
 ## What it does not cover

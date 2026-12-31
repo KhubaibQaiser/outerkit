@@ -285,7 +285,7 @@ const markedReady = (input) => {
   if (existsSync(join(bin, 'line'))) writeFileSync(bodyFile(input.pr), `opened ${input.review.line?.text ?? ''}`);
   return undefined;
 };
-export const chunkFile = (name) => `# ${name}\n\nStatus: todo\nBuilder: builder\n\n## Acceptance criteria\n- ${name} exists.\n`;
+export const chunkFile = (name, tracker) => `# ${name}\n\n${tracker ? '' : 'Status: todo\n'}Builder: builder\n\n## Acceptance criteria\n- ${name} exists.\n`;
 export const finding = { where: 'a.txt:1', problem: 'wrong', example: 'x', fix: 'y' };
 export const firstFinding = () => {
   let found = false;
@@ -349,7 +349,7 @@ export function start(script = {}) {
       return { done: true, summary: 'planned', questions: [] };
     },
     taskCreator: (input, dir) => {
-      save(dir, Object.fromEntries(CHUNKS.map((name) => [`${work(input)}/tasks/${name}.md`, chunkFile(name)])), 'tasks');
+      save(dir, Object.fromEntries(CHUNKS.map((name) => [`${work(input)}/tasks/${name}.md`, chunkFile(name, input.tracker)])), 'tasks');
       return { done: true, summary: 's', questions: [], pullRequests: [
         { slug: 'one', title: 'First', steps: [['01-a', '02-b']] },
         { slug: 'two', title: 'Second', steps: [['03-c']] },
