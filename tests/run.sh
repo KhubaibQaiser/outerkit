@@ -1064,7 +1064,8 @@ codex_baks() { find "$HOME/.claude-setup-backup" -path '*/codex/hooks.json' 2>/d
 echo "install adds the commit checks to Codex's hooks"
 codex_fresh
 out=$("$S" install 2>&1)
-check "six entries" '[ "$(codex_ours)" = 6 ]'
+check "eight entries" '[ "$(codex_ours)" = 8 ]'
+check "file edits get the safety guard in a group of their own" 'jq -e "[.hooks.PreToolUse[] | select(.matcher == \"apply_patch\") | .hooks[].command | contains(\"agent-guard/guard.mjs\")] == [true]" "$CH" >/dev/null'
 check "the other entries are kept" 'diff <(jq -S . "$T/mine.json") <(jq -S "del(.hooks.PreToolUse[] | select(.hooks[0].command != \"true\"))" "$CH") >/dev/null'
 check "the old file is backed up" '[ "$(codex_baks)" = 1 ] && cmp -s "$T/mine.json" "$(find "$HOME/.claude-setup-backup" -path "*/codex/hooks.json")"'
 check "it says how to approve them" '<<<"$out" grep -q "/hooks"'
@@ -1084,6 +1085,11 @@ codex_hook() {
 }
 codex_hook "$cmd" "git commit -m x"
 check "the installed command refuses a bad commit with exit 2 and the reason" '[ "$code" -eq 2 ] && grep -q "as any" "$T/hook.err"'
+patch_cmd=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "apply_patch") | .hooks[].command' "$CH")
+jq -n --arg cwd "$T/work" --arg c $'*** Begin Patch\n*** Add File: docs/plans/w/mode\n+poc\n*** End Patch' \
+  '{hook_event_name:"PreToolUse",tool_name:"apply_patch",cwd:$cwd,tool_input:{command:$c}}' |
+  PATH="$NODE_BIN:/usr/bin:/bin" sh -c "echo startup noise; $patch_cmd" 2>"$T/hook.err" >/dev/null && code=0 || code=$?
+check "the installed command refuses a guarded file edit" '[ "$code" -eq 2 ] && grep -q "Blocked by guard" "$T/hook.err"'
 out=$("$S" doctor 2>&1) || true # only the Codex line matters here
 check "doctor then shows when a check last ran in Codex" '<<<"$out" grep -q "last commit check run under Codex: 2"'
 jq '(.hooks.PreToolUse[].hooks[] | select(.command | endswith("# outerkit")) | .timeout) = 5' "$CH" >"$T/s.json" && cp "$T/s.json" "$CH"
@@ -1119,11 +1125,11 @@ codex_edit "$later"
 places=$(codex_places)
 codex_edit '(.hooks.PreToolUse[].hooks[] | select(.command | endswith("# outerkit")) | .timeout) = 5'
 "$S" install >/dev/null
-check "an update keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ]'
+check "an update keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 8 ]'
 "$S" uninstall >/dev/null
-check "uninstall keeps them, behind an empty group" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 0 ] && jq -e ".hooks.PreToolUse[1] == {matcher:\"Bash\",hooks:[]}" "$CH" >/dev/null'
+check "uninstall keeps them, behind an empty group" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 0 ] && jq -e ".hooks.PreToolUse[1:3] == [{matcher:\"Bash\",hooks:[]},{matcher:\"apply_patch\",hooks:[]}]" "$CH" >/dev/null'
 "$S" install >/dev/null
-check "a new install keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ]'
+check "a new install keeps them" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 8 ]'
 
 echo "a user hook inside outerkit's group keeps its position"
 codex_fresh
@@ -1133,7 +1139,23 @@ places=$(codex_places)
 "$S" uninstall >/dev/null
 check "uninstall holds the places before it" '[ "$(codex_places)" = "$places" ] && ! grep -q codex-gate "$CH"'
 "$S" install >/dev/null
-check "install takes those places again" '[ "$(codex_places)" = "$places" ] && [ "$(jq "[.. | .command? // empty | select(contains(\"codex-gate\"))] | length" "$CH")" = 6 ] && ! grep -q "true # outerkit" "$CH"'
+check "install takes those places again" '[ "$(codex_places)" = "$places" ] && [ "$(jq "[.. | .command? // empty | select(contains(\"codex-gate\"))] | length" "$CH")" = 8 ] && ! grep -q "true # outerkit" "$CH"'
+
+echo "an install with only the commit checks gains the guard, and goes back, around the user's hooks"
+codex_fresh
+"$S" install >/dev/null
+codex_edit 'del(.hooks.PreToolUse[2]) | .hooks.PreToolUse[1].hooks |= .[:6]'
+codex_edit '.hooks.PreToolUse[1].hooks += [{type:"command",command:"true mine"}]'
+codex_edit "$later"
+places=$(codex_places)
+"$S" install >/dev/null
+check "the guard is added" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 8 ]'
+jq '.hooks.PreToolUse |= [.[0] | .hooks |= .[:6]]' "$REPO/plugins/khubaib/hooks/codex-hooks.json" >"$T/old.json"
+cp "$T/old.json" "$REPO/plugins/khubaib/hooks/codex-hooks.json"
+"$S" install >/dev/null
+check "an older version takes it out again" '[ "$(codex_places)" = "$places" ] && [ "$(codex_ours)" = 6 ] && ! grep -q agent-guard "$CH"'
+"$S" uninstall >/dev/null
+check "uninstall then leaves none of it" '[ "$(codex_places)" = "$places" ] && ! grep -q codex-gate "$CH"'
 
 echo "uninstall keeps a Codex hooks file that was there before"
 for before in '{}' '{"hooks":{"PreToolUse":[]}}'; do
@@ -1151,7 +1173,7 @@ mv "$CH" "$T/dotfiles/hooks.json"
 chmod 640 "$T/dotfiles/hooks.json"
 ln -s ../dotfiles/hooks.json "$CH"
 "$S" install >/dev/null
-check "install writes through it and keeps the mode" '[ -L "$CH" ] && [ "$(codex_ours)" = 6 ] && [ "$(mode "$T/dotfiles/hooks.json")" = 640 ]'
+check "install writes through it and keeps the mode" '[ -L "$CH" ] && [ "$(codex_ours)" = 8 ] && [ "$(mode "$T/dotfiles/hooks.json")" = 640 ]'
 "$S" uninstall >/dev/null
 check "uninstall does too" '[ -L "$CH" ] && diff <(jq -S . "$T/mine.json") <(jq -S . "$T/dotfiles/hooks.json") >/dev/null'
 rm "$T/dotfiles/hooks.json"

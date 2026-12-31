@@ -12,7 +12,8 @@ const [limit, gate, ...args] = process.argv.slice(2);
 
 function refuse(why, detail = '') {
   const { tool } = toolFromArgs(args);
-  const decision = { kind: 'fault', how: 'block', text: `${gate ? basename(gate) : 'The commit gate'} ${why}, so the commit is blocked. Fix the cause, or stop and ask the user to commit from their own terminal.${detail && `\n${detail}`}` };
+  const [blocked, instead] = args.includes('--commit-hook') ? ['the commit', 'commit from'] : ['the call', 'do it themselves in'];
+  const decision = { kind: 'fault', how: 'block', text: `${gate ? basename(gate) : 'The gate'} ${why}, so ${blocked} is blocked. Fix the cause, or stop and ask the user to ${instead} their own terminal.${detail && `\n${detail}`}` };
   if (gate) record({ metaUrl: pathToFileURL(gate), argv: args, event: 'PreToolUse', decision });
   const out = reply(tool, 'PreToolUse', decision);
   writeSync(2, out.stderr);

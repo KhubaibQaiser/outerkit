@@ -129,7 +129,9 @@ commit when lint fails or can't run, and refuses and names a file whose content 
 what is staged. When the `lint` script is one direct `eslint` command and the installed ESLint
 accepts `--no-warn-ignored`, the check adds it, so a staged file that ESLint ignores does not fail
 `--max-warnings 0`. A project without a `lint` script is left alone. A commit from your own terminal is
-never checked. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
+never checked. Both checks run npm with `--silent`, so npm writes nothing of its own into the lint
+output, and an `npm run` inside the script inherits that level. When a failed run printed nothing, run
+`npm run lint` yourself to see why. It is on by default; the id to switch it off is `lint-commit`. The switch is read from the
 folder the session works in, also for a commit in another repository. A folder whose nearest
 `package.json` has no `lint` script is not checked, even when a folder above it has one.
 
@@ -275,6 +277,26 @@ project's root lock, a `.outerkit/` that is a repository of its own, and outside
 workflow worktree it judges the worktree's files. CI runs it on every pull request to this repository.
 
 `./setup doctor` also reports a bad rule file in the personal layer.
+
+### Delivering your layers
+
+`node plugins/khubaib/lib/layer-links.mjs` puts the skills and rules of the personal folder, and the
+rule files in `plugins/khubaib/rules/`, where each provider reads them: links under `~/.claude/skills`
+and `~/.claude/rules` for Claude Code, copies under `~/.cursor/skills` and `~/.cursor/rules` for Grok
+Build. A provider whose folder is absent gets nothing. A rule in the personal layer replaces the
+baseline rule of the same name.
+
+It lists every change and writes only after you type `yes` at a terminal, for `--remove` too. A file in
+the way is moved to `~/.claude-setup-backup/` first, and `--remove` puts that file back.
+
+It records what it wrote in `layer-links.json` in outerkit's state folder. It changes or removes only an
+entry that still matches that record. Anything you edited, added to or replaced is listed as left alone;
+move it away and run the command again to get a fresh one. A source you removed is removed from each
+provider on the next run. `--dry-run` only lists, and `--check` reports what is missing, out of date or
+left alone. Without the record, nothing is removed, and what looks like outerkit's is named. Only one run
+writes at a time; if a run was killed, delete `layer-links.lock` from the state folder as the message says.
+
+A project's `.outerkit/rules/` is not delivered yet. There is no `setup` command for this yet.
 
 ### Updating
 
