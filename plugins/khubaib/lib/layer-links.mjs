@@ -92,19 +92,15 @@ function currentProject({ cwd, home, folders }) {
   return { root, folders: dirs, files: nearestRules(dirs) };
 }
 
-function refuseLinkedFolders(base) {
-  for (const dir of [join(base, '.claude'), join(base, '.claude', 'rules')]) {
-    if (statOf(dir)?.isSymbolicLink()) throw new Error(`${dir} is a link, so nothing is written`);
-  }
-}
-
 const isLink = (path) => statOf(path)?.isSymbolicLink() === true;
+const linkedBelow = (base) => [join(base, '.claude'), join(base, '.claude', 'rules')].find(isLink);
+const reachedThroughLink = (target) => statOf(dirname(target)) !== undefined && realpathSync(dirname(target)) !== dirname(target);
 
-function linkedFolders({ folders }) {
+function linkedFolders({ folders }, skipped) {
   const under = (dir) => [join(dirname(dir), '.claude'), join(dirname(dir), '.claude', 'rules')].filter(isLink);
   return {
     problems: folders.map((dir) => join(dir, 'rules')).filter(isLink).map((path) => `${path} is a link, so its rules are not linked`),
-    notes: folders.flatMap(under).map((path) => `${path} is a link, so outerkit does not look in it for old rule links`),
+    notes: folders.flatMap(under).filter((path) => !skipped.includes(path)).map((path) => `${path} is a link, so outerkit does not look in it for old rule links`),
   };
 }
 
@@ -119,7 +115,7 @@ function danglingLinks({ env }, { root }, record) {
     .map((path) => join(root, path))
     .filter((target) => {
       const name = basename(target);
-      return record[target] === undefined && isLink(target) && realpathSync(dirname(target)) === dirname(target) && readlinkSync(target) === `../../.outerkit/rules/${name}` && statOf(resolve(dirname(target), readlinkSync(target))) === undefined;
+      return record[target] === undefined && isLink(target) && !reachedThroughLink(target) && readlinkSync(target) === `../../.outerkit/rules/${name}` && statOf(resolve(dirname(target), readlinkSync(target))) === undefined;
     })
     .map((target) => ({ target, action: 'remove' }));
 }
@@ -180,22 +176,26 @@ function settingsChanges(at, project, record) {
   if (project.root === null) return [];
   const file = join(settingsRoot(at, project.root), SETTINGS);
   if (project.excludes.length === 0 && record[file] === undefined) return [];
+  if (linkedBelow(dirname(dirname(file))) !== undefined) return [];
   const change = settingsChange(file, project.excludes, record[file]);
-  if (change === null) return [];
-  refuseLinkedFolders(dirname(dirname(file)));
-  return [change];
+  return change === null ? [] : [change];
 }
 
 function projectRules(at, { root, files }) {
   const { rules, conflicts, errors } = loadRules({ baselineDir: PLUGIN_ROOT, personalDir: at.personal, project: { files } });
+  const skipped = new Set();
   const items = rules
     .filter(({ layer }) => layer === 'project')
-    .map(({ name }) => {
+    .flatMap(({ name }) => {
       const source = files.find((file) => basename(file) === name);
       const base = dirname(dirname(dirname(source)));
-      refuseLinkedFolders(base);
+      const linked = linkedBelow(base);
+      if (linked !== undefined) {
+        skipped.add(linked);
+        return [];
+      }
       const target = join(base, '.claude', 'rules', name);
-      return { kind: 'link', source: relative(dirname(target), source), target, ownFile: true };
+      return [{ kind: 'link', source: relative(dirname(target), source), target, ownFile: true }];
     });
   const hidden = conflicts.filter(({ winner }) => winner === 'project');
   const atRoot = root === null ? [] : loadRules({ baselineDir: PLUGIN_ROOT, personalDir: at.personal, project: { files: nearestRules([join(root, '.outerkit')]) } }).conflicts;
@@ -206,7 +206,8 @@ function projectRules(at, { root, files }) {
   return {
     items,
     excludes,
-    problems: errors.filter(({ layer }) => layer === 'project').map(({ file, message }) => `${file}: ${message}`),
+    skipped: [...skipped],
+    problems: [...errors.filter(({ layer }) => layer === 'project').map(({ file, message }) => `${file}: ${message}`), ...[...skipped].map((path) => `${path} is a link, so nothing is written there`)],
     notes: hidden.filter(({ name }) => !replaced.has(ruleKey(name))).map(({ name, loser }) => `${name}: the ${loser} rule of this name also loads here, so Claude Code gets both`),
   };
 }
@@ -230,7 +231,7 @@ function wanted(at, project) {
     });
   });
   const own = projectRules(at, project);
-  const linked = linkedFolders(project);
+  const linked = linkedFolders(project, own.skipped);
   return { items: [...items, ...own.items], excludes: own.excludes, problems: [...problems, ...own.problems, ...linked.problems], notes: [...own.notes, ...linked.notes] };
 }
 
@@ -316,7 +317,7 @@ const unrecorded = (at, record) =>
 
 function inScope(at, { root, folders }, [target, recorded]) {
   if (at.targets.includes(dirname(target))) return true;
-  if (root === null || !target.startsWith(`${root}${sep}`)) return false;
+  if (root === null || !target.startsWith(`${root}${sep}`) || reachedThroughLink(target)) return false;
   const source = resolve(dirname(target), recorded.link);
   return statOf(source) === undefined || dirname(dirname(source)) === folders[0];
 }

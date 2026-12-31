@@ -484,17 +484,29 @@ test('in a package, the links sit beside the package that holds the rules', asyn
   assert.equal(readlinkSync(join(root, 'web/.claude/rules/web.md')), '../../.outerkit/rules/web.md');
 });
 
-test('a project rules folder that leads out of the project, or into .outerkit, is refused', async () => {
-  for (const to of ['elsewhere', 'work/app/.outerkit/rules']) {
+test('a project rules folder that leads out of the project, or into .outerkit, skips only that project', async () => {
+  for (const [linked, to] of [['.claude/rules', 'elsewhere'], ['.claude/rules', 'work/app/.outerkit/rules'], ['.claude', 'elsewhere']]) {
     const w = world();
     const cwd = project(w);
+    put(join(cwd, '.outerkit/rules/tone.md'));
     mkdirSync(w.at('elsewhere'), { recursive: true });
-    mkdirSync(join(cwd, '.claude'));
-    symlinkSync(w.at(to), join(cwd, '.claude/rules'));
+    mkdirSync(dirname(join(cwd, linked)), { recursive: true });
+    symlinkSync(w.at(to), join(cwd, linked));
     const r = await run(w, [], { cwd });
     assert.equal(r.code, 1, r.out);
-    assert.deepEqual([nothing(w).filter((name) => name !== 'house.md'), listed(w, 'elsewhere'), lstatSync(join(cwd, '.outerkit/rules/house.md')).isFile()], [[], [], true], to);
+    assert.match(r.out, /skipped: .*work\/app\/\.claude(\/rules)? is a link/);
+    assert.deepEqual([listed(w, '.claude/rules'), listed(w, 'elsewhere'), readdirSync(join(cwd, '.outerkit/rules')).sort()], [['tone.md'], [], ['house.md', 'tone.md']], to);
   }
+});
+
+test('a project folder that becomes a link keeps what an earlier run put there', async () => {
+  const w = world();
+  const cwd = project(w);
+  await run(w, [], { cwd });
+  renameSync(join(cwd, '.claude'), w.at('elsewhere'));
+  symlinkSync(w.at('elsewhere'), join(cwd, '.claude'));
+  await run(w, [], { cwd });
+  assert.equal(readlinkSync(w.at('elsewhere/rules/house.md')), '../../.outerkit/rules/house.md');
 });
 
 test('a record naming a link in a project that outerkit would not make is refused', async () => {
@@ -803,4 +815,25 @@ test('an entry that is already gone from the settings is only forgotten', async 
   assert.equal(r.code, 0, r.out);
   assert.equal(existsSync(settingsOf(cwd)), false);
   assert.doesNotMatch(r.out, /wrote/);
+});
+
+test('without a Claude Code folder a project gets nothing', async () => {
+  const w = world();
+  rmSync(w.at('.claude'), { recursive: true });
+  const cwd = project(w);
+  const r = await run(w, [], { cwd });
+  assert.equal(r.code, 0, r.out);
+  assert.equal(existsSync(join(cwd, '.claude')), false);
+});
+
+test('a dangling link reached through a linked folder is not removed', async () => {
+  const w = world();
+  const cwd = project(w);
+  linkByHand(cwd, 'gone.md');
+  commit(w, cwd);
+  rmSync(join(cwd, '.outerkit/rules'), { recursive: true });
+  renameSync(join(cwd, '.claude/rules'), join(cwd, 'moved'));
+  symlinkSync('../moved', join(cwd, '.claude/rules'));
+  await run(w, [], { cwd });
+  assert.deepEqual(readdirSync(join(cwd, 'moved')), ['gone.md']);
 });

@@ -320,7 +320,8 @@ Commit the links, so a teammate and a fresh clone get them. A link in `.claude/r
 `../../.outerkit/rules/<name>` and has no rule behind it is removed on the next run in that project, and
 `--check` names it, also without a record. Any other link stays. Nothing is read through a `.claude` or
 `.outerkit/rules` that is itself a link, and the command says so. `--remove` takes the links out of every
-project outerkit linked on this computer.
+project outerkit linked on this computer. A project whose `.claude` or `.claude/rules` is a link is skipped
+with a notice, and everything else still runs.
 
 ### Updating
 
