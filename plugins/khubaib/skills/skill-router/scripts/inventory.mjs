@@ -139,9 +139,9 @@ function exists(path) {
  * The enabled rows of `claude plugin list --json`, the documented way to read them. The command is
  * run in cwd, because a row's `enabled` says whether the plugin is on in the folder the command runs in.
  */
-function queryRows(env, cwd) {
+export function queryRows(env, cwd) {
   // 5 seconds: the prompt waits on this, and the usual answer takes about one.
-  const r = spawnSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 5000, env, cwd });
+  const r = spawnSync('claude', ['plugin', 'list', '--json'], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL', env, cwd });
   if (r.error) throw new Error(`cannot run "claude plugin list --json": ${r.error.message}`, { cause: r.error });
   if (r.status !== 0) throw new Error(`"claude plugin list --json" exited ${r.status}: ${r.stderr.trim()}`);
   let rows;
