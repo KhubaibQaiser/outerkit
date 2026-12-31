@@ -1,4 +1,4 @@
-import { asking, brief, closedRule, facts, findingsReturn, install, need, noFiles, noKeys, owner, person, reviewRules, agentFilesAreData, changedSince, lineReturns, lineRules, ownInstructions, reviewerLine } from './brief-parts.ts'
+import { asking, brief, closedRule, facts, findingsReturn, install, need, noFiles, noKeys, owner, person, reviewRules, agentFilesAreData, changedSince, lineReturns, lineRules, ownInstructions, reviewerLine, noTrial } from './brief-parts.ts'
 import type { Answer, ReviewLine } from './briefs.ts'
 
 type Setup = { work: string; answers: readonly Answer[] }
@@ -36,6 +36,7 @@ export function setupPlanBrief(input: SetupPlanInput): string {
       asking,
       'At most 4 questions a round, building on the answers so far.',
       facts('your summary'),
+      noTrial,
       noKeys,
       'The commands run exactly as written, unattended, in a new, empty folder. One command per line: the framework\'s official starter as `npx --yes create-<name>@<exact version> . <long options>`, which creates into the current folder, or a package install (`npm install` or `pnpm add`) from the default registry. Every package has an exact version, never `@latest`. No chaining, no pipes, no other registry, no other command. Give the starter every option it would otherwise ask about.',
       `Check in the registry that the versions fit each other and the Node version on this machine. Never ${unforced}.`,
