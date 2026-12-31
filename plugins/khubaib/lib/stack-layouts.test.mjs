@@ -24,7 +24,7 @@ test('a layout comes back as written, and the one file is the only write', () =>
 
 test('a stack key that is no plain name is refused', () => {
   const dir = folder();
-  for (const key of ['../x', 'a/b', '', 'Django', 'reactjs', 'next-js', 'nextjs', 'expo', 'vite-react', undefined]) {
+  for (const key of ['../x', 'a/b', '', 'Django', '-x', 'reactjs', 'react-js', 'next-js', 'nextjs', 'reactnative', 'expo', 'vite-react', 'react-vite', undefined]) {
     assert.throws(() => readLayout(dir, key), /stack key/);
     assert.throws(() => writeLayout(dir, key, { layout: 'x' }, yes, accepted), /stack key/);
   }
@@ -78,4 +78,13 @@ test('the confirmation is verified, and a layout is written without control char
   assert.deepEqual(readLayout(dir, 'django'), { layout: 'apps/ [2K views' });
   assert.equal(seen[0].replaces, null);
   assert.equal(seen[0].text, readFileSync(seen[0].file, 'utf8'));
+});
+
+test('any other stack key in lower case is asked and saved', () => {
+  const dir = folder();
+  for (const key of ['remix', 'phoenix', 'symfony', 'asp-net-8']) {
+    assert.equal(readLayout(dir, key), null);
+    writeLayout(dir, key, { layout: 'x' }, yes, accepted);
+  }
+  assert.equal(everyFile(dir).length, 4);
 });

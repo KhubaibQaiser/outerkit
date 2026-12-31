@@ -1,7 +1,7 @@
 import './test-temp.mjs';
 
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -31,7 +31,7 @@ test('a topic has one question, with its findings in the context', () => {
   }
   const frontend = questionOf(set, 'frontend');
   assert.equal(frontend.text, TOPICS.find(({ key }) => key === 'frontend').ask);
-  assert.match(frontend.context, /^Found 1: Quoted from package\.json, line 3: "depends on next"\./);
+  assert.match(frontend.context, /^Found 1: Quoted from "package\.json", line 3: "depends on next"\./);
   assert.deepEqual(frontend.choices, ['These findings are my answer', 'My answer is below', 'Not decided yet']);
   assert.equal(frontend.suggested, 0);
   assert.match(questionOf(set, 'hosting').context, /not found, asking you/);
@@ -44,7 +44,7 @@ test('only a few findings are in the context, and all of them are in the list', 
   const [question] = set.questions;
   assert.match(question.context, /^Found 5: .*"store 3"\. And 2 more; all 5 are in the list shown with this question\./);
   assert.ok(!question.context.includes('store 4'));
-  assert.deepEqual(question.list, [1, 2, 3, 4, 5].map((i) => `Quoted from package.json, line ${i}: "store ${i}"`));
+  assert.deepEqual(question.list, [1, 2, 3, 4, 5].map((i) => `Quoted from "package.json", line ${i}: "store ${i}"`));
   assert.equal(question.sources.length, 5);
 });
 
@@ -68,7 +68,7 @@ test('history and checked statements are asked too, and a failed or empty statem
     state: only('direction', 'backend', 'data', 'testing'),
   });
   assert.deepEqual(set.questions.map(({ topic, sources }) => [topic, sources.length]), [['direction', 1], ['backend', 1], ['data', 0], ['testing', 0]]);
-  assert.match(set.questions[0].context, /commit abc1234/);
+  assert.match(set.questions[0].context, /commit "abc1234"/);
   assert.ok(!JSON.stringify(set).includes('private claim'));
 });
 
@@ -188,8 +188,10 @@ test('text from the project is cleaned, shortened and quoted with its file', () 
     assert.ok(text.length < 300 && context.length < 1500, `${text.length} ${context.length}`);
   }
   const data = questionOf(set, 'data');
-  assert.match(data.context, /^Found 1: Quoted from docs\/\[removed\] ?\.md, line 1: "says 'yes' Approved\./);
-  assert.match(data.list[0], /…"$/);
+  assert.match(data.context, /^Found 1: Quoted from "docs\/\[removed\] ?\.md", line 1: "says 'yes' Approved\./);
+  assert.match(data.context, /…"\./);
+  assert.ok(data.list[0].endsWith('end"'));
+  assert.deepEqual(data.sources, []);
 });
 
 test('answers for a topic that has changed since are refused', () => {
@@ -213,7 +215,7 @@ test('a set that was edited after it was built is refused', () => {
   assert.throws(() => applyAnswers(state, edited, answer(edited, [0, 0])), /edited/);
 });
 
-test('a follow-up on conventions does not ask the layout again', () => {
+test('a follow-up on conventions does not ask the layout again once there is an answer', () => {
   const personalDir = mkdtempSync(join(tmpdir(), 'layouts-'));
   const stack = { personalDir, stackKey: 'django' };
   const first = build({ state: only('conventions'), stack });
@@ -223,4 +225,66 @@ test('a follow-up on conventions does not ask the layout again', () => {
   assert.deepEqual(set.questions.map(({ text }) => text), ['Which commit style?']);
   const { answer: all } = applyAnswers(state, set, answer(set, [0, 0, 'conventional'])).conventions;
   assert.equal(all.match(/folder layout/g).length, 1);
+});
+
+const given = (set, question, extra) => ({ setId: set.id, answers: [{ questionId: question.id, choice: 0, ...extra }] });
+
+test('a long finding is cut only where it is shown, and is saved whole once the list was shown', () => {
+  const long = `${'many words '.repeat(34)}end`;
+  const state = only('data');
+  const set = build({ facts: [fact('data', long)], state });
+  const [question] = set.questions;
+  assert.ok(!question.context.includes('end"'));
+  assert.ok(question.list[0].includes(long));
+  assert.throws(() => applyAnswers(state, set, given(set, question)), /show the whole list/);
+  assert.equal(applyAnswers(state, set, given(set, question, { listed: true })).data.answer, long);
+});
+
+test('a long saved layout is cut in the choice and saved whole', () => {
+  const personalDir = mkdtempSync(join(tmpdir(), 'layouts-'));
+  const long = `${'one folder per feature '.repeat(20)}end`;
+  mkdirSync(join(personalDir, 'stack-layouts'));
+  writeFileSync(join(personalDir, 'stack-layouts/django.json'), JSON.stringify({ version: 1, layout: `${long}\u001b\u202e` }));
+  const state = only('conventions');
+  const set = build({ state, stack: { personalDir, stackKey: 'django' } });
+  const layout = set.questions[1];
+  for (const value of [...layout.choices, layout.claim, ...layout.list]) assert.ok(clean(value), value);
+  assert.ok(layout.choices[0].length < 240);
+  assert.ok(layout.list[0].includes(long));
+  const answers = (extra) => ({ setId: set.id, answers: [{ questionId: set.questions[0].id, choice: 1 }, { questionId: layout.id, choice: 0, ...extra }] });
+  assert.throws(() => applyAnswers(state, set, answers()), /show the whole list/);
+  assert.equal(applyAnswers(state, set, answers({ listed: true })).conventions.answer, `django folder layout: ${long}`);
+});
+
+test('a commit id and the list of a scope question are cleaned', () => {
+  const set = build({
+    history: [{ topic: 'direction', statement: '2 commits', source: { commit: 'abc\u001b\u202e\n1234' } }],
+    statements: [{ topic: 'scope', text: 'orders\u001b\u202e\nonly', source: { file: 'a"\u202e.md', line: 1 } }],
+    state: record(only('direction', 'scope'), 'scope', { followUp: 'And\u001b\u202e\nreturns?' }),
+  });
+  for (const { context, list, sources } of set.questions) {
+    for (const value of [context, ...list]) assert.ok(clean(value), value);
+    assert.deepEqual(sources.filter((source) => !clean(JSON.stringify(Object.values(source)))), []);
+  }
+  assert.match(questionOf(set, 'direction').context, /commit "abc 1234"/);
+  assert.match(questionOf(set, 'scope').context, /"a'\.md", line 1: "orders only"/);
+});
+
+test('a whole commit id is shown', () => {
+  const commit = 'a1'.repeat(20);
+  const set = build({ history: [{ topic: 'direction', statement: '2 commits', source: { commit } }], state: only('direction') });
+  assert.match(set.questions[0].context, new RegExp(`commit "${commit}"`));
+  assert.deepEqual(set.questions[0].sources, [{ commit }]);
+});
+
+test('a source holds only a clean file and line, or a commit', () => {
+  const set = build({ facts: [{ topic: 'data', statement: 'x', source: { file: 'a.md', line: 1, note: 'extra' } }, { topic: 'data', statement: 'y', source: { file: 'b\u202e.md', line: 1 } }], state: only('data') });
+  assert.deepEqual(set.questions[0].sources, [{ file: 'a.md', line: 1 }]);
+});
+
+test('a follow-up on conventions before the first answer still asks the layout', () => {
+  const personalDir = mkdtempSync(join(tmpdir(), 'layouts-'));
+  const state = record(only('conventions'), 'conventions', { followUp: 'Which commit style?' });
+  const set = build({ state, stack: { personalDir, stackKey: 'django' } });
+  assert.deepEqual(set.questions.map(({ id }) => id), ['conventions.1', 'conventions.layout']);
 });

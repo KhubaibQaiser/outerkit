@@ -5,17 +5,19 @@ import { dirname, join } from 'node:path';
 import { isObject, LayerError } from './layers.mjs';
 import { checkConfirmation } from './profile.mjs';
 
+const KEY = /^[a-z0-9][a-z0-9-]*$/;
 const BY_REACT_PRACTICES = ['react', 'next', 'react-native'];
-export const STACK_KEYS = [...BY_REACT_PRACTICES, 'angular', 'astro', 'django', 'dotnet', 'express', 'fastapi', 'fastify', 'flask', 'flutter', 'go', 'hono', 'laravel', 'nestjs', 'nuxt', 'rails', 'rust', 'spring', 'svelte', 'sveltekit', 'swift', 'vue'];
+const OTHER_SPELLINGS = { reactjs: 'react', 'react-js': 'react', 'vite-react': 'react', 'react-vite': 'react', nextjs: 'next', 'next-js': 'next', reactnative: 'react-native', expo: 'react-native' };
 
-export const oneLine = (text) => text.replace(/[\s\p{Cc}]+/gu, ' ').replace(/\p{Cf}/gu, '').trim();
+export const oneLine = (text) => text.replace(/\p{Cf}/gu, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const isLayout = (value) => isObject(value) && Object.keys(value).join() === 'layout' && isText(value.layout);
 const refuse = (file, detail, options) => new LayerError(detail, { file, layer: 'personal' }, options);
 
 function fileOf(personalDir, stackKey) {
-  if (!STACK_KEYS.includes(stackKey)) throw new Error(`the stack key must be one of ${STACK_KEYS.join(', ')}`);
+  if (typeof stackKey !== 'string' || !KEY.test(stackKey)) throw new Error('the stack key must be lower case letters, digits and hyphens, and start with a letter or digit');
+  if (Object.hasOwn(OTHER_SPELLINGS, stackKey)) throw new Error(`the stack key for this is "${OTHER_SPELLINGS[stackKey]}", not "${stackKey}"`);
   return join(personalDir, 'stack-layouts', `${stackKey}.json`);
 }
 
