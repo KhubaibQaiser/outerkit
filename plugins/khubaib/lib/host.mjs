@@ -117,7 +117,7 @@ const needText = (d) => {
  *
  * decision: { kind, text?, notice?, rule?, how?, newline? }
  *   allow     nothing; a notice goes to stderr
- *   context   text is added to the model's context; a notice goes to stderr
+ *   context   text is added to the model's context; a notice goes to stderr, `shown` to the user
  *   deny      the tool call is refused, text is the reason; newline ends stdout with a line break,
  *             as the commit gates print it (console.log), while the ask guard does not
  *   ask       the tool's own permission prompt, text is the reason
@@ -143,7 +143,7 @@ export function reply(tool, event, decision) {
     case 'allow':
       return { stdout: '', stderr: notice, exitCode: 0 };
     case 'context':
-      return { stdout: json({ hookSpecificOutput: { hookEventName: event, additionalContext: needText(d) } }), stderr: notice, exitCode: 0 };
+      return { stdout: json({ hookSpecificOutput: { hookEventName: event, additionalContext: needText(d) }, systemMessage: d.shown }), stderr: notice, exitCode: 0 };
     case 'deny':
     case 'ask': {
       if (tool === 'codex') return { stdout: '', stderr: line(needText(d)), exitCode: 2 };

@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "modes": {
+    "critical": {
+      "agentsAtOnce": 3,
+      "roles": {
+        "planner": { "level": "frontier", "instance": "claudeAgent" },
+        "designer": { "level": "frontier", "instance": "claudeAgent" },
+        "taskCreator": { "level": "mid", "instance": "claudeAgent" },
+        "builder": { "level": "frontier", "instance": "claudeAgent" },
+        "uiReviewer": { "level": "frontier", "instance": "cursor" },
+        "codeReviewer": { "level": "frontier", "instance": "cursor" },
+        "prHandler": { "level": "low", "instance": "claudeAgent" },
+        "tracker": { "level": "low", "instance": "claudeAgent" }
+      }
+    },
+    "standard": {
+      "agentsAtOnce": 3,
+      "roles": {
+        "planner": { "level": "frontier", "instance": "claudeAgent" },
+        "designer": { "level": "mid", "instance": "claudeAgent" },
+        "taskCreator": { "level": "frontier", "instance": "claudeAgent" },
+        "builder": { "level": "mid", "instance": "claudeAgent" },
+        "uiReviewer": { "level": "frontier", "instance": "cursor" },
+        "codeReviewer": { "level": "mid", "instance": "cursor" },
+        "prHandler": { "level": "low", "instance": "claudeAgent" },
+        "tracker": { "level": "low", "instance": "claudeAgent" }
+      }
+    },
+    "poc": {
+      "agentsAtOnce": 4,
+      "roles": {
+        "planner": { "level": "mid", "instance": "claudeAgent" },
+        "designer": { "level": "low", "instance": "claudeAgent" },
+        "taskCreator": { "level": "low", "instance": "claudeAgent" },
+        "builder": { "level": "mid", "instance": "claudeAgent" },
+        "uiReviewer": { "level": "none" },
+        "codeReviewer": { "level": "mid", "instance": "cursor" },
+        "prHandler": { "level": "low", "instance": "claudeAgent" },
+        "tracker": { "level": "low", "instance": "claudeAgent" }
+      }
+    },
+    "yolo": {
+      "agentsAtOnce": 4,
+      "roles": {
+        "planner": { "level": "frontier", "instance": "claudeAgent" },
+        "designer": { "level": "low", "instance": "claudeAgent" },
+        "taskCreator": { "level": "mid", "instance": "claudeAgent" },
+        "builder": { "level": "mid", "instance": "claudeAgent" },
+        "uiReviewer": { "level": "mid", "instance": "cursor" },
+        "codeReviewer": { "level": "mid", "instance": "cursor" },
+        "prHandler": { "level": "low", "instance": "claudeAgent" },
+        "tracker": { "level": "low", "instance": "claudeAgent" }
+      }
+    }
+  }
+}

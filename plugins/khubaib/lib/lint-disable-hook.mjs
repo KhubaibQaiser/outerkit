@@ -64,10 +64,12 @@ const textOf = (input, name) => {
 };
 
 function change(toolName, toolInput, path) {
+  const write = toolName === 'Write';
+  const from = write ? null : textOf(toolInput, 'old_string');
+  const to = textOf(toolInput, write ? 'content' : 'new_string');
+  if (!SCRIPT.test(path) && !VUE.test(path)) return null;
   const current = currentText(path);
-  if (toolName === 'Write') return { before: current, after: textOf(toolInput, 'content') };
-  const from = textOf(toolInput, 'old_string');
-  const to = textOf(toolInput, 'new_string');
+  if (write) return { before: current, after: to };
   if (!current?.includes(from)) return { before: from, after: to };
   return { before: current, after: toolInput.replace_all ? current.split(from).join(to) : current.replace(from, () => to) };
 }
@@ -83,11 +85,13 @@ function decide(input) {
   const toolInput = input.toolInput ?? {};
   const cwd = input.cwd ?? process.cwd();
   const path = resolve(cwd, textOf(toolInput, 'file_path'));
-  const { before, after } = change(input.toolName, toolInput, path);
+  const edit = change(input.toolName, toolInput, path);
+  if (edit === null) return { kind: 'allow' };
+  const { before, after } = edit;
   const added = newViolations({ analyze }, shown(path, cwd), before, after, path);
   if (added.length === 0) return { kind: 'allow' };
   const found = added.map((v) => `${v.file}:${v.line} ${v.detail}`).join('\n');
-  return { kind: 'deny', rule: RULE, text: `This edit adds a comment that disables or reconfigures lint, so it is blocked (${NAME}). Nobody may disable a lint rule: fix the code the rule reports, or stop and ask Khubaib.\n${found}` };
+  return { kind: 'deny', rule: RULE, text: `This edit adds a comment that disables or reconfigures lint, so it is blocked (${NAME}). Nobody may disable a lint rule: fix the code the rule reports, or stop and ask Khubaib. If the comment is a plain sentence, reword it so it does not start with "eslint", "global", "globals" or "exported".\n${found}` };
 }
 
 async function readStdin() {
