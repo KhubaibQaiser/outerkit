@@ -32,6 +32,7 @@ const PLUGIN_COMMANDS = {
   'summary-block': script('skills/adhd-replies/scripts/summary-block'),
   'skill-router': script('skills/skill-router/scripts/route'),
   'workflow-ask': script('lib/workflow-ask'),
+  'workflow-permission': script('lib/workflow-permission'),
 };
 
 const REPORTS = [script('lib/layer-line')];

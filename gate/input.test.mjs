@@ -641,7 +641,7 @@ test('the plan PR and a chunk PR as the workflow writes them pass the gate', asy
   assert.match(inOrigin('show', `main:${chunkFile}`), /^Status: done$/mu)
   assert.match(inOrigin('show', `main:${statusFile}`), /\| 01-login-form \| done \|/u)
   inOrigin('branch', '-D', workflowRef)
-  inOrigin('branch', 'planned', planned)
+  inOrigin('branch', 'planned', inOrigin('commit-tree', `${planned}^{tree}`, '-p', planned, '-m', 'a later base'))
   const second = await judged(workflowRef, await chunkPr('planned', 'again\n'), { comments: [marked(chunkRecord)] })
   assert.equal(second.status, 1, second.stderr)
   assert.match(second.stdout, /^chunk-not-open: 01-login-form: it is already done on the base$/mu)
