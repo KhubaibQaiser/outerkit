@@ -436,3 +436,70 @@ test('a reference this check cannot follow fails and says so', (t) => {
   assert.match(reason, /a: "\$missing" names no direct dependency/);
   assert.match(reason, /b: is bundled and is not a dependency/);
 });
+
+const noticed = (result) => {
+  assert.equal(result.status, 0, result.stderr);
+  const out = JSON.parse(result.stdout);
+  assert.equal(out.hookSpecificOutput, undefined);
+  return out.systemMessage;
+};
+
+test('a change to a list this check does not read passes with a notice, at commit and in CI', (t) => {
+  for (const file of ['pnpm-workspace.yaml', 'web/.yarnrc.yml', 'PNPM-Workspace.yaml']) {
+    const r = repo(t);
+    r.stage({ [file]: 'catalog:\n  zod: 4.1.0\n' });
+    const notice = `dependency-note: ${file} is not read, so packages added there have no checked note`;
+    assert.equal(noticed(r.hook()), notice);
+    r.git('commit', '-qm', 'list');
+    const ci = r.run(['--ci', '--base', 'HEAD~1']);
+    assert.deepEqual([ci.status, ci.stdout, ci.stderr], [0, `${notice}\n`, ''], file);
+  }
+});
+
+test('a refused commit still says which list was not read', (t) => {
+  const r = repo(t);
+  r.stage({ 'pnpm-workspace.yaml': 'x', 'package.json': manifest({ zod: '4.1.0' }) });
+  const reason = denied(r.hook());
+  assert.match(reason, /zod@4\.1\.0: no decision note/);
+  assert.match(reason, /pnpm-workspace\.yaml is not read/);
+  const ci = r.run(['--ci', '--base', 'HEAD']);
+  assert.equal(ci.status, 0, ci.stderr);
+});
+
+test('a catalog reference to a list that is not read needs a note, and passes with one', (t) => {
+  for (const file of ['pnpm-workspace.yaml', '.yarnrc.yml']) {
+    const r = repo(t, { [file]: 'x' });
+    r.stage({ 'web/package.json': manifest({ zod: 'catalog:' }) });
+    assert.match(denied(r.hook()), /web\/package\.json: zod@catalog:: no decision note chooses zod/, file);
+    r.stage({ [NOTE]: note() });
+    allowed(r.hook());
+  }
+});
+
+test('a catalog that package.json holds keeps its exact version, beside a list that is not read', (t) => {
+  const r = repo(t, { 'pnpm-workspace.yaml': 'x', 'package.json': manifest({}, { catalog: { zod: '4.0.0' } }) });
+  r.stage({ 'web/package.json': manifest({ zod: 'catalog:' }), [NOTE]: note() });
+  assert.match(denied(r.hook()), /names zod@4\.1\.0, web\/package\.json has 4\.0\.0/);
+});
+
+test('a workspace version passes for a package of this repository, and only for one', (t) => {
+  const r = repo(t, { 'packages/ui/package.json': manifest({}, { name: '@app/ui' }) });
+  r.stage({ 'web/package.json': manifest({ '@app/ui': 'workspace:*' }) });
+  allowed(r.hook());
+  r.stage({ 'web/package.json': manifest({ zod: 'workspace:*' }) });
+  assert.match(denied(r.hook()), /zod: "workspace:\*" names no package of this repository/);
+  r.stage({ 'web/package.json': manifest({ '@app/ui': 'workspace:zod@*' }) });
+  assert.match(denied(r.hook()), /@app\/ui/);
+});
+
+test('a package added in the same commit counts as one of the repository', (t) => {
+  const r = repo(t);
+  r.stage({ 'package.json': manifest({ '@app/ui': 'workspace:^' }), 'packages/ui/package.json': manifest({}, { name: '@app/ui' }) });
+  allowed(r.hook());
+});
+
+test('file: and link: versions still fail', (t) => {
+  const r = repo(t, { 'packages/ui/package.json': manifest({}, { name: 'ui' }) });
+  r.stage({ 'package.json': manifest({ ui: 'file:packages/ui' }) });
+  assert.match(denied(r.hook()), /ui@file:packages\/ui/);
+});

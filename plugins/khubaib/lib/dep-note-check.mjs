@@ -12,7 +12,10 @@ const DECISIONS = /^docs\/plans\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\/decisions\/(.+)$/
 const NOTE_NAME = /^\d{2}-[^/]+\.md$/u;
 const REGULAR_FILE = /^100(644|755)$/u;
 const UNREAD =
-  /(^|\/)(deno\.jsonc?|Cargo\.toml|go\.(mod|work)|pyproject\.toml|requirements[^/]*\.txt|constraints\.txt|setup\.py|Pipfile|Gemfile|composer\.json|Brewfile|Podfile|package\.(yaml|json5)|Package\.swift|build\.gradle(\.kts)?|pom\.xml|pubspec\.yaml|[^/]*\.csproj|pnpm-workspace\.yaml)$|(^|\/)requirements\/[^/]*\.txt$/iu;
+  /(^|\/)(deno\.jsonc?|Cargo\.toml|go\.(mod|work)|pyproject\.toml|requirements[^/]*\.txt|constraints\.txt|setup\.py|Pipfile|Gemfile|composer\.json|Brewfile|Podfile|package\.(yaml|json5)|Package\.swift|build\.gradle(\.kts)?|pom\.xml|pubspec\.yaml|[^/]*\.csproj)$|(^|\/)requirements\/[^/]*\.txt$/iu;
+const SKIPPED = /(^|\/)(pnpm-workspace\.yaml|\.yarnrc\.yml)$/iu;
+const SKIPPED_NAMES = ['pnpm-workspace.yaml', '.yarnrc.yml'];
+const WORKSPACE = /^workspace:[^@/]*$/u;
 const MARKUP = /<[\p{L}!?/]|```|~~~/u;
 const CHOSEN = /^Chosen: ((?:@[^\s@/:]+\/)?[^\s@/:]+)@(\S+?)[ \t]*$/u;
 const EXACT =
@@ -27,6 +30,7 @@ const UNFOLLOWED = [
   [/^catalog:/u, (spec) => `"${spec}" points to a catalog that no package.json holds`],
   [/^\$/u, (spec) => `"${spec}" names no direct dependency`],
   [/^bundled$/u, () => 'is bundled and is not a dependency'],
+  [/^workspace:/u, (spec) => `"${spec}" names no package of this repository`],
 ];
 
 function entriesOf(value, file, field) {
@@ -171,12 +175,12 @@ function latestFor(notes, name) {
 
 export function checkNotes({ added, notes }) {
   const problems = notes.flatMap(noteProblems);
-  for (const { name, version, file = 'package.json' } of added) {
-    const unfollowed = UNFOLLOWED.find(([pattern]) => pattern.test(version));
+  for (const { name, version, file = 'package.json', elsewhere = false } of added) {
+    const unfollowed = elsewhere ? undefined : UNFOLLOWED.find(([pattern]) => pattern.test(version));
     const note = latestFor(notes, name);
     if (unfollowed) problems.push(`${file}: ${name}: ${unfollowed[1](version)}`);
     else if (!note) problems.push(`${file}: ${name}@${version}: no decision note chooses ${name}`);
-    else if (chosenOf(note.text).version !== version) {
+    else if (!elsewhere && chosenOf(note.text).version !== version) {
       problems.push(`${note.file}: Chosen: names ${name}@${chosenOf(note.text).version}, ${file} has ${version}`);
     }
   }
@@ -212,14 +216,31 @@ function problemsBetween(top, base, head) {
       if (found.size > 0 || folder === '.') return found;
     }
   };
+  const has = (folder, file) => git(top, ['cat-file', '-e', `${head}:${posix.join(folder, file)}`], { allowFail: true }) !== null;
+  const heldElsewhere = (path) => {
+    if (catalogsAt(head, path)().size > 0) return false;
+    for (let folder = posix.dirname(path); ; folder = posix.dirname(folder)) {
+      if (SKIPPED_NAMES.some((file) => has(folder, file))) return true;
+      if (folder === '.') return false;
+    }
+  };
+  const inRepository = (name) => {
+    const found = git(top, ['grep', '-z', '-l', '-F', '-e', JSON.stringify(name), head, '--', ':(glob)**/package.json'], { allowFail: true });
+    return listed(found ?? '').some((object) => manifestIn(blob(top, object), object.slice(head.length + 1))?.name === name);
+  };
   const added = manifests
     .filter(({ newMode }) => REGULAR_FILE.test(newMode))
     .flatMap(({ path, oldPath, status, oldMode }) => {
       const existed = status !== 'A' && status !== 'C' && isManifest(oldPath) && REGULAR_FILE.test(oldMode);
       const before = existed ? manifestIn(blob(top, `${base}:${oldPath}`), oldPath) : null;
       const outer = { before: catalogsAt(base, oldPath), after: catalogsAt(head, path) };
-      return newDependencies(before, manifestIn(blob(top, `${head}:${path}`), path), path, outer).map((each) => ({ ...each, file: path }));
+      return newDependencies(before, manifestIn(blob(top, `${head}:${path}`), path), path, outer)
+        .filter(({ name, version }) => !(WORKSPACE.test(version) && inRepository(name)))
+        .map((each) => ({ ...each, file: path, ...(each.version.startsWith('catalog:') && heldElsewhere(path) && { elsewhere: true }) }));
     });
+  const notices = changes
+    .filter(({ path }) => SKIPPED.test(path))
+    .map(({ path }) => `dependency-note: ${path} is not read, so packages added there have no checked note`);
   const changed = changes.filter(({ path }) => DECISIONS.test(path));
   const misnamed = changed
     .filter(({ path }) => !NOTE_NAME.test(DECISIONS.exec(path)[1]))
@@ -231,12 +252,12 @@ function problemsBetween(top, base, head) {
   const fresh = changed.filter(({ path }) => path.endsWith('.md')).map(({ path }) => read(path));
   const judged = new Map([...used, ...fresh].map((note) => [note.file, note]));
   const { problems } = checkNotes({ added, notes: [...judged.values()] });
-  return [...unread, ...linked, ...misnamed, ...problems];
+  return { problems: [...unread, ...linked, ...misnamed, ...problems], notices };
 }
 
 function commitProblems(commit) {
   const held = commitHolds(commit, { exact: true });
-  return held ? problemsBetween(held.top, held.base, held.tree) : [];
+  return held ? problemsBetween(held.top, held.base, held.tree) : { problems: [], notices: [] };
 }
 
 function ciProblems(top, baseRef) {
@@ -246,9 +267,11 @@ function ciProblems(top, baseRef) {
 const advice = 'A new or upgraded package needs its decision note, docs/plans/<work>/decisions/NN-<package>.md.';
 
 function decide(input) {
-  const problems = commitsOf(input).flatMap(commitProblems);
-  if (problems.length === 0) return { kind: 'allow' };
-  return { kind: 'deny', rule: 'dependency-note', text: `This commit is blocked. ${advice} Fix these, or stop and ask Khubaib.\n${problems.join('\n')}` };
+  const results = commitsOf(input).map(commitProblems);
+  const problems = results.flatMap((result) => result.problems);
+  const notices = [...new Set(results.flatMap((result) => result.notices))];
+  if (problems.length === 0) return notices.length === 0 ? { kind: 'allow' } : { kind: 'stand', notice: notices.join('\n') };
+  return { kind: 'deny', rule: 'dependency-note', text: `This commit is blocked. ${advice} Fix these, or stop and ask Khubaib.\n${[...problems, ...notices].join('\n')}` };
 }
 
 async function readStdin() {
@@ -281,7 +304,8 @@ async function main(argv) {
     return;
   }
   const top = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
-  const problems = ciProblems(top, rest[2] ?? 'origin/main');
+  const { problems, notices } = ciProblems(top, rest[2] ?? 'origin/main');
+  for (const notice of notices) console.log(notice);
   if (problems.length === 0) return;
   console.error(`${advice}\n${problems.join('\n')}`);
   process.exitCode = 1;

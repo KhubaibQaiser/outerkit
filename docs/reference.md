@@ -433,8 +433,13 @@ The field must hold exactly the chosen version.
 | `bundleDependencies`, `bundledDependencies` | A [bundled name](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#bundledependencies) must be a dependency |
 
 An `npm:` alias counts as the package it names. A `$name` or `catalog:` that cannot be followed fails.
-[pnpm catalogs](https://pnpm.io/catalogs) live in `pnpm-workspace.yaml`, which this check does not
-read, so a change to that file fails. Of two notes for one package, the later path counts. A removal, another key and a
+`pnpm-workspace.yaml` and `.yarnrc.yml` are not read. They hold
+[pnpm](https://pnpm.io/catalogs) and [Yarn](https://yarnpkg.com/features/catalogs) catalogs, and pnpm
+overrides. A change to either passes with a notice: packages added there have no checked note.
+
+- A new `catalog:` version in `package.json` whose list is in one of those files needs a note for the
+  package. Its version is not compared.
+- A `workspace:` version needs no note when a `package.json` in the repository has that name. Of two notes for one package, the later path counts. A removal, another key and a
 lock file need no note. A changed dependency file of another kind, such as `pyproject.toml` or
 `package.yaml`, fails, and so does a `package.json` that is a link. File names are read in any letter
 case.
