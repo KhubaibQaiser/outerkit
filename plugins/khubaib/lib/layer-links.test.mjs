@@ -745,7 +745,7 @@ test('a settings file git does not ignore is named', async () => {
 test("in a worktree the entry goes into the main checkout's settings, which Claude Code reads there", async () => {
   const w = world();
   const main = sameName(w);
-  const git = (...args) => assert.equal(spawnSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { env: w.env }).status, 0, args.join(' '));
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', main, '-c', 'user.name=t', '-c', 'user.email=t', ...args], { env: w.env }).status, 0, args.join(' '));
   git('add', '-A');
   git('commit', '-qm', 'x');
   git('worktree', 'add', '-q', '../tree');
