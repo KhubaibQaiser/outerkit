@@ -4,7 +4,10 @@
     "number": 8,
     "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "work": "2026-01-02-demo",
-    "chunk": "01-login-form"
+    "chunks": [
+      "01-login-form"
+    ],
+    "stepsFile": "docs/plans/2026-01-02-demo/prs/login.json"
   },
   "files": [
     {
@@ -22,22 +25,35 @@
     {
       "path": "docs/plans/status/2026-01-02-demo.md",
       "mode": "100644",
-      "base": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n",
-      "head": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | done |\n"
+      "base": "## 01-login-form\nStatus: building\n",
+      "head": "## 01-login-form\nStatus: done\n"
     },
     {
       "path": ".outerkit/config.json",
       "mode": "100644",
       "base": "a\n",
       "head": "b\n"
+    },
+    {
+      "path": "docs/plans/2026-01-02-demo/prs/login.json",
+      "mode": "100644",
+      "base": null,
+      "head": "{\"steps\":[\"01-login-form\"]}\n"
     }
   ],
-  "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"chunk\",\"pr\":8,\"chunk\":\"01-login-form\",\"stage\":\"build\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"},{\"what\":\"chunks\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T02:00:00Z\"},{\"what\":\"merge\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T03:00:00Z\"}],\"run\":\"run-1\"}",
+  "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"chunk\",\"pr\":8,\"chunk\":\"01-login-form\",\"stage\":\"build\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"},{\"what\":\"chunks\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T02:00:00Z\"}],\"run\":\"run-1\"}",
   "allowance": null,
+  "approvedBy": null,
+  "account": "owner",
+  "author": "owner",
+  "ignoredBy": null,
   "base": {
     "record": "{\"v\":1,\"work\":\"2026-01-02-demo\",\"kind\":\"plan\",\"stage\":\"tasks\",\"approvals\":[{\"what\":\"alignment\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T00:00:00Z\"},{\"what\":\"plan\",\"answeredBy\":\"T3 Code Desktop\",\"at\":\"2026-01-02T01:00:00Z\"}],\"run\":\"run-1\"}",
     "notes": [],
-    "chunk": "# Login form\n\nStatus: building\n",
-    "status": "| Chunk | Status |\n| --- | --- |\n| 01-login-form | building |\n"
+    "chunks": [
+      "# Login form\n\nStatus: building\n"
+    ],
+    "status": "## 01-login-form\nStatus: building\n",
+    "grouping": "{\"login\":[\"01-login-form\"]}\n"
   }
 }

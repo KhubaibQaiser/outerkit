@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import '../plugins/khubaib/lib/test-temp.mjs'
+import { createBranch, markDone, writePlanLists, writeSteps } from '../workflows/outerkit-flow/machine.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const tmp = () => mkdtempSync(join(tmpdir(), 'gate-input-'))
@@ -20,12 +21,12 @@ const chunkFile = `${folder}/tasks/${chunk}.md`
 const statusFile = `docs/plans/status/${work}.md`
 const marker = '<!-- outerkit-record -->'
 
-const whats = ['alignment', 'plan', 'chunks', 'merge']
+const whats = ['alignment', 'plan', 'chunks']
 const approvals = (count) =>
   whats.slice(0, count).map((what, index) => ({ what, answeredBy: 'T3 Code Desktop', at: `2026-01-02T0${index}:00:00Z` }))
 const planRecord = JSON.stringify({ v: 1, work, kind: 'plan', stage: 'tasks', approvals: approvals(2), run: 'run-1' })
-const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, stage: 'build', approvals: approvals(4), run: 'run-1' })
-const status = (state) => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${state} |\n`
+const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, stage: 'build', approvals: approvals(3), run: 'run-1' })
+const status = (state) => `## ${chunk}\nStatus: ${state}\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 
 const mail = ['a', 'example.test'].join('@')
@@ -57,14 +58,19 @@ const buildBase = {
   [`${folder}/record.json`]: planRecord,
   [chunkFile]: chunkText('building'),
   [statusFile]: status('building'),
+  [`${folder}/pull-requests.json`]: `{"login":["${chunk}"]}\n`,
 }
 const planChange = {
   [`${folder}/record.json`]: planRecord,
   [`${folder}/plan.md`]: '# Plan\n',
   [chunkFile]: chunkText('todo'),
   [statusFile]: status('todo'),
+  [`${folder}/pull-requests.json`]: `{"login":["${chunk}"]}\n`,
 }
-const buildChange = { 'src/login.ts': 'new\n', [chunkFile]: chunkText('done'), [statusFile]: status('done') }
+const stepsPath = `${folder}/prs/login.json`
+const stepsOf = (...steps) => `${JSON.stringify({ steps })}\n`
+const workflowRef = `feature/${work}-login`
+const buildChange = { 'src/login.ts': 'new\n', [chunkFile]: chunkText('done'), [statusFile]: status('done'), [stepsPath]: stepsOf(chunk) }
 
 function repos(base, change, { prepare } = {}) {
   const origin = tmp()
@@ -82,7 +88,8 @@ function repos(base, change, { prepare } = {}) {
   inOrigin('checkout', '-q', 'main')
   const clone = tmp()
   gitIn(clone)('clone', '-q', '--single-branch', '--branch', 'main', `file://${origin}`, '.')
-  return { origin, clone, head, base: inOrigin('rev-parse', 'main'), inOrigin }
+  const ref = stepsPath in change ? workflowRef : 'topic'
+  return { origin, clone, head, ref, base: inOrigin('rev-parse', 'main'), inOrigin }
 }
 
 const comment = (body, association = 'OWNER', login = 'owner') => ({ body, author_association: association, user: { login } })
@@ -90,7 +97,7 @@ const marked = (record, association, login) => comment(`${marker}\n${record}\n`,
 const granted = (permission) => () => ({ body: JSON.stringify({ permission, role_name: permission }) })
 const asksPermission = /^\/repos\/owner\/name\/collaborators\/([^/]+)\/permission$/u
 
-async function api(answer, permit) {
+async function api(answer, permit, reviews) {
   const seen = []
   const server = createServer((request, response) => {
     seen.push({ url: request.url, authorization: request.headers.authorization })
@@ -98,7 +105,9 @@ async function api(answer, permit) {
     const asked = asksPermission.exec(pathname)
     const { status: code = 200, body } = asked
       ? permit(decodeURIComponent(asked[1]))
-      : answer(Number(searchParams.get('page')))
+      : pathname.endsWith('/reviews')
+        ? pages(reviews)(Number(searchParams.get('page')))
+        : answer(Number(searchParams.get('page')))
     response.writeHead(code, { 'content-type': 'application/json' })
     response.end(body)
   })
@@ -108,14 +117,14 @@ async function api(answer, permit) {
 
 const pages = (comments) => (page) => ({ body: JSON.stringify(comments.slice((page - 1) * 100, page * 100)) })
 
-async function build(repo, { comments = [], answer = pages(comments), permit = granted('admin'), event = {}, env = {} } = {}) {
-  const server = await api(answer, permit)
+async function build(repo, { comments = [], answer = pages(comments), permit = granted('admin'), reviews = [], author = 'owner', ownerType = 'User', event = {}, env = {} } = {}) {
+  const server = await api(answer, permit, reviews)
   const scratch = tmp()
   const eventPath = join(scratch, 'event.json')
   const out = join(scratch, 'pr.json')
   const payload = {
-    pull_request: { number: 8, head: { sha: repo.head }, base: { sha: repo.base, ref: 'main' } },
-    repository: { default_branch: 'main' },
+    pull_request: { number: 8, head: { sha: repo.head, ref: repo.ref }, base: { sha: repo.base, ref: 'main' }, user: { login: author } },
+    repository: { default_branch: 'main', owner: { login: 'owner', type: ownerType } },
     ...event,
   }
   writeFileSync(eventPath, JSON.stringify(payload))
@@ -163,20 +172,20 @@ test('a plan PR takes its work from the files and its record from its own plan f
   const repo = repos(planBase, planChange)
   const result = await gateOn(repo)
   assert.equal(result.status, 0, result.stdout)
-  assert.deepEqual(result.input.pr, { number: 8, head: repo.head, work, chunk: null })
+  assert.deepEqual(result.input.pr, { number: 8, head: repo.head, work, chunks: [], stepsFile: null })
   assert.equal(result.input.record, planRecord)
-  assert.deepEqual(result.input.base, { record: null, notes: [], chunk: null, status: null })
+  assert.deepEqual(result.input.base, { record: null, notes: [], chunks: [], status: null, grouping: null })
   assert.equal(result.input.allowance, null)
 })
 
-test('a chunk PR is refused until the record of the answer is on it, then passes with no new commit', async () => {
+test('a chunk PR is refused until its record is on it, then passes with no new commit', async () => {
   const repo = repos(buildBase, buildChange)
   const before = await gateOn(repo)
   assert.equal(before.status, 1)
   assert.match(before.stdout, /^no-record-no-allowance: /u)
   const after = await gateOn(repo, { comments: [comment('LGTM'), marked(chunkRecord)] })
   assert.equal(after.status, 0, after.stdout)
-  assert.deepEqual(after.input.pr, { number: 8, head: repo.head, work, chunk })
+  assert.deepEqual(after.input.pr, { number: 8, head: repo.head, work, chunks: [chunk], stepsFile: stepsPath })
   assert.equal(after.input.base.record, planRecord)
   assert.equal(after.input.record.trim(), chunkRecord)
 })
@@ -253,11 +262,11 @@ test('an API answer that fails, is cut off, is empty or has the wrong shape is a
 
 test('a fetch that fails, a missing commit or an empty change is a fault, never an empty list', async () => {
   const repo = repos(buildBase, buildChange)
-  const pr = { number: 8, head: { sha: repo.head }, base: { sha: repo.base, ref: 'main' } }
+  const pr = { number: 8, head: { sha: repo.head, ref: repo.ref }, base: { sha: repo.base, ref: 'main' } }
   const absent = 'b'.repeat(40)
-  faulted(await build(repo, { event: { pull_request: { ...pr, head: { sha: absent } } } }), 'head not there')
+  faulted(await build(repo, { event: { pull_request: { ...pr, head: { sha: absent, ref: repo.ref } } } }), 'head not there')
   faulted(await build(repo, { event: { pull_request: { ...pr, base: { sha: absent, ref: 'main' } } } }), 'base not there')
-  faulted(await build(repo, { event: { pull_request: { ...pr, head: { sha: repo.base } } } }), 'no change')
+  faulted(await build(repo, { event: { pull_request: { ...pr, head: { sha: repo.base, ref: repo.ref } } } }), 'no change')
   faulted(await build(repos(buildBase, {})), 'empty commit')
   const unfetched = repos(buildBase, buildChange)
   rmSync(unfetched.origin, { recursive: true })
@@ -271,7 +280,7 @@ test('a fetch that fails, a missing commit or an empty change is a fault, never 
 
 test('an event that is not a pull request into the default branch is a fault', async () => {
   const repo = repos(buildBase, buildChange)
-  const pr = { number: 8, head: { sha: repo.head }, base: { sha: repo.base, ref: 'main' } }
+  const pr = { number: 8, head: { sha: repo.head, ref: repo.ref }, base: { sha: repo.base, ref: 'main' } }
   for (const [label, event] of Object.entries({
     'another base branch': { pull_request: { ...pr, base: { sha: repo.base, ref: 'topic' } } },
     'no pull request': { pull_request: undefined },
@@ -279,6 +288,7 @@ test('an event that is not a pull request into the default branch is a fault', a
     'a head that is not a commit id': { pull_request: { ...pr, head: { sha: '--upload-pack=x' } } },
     'a head that is a branch name': { pull_request: { ...pr, head: { sha: 'topic' } } },
     'a base that is a branch name': { pull_request: { ...pr, base: { sha: 'main', ref: 'main' } } },
+    'no head branch': { pull_request: { ...pr, head: { sha: repo.head } } },
     'a number that is not one': { pull_request: { ...pr, number: '8' } },
   })) {
     faulted(await build(repo, { event }), label)
@@ -293,7 +303,7 @@ test('the change is measured from the merge base, so later commits on the base a
   repo.inOrigin('commit', '-qm', 'later')
   gitIn(repo.clone)('pull', '-q')
   const { input } = await build({ ...repo, base: repo.inOrigin('rev-parse', 'main') })
-  assert.deepEqual(input.files.map(({ path }) => path).sort(), [chunkFile, statusFile, 'src/login.ts'].sort())
+  assert.deepEqual(input.files.map(({ path }) => path).sort(), [chunkFile, statusFile, stepsPath, 'src/login.ts'].sort())
 })
 
 test('two merge bases are a fault', async () => {
@@ -405,34 +415,64 @@ test('the head of the PR stays data: nothing of it lands in the working folder o
   assert.equal(entry(input, 'gate/gate.mjs').head, 'process.exit(0)\n')
 })
 
-test('the work and chunk come from the files, and a record that disagrees is refused', async () => {
+test('the work and steps come from the steps file, and a record that disagrees is refused', async () => {
   const repo = repos(buildBase, buildChange)
   for (const over of [{ chunk: '02-other' }, { work: '2026-01-02-other' }]) {
     const record = JSON.stringify({ ...JSON.parse(chunkRecord), ...over })
     const result = await gateOn(repo, { comments: [marked(record)] })
-    assert.deepEqual([result.input.pr.work, result.input.pr.chunk], [work, chunk], record)
+    assert.deepEqual([result.input.pr.work, result.input.pr.chunks], [work, [chunk]], record)
     assert.equal(result.status, 1)
   }
 })
 
-test('when the files name no work, the record does; without either the PR belongs to none', async () => {
+test('without a steps file a PR holds no step: the record names no more than the work of a plan', async () => {
   const repo = repos(buildBase, { 'src/login.ts': 'new\n' })
   const named = await gateOn(repo, { comments: [marked(chunkRecord)] })
-  assert.deepEqual([named.input.pr.work, named.input.pr.chunk], [work, chunk])
-  assert.equal(named.status, 0, named.stdout)
+  assert.deepEqual([named.input.pr.work, named.input.pr.chunks], [null, []])
+  assert.equal(named.status, 1, named.stdout)
   const bare = await build(repo)
-  assert.deepEqual([bare.input.pr.work, bare.input.pr.chunk, bare.input.record], [null, null, null])
+  assert.deepEqual([bare.input.pr.work, bare.input.pr.chunks, bare.input.record], [null, [], null])
   for (const record of ['not json', '"text"', 'null', JSON.stringify({ work: '../x', chunk: '../y' })]) {
     const result = await gateOn(repo, { comments: [marked(record)] })
-    assert.deepEqual([result.input.pr.work, result.input.pr.chunk], [null, null], record)
+    assert.deepEqual([result.input.pr.work, result.input.pr.chunks], [null, []], record)
     assert.equal(result.status, 1, record)
   }
 })
 
-test('a PR on a work with a plan record and no chunk to be found belongs to none', async () => {
-  const repo = repos(buildBase, { [`${folder}/plan.md`]: '# other\n' })
-  const { input } = await build(repo)
-  assert.deepEqual([input.pr.work, input.pr.chunk, input.record], [null, null, null])
+test('a PR on a work with a plan record and no steps file belongs to none, whatever chunk files it changes', async () => {
+  for (const change of [{ [`${folder}/plan.md`]: '# other\n' }, { [chunkFile]: chunkText('done') }]) {
+    const { input } = await build(repos(buildBase, change))
+    assert.deepEqual([input.pr.work, input.pr.chunks, input.record], [null, [], null])
+  }
+})
+
+test('a workflow branch without its own steps file is a fault', async () => {
+  const { [stepsPath]: _, ...unlisted } = buildChange
+  for (const [label, change] of Object.entries({
+    'no file': unlisted,
+    'the file of another branch': { ...unlisted, [`${folder}/prs/logout.json`]: stepsOf(chunk) },
+  })) {
+    const result = await build({ ...repos(buildBase, change), ref: workflowRef }, { comments: [marked(chunkRecord)] })
+    faulted(result, label)
+    assert.match(result.stderr, /holds no docs\/plans\/<work>\/prs\/<name>\.json/u, label)
+  }
+})
+
+test('a steps file that cannot be read as written is a fault', async () => {
+  for (const text of ['{', '{"steps":[]}', '{"steps":["login"]}', `{"steps":["${chunk}","${chunk}"]}`]) {
+    const result = await build(repos(buildBase, { ...buildChange, [stepsPath]: text }))
+    faulted(result, text)
+    assert.match(result.stderr, /prs\/login\.json is not a steps file/u)
+  }
+})
+
+test('each step is read from the base, in the order of the file', async () => {
+  const other = `${folder}/tasks/02-other.md`
+  const change = { ...buildChange, [stepsPath]: stepsOf('02-other', chunk, '03-social') }
+  const { input, stderr } = await build(repos({ ...buildBase, [other]: chunkText('todo') }, change), { comments: [marked(chunkRecord)] })
+  assert.ok(input, stderr)
+  assert.deepEqual(input.pr.chunks, ['02-other', chunk, '03-social'])
+  assert.deepEqual(input.base.chunks, [chunkText('todo'), chunkText('building'), null])
 })
 
 test('approved decision notes come from the base only', async () => {
@@ -466,24 +506,6 @@ test('a file arrives whole, with its byte order mark and past a megabyte', async
   const { input, stderr } = await build(repos(planBase, contents))
   assert.ok(input, stderr)
   for (const [path, content] of Object.entries(contents)) assert.ok(entry(input, path).head === content, path)
-})
-
-test('only a work folder and a chunk file name a work and a chunk', async () => {
-  for (const path of ['docs/plans/notes/x.md', `${folder}/tasks/README.md`, `${folder}/tasks/02-notes`]) {
-    const { input } = await build(repos(buildBase, { [path]: 'x\n' }), { comments: [marked(chunkRecord)] })
-    assert.deepEqual([input.pr.work, input.pr.chunk], [work, chunk], path)
-  }
-})
-
-test("among several works or chunks in the files, the record's is taken", async () => {
-  const change = {
-    'docs/plans/2026-01-01-earlier/plan.md': 'x\n',
-    [chunkFile]: chunkText('done'),
-    [`${folder}/tasks/02-other.md`]: 'x\n',
-  }
-  const record = JSON.stringify({ ...JSON.parse(chunkRecord), chunk: '02-other' })
-  const { input } = await build(repos(buildBase, change), { comments: [marked(record)] })
-  assert.deepEqual([input.pr.work, input.pr.chunk], [work, '02-other'])
 })
 
 test('a marked comment counts only when its author has write access', async () => {
@@ -544,8 +566,9 @@ test('a permission answer that fails or is odd is a fault, never a yes', async (
 test("a chunk's state is read from the base, never from the PR", async () => {
   const other = `${folder}/tasks/03-social.md`
   const unknown = JSON.stringify({ ...JSON.parse(chunkRecord), chunk: '03-social' })
-  const added = await gateOn(repos(buildBase, { [other]: chunkText('todo') }), { comments: [marked(unknown)] })
-  assert.deepEqual([added.input.base.chunk, added.status], [null, 1])
+  const change = { ...buildChange, [other]: chunkText('todo'), [stepsPath]: stepsOf('03-social') }
+  const added = await gateOn(repos(buildBase, change), { comments: [marked(unknown)] })
+  assert.deepEqual([added.input.base.chunks, added.status], [[null], 1])
   assert.match(added.stdout, /^chunk-not-open: /mu)
 
   for (const finished of [{ [chunkFile]: chunkText('done') }, { [statusFile]: status('done') }]) {
@@ -556,6 +579,118 @@ test("a chunk's state is read from the base, never from the PR", async () => {
   }
 
   const open = await gateOn(repos(buildBase, buildChange), { comments: [marked(chunkRecord)] })
-  assert.deepEqual([open.input.base.chunk, open.input.base.status], [chunkText('building'), status('building')])
+  assert.deepEqual([open.input.base.chunks, open.input.base.status], [[chunkText('building')], status('building')])
   assert.equal(open.status, 0, open.stdout)
+})
+
+test('the list of pull requests is read from the base, never from the PR', async () => {
+  const path = `${folder}/pull-requests.json`
+  const listed = `{"login":["${chunk}","02-other"]}\n`
+  const repo = repos({ ...buildBase, [path]: listed }, { ...buildChange, [path]: `{"login":["${chunk}"]}\n` })
+  const { status, stdout, input } = await gateOn(repo, { comments: [marked(chunkRecord)] })
+  assert.equal(input.base.grouping, listed)
+  assert.equal(status, 1)
+  assert.match(stdout, /^steps-not-planned: /mu)
+})
+
+test('the plan PR and a chunk PR as the workflow writes them pass the gate', async () => {
+  Object.assign(process.env, gitEnv)
+  const origin = tmp()
+  const inOrigin = gitIn(origin)
+  inOrigin('init', '-q', '-b', 'main')
+  write(origin, planBase)
+  inOrigin('add', '-A')
+  inOrigin('commit', '-qm', 'base')
+  const author = tmp()
+  const inAuthor = gitIn(author)
+  inAuthor('clone', '-q', `file://${origin}`, '.')
+  const gateClone = tmp()
+  gitIn(gateClone)('clone', '-q', '--single-branch', '--branch', 'main', `file://${origin}`, '.')
+  const judged = (ref, head, options) => {
+    gitIn(gateClone)('pull', '-q', 'origin', 'main')
+    return gateOn({ clone: gateClone, ref, head, base: inOrigin('rev-parse', 'main') }, options)
+  }
+
+  inAuthor('checkout', '-qb', 'work/demo')
+  write(author, { [`${folder}/plan.md`]: '# Plan\n', [`${folder}/record.json`]: planRecord, [chunkFile]: chunkText('todo') })
+  inAuthor('add', '-A')
+  inAuthor('commit', '-qm', 'plan')
+  const planHead = await writePlanLists(author, 'work/demo', work, [{ slug: 'login', steps: [[chunk]] }])
+  const plan = await judged('work/demo', planHead)
+  assert.equal(plan.status, 0, plan.stdout)
+
+  inOrigin('merge', '-q', '--no-ff', '--no-edit', 'work/demo')
+  const planned = inOrigin('rev-parse', 'main')
+  const chunkPr = async (from, text) => {
+    await createBranch(author, workflowRef, from)
+    await writeSteps(author, workflowRef, work, 'login', [chunk])
+    inAuthor('fetch', '-q', 'origin')
+    inAuthor('checkout', '-q', '-B', workflowRef, `origin/${workflowRef}`)
+    write(author, { 'src/login.ts': text })
+    inAuthor('commit', '-qam', 'build')
+    inAuthor('push', '-q', 'origin', `HEAD:${workflowRef}`)
+    await markDone(author, workflowRef, work, [chunk])
+    inAuthor('pull', '-q', 'origin', workflowRef)
+    return inAuthor('rev-parse', 'HEAD')
+  }
+  const head = await chunkPr('main', 'new\n')
+  const built = await judged(workflowRef, head, { comments: [marked(chunkRecord)] })
+  assert.equal(built.status, 0, built.stdout)
+
+  inOrigin('merge', '-q', '--no-ff', '--no-edit', workflowRef)
+  assert.match(inOrigin('show', `main:${chunkFile}`), /^Status: done$/mu)
+  assert.match(inOrigin('show', `main:${statusFile}`), /^## 01-login-form\nStatus: done$/mu)
+  inOrigin('branch', '-D', workflowRef)
+  inOrigin('branch', 'planned', inOrigin('commit-tree', `${planned}^{tree}`, '-p', planned, '-m', 'a later base'))
+  const second = await judged(workflowRef, await chunkPr('planned', 'again\n'), { comments: [marked(chunkRecord)] })
+  assert.equal(second.status, 1, second.stderr)
+  assert.match(second.stdout, /^chunk-not-open: 01-login-form: it is already done on the base$/mu)
+})
+
+const allowance = (run, login) => comment(`<!-- outerkit-allowance -->\n{"run":"${run}"}\n`, 'MEMBER', login)
+const change = { 'src/login.ts': 'new\n' }
+const settings = (account) => ({ ...planBase, '.outerkit/gate.json': `{"account":"${account}"}\n` })
+
+test('only the latest allowance comment of the account itself is read', async () => {
+  const repo = repos(planBase, change)
+  const comments = [allowance('old'), allowance('new'), allowance('theirs', 'teammate')]
+  const { input } = await build(repo, { comments })
+  assert.deepEqual([input.account, input.author, input.allowance, input.approvedBy, input.ignoredBy], ['owner', 'owner', '{"run":"new"}\n', null, null])
+  assert.equal((await build(repo, { comments: [allowance('theirs', 'teammate')] })).input.ignoredBy, 'teammate')
+  assert.equal((await build(repo, { author: 'stranger', comments: [allowance('mine')] })).input.ignoredBy, 'owner')
+  assert.equal((await build(repo, { comments: [allowance('old')], permit: granted('read') })).input.allowance, null)
+})
+
+test('the account is the one the base branch names, else an owner who is a person', async () => {
+  const named = repos(settings('teammate'), change)
+  const comments = [allowance('mine'), allowance('theirs', 'teammate')]
+  const { input } = await build(named, { author: 'teammate', ownerType: 'Organization', comments })
+  assert.deepEqual([input.account, input.allowance], ['teammate', '{"run":"theirs"}\n'])
+  const none = await build(repos(planBase, change), { author: 'teammate', ownerType: 'Organization', comments })
+  assert.deepEqual([none.input.account, none.input.allowance, none.input.approvedBy], [null, null, null])
+  const own = await build(repos(planBase, { ...change, '.outerkit/gate.json': '{"account":"stranger"}\n' }), { author: 'stranger' })
+  assert.equal(own.input.account, 'owner')
+  for (const text of ['SECRET', '{}', '{"account":""}', '{"account":"a","more":1}']) {
+    faulted(await build(repos({ ...planBase, '.outerkit/gate.json': text }, change)), text)
+  }
+})
+
+test('an approving review of a writer counts on the head of another author', async () => {
+  const repo = repos(planBase, change)
+  const review = (state = 'APPROVED', commit = repo.head, login = 'owner', type = 'User') => ({ state, commit_id: commit, user: { login, type } })
+  const by = async (options) => (await build(repo, { author: 'stranger', ...options })).input.approvedBy
+  assert.equal(await by({ reviews: [review(), review('COMMENTED')] }), 'owner')
+  assert.equal(await by({ reviews: [review('CHANGES_REQUESTED', repo.head, 'second'), review('APPROVED', repo.head, 'second'), review()] }), 'second')
+  for (const [label, reviews] of Object.entries({
+    'an older commit': [review('APPROVED', 'b'.repeat(40))],
+    'taken back': [review(), review('CHANGES_REQUESTED')],
+    'dismissed': [review('DISMISSED')],
+    'a bot': [review('APPROVED', repo.head, 'helper', 'Bot')],
+    'the author': [review('APPROVED', repo.head, 'stranger')],
+    'changes another writer asks for': [review('CHANGES_REQUESTED', 'b'.repeat(40), 'second'), review()],
+  })) {
+    assert.equal(await by({ reviews }), null, label)
+  }
+  assert.equal(await by({ reviews: [review()], permit: granted('read') }), null)
+  assert.equal(await by({ reviews: [review()], author: 'owner' }), null)
 })

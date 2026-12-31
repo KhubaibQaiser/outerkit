@@ -214,6 +214,16 @@ test('a repaired chunk file that you merged during the repair is what gets built
   }
 });
 
+test('a merged list of pull requests that no cut of the run wrote stops the run', async () => {
+  const flow = repairingPlanner({ file: 'pull-requests.json', text: '{"one":["01-a"],"two":["02-b","03-c"]}\n' }, true);
+  try {
+    await assert.rejects(flow.run(), /do not match the pull requests/);
+    assert.equal(built(flow, '01-a'), undefined);
+  } finally {
+    forgetClosed();
+  }
+});
+
 test('a repaired plan that you merged before its chunk files were cut again is cut again and shown to you', async () => {
   const flow = repairingPlanner({ file: 'plan.md', text: '# Plan\n\n## Pull requests\nTwo, repaired.\n' }, true);
   try {

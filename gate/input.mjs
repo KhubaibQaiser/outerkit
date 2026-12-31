@@ -1,12 +1,14 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { SETTINGS } from './check.mjs'
+import { branchOf, parseSteps, stepsFile, workflowBranch } from './steps.mjs'
 
 const workShape = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,150}$/u
-const chunkShape = /^\d{2}-[a-z0-9-]+$/u
 const commitId = /^[0-9a-f]{40}$/u
 const workOfPath = /^docs\/plans\/(?:status\/([^/]+)\.md$|([^/]+)\/)/u
 const rawChange = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) [AMDT]$/u
 const marker = '<!-- outerkit-record -->'
+const allowanceMarker = '<!-- outerkit-allowance -->'
 const trusted = ['OWNER', 'MEMBER', 'COLLABORATOR']
 const permissions = ['admin', 'write', 'read', 'none']
 const writeAccess = ['admin', 'write']
@@ -50,7 +52,12 @@ function readEvent(path) {
   if (!commitId.test(pr.head?.sha) || !commitId.test(pr.base?.sha)) throw new Fault('the event names no head and base commit')
   const main = event.repository?.default_branch
   if (typeof main !== 'string' || pr.base.ref !== main) throw new Fault('the pull request is not into the default branch')
-  return { number: pr.number, head: pr.head.sha, base: pr.base.sha }
+  if (typeof pr.head.ref !== 'string') throw new Fault('the event names no head branch')
+  const author = pr.user?.login
+  const owner = event.repository.owner
+  if (typeof author !== 'string' || typeof owner?.login !== 'string') throw new Fault('the event names no author and repository owner')
+  const person = owner.type === 'User' ? owner.login : null
+  return { number: pr.number, head: pr.head.sha, base: pr.base.sha, branch: pr.head.ref, author, person }
 }
 
 function mergeBase(base, head) {
@@ -143,25 +150,17 @@ async function apiJson(path, { GITHUB_API_URL: api, GITHUB_REPOSITORY: repositor
   return response.json()
 }
 
-async function commentPage(number, page, env) {
-  const comments = await apiJson(`issues/${number}/comments?per_page=${pageSize}&page=${page}`, env, 'the comments')
-  if (!Array.isArray(comments) || !comments.every((comment) => typeof comment?.body === 'string')) {
-    throw new Fault('GitHub answered with something that is not a list of comments')
-  }
-  return comments
-}
-
-async function markedComments(number, env) {
-  const marked = []
+async function listed(path, env, what, isEntry) {
+  const all = []
   for (let page = 1; page <= pageLimit; page += 1) {
-    const comments = await commentPage(number, page, env)
-    for (const { body, author_association: association, user } of comments) {
-      const [first, ...rest] = body.split(/\r?\n/u)
-      if (first === marker && trusted.includes(association)) marked.push({ login: user?.login, record: rest.join('\n') })
+    const entries = await apiJson(`${path}?per_page=${pageSize}&page=${page}`, env, `the ${what}`)
+    if (!Array.isArray(entries) || !entries.every(isEntry)) {
+      throw new Fault(`GitHub answered with something that is not a list of ${what}`)
     }
-    if (comments.length < pageSize) return marked
+    all.push(...entries)
+    if (entries.length < pageSize) return all
   }
-  throw new Fault('the pull request has too many comments to read')
+  throw new Fault(`the pull request has too many ${what} to read`)
 }
 
 async function canWrite(login, env) {
@@ -171,15 +170,56 @@ async function canWrite(login, env) {
   return writeAccess.includes(answer.permission)
 }
 
-async function markedRecord(number, env) {
-  const marked = await markedComments(number, env)
-  const writers = new Map()
-  for (const { login } of marked) {
-    if (!writers.has(login)) writers.set(login, await canWrite(login, env))
+function writers(env) {
+  const known = new Map()
+  return async (login) => {
+    if (!known.has(login)) known.set(login, await canWrite(login, env))
+    return known.get(login)
   }
-  const records = marked.filter(({ login }) => writers.get(login))
+}
+
+async function markedComments(number, env, writes) {
+  const comments = await listed(`issues/${number}/comments`, env, 'comments', (entry) => typeof entry?.body === 'string')
+  const marked = []
+  for (const { body, author_association: association, user } of comments) {
+    const [first, ...rest] = body.split(/\r?\n/u)
+    if (![marker, allowanceMarker].includes(first) || !trusted.includes(association)) continue
+    if (await writes(user?.login)) marked.push({ first, login: user.login, text: rest.join('\n') })
+  }
+  const records = marked.filter(({ first }) => first === marker)
   if (records.length > 1) throw new Fault('more than one marked comment holds a record')
-  return records[0]?.record ?? null
+  return { record: records[0]?.text ?? null, allowances: marked.filter(({ first }) => first === allowanceMarker) }
+}
+
+function accountAt(commit, person) {
+  const text = textAt(commit, SETTINGS)
+  if (text === null) return person
+  let value
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    throw new Fault(`${SETTINGS} on the base is not JSON`, { cause: error })
+  }
+  if (Object.keys(value ?? {}).join() !== 'account' || typeof value.account !== 'string' || value.account === '') {
+    throw new Fault(`${SETTINGS} on the base must be {"account":"<login>"}`)
+  }
+  return value.account
+}
+
+async function approverOf({ number, head, author }, env, writes) {
+  const reviews = await listed(`pulls/${number}/reviews`, env, 'reviews', (entry) => typeof entry?.state === 'string')
+  const latest = new Map()
+  for (const review of reviews) {
+    if (review.state !== 'COMMENTED') latest.set(review.user?.login, review)
+  }
+  let approver = null
+  for (const [login, { state, commit_id: commit, user }] of latest) {
+    const approves = state === 'APPROVED' && commit === head && user?.type === 'User'
+    if ((!approves && state !== 'CHANGES_REQUESTED') || login === author || !(await writes(login))) continue
+    if (!approves) return null
+    approver ??= login
+  }
+  return approver
 }
 
 function namedBy(record) {
@@ -191,53 +231,75 @@ function namedBy(record) {
     if (!(error instanceof SyntaxError)) throw error
     return {}
   }
-  const text = (shape, part) => (typeof part === 'string' && shape.test(part) ? part : undefined)
-  return { work: text(workShape, value?.work), chunk: text(chunkShape, value?.chunk) }
+  return { work: typeof value?.work === 'string' && workShape.test(value.work) ? value.work : undefined }
+}
+
+function ownSteps(files, branch) {
+  const own = files.find(({ path, head }) => {
+    const named = stepsFile.exec(path)
+    return head !== null && named !== null && branchOf(named[1], named[2]) === branch
+  })
+  if (own === undefined) {
+    if (!workflowBranch.test(branch)) return null
+    throw new Fault('the pull request holds no docs/plans/<work>/prs/<name>.json for its branch')
+  }
+  try {
+    return { work: stepsFile.exec(own.path)[1], chunks: parseSteps(own.head), path: own.path }
+  } catch (error) {
+    throw new Fault(`${own.path} is not a steps file`, { cause: error })
+  }
 }
 
 const pick = (fromFiles, fromRecord) => (fromFiles.includes(fromRecord) ? fromRecord : (fromFiles[0] ?? fromRecord ?? null))
 
 const unique = (values) => [...new Set(values)].sort()
 
-function identify(files, comment, base) {
+function identify(files, comment, base, own) {
   const named = namedBy(comment)
   const paths = files.map(({ path }) => path)
   const works = unique(paths.flatMap((path) => workOfPath.exec(path)?.slice(1).filter(Boolean) ?? []))
-  const work = pick(works.filter((name) => workShape.test(name)), named.work)
-  const none = { work: null, chunk: null, record: null, planRecord: null }
+  const work = own?.work ?? pick(works.filter((name) => workShape.test(name)), named.work)
+  const none = { work: null, chunks: [], stepsFile: null, record: null, planRecord: null }
   if (work === null) return none
 
   const planRecord = textAt(base, `docs/plans/${work}/record.json`)
-  if (planRecord === null) {
-    const own = files.find(({ path }) => path === `docs/plans/${work}/record.json`)
-    return { work, chunk: null, record: own?.head ?? null, planRecord }
-  }
-  const tasks = `docs/plans/${work}/tasks/`
-  const chunks = paths
-    .filter((path) => path.startsWith(tasks) && path.endsWith('.md'))
-    .map((path) => path.slice(tasks.length, -'.md'.length))
-  const chunk = pick(unique(chunks.filter((name) => chunkShape.test(name))), named.chunk)
-  return chunk === null ? { ...none, record: comment } : { work, chunk, record: comment, planRecord }
+  if (own !== null) return { work, chunks: own.chunks, stepsFile: own.path, record: comment, planRecord }
+  if (planRecord !== null) return { ...none, record: comment }
+  const planned = files.find(({ path }) => path === `docs/plans/${work}/record.json`)
+  return { ...none, work, record: planned?.head ?? null }
 }
 
 async function buildInput(env) {
-  const { number, head, base } = readEvent(env.GITHUB_EVENT_PATH)
+  const event = readEvent(env.GITHUB_EVENT_PATH)
+  const { number, head, base, branch } = event
   git(['fetch', '--quiet', '--no-tags', 'origin', head])
   const files = filesOf(changesBetween(mergeBase(base, head), head))
-  const comment = await markedRecord(number, env)
-  const { work, chunk, record, planRecord } = identify(files, comment, base)
-  const planText = (path) => (chunk === null ? null : textAt(base, path))
+  const own = ownSteps(files, branch)
+  const writes = writers(env)
+  const { record: comment, allowances } = await markedComments(number, env, writes)
+  const account = accountAt(base, event.person)
+  const same = (login) => login.toLowerCase() === account?.toLowerCase()
+  const fromAccount = same(event.author)
+  const allowance = fromAccount ? (allowances.findLast(({ login }) => same(login))?.text ?? null) : null
+  const ignoredBy = allowance === null ? (allowances.at(-1)?.login ?? null) : null
+  const approvedBy = account === null || fromAccount ? null : await approverOf(event, env, writes)
+  const { work, chunks, stepsFile: listed, record, planRecord } = identify(files, comment, base, own)
   return {
     complete: true,
-    pr: { number, head, work, chunk },
+    pr: { number, head, work, chunks, stepsFile: listed },
     files,
     record,
-    allowance: null,
+    allowance,
+    approvedBy,
+    account,
+    author: event.author,
+    ignoredBy,
     base: {
       record: planRecord,
-      notes: chunk === null ? [] : notesAt(base, work),
-      chunk: planText(`docs/plans/${work}/tasks/${chunk}.md`),
-      status: planText(`docs/plans/status/${work}.md`),
+      notes: chunks.length === 0 ? [] : notesAt(base, work),
+      chunks: chunks.map((chunk) => textAt(base, `docs/plans/${work}/tasks/${chunk}.md`)),
+      status: chunks.length === 0 ? null : textAt(base, `docs/plans/status/${work}.md`),
+      grouping: chunks.length === 0 ? null : textAt(base, `docs/plans/${work}/pull-requests.json`),
     },
   }
 }

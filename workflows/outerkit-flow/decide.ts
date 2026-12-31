@@ -89,6 +89,13 @@ export const cutShort = (reason: string) => reason.startsWith("the agent's turn 
 
 export const providerFailed = (reason: string) => cutShort(reason) || reason.startsWith('the agent could not be started')
 
+const MERGES: Record<string, boolean> = { critical: false, standard: false, poc: false, yolo: true }
+
+export function mayMerge(mode: string, checks: Checks): boolean {
+  if (!Object.hasOwn(MERGES, mode)) throw new Error(`unknown mode ${JSON.stringify(mode)}`)
+  return MERGES[mode] === true && checks === 'passing'
+}
+
 export function checksState(standing: { state: string; checks: string; mergeability?: string } | null): Checks {
   if (standing === null) return 'pending'
   if (standing.state !== 'open') return 'closed'

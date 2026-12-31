@@ -5,7 +5,7 @@ import { validateRecord } from './record.mjs'
 
 const work = '2026-01-02-demo'
 const folder = `docs/plans/${work}`
-const whats = ['alignment', 'plan', 'chunks', 'merge']
+const whats = ['alignment', 'plan', 'chunks']
 
 const approval = (what, over = {}) => ({
   what,
@@ -24,7 +24,7 @@ const planRecord = (over = {}) => ({
   ...over,
 })
 const chunkRecord = (over = {}) =>
-  planRecord({ kind: 'chunk', pr: 8, chunk: '01-login-form', stage: 'build', approvals: approvals(4), ...over })
+  planRecord({ kind: 'chunk', pr: 8, chunk: '01-login-form', stage: 'build', approvals: approvals(3), ...over })
 const without = (record, key) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 
 const problemsOf = (record) => validateRecord(record, folder).problems
@@ -43,7 +43,7 @@ const fails = (record, ...named) => {
 test('a full plan record and a full chunk record pass, in any approval order', () => {
   passes(planRecord())
   passes(chunkRecord())
-  passes(chunkRecord({ approvals: approvals(4).reverse() }))
+  passes(chunkRecord({ approvals: approvals(3).reverse() }))
   passes(JSON.parse(JSON.stringify(chunkRecord())))
 })
 
@@ -124,14 +124,17 @@ test('a plan record needs the alignment and the plan approval', () => {
   }
 })
 
-test('a chunk record needs its own merge approval and every earlier one', () => {
+test('a chunk record needs every approval', () => {
   for (const missing of whats) {
-    fails(chunkRecord({ approvals: approvals(4).filter(({ what }) => what !== missing) }), 'approvals')
+    fails(chunkRecord({ approvals: approvals(3).filter(({ what }) => what !== missing) }), 'approvals')
   }
 })
 
-test('a plan record holds no merge approval', () => {
-  fails(planRecord({ approvals: approvals(4) }), 'approvals[3].what')
+test('no record holds a merge approval: the merge on GitHub is the approval', () => {
+  const merge = approval('merge', { at: '2026-01-02T03:00:00Z' })
+  for (const record of [planRecord, chunkRecord]) {
+    fails(record({ approvals: [...approvals(3), merge] }), 'approvals[3].what')
+  }
 })
 
 test('approvals must be a list of objects with a known what', () => {
@@ -200,11 +203,11 @@ test('a time must be a real ISO time in UTC', () => {
 test('a later stage approval may not be dated before an earlier one', () => {
   for (const [index, what] of whats.entries()) {
     if (index === 0) continue
-    const early = approvals(4).map((entry) =>
+    const early = approvals(3).map((entry) =>
       entry.what === what ? { ...entry, at: '2026-01-01T00:00:00Z' } : entry,
     )
     fails(chunkRecord({ approvals: early }), `approvals[${index}].at`)
-    fails(chunkRecord({ approvals: [...early].reverse() }), `approvals[${3 - index}].at`)
+    fails(chunkRecord({ approvals: [...early].reverse() }), `approvals[${2 - index}].at`)
   }
   passes(planRecord({ approvals: approvals(3).map((entry) => ({ ...entry, at: '2026-01-02T00:00:00Z' })) }))
   fails(

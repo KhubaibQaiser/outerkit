@@ -5,10 +5,10 @@ import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { t3Folders } from './host.mjs';
 
-const WORKFLOWS = ['outerkit-flow', 'outerkit-setup'];
+const WORKFLOWS = ['outerkit-flow', 'outerkit-setup', 'outerkit-allow'];
 const ENDED = ['completed', 'stopped', 'skipped', 'cancelled'];
 const RECORD = '.outerkit-installed.json';
-const REPLACED = [RECORD, 'outerkit-flow', 'outerkit-flow.ts', 'outerkit-setup.ts'];
+const REPLACED = [RECORD, 'outerkit-flow', 'outerkit-flow.ts', 'outerkit-setup.ts', 'outerkit-allow.ts'];
 const PAGE = 500;
 const NO_OPEN_RUNS = '--no-open-runs';
 const EMPTY_LIST = `T3 Code lists no workflow runs. That can also mean that its workflow part did not start. Look under Open workflows in T3 Code. If nothing is open there, run the command again with ${NO_OPEN_RUNS}.`;
@@ -199,7 +199,7 @@ function install(args) {
   const work = join(target, '.outerkit-install');
   clearInterrupted(work, target, lookedAlready);
   refuseOwnFiles(source, target);
-  const installedBefore = ['outerkit-flow.ts', 'outerkit-setup.ts'].some((name) => existsSync(join(target, name)));
+  const installedBefore = ['outerkit-flow.ts', 'outerkit-setup.ts', 'outerkit-allow.ts'].some((name) => existsSync(join(target, name)));
   mkdirSync(work);
   let keepWork = false;
   try {
