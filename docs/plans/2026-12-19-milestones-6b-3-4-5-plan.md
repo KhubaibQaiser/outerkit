@@ -2172,10 +2172,10 @@ comment); prune after 30 days; a capped decision is a `stand` with a notice and 
 log line. Its first step stays: a live headless check that the `Stop` input keeps one `prompt_id`
 across a send-back in the same turn.
 
-**Changes from W1-3:** the marker's key also carries the thread and the piece of work where there is
-one (the design: "with several threads in one run, the send-back cap's marker ... [is] keyed by thread
-and by piece of work"); the key is the session id, which is already per thread, plus the work's id when
-the hook can read it from the folder the workflow's marker names (O-R11, O-5-4-result). For Grok Build the cap uses the per-turn id task
+**Changes from W1-3:** none to the marker's key. It is the session id, which is already per thread,
+and the marker holds the turn's id. The key does not carry the piece of work (O-S2-200, amending
+O-C8): both reply checks stand down in workflow threads (O-S2-195). If a check runs inside workflows
+again, that part can be added then. For Grok Build the cap uses the per-turn id task
 4.1 found, or the tool's own limit of 5 if there is none (stated in the support table).
 
 - [ ] **Steps 1 to 6** as W1-3's: the live check, then failing tests (a first call in a turn allowed,
