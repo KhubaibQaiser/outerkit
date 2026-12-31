@@ -51,3 +51,33 @@ test('a damaged or missing cell is refused, naming the table, mode and column', 
     }
   }
 });
+
+const refused = (table, column, value) =>
+  damaged(table, column, value, () =>
+    assert.throws(() => stagePlan('standard'), new RegExp(`modes\\.json: ${table}\\.standard\\.${column} `), `${column} ${JSON.stringify(value)}`));
+
+test('a stage cell that is not a string is refused', () => {
+  refused('stages', 'Align', ['Full']);
+  refused('stages', 'His answer', ['None']);
+});
+
+test('a missing or null row is refused, naming the table and mode', () => {
+  for (const table of ['stages', 'presets']) {
+    const kept = modes[table].standard;
+    try {
+      for (const value of [undefined, null]) {
+        if (value === undefined) delete modes[table].standard;
+        else modes[table].standard = value;
+        assert.throws(() => stagePlan('standard'), new RegExp(`modes\\.json: ${table}\\.standard is missing`), `${table} ${value}`);
+      }
+    } finally {
+      modes[table].standard = kept;
+    }
+  }
+});
+
+test('a cell that only holds the words of another meaning is refused', () => {
+  refused('stages', 'His answer', 'Nonetheless each PR');
+  refused('stages', 'His answer', 'Each PRs are merged by agents');
+  refused('stages', 'Plan', 'Plan; unreviewed');
+});
