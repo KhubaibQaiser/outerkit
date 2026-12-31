@@ -75,30 +75,36 @@ remove_legacy_links() {
   done < <(legacy_links)
 }
 
-# Codex: the commit checks in the user's own hooks file (https://learn.chatgpt.com/docs/hooks). The user
-# approves them in Codex with /hooks. Codex keys an approval by the hook's group and position, so no
+# Codex: the commit checks and the safety guard in the user's own hooks file
+# (https://learn.chatgpt.com/docs/hooks). The user approves them in Codex with /hooks. Codex keys an approval by the hook's group and position, so no
 # hook of the user's may move. Ours end in CODEX_MARK and run codex-gate.sh, or hold a place with `true`.
 CODEX=${CODEX_HOME:-$HOME/.codex}
 CODEX_HOOKS="$CODEX/hooks.json"
 CODEX_MARK="# outerkit"
 CODEX_TMP=".hooks.json.outerkit-tmp"
 
-# jq: puts the hooks of the groups $ours in the places ours have now, adding the rest at the end. With
-# no groups it removes ours. A hook of the user's keeps its place: an emptied group before another one
+# jq: puts the hooks of the groups $ours in the places ours have now under the same matcher, adding the
+# rest at the end. With no groups it removes ours. A hook of the user's keeps its place: an emptied group before another one
 # stays, and so does a no-op before the user's hook.
 # shellcheck disable=SC2016 # jq variables, not shell ones
 CODEX_PUT='def ours: (.command? // "") as $c | ($c | endswith($mark)) and (($c | contains("/hooks/codex-gate.sh")) or $c == "true " + $mark);
-  [$ours[].hooks[]] as $new
-  | [(.hooks.PreToolUse // []) | to_entries[] | .key as $g | (.value.hooks // []) | to_entries[] | select(.value | ours) | [$g, .key]] as $at
-  | reduce range([$new, $at] | map(length) | min) as $i (.; .hooks.PreToolUse[$at[$i][0]].hooks[$at[$i][1]] = $new[$i])
-  | if ($new | length) > ($at | length) then
-      $new[($at | length):] as $rest
-      | ([$at[][0] as $g | select(.hooks.PreToolUse[$g].matcher == "Bash") | $g] | last) as $g
-      | if $g then .hooks.PreToolUse[$g].hooks += $rest
-        else .hooks.PreToolUse += [{matcher: "Bash", hooks: $rest}] end
-    elif ($at | length) > ($new | length) then
-      $at[($new | length):] as $drop
-      | reduce ([$drop[][0]] | unique[]) as $g (.;
+  ([(.hooks.PreToolUse // [])[] | select(any(.hooks[]?; ours)) | .matcher] + [$ours[].matcher] | unique) as $matchers
+  | reduce $matchers[] as $m ({file: ., drop: []};
+      [$ours[] | select(.matcher == $m) | .hooks[]] as $new
+      | [(.file.hooks.PreToolUse // []) | to_entries[] | select(.value.matcher == $m) | .key as $g
+          | (.value.hooks // []) | to_entries[] | select(.value | ours) | [$g, .key]] as $at
+      | reduce range([$new, $at] | map(length) | min) as $i (.; .file.hooks.PreToolUse[$at[$i][0]].hooks[$at[$i][1]] = $new[$i])
+      | .drop += $at[($new | length):]
+      | if ($new | length) > ($at | length) then
+          $new[($at | length):] as $rest
+          | ($at | last) as $last
+          | if $last then .file.hooks.PreToolUse[$last[0]].hooks += $rest
+            else .file.hooks.PreToolUse += [{matcher: $m, hooks: $rest}] end
+        else . end)
+  | .drop as $drop
+  | .file
+  | if $drop != [] then
+      reduce ([$drop[][0]] | unique[]) as $g (.;
           [$drop[] | select(.[0] == $g) | .[1]] as $gone
           | ([.hooks.PreToolUse[$g].hooks | keys[] | select(. as $k | $gone | index($k) | not)] | max // -1) as $last
           | .hooks.PreToolUse[$g].hooks |= [to_entries[] | if (.key as $k | $gone | index($k)) == null then .value
@@ -385,7 +391,7 @@ check_codex() {
     esac
     return 0
   fi
-  good "the commit checks are in $CODEX_HOOKS"
+  good "the commit checks and the safety guard are in $CODEX_HOOKS"
   dir=$(state_dir 2>/dev/null) || return 0 # check_log reports a bad state folder
   logs=()
   for last in "$dir/events.1.jsonl" "$dir/events.jsonl"; do [ -f "$last" ] && logs+=("$last"); done

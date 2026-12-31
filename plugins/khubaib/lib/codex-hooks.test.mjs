@@ -44,9 +44,11 @@ const GUARD = '../../agent-guard/guard.mjs';
 
 test('codex gets the six commit gates and the safety guard, and nothing else', () => {
   assert.deepEqual(Object.keys(json('hooks/codex-hooks.json').hooks), ['PreToolUse']);
-  assert.equal(parts(entries().at(-1).command)[2], GUARD, 'it comes last, so the approved hooks keep their places');
-  const named = entries().map((entry) => {
-    assert.equal(entry.matcher, 'Bash');
+  const [shell, edits] = ['Bash', 'apply_patch'].map((matcher) => entries().filter((entry) => entry.matcher === matcher));
+  assert.equal(shell.length + edits.length, entries().length);
+  assert.equal(parts(shell.at(-1).command)[2], GUARD, 'it comes last, so the approved hooks keep their places');
+  assert.deepEqual(edits.map((entry) => entry.command), [shell.at(-1).command], 'file edits get the safety guard only');
+  const named = shell.map((entry) => {
     const [, limit, path] = parts(entry.command);
     assert.ok(Number(limit) + 20 <= entry.timeout, `${path}: the watch must end well before Codex's own limit`);
     assert.ok(existsSync(join(PLUGIN, path)), path);
