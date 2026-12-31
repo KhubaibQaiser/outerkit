@@ -281,6 +281,7 @@ async function buildInput(env) {
   const same = (login) => login.toLowerCase() === account?.toLowerCase()
   const fromAccount = same(event.author)
   const allowance = fromAccount ? (allowances.findLast(({ login }) => same(login))?.text ?? null) : null
+  const ignoredBy = allowance === null ? (allowances.at(-1)?.login ?? null) : null
   const approvedBy = account === null || fromAccount ? null : await approverOf(event, env, writes)
   const { work, chunks, stepsFile: listed, record, planRecord } = identify(files, comment, base, own)
   return {
@@ -292,6 +293,7 @@ async function buildInput(env) {
     approvedBy,
     account,
     author: event.author,
+    ignoredBy,
     base: {
       record: planRecord,
       notes: chunks.length === 0 ? [] : notesAt(base, work),

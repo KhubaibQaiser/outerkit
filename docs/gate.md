@@ -78,7 +78,9 @@ what it would have refused.
 ```
 
 Without that file it is the repository's owner, when the owner is a person. In an organisation's
-repository the file is needed; without it no PR can be allowed, and the check says so.
+repository the file is needed: add `.outerkit/gate.json` before you require the check. Without it no
+PR can be allowed, and the check says so. A comment by any other account does not count, and the
+check names that account.
 
 - **A PR of that account:** after `outerkit-gate` failed, start `outerkit-allow`:
 

@@ -133,13 +133,14 @@ export function checkPr(input) {
   return { ok: false, failures }
 }
 
-function permissionProblem({ pr, allowance, approvedBy, account, author }) {
+function permissionProblem({ pr, allowance, approvedBy, account, author, ignoredBy }) {
   if (account === null) return `no account is set: add ${SETTINGS} with {"account":"<login>"} on the base branch`
   if (account.toLowerCase() !== author.toLowerCase()) {
     if (approvedBy !== null) return null
-    return allowance === null ? '' : 'another account opened this pull request, so it needs an approving review'
+    return allowance === null && ignoredBy === null ? '' : 'another account opened this pull request, so it needs an approving review'
   }
-  return allowance === null ? '' : allowanceProblem(allowance, pr)
+  if (allowance !== null) return allowanceProblem(allowance, pr)
+  return ignoredBy === null ? '' : `a comment by ${ignoredBy} does not count: only ${account} answers in the app`
 }
 
 function refusals({ pr, files, record, base }) {
@@ -203,6 +204,7 @@ function assertInput(input) {
       approvedBy: isTextOrNull,
       account: isTextOrNull,
       author: isText,
+      ignoredBy: isTextOrNull,
       base: isObject,
     },
     'the PR file',
