@@ -12,7 +12,7 @@ const calls = [
   /pullRequests\s*\.\s*(act|comment)\b/,
   /pullRequests\s*\[/,
   /\bact\s*\}\s*=\s*pullRequests/,
-  /['"`]gh['"`](?!, \['(pr', '(?:view|checks|list)'|pr', 'comment'|run', 'rerun'|repo', 'view'|auth', 'status'))/,
+  /['"`]gh['"`](?!, \['(pr', '(?:view|checks|list)'|pr', 'comment'|run', '(?:rerun|view)'|repo', 'view'|auth', 'status'))/,
   /['"`\s]gh['"`,\s]+(pr|api)['"`,\s]+(merge|close|review|-X|graphql)/,
   /['"`]push['"`][^\n]*(--force|-f\b|\+HEAD)/,
   /['"`]push['"`][^\n]*(defaultBranch|\bmain\b)/,

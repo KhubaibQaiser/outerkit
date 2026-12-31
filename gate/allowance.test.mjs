@@ -20,7 +20,21 @@ test('an allowance for this pull request and this commit lets it pass', () => {
   assert.equal(result.allowed, true)
   assert.deepEqual(result.failures.map(({ rule }) => rule), ['no-record-no-allowance'])
   assert.equal(allowed({}, { files: [...plan.files, { path: 'gate/check.mjs', mode: '100644', base: 'a', head: 'b' }] }).ok, true)
-  assert.equal(checkPr({ ...outside, approvedBy: 'someone' }).ok, true)
+})
+
+test('the answer counts on the pull requests of its account, an approving review on the others', () => {
+  const answer = JSON.stringify(record)
+  const other = { ...outside, author: 'stranger' }
+  assert.equal(checkPr({ ...outside, author: 'Owner', allowance: answer }).ok, true)
+  assert.equal(checkPr({ ...other, approvedBy: 'owner' }).ok, true)
+  for (const input of [{ ...other, allowance: answer }, { ...outside, approvedBy: 'someone' }]) {
+    assert.equal(checkPr(input).ok, false)
+  }
+  for (const input of [{ ...outside, account: null, allowance: answer }, { ...other, account: null, approvedBy: 'owner' }]) {
+    const result = checkPr(input)
+    assert.equal(result.ok, false)
+    assert.match(result.failures.at(-1).detail, /\.outerkit\/gate\.json/u)
+  }
 })
 
 test('anything but an answer in the app for this commit allows nothing', () => {

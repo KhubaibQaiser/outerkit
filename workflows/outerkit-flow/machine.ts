@@ -285,3 +285,12 @@ export async function rerunFailedGate(url: string): Promise<void> {
   const { repository, failedRun } = await allowTarget(url)
   if (failedRun) await rerunGate(repository, failedRun)
 }
+
+export async function refusedLines(repository: string, failedRun: string): Promise<string[]> {
+  const log = await run('gh', ['run', 'view', failedRun, '--repo', repository, '--log-failed'])
+  return log.split('\n').flatMap((each) => {
+    const [job, , stamped] = each.split('\t')
+    const line = stamped?.slice(stamped.indexOf(' ') + 1)
+    return job?.endsWith('outerkit-gate') && line && /^[a-z]+(-[a-z]+)+: /u.test(line) ? [line] : []
+  })
+}

@@ -70,23 +70,35 @@ A PR made by hand has no stage record. It passes only when you allow it, and an 
 through every other refusal above, a change of the check's own files included. The check still prints
 what it would have refused.
 
-- **Your own PR:** start `outerkit-allow` and answer its question in the app:
+**The account.** One GitHub account answers in the app. The check reads its login from
+`.outerkit/gate.json` on the base branch:
+
+```json
+{ "account": "your-login" }
+```
+
+Without that file it is the repository's owner, when the owner is a person. In an organisation's
+repository the file is needed; without it no PR can be allowed, and the check says so.
+
+- **A PR of that account:** after `outerkit-gate` failed, start `outerkit-allow`:
 
   ```bash
   t3 workflow start outerkit-allow --input '{"request":"<pull request URL>"}' --key allow-1
   ```
 
-  On Allow, the workflow leaves a PR comment whose first line is `<!-- outerkit-allowance -->`,
-  followed by the PR's number, the head commit, `answeredBy` and the time. It then runs the failed
+  The question shows what the check refused. On Allow, the workflow leaves a PR comment whose first
+  line is `<!-- outerkit-allowance -->`, followed by the PR's number, the head commit, `answeredBy`
+  and the time. Only a comment written by that same account counts. It then runs the failed
   `outerkit-gate` again, with no new commit. A question that gets no answer allows nothing.
 - **Another author's PR:** an approving review on the head commit, from a person with write access,
-  is the allowance (O-S2-118). Then run the failed `outerkit-gate` again from the PR's Checks tab. A
-  later "changes requested" or a dismissal takes it back. "Another author" means any author but the
-  repository's owner, so in an organisation's repository a teammate's approval counts for every PR.
+  is the allowance (O-S2-118), as long as no one with write access asks for changes. Then run the
+  failed `outerkit-gate` again from the PR's Checks tab.
 
-An allowance holds for one commit: a new commit needs a new one. The comment counts by the same rule
-as a chunk record, so it has the same limit: a record of an answer is not proof that no agent gave
-it. Each allowed PR writes one `allowance` line in the check's log.
+An allowance holds for one commit: a new commit needs a new one. A record of an answer is not proof
+that no agent gave it. Each allowed PR writes one `allowance` line in the check's log.
+
+A review given or changed, and a comment added or removed, start no run: the last result stays until
+the check runs again.
 
 ## The plan's list of pull requests
 

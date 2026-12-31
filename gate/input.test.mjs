@@ -117,14 +117,14 @@ async function api(answer, permit, reviews) {
 
 const pages = (comments) => (page) => ({ body: JSON.stringify(comments.slice((page - 1) * 100, page * 100)) })
 
-async function build(repo, { comments = [], answer = pages(comments), permit = granted('admin'), reviews = [], author = 'owner', event = {}, env = {} } = {}) {
+async function build(repo, { comments = [], answer = pages(comments), permit = granted('admin'), reviews = [], author = 'owner', ownerType = 'User', event = {}, env = {} } = {}) {
   const server = await api(answer, permit, reviews)
   const scratch = tmp()
   const eventPath = join(scratch, 'event.json')
   const out = join(scratch, 'pr.json')
   const payload = {
     pull_request: { number: 8, head: { sha: repo.head, ref: repo.ref }, base: { sha: repo.base, ref: 'main' }, user: { login: author } },
-    repository: { default_branch: 'main', owner: { login: 'owner' } },
+    repository: { default_branch: 'main', owner: { login: 'owner', type: ownerType } },
     ...event,
   }
   writeFileSync(eventPath, JSON.stringify(payload))
@@ -631,29 +631,45 @@ test('the plan PR and a chunk PR as the workflow writes them pass the gate', asy
   assert.equal(built.status, 0, built.stdout)
 })
 
-const allowance = (run) => comment(`<!-- outerkit-allowance -->\n{"run":"${run}"}\n`)
+const allowance = (run, login) => comment(`<!-- outerkit-allowance -->\n{"run":"${run}"}\n`, 'MEMBER', login)
 const change = { 'src/login.ts': 'new\n' }
+const settings = (account) => ({ ...planBase, '.outerkit/gate.json': `{"account":"${account}"}\n` })
 
-test('the latest allowance comment of an author with write access is read', async () => {
+test('only the latest allowance comment of the account itself is read', async () => {
   const repo = repos(planBase, change)
-  const outsider = comment('<!-- outerkit-allowance -->\n{"run":"outsider"}', 'CONTRIBUTOR', 'stranger')
-  const { input } = await build(repo, { comments: [allowance('old'), allowance('new'), outsider] })
-  assert.equal(input.allowance, '{"run":"new"}\n')
-  assert.equal(input.approvedBy, null)
+  const comments = [allowance('old'), allowance('new'), allowance('theirs', 'teammate')]
+  const { input } = await build(repo, { comments })
+  assert.deepEqual([input.account, input.author, input.allowance, input.approvedBy], ['owner', 'owner', '{"run":"new"}\n', null])
   assert.equal((await build(repo, { comments: [allowance('old')], permit: granted('read') })).input.allowance, null)
 })
 
-test('an approving review of a writer counts only on the head of another author', async () => {
+test('the account is the one the base branch names, else an owner who is a person', async () => {
+  const named = repos(settings('teammate'), change)
+  const comments = [allowance('mine'), allowance('theirs', 'teammate')]
+  const { input } = await build(named, { author: 'teammate', ownerType: 'Organization', comments })
+  assert.deepEqual([input.account, input.allowance], ['teammate', '{"run":"theirs"}\n'])
+  const none = await build(repos(planBase, change), { author: 'teammate', ownerType: 'Organization', comments })
+  assert.deepEqual([none.input.account, none.input.allowance, none.input.approvedBy], [null, null, null])
+  const own = await build(repos(planBase, { ...change, '.outerkit/gate.json': '{"account":"stranger"}\n' }), { author: 'stranger' })
+  assert.equal(own.input.account, 'owner')
+  for (const text of ['SECRET', '{}', '{"account":""}', '{"account":"a","more":1}']) {
+    faulted(await build(repos({ ...planBase, '.outerkit/gate.json': text }, change)), text)
+  }
+})
+
+test('an approving review of a writer counts on the head of another author', async () => {
   const repo = repos(planBase, change)
   const review = (state = 'APPROVED', commit = repo.head, login = 'owner', type = 'User') => ({ state, commit_id: commit, user: { login, type } })
   const by = async (options) => (await build(repo, { author: 'stranger', ...options })).input.approvedBy
   assert.equal(await by({ reviews: [review(), review('COMMENTED')] }), 'owner')
+  assert.equal(await by({ reviews: [review('CHANGES_REQUESTED', repo.head, 'second'), review('APPROVED', repo.head, 'second'), review()] }), 'second')
   for (const [label, reviews] of Object.entries({
     'an older commit': [review('APPROVED', 'b'.repeat(40))],
     'taken back': [review(), review('CHANGES_REQUESTED')],
     'dismissed': [review('DISMISSED')],
     'a bot': [review('APPROVED', repo.head, 'helper', 'Bot')],
     'the author': [review('APPROVED', repo.head, 'stranger')],
+    'changes another writer asks for': [review('CHANGES_REQUESTED', 'b'.repeat(40), 'second'), review()],
   })) {
     assert.equal(await by({ reviews }), null, label)
   }
