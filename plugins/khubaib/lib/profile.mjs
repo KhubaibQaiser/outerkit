@@ -53,19 +53,33 @@ function checkTopic(key, topic, fail) {
   if (!isTime(topic.confirmedAt)) fail(`${path}.confirmedAt must be a date and time that exist, such as 2026-01-02T03:04:05Z`);
 }
 
-function topicAround(text) {
-  const starts = TOPICS.flatMap(({ key }) => [...text.matchAll(new RegExp(`"${key}"\\s*:`, 'g'))].map(({ index }) => ({ key, index })));
-  let found;
-  for (const { key, index } of starts.sort((a, b) => a.index - b.index)) {
-    try {
-      refuseDuplicateKeys(text.slice(0, index), {}, 'topics');
-    } catch (error) {
-      if (!(error instanceof LayerError)) throw error;
-      break;
-    }
-    found = key;
+const BRACES = /"[^"\\]*(?:\\.[^"\\]*)*"|[{}]/g;
+
+function endOfObject(text, from) {
+  let depth = 0;
+  for (const { 0: token, index } of text.slice(from).matchAll(BRACES)) {
+    if (token === '{') depth += 1;
+    else if (token === '}' && (depth -= 1) === 0) return from + index + 1;
   }
-  return found;
+  return text.length;
+}
+
+function hasDuplicates(text) {
+  try {
+    refuseDuplicateKeys(text, {}, 'topics');
+    return false;
+  } catch (error) {
+    if (!(error instanceof LayerError)) throw error;
+    return true;
+  }
+}
+
+function topicAround(text) {
+  return TOPICS.map(({ key }) => key).find((key) =>
+    [...text.matchAll(new RegExp(`"${key}"\\s*:\\s*(?=\\{)`, 'g'))].some(
+      (match) => !hasDuplicates(text.slice(0, match.index)) && hasDuplicates(text.slice(0, endOfObject(text, match.index + match[0].length))),
+    ),
+  );
 }
 
 function refuseDuplicates(text, file) {
@@ -154,8 +168,9 @@ export function writeProfile(repoRoot, profile, confirmation, { verifyConfirmati
     if (replaces === null) linkSync(temporary, file);
     else renameSync(temporary, file);
   } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    throw refuse(file, 'not written: the file appeared while it was being checked', undefined, { cause: error });
+    if (error.code === 'EEXIST') throw refuse(file, 'not written: the file appeared while it was being checked', undefined, { cause: error });
+    if (error.syscall === 'link') throw refuse(file, `not written: the new file could not be put in place with a hard link (${error.code})`, undefined, { cause: error });
+    throw error;
   } finally {
     rmSync(temporary, { force: true });
   }

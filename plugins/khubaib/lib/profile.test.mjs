@@ -1,7 +1,8 @@
 import './test-temp.mjs';
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -123,19 +124,19 @@ test('parseProfile names the file for text that is not a profile', () => {
 });
 
 test('a message names the file and the topic and never a value', () => {
-  const secret = 'hunter2-private';
+  const private_ = 'my private answer';
   const bad = [
-    backend({ status: 'not-decided', answer: secret }),
-    backend({ status: secret }),
-    backend({ confirmedAt: secret }),
-    backend({ sources: secret }),
-    backend({ sources: [{ file: secret, line: 1 }] }),
-    profile({ scope: { answer: secret, status: 'confirmed', sources: [], confirmedAt: at } }),
-    { ...profile(), version: secret },
+    backend({ status: 'not-decided', answer: private_ }),
+    backend({ status: private_ }),
+    backend({ confirmedAt: private_ }),
+    backend({ sources: private_ }),
+    backend({ sources: [{ file: private_, line: 1 }] }),
+    profile({ scope: { answer: private_, status: 'confirmed', sources: [], confirmedAt: at } }),
+    { ...profile(), version: private_ },
   ];
-  for (const value of bad) refuses(value, (error) => error.message.includes('profile.json') && !error.message.includes(secret));
-  refuses(profile(), (error) => !error.message.includes(secret), { ...yes, channel: secret });
-  assert.throws(() => parseProfile(`{"a": ${secret}}`, 'p.json'), (error) => !error.message.includes(secret) && error.cause === undefined);
+  for (const value of bad) refuses(value, (error) => error.message.includes('profile.json') && !error.message.includes(private_));
+  refuses(profile(), (error) => !error.message.includes(private_), { ...yes, channel: private_ });
+  assert.throws(() => parseProfile(`{"a": ${private_}}`, 'p.json'), (error) => !error.message.includes(private_) && error.cause === undefined);
 });
 
 test('a duplicate key inside a topic names the file and the topic', () => {
@@ -208,4 +209,28 @@ test('a temporary file left by a killed write does not stop the next one', () =>
   writeFileSync(`${fileOf(root)}.${process.pid}.tmp`, 'left over');
   writeProfile(root, profile(), yes, deps);
   assert.equal(JSON.parse(read(root)).version, 1);
+});
+
+test('a duplicate key outside the topics is not put on a topic', () => {
+  const root = repo();
+  writeProfile(root, profile(), yes, deps);
+  const after = read(root).replace(/\n}\n$/, ',\n  "version": 1\n}\n');
+  assert.throws(() => parseProfile(after, 'p.json'), (error) => /p\.json: duplicate key "version"/.test(error.message) && !error.message.includes('topics.'));
+  const last = read(root).replace('"conventions": {', '"conventions": { "status": "x",');
+  assert.throws(() => parseProfile(last, 'p.json'), /duplicate key "status" in topics\.conventions/);
+});
+
+test('a file system without hard links gives a message with the file and the cause', (context) => {
+  context.mock.method(fs, 'linkSync', () => {
+    throw Object.assign(new Error('refused'), { code: 'ENOTSUP', syscall: 'link' });
+  });
+  syncBuiltinESMExports();
+  const root = repo();
+  try {
+    assert.throws(() => writeProfile(root, profile(), yes, deps), /profile\.json: not written: .*hard link.*ENOTSUP/);
+  } finally {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(readdirSync(join(root, '.outerkit')), []);
 });
