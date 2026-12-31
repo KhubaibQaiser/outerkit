@@ -22,25 +22,95 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+\.) +\S/u;
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function specsOf(manifest, file) {
+const ALIAS = /^npm:((?:@[^\s@/]+\/)?[^\s@/]+)@(.+)$/u;
+const UNFOLLOWED = [
+  [/^catalog:/u, (spec) => `"${spec}" points to a catalog that no package.json holds`],
+  [/^\$/u, (spec) => `"${spec}" names no direct dependency`],
+  [/^bundled$/u, () => 'is bundled and is not a dependency'],
+];
+
+function entriesOf(value, file, field) {
+  if (value === undefined) return [];
+  if (!isObject(value)) throw new Error(`${file}: ${field}: must be an object`);
+  return Object.entries(value);
+}
+
+function textOf(value, file, field) {
+  if (typeof value !== 'string') throw new Error(`${file}: ${field}: must be text`);
+  return value;
+}
+
+const textsOf = (value, file, field) => entriesOf(value, file, field).map(([key, spec]) => [key, textOf(spec, file, `${field}.${key}`)]);
+
+const nameOf = (selector) => {
+  const at = selector.indexOf('@', 1);
+  return at < 0 ? selector : selector.slice(0, at);
+};
+const pnpmTarget = (key) => nameOf(key.split(/(?<=[^ |@])>/u).at(-1).replace(/:(prod|optional|peer)$/u, ''));
+const yarnTarget = (key) => nameOf(key.match(/(?:@[^/]+\/)?[^/]+/gu)?.at(-1) ?? key);
+
+function npmOverrides(value, file, field, parent) {
+  return entriesOf(value, file, field).flatMap(([key, spec]) => {
+    const name = key === '.' && parent ? parent : nameOf(key);
+    const at = `${field}.${key}`;
+    return isObject(spec) ? npmOverrides(spec, file, at, name) : [[name, textOf(spec, file, at)]];
+  });
+}
+
+function catalogsIn(manifest, file) {
+  const found = new Map();
+  const places = [['', manifest], ['workspaces.', isObject(manifest?.workspaces) ? manifest.workspaces : {}]];
+  for (const [prefix, place] of places) {
+    const named = entriesOf(place?.catalogs, file, `${prefix}catalogs`).map(([name, map]) => [name, map, `${prefix}catalogs.${name}`]);
+    const unnamed = place?.catalog === undefined ? [] : [['default', place.catalog, `${prefix}catalog`]];
+    for (const [name, map, field] of [...unnamed, ...named]) {
+      found.set(name, [...(found.get(name) ?? []), ...textsOf(map, file, field)]);
+    }
+  }
+  return found;
+}
+
+function bundledNames(manifest, file) {
+  return ['bundleDependencies', 'bundledDependencies'].flatMap((field) => {
+    const value = manifest[field] ?? false;
+    if (typeof value === 'boolean') return [];
+    if (!Array.isArray(value) || value.some((name) => typeof name !== 'string')) {
+      throw new Error(`${file}: ${field}: must be a list of names or true or false`);
+    }
+    return value;
+  });
+}
+
+function specsOf(manifest, file, outerCatalogs = () => new Map()) {
   const specs = new Map();
   if (manifest === null) return specs;
   if (!isObject(manifest)) throw new Error(`${file}: must be an object`);
-  for (const list of LISTS) {
-    if (manifest[list] === undefined) continue;
-    if (!isObject(manifest[list])) throw new Error(`${file}: ${list}: must be an object`);
-    for (const [name, version] of Object.entries(manifest[list])) {
-      if (typeof version !== 'string') throw new Error(`${file}: ${list}.${name}: must be text`);
-      if (!specs.has(name)) specs.set(name, new Set());
-      specs.get(name).add(version);
-    }
+  const direct = LISTS.flatMap((list) => textsOf(manifest[list], file, list));
+  const directSpecs = new Map(direct);
+  const own = catalogsIn(manifest, file);
+  const catalogs = () => (own.size > 0 ? own : outerCatalogs());
+  const overrides = [
+    ...npmOverrides(manifest.overrides, file, 'overrides'),
+    ...textsOf(manifest.pnpm?.overrides, file, 'pnpm.overrides').map(([key, spec]) => [pnpmTarget(key), spec]),
+    ...textsOf(manifest.resolutions, file, 'resolutions').map(([key, spec]) => [yarnTarget(key), spec]),
+  ].map(([name, spec]) => [name, spec.startsWith('$') ? (directSpecs.get(spec.slice(1)) ?? spec) : spec]);
+  const bundled = bundledNames(manifest, file)
+    .filter((name) => !directSpecs.has(name))
+    .map((name) => [name, 'bundled']);
+  for (const [name, spec] of [...direct, ...overrides, ...[...own.values()].flat(), ...bundled]) {
+    if (spec === '-') continue;
+    const held = spec.startsWith('catalog:') ? new Map(catalogs().get(spec.slice('catalog:'.length) || 'default')).get(name) : spec;
+    const version = held ?? spec;
+    const [, realName, realVersion] = ALIAS.exec(version) ?? [null, name, version];
+    if (!specs.has(realName)) specs.set(realName, new Set());
+    specs.get(realName).add(realVersion);
   }
   return specs;
 }
 
-export function newDependencies(basePackageJson, headPackageJson, file = 'package.json') {
-  const before = specsOf(basePackageJson, file);
-  return [...specsOf(headPackageJson, file)].flatMap(([name, versions]) =>
+export function newDependencies(basePackageJson, headPackageJson, file = 'package.json', outerCatalogs = {}) {
+  const before = specsOf(basePackageJson, file, outerCatalogs.before);
+  return [...specsOf(headPackageJson, file, outerCatalogs.after)].flatMap(([name, versions]) =>
     [...versions].filter((version) => !before.get(name)?.has(version)).map((version) => ({ name, version })),
   );
 }
@@ -102,8 +172,10 @@ function latestFor(notes, name) {
 export function checkNotes({ added, notes }) {
   const problems = notes.flatMap(noteProblems);
   for (const { name, version, file = 'package.json' } of added) {
+    const unfollowed = UNFOLLOWED.find(([pattern]) => pattern.test(version));
     const note = latestFor(notes, name);
-    if (!note) problems.push(`${file}: ${name}@${version}: no decision note chooses ${name}`);
+    if (unfollowed) problems.push(`${file}: ${name}: ${unfollowed[1](version)}`);
+    else if (!note) problems.push(`${file}: ${name}@${version}: no decision note chooses ${name}`);
     else if (chosenOf(note.text).version !== version) {
       problems.push(`${note.file}: Chosen: names ${name}@${chosenOf(note.text).version}, ${file} has ${version}`);
     }
@@ -132,12 +204,21 @@ function problemsBetween(top, base, head) {
   const linked = manifests
     .filter(({ newMode }) => !REGULAR_FILE.test(newMode))
     .map(({ path }) => `${path}: is not a plain file, so this check cannot read it`);
+  const catalogsAt = (rev, path) => () => {
+    for (let folder = posix.dirname(path); ; folder = posix.dirname(folder)) {
+      const file = posix.join(folder, 'package.json');
+      const text = git(top, ['cat-file', 'blob', `${rev}:${file}`], { allowFail: true });
+      const found = text === null ? new Map() : catalogsIn(manifestIn(text, file), file);
+      if (found.size > 0 || folder === '.') return found;
+    }
+  };
   const added = manifests
     .filter(({ newMode }) => REGULAR_FILE.test(newMode))
     .flatMap(({ path, oldPath, status, oldMode }) => {
       const existed = status !== 'A' && status !== 'C' && isManifest(oldPath) && REGULAR_FILE.test(oldMode);
       const before = existed ? manifestIn(blob(top, `${base}:${oldPath}`), oldPath) : null;
-      return newDependencies(before, manifestIn(blob(top, `${head}:${path}`), path), path).map((each) => ({ ...each, file: path }));
+      const outer = { before: catalogsAt(base, oldPath), after: catalogsAt(head, path) };
+      return newDependencies(before, manifestIn(blob(top, `${head}:${path}`), path), path, outer).map((each) => ({ ...each, file: path }));
     });
   const changed = changes.filter(({ path }) => DECISIONS.test(path));
   const misnamed = changed

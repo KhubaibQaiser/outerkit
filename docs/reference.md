@@ -398,9 +398,21 @@ Chosen: zod@4.1.0
 The note must be part of what the commit holds, or already committed. A file that is not staged does
 not count, unless the same command stages files first.
 
-A note is needed for a package added to `dependencies`, `devDependencies`, `optionalDependencies` or
-`peerDependencies` of any `package.json`, and for a changed version. `package.json` must hold exactly
-the chosen version. Of two notes for one package, the later path counts. A removal, another key and a
+A note is needed for a package or a version that is new in any of these fields of a `package.json`.
+The field must hold exactly the chosen version.
+
+| Field | What is read |
+| --- | --- |
+| `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies` | Each name and its version |
+| [`overrides`](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#overrides) | Nested objects, the `.` key, `name@range` keys and `$name` references |
+| [`pnpm.overrides`](https://pnpm.io/settings/dependency-resolution) | The target of a `parent>target` key, without a `:prod`, `:optional` or `:peer` suffix. A `-` value removes and needs no note |
+| [`resolutions`](https://yarnpkg.com/configuration/manifest#resolutions) | The last package of the key |
+| [`catalog`, `catalogs`](https://bun.com/docs/pm/catalogs) | At the top level and under `workspaces`. A `catalog:` version is looked up in the nearest `package.json` that holds catalogs |
+| `bundleDependencies`, `bundledDependencies` | A [bundled name](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#bundledependencies) must be a dependency |
+
+An `npm:` alias counts as the package it names. A `$name` or `catalog:` that cannot be followed fails.
+[pnpm catalogs](https://pnpm.io/catalogs) live in `pnpm-workspace.yaml`, which this check does not
+read, so a change to that file fails. Of two notes for one package, the later path counts. A removal, another key and a
 lock file need no note. A changed dependency file of another kind, such as `pyproject.toml` or
 `package.yaml`, fails, and so does a `package.json` that is a link. File names are read in any letter
 case.

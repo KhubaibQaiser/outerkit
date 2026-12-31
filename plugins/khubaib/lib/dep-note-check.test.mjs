@@ -357,3 +357,82 @@ test('the other manifest formats of pnpm fail', (t) => {
     assert.ok(denied(r.hook()).includes(`dependency file of a kind this check does not read: ${file}`), file);
   }
 });
+
+const newIn = (head, base = {}) => newDependencies(base, head).map(({ name, version }) => `${name} ${version}`);
+
+test('an npm override counts, nested, with a version selector and with the "." key', () => {
+  const overrides = { a: '1.0.0', 'b@^2': '2.1.0', '@s/c': { '.': '3.0.0', d: { 'e@1': '1.5.0' } } };
+  assert.deepEqual(newIn({ overrides }), ['a 1.0.0', 'b 2.1.0', '@s/c 3.0.0', 'e 1.5.0']);
+  assert.deepEqual(newIn({ overrides }, { overrides }), []);
+});
+
+test('an override that swaps in another package counts as that package', () => {
+  assert.deepEqual(newIn({ overrides: { a: 'npm:@s/fork@2.0.0' } }), ['@s/fork 2.0.0']);
+});
+
+test('an npm reference to a direct dependency has that dependency version', () => {
+  const dependencies = { a: '1.0.0' };
+  assert.deepEqual(newIn({ dependencies, overrides: { p: { b: '$a' } } }, { dependencies }), ['b 1.0.0']);
+  assert.deepEqual(newIn({ dependencies, overrides: { a: '$a' } }, { dependencies }), []);
+});
+
+test('a pnpm override counts for its target, and a removal does not', () => {
+  const overrides = { 'qar@1>zoo': '2.0.0', 'foo@>=2': '2.5.0', '@s/p>@s/t@<3': '2.0.0', 'x:peer': '4.0.0', gone: '-' };
+  assert.deepEqual(newIn({ pnpm: { overrides } }), ['zoo 2.0.0', 'foo 2.5.0', '@s/t 2.0.0', 'x 4.0.0']);
+});
+
+test('a yarn resolution counts for the last package of its key', () => {
+  const resolutions = { 'd2/left-pad': '1.1.1', 'c/**/pad': '1.1.2', '@babel/core/@babel/generator': '7.3.4', 'lodash@^4': '4.17.21' };
+  assert.deepEqual(newIn({ resolutions }), ['left-pad 1.1.1', 'pad 1.1.2', '@babel/generator 7.3.4', 'lodash 4.17.21']);
+});
+
+test('a catalog entry counts, at the top level and under workspaces', () => {
+  assert.deepEqual(newIn({ catalog: { a: '1.0.0' }, catalogs: { t: { b: '2.0.0' } } }), ['a 1.0.0', 'b 2.0.0']);
+  assert.deepEqual(newIn({ workspaces: { catalog: { c: '3.0.0' }, catalogs: { t: { d: '4.0.0' } } } }), ['c 3.0.0', 'd 4.0.0']);
+  assert.deepEqual(newIn({ workspaces: ['packages/*'] }), []);
+});
+
+test('a catalog reference has the version of the catalog', () => {
+  const head = { catalog: { a: '1.0.0' }, catalogs: { t: { b: '2.0.0' } }, dependencies: { a: 'catalog:', b: 'catalog:t' }, devDependencies: { a: 'catalog:default' } };
+  assert.deepEqual(newIn(head), ['a 1.0.0', 'b 2.0.0']);
+});
+
+test('a bundled name that is a dependency is no new package', () => {
+  const dependencies = { a: '1.0.0' };
+  for (const field of ['bundleDependencies', 'bundledDependencies']) {
+    assert.deepEqual(newIn({ dependencies, [field]: ['a'] }, { dependencies }), [], field);
+    assert.deepEqual(newIn({ dependencies, [field]: true }, { dependencies }), [], field);
+    assert.equal(newIn({ dependencies, [field]: ['b'] }, { dependencies }).length, 1, field);
+  }
+});
+
+test('a field of the wrong shape names the file and the field', () => {
+  assert.throws(() => newDependencies({}, { overrides: [] }), /package\.json: overrides: must be an object/);
+  assert.throws(() => newDependencies({}, { resolutions: { a: 1 } }), /package\.json: resolutions\.a: must be text/);
+  assert.throws(() => newDependencies({}, { bundleDependencies: 'a' }), /package\.json: bundleDependencies: must be a list of names or true or false/);
+});
+
+test('the commit hook asks for a note for an override', (t) => {
+  const r = repo(t);
+  r.stage({ 'package.json': manifest({}, { overrides: { zod: '4.1.0' } }) });
+  assert.match(denied(r.hook()), /package\.json: zod@4\.1\.0: no decision note/);
+  r.stage({ [NOTE]: note() });
+  allowed(r.hook());
+});
+
+test('a workspace package takes its catalog from the root package.json', (t) => {
+  const r = repo(t, { 'package.json': manifest({}, { workspaces: { packages: ['web'], catalog: { zod: '4.1.0' } } }) });
+  r.stage({ 'web/package.json': manifest({ zod: 'catalog:' }) });
+  assert.match(denied(r.hook()), /web\/package\.json: zod@4\.1\.0: no decision note/);
+  r.stage({ [NOTE]: note() });
+  allowed(r.hook());
+});
+
+test('a reference this check cannot follow fails and says so', (t) => {
+  const r = repo(t);
+  r.stage({ 'package.json': manifest({ zod: 'catalog:' }, { overrides: { a: '$missing' }, bundleDependencies: ['b'] }) });
+  const reason = denied(r.hook());
+  assert.match(reason, /zod: "catalog:" points to a catalog that no package\.json holds/);
+  assert.match(reason, /a: "\$missing" names no direct dependency/);
+  assert.match(reason, /b: is bundled and is not a dependency/);
+});
