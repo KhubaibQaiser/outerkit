@@ -1036,9 +1036,10 @@ Base: 3.3. The lint step needs task 6b.11 merged (overlap 8); until then the ste
 - **How the gate's own definition is read from `main`.** This covers the gate's workflow and script
   only. Project settings are read from disk (O-6-3/4). The gate workflow triggers on
   `pull_request_target`. O-call-3-5's re-run on each submitted review is replaced by O-R1, since his
-  allowance is no longer a GitHub review; how the check re-runs once his answer is recorded is
-  settled in task 3.7. On a chunk PR the check stays red until his "merge" answer is recorded, and
-  the workflow then runs it again (O-S2-71). That event runs the workflow file and the script from the base branch, so a PR cannot change them. The job
+  allowance is no longer a GitHub review; how the check re-runs once his allowance is recorded is
+  settled in task 3.7. A chunk PR needs no recorded "merge" answer: his merge on GitHub is the
+  approval (O-S2-192, replaces that part of O-S2-71). The check compares the PR's steps file with
+  `docs/plans/<work>/pull-requests.json` on the base branch (O-S2-193). That event runs the workflow file and the script from the base branch, so a PR cannot change them. The job
   checks out `main`, fetches the PR's head as data (`git fetch` of the head ref, `git diff
   --name-only`), and never builds or runs anything from it (O-call-3-2). The job's token has
   `contents: read` and `pull-requests: read`.
@@ -1102,27 +1103,28 @@ The form (O-3-4): a `check:` command per criterion, plus the whole suite.
 - [ ] **Steps 2 to 5.** Stage 2's helper tests still pass with no expected value changed: the new
       field is optional.
 
-## Task 3.6: his app answer is the approval
+## Task 3.6: who merges, and what counts as his approval
+
+Rewritten on 2026-12-31 for O-S2-96, O-S2-97, O-S2-190 and O-S2-192.
 
 Base: 3.5.
 
-**Files:** modify `workflows/outerkit-flow.ts`, `docs/workflows.md`, `docs/gate.md`.
+**Files:** modify `workflows/outerkit-flow.ts`, `docs/t3-code.md`, `docs/gate.md`.
 
-- His approval is a workflow `ask` answered in the app (O-approval-identity). No review is posted.
-  The order is O-S2-71: the workflow waits for every check except `outerkit-gate`, asks him, writes
-  his "merge" answer into the PR's record, runs `outerkit-gate` again with no new commit and waits
-  until it is green. It then merges with `pullRequests.act(..., "merge")` as stage 2 does, and the merge acts as his account (tested 2026-12-20). A store key or a signal is never the
+- In `critical`, `standard` and `poc` the workflow never merges. It ends with pull requests that are
+  reviewed and green, and he merges each one on GitHub (O-S2-96). That merge is his approval, so no
+  `merge` answer is recorded and the gate asks for none (O-S2-192).
+- His answers to the alignment and the plan stay workflow questions answered in the app
+  (O-approval-identity), and the workflow records them. A store key or a signal is never an
   approval (O-store-gate).
-- The workflow still refuses to merge unless every approval in the run is recorded
-  `answeredBy: "T3 Code Desktop"` (stage 2, step 6). The record is not proof that no agent
-  answered, and `docs/gate.md` and `docs/workflows.md` say so plainly, with the two consequences:
-  branch protection cannot require an approving review, and GitHub cannot prove his approval.
-- In `critical`, `standard` and `poc` he reviews and merges each PR himself (O-3-2). In `yolo`
-  agents merge each slice PR on green CI (O-yolo-merge, O-R2, milestone 5).
+- `docs/gate.md` and `docs/t3-code.md` say plainly what GitHub can prove: who merged, and the
+  checks only when branch protection requires them.
+- In `yolo` the workflow merges each slice PR once its checks pass, with
+  `pullRequests.act(..., "merge")` (O-S2-190, O-yolo-merge, O-R2). That comes with milestone 5.
 
-- [ ] **Step 1: failing tests:** the helper that decides whether the run may merge returns no
-      for a record with an approval that was not answered in the app, for a `store` key standing in
-      for an answer, and for a missing approval, and throws on an unknown mode.
+- [ ] **Step 1: failing tests:** the helper that decides whether the run may merge returns no in
+      `critical`, `standard` and `poc`, returns no in `yolo` while a check is red or pending, and
+      throws on an unknown mode.
 - [ ] **Steps 2 to 5.** The live proof is task 3.10.
 
 ## Task 3.7: an allowance for a PR outside the flow (P5)
