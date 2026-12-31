@@ -1,6 +1,6 @@
 import '../plugins/khubaib/lib/test-temp.mjs';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -38,6 +38,7 @@ globalThis.T3 = {
   stop: (reason) => effect(async () => { throw new Stop(reason); }),
 };
 await import('./outerkit-allow.ts');
+const { allowTarget } = await import('./outerkit-flow/machine.ts');
 
 const head = 'a'.repeat(40);
 const url = 'https://github.com/owner/name/pull/8';
@@ -46,13 +47,18 @@ const calls = join(bin, 'calls');
 const view = join(bin, 'view.json');
 const log = join(bin, 'log.txt');
 const listed = join(bin, 'checks.json');
+const broken = join(bin, 'broken');
 const line = (job, text) => `${job}\tCheck it\t2026-01-02T03:04:05.000Z ${text}`;
 const refused = ['no-record-no-allowance: the PR has no stage record', 'control-path-touched: "gate/check.mjs" is part of the gate'];
 writeFileSync(log, [line('merge / outerkit-gate', '##[group]Run node gate.mjs'), ...refused.map((text) => line('merge / outerkit-gate', text)), line('lint', 'no-unused-vars: other job'), line('merge / outerkit-gate', '##[error]Process completed with exit code 1.')].join('\n'));
 writeFileSync(join(bin, 'gh'), `#!${process.execPath}
-const { appendFileSync, readFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const args = process.argv.slice(2);
-if (args[1] === 'checks') process.stdout.write(readFileSync(${JSON.stringify(listed)}, 'utf8'));
+if (args[1] === 'checks') {
+  if (existsSync(${JSON.stringify(broken)})) { process.stderr.write('HTTP 502: Bad Gateway'); process.exit(1); }
+  if (!JSON.parse(readFileSync(${JSON.stringify(view)}, 'utf8')).statusCheckRollup.length) { process.stderr.write("no checks reported on the 'x' branch"); process.exit(1); }
+  process.stdout.write(readFileSync(${JSON.stringify(listed)}, 'utf8'));
+}
 else if (args[1] === 'view') process.stdout.write(readFileSync(args[0] === 'run' ? ${JSON.stringify(log)} : ${JSON.stringify(view)}, 'utf8'));
 else appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
 `);
@@ -66,7 +72,7 @@ async function start(answer, { request = url, state = 'OPEN', checks = [gate] } 
   reply = answer;
   asked = [];
   writeFileSync(calls, '');
-  writeFileSync(view, JSON.stringify({ number: 8, url, title: 'fix: a typo', headRefOid: head, state }));
+  writeFileSync(view, JSON.stringify({ number: 8, url, title: 'fix: a typo', headRefOid: head, state, statusCheckRollup: checks }));
   writeFileSync(listed, JSON.stringify(checks));
   const result = await body({ request }, { id: 'run-1' }).run();
   return { result, made: readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
@@ -97,5 +103,20 @@ test('nothing but Allow in the app leaves an allowance', async () => {
   ]) {
     await assert.rejects(start(answer, options), Stop, label);
     assert.ok(!existsSync(calls) || readFileSync(calls, 'utf8') === '', label);
+  }
+});
+
+test('a pull request with no check yet has nothing to run again, and a gh error stops', async () => {
+  const seen = (statusCheckRollup) => writeFileSync(view, JSON.stringify({ number: 8, url, title: 't', headRefOid: head, state: 'OPEN', statusCheckRollup }));
+  seen([]);
+  assert.equal((await allowTarget(url)).failedRun, null);
+  seen([{}]);
+  writeFileSync(listed, JSON.stringify([gate]));
+  assert.equal((await allowTarget(url)).failedRun, '5');
+  writeFileSync(broken, '');
+  try {
+    await assert.rejects(allowTarget(url), /502/u);
+  } finally {
+    rmSync(broken);
   }
 });
