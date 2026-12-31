@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "pr": "https://github.com/example/shop/pull/7",
+  "criteria": [
+    { "id": "1", "text": "The total adds every line of the order", "result": "pass", "how": "machine", "evidence": { "type": "test", "ref": "total.test.mjs: adds every line" } },
+    { "id": "2", "text": "An empty order totals zero", "result": "pass", "how": "machine", "evidence": { "type": "test", "ref": "total.test.mjs: empty order" } },
+    { "id": "3", "text": "A negative quantity is refused", "result": "pass", "how": "machine", "evidence": { "type": "command", "ref": "npm run check:quantities" } },
+    { "id": "4", "text": "The error names the line that was refused", "result": "pass", "how": "reading", "evidence": { "type": "screenshot", "ref": "docs/plans/2026-12-31-totals/evidence/error.png" } },
+    { "id": "5", "text": "The total is readable on a small phone", "result": "unchecked", "how": "none", "evidence": null }
+  ],
+  "appRun": { "command": "npm run dev", "url": "http://localhost:3000" }
+}

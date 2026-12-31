@@ -22,7 +22,7 @@ The tests fail for a rule that is missing any of these.
 
 Nobody may disable a lint rule. The shared config sets [`linterOptions.noInlineConfig`](https://eslint.org/docs/latest/use/configure/rules), so ESLint ignores every configuration comment and warns about it. Run lint with `--max-warnings 0`, so that the warning fails the run.
 
-The `lint-disable-hook.mjs` script of the plugin denies an agent's `Edit` or `Write` that adds such a comment, in JavaScript, TypeScript, JSON and `.vue` files. In an HTML comment only the disable and enable forms count. An edit that changes an old disable comment counts as adding one; removing the whole comment passes. It is not wired into `hooks.json` yet.
+The `lint-disable-hook.mjs` script of the plugin denies an agent's `Edit` or `Write` that adds such a comment, in JavaScript, TypeScript, JSON and `.vue` files. In an HTML comment only the disable and enable forms count. An edit that changes an old disable comment counts as adding one; removing the whole comment passes. It runs before every `Edit` and `Write`, and a fault in it blocks the edit. It is held: no `guardrails.json` switches it off.
 
 Not covered:
 
