@@ -309,6 +309,51 @@ repository's `.outerkit/guardrails.json`:
 What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
 bundler's config, not in `tsconfig.json` or `jsconfig.json`.
 
+## Dependency notes
+
+`plugins/khubaib/lib/dep-note-check.mjs` refuses a new or upgraded package that has no decision note.
+No hook or CI step runs it yet.
+
+The note is `docs/plans/<work>/decisions/NN-<package>.md`:
+
+```markdown
+# Validation
+
+## Options
+
+### Option zod
+
+Trade-offs:
+- small API
+- one more package
+
+### Option valibot
+
+Trade-offs:
+- smaller bundle
+- fewer users
+
+Chosen: zod@4.1.0
+```
+
+- One `## Options` section with two or three `### Option` headings, each with a `Trade-offs:` line and
+  a list.
+- The last line is the only `Chosen:` line, after a blank line, with the exact version.
+- No HTML, angle-bracket link or code fence, as the merge gate requires.
+
+A note is needed for a package added to `dependencies`, `devDependencies`, `optionalDependencies` or
+`peerDependencies` of any `package.json`, and for a changed version. `package.json` must hold exactly
+the chosen version. Of two notes for one package, the later path counts. A removal, another key and a
+lock file need no note. A changed dependency file of another kind, such as `pyproject.toml`, fails.
+
+| Mode | What it compares | Result |
+| --- | --- | --- |
+| `--commit-hook` | What the commit would hold, with `HEAD`. A `PreToolUse` hook on Bash | Denies the commit. A fault blocks it too |
+| `--ci [--base <ref>]` | `HEAD`, with its merge base on `<ref>` (default `origin/main`) | Exits 1 and lists each problem |
+
+A changed note is checked even when no package changes. An unchanged note is read only when it
+chooses an added package.
+
 ## Workflow roles
 
 [workflows/outerkit-flow/roles.json](../workflows/outerkit-flow/roles.json) says which model each role
