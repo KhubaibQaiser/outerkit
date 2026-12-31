@@ -88,3 +88,8 @@ test('the setup pull request handler copies only a line it was given and takes o
   assert.match(given, /Reviewed: 0 open/);
   assert.match(setupPrBrief({ ...base, earlierLine: 'Reviewed: 0 open' }), /no longer true[^\n]*Reviewed: 0 open/);
 });
+
+test('the setup planner asks before it tries a package', () => {
+  const text = setupPlanBrief({ work, files: [], answers: [] });
+  for (const part of ['Try no new package without asking in `questions` first.']) assert.ok(text.includes(part), part);
+});
