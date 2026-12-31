@@ -3,6 +3,10 @@ on:
   pull_request:
   push:
     branches: [main]
+concurrency:
+  # A newer push to a pull request stops its older run. Every run on main has its own group, so none is cancelled or replaced.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   systems:
     runs-on: ubuntu-latest
@@ -10,6 +14,7 @@ jobs:
       contents: read
     outputs:
       os: ${{ steps.pick.outputs.os }}
+      scope: ${{ steps.pick.outputs.scope }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,11 +23,22 @@ jobs:
         run: |
           set -euo pipefail
           os='["ubuntu-latest"]'
-          if [ "$GITHUB_EVENT_NAME" = push ] || ! git diff --quiet HEAD^1 HEAD -- setup '*.sh' agent-guard plugins/khubaib/hooks plugins/khubaib/lib 'plugins/khubaib/skills/*/scripts/*' .github/workflows/ci.yml; then
+          scope=full
+          # Short runs only for pull requests into main, and a change under .github runs everything.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ] && git diff --quiet HEAD^1 HEAD -- .github; then
+            scope=$(node .github/scripts/test-scope.mjs HEAD^1)
+          fi
+          if [ "$scope" != docs ] && { [ "$GITHUB_EVENT_NAME" = push ] || ! git diff --quiet HEAD^1 HEAD -- setup '*.sh' agent-guard plugins/khubaib/hooks plugins/khubaib/lib 'plugins/khubaib/skills/*/scripts/*' .github/workflows/ci.yml; }; then
             os='["ubuntu-latest","macos-latest"]'
           fi
           echo "os=$os" >> "$GITHUB_OUTPUT"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
           echo "Tests run on $os"
+          if [ "$scope" = docs ]; then
+            note="Documents only: the test jobs run the tests that read documents and skip the rest. The merge to main runs every test."
+            echo "::notice title=Shortened test run::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          fi
   test:
     needs: systems
     strategy:
@@ -36,8 +52,14 @@ jobs:
         with:
           node-version: 24
       - run: bash tests/run.sh
+      - run: ./setup show --check
       - run: node --test agent-guard/guard.test.mjs
+        if: needs.systems.outputs.scope != 'docs'
       - run: node --test plugins/khubaib/skills/react-practices/scripts/*.test.mjs plugins/khubaib/skills/adhd-replies/scripts/*.test.mjs plugins/khubaib/skills/skill-router/scripts/*.test.mjs plugins/khubaib/skills/backend-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/postgres-quality-bar/scripts/*.test.mjs plugins/khubaib/skills/no-workarounds/scripts/*.test.mjs plugins/khubaib/skills/web-security/scripts/*.test.mjs plugins/khubaib/skills/engineering-principles/scripts/*.test.mjs plugins/khubaib/lib/*.test.mjs gate/*.test.mjs workflows/*.test.mjs .github/scripts/*.test.mjs
+        if: needs.systems.outputs.scope != 'docs'
+      - name: Run only the tests that read documents
+        if: needs.systems.outputs.scope == 'docs'
+        run: node --test plugins/khubaib/lib/held.test.mjs
       - if: runner.os == 'Linux'
         run: shellcheck setup tests/run.sh agent-guard/run.sh plugins/khubaib/hooks/codex-gate.sh
   secrets:

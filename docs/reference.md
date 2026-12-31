@@ -31,8 +31,12 @@ A thread that belongs to an outerkit workflow works differently. It has a marker
 prints the path), which the workflow writes. It holds three strings: `planFolder` (relative to the
 worktree root, or absolute; it may not exist yet), `role` and `checkout`, the main checkout's folder, which must exist. With
 the marker, the workflow-ask hook tells the agent to return its questions as data for the workflow to
-ask, and the two ask guards stand down. A broken marker makes all three warn, naming the file. When git
-can't say where the marker is, the workflow-ask hook warns and the two ask guards work as usual.
+ask, and the two ask guards and the summary-block check stand down. A broken marker makes all four
+warn, naming the file, and the two reply checks still check the reply. When git can't say where the
+marker is, the workflow-ask hook warns and the other three work as usual.
+
+Each reply check (summary-block and ask-via-tool) sends a reply back once per turn. A second broken
+reply in the same turn stands, with a warning, and is logged as `sendback-capped`.
 
 ### Backend quality bar
 
@@ -61,9 +65,21 @@ A guardrail that is not held can be switched off in `guardrails.json`, either in
 (`~/.config/outerkit/personal`) or in a project's `.outerkit/`, as
 `{"version": 1, "switches": {"summary-block": "off"}}`. The project file wins. The switchable hooks are
 `summary-block`, `ask-via-tool`, `ask-evidence`, `skill-router`, `lint-edit` and `lint-commit`. A switched-off hook
-lets everything through and logs one `switched-off` line. Held guardrails, the quality guards and
+lets everything through and logs one `switched-off` line. Held guardrails, the quality guards, the lint disable check and
 `workflow-ask` among them, stay on. A file that can't be read or parsed switches nothing and is logged. Each session keeps
 its answer in `layers/` in the state folder and works it out again when a layer file changes.
+
+### What the layers changed
+
+On each prompt and subagent start a hook (`layer-line`) adds one line naming every guardrail that is
+switched off, with its layer, every refused switch and every invalid `guardrails.json`. On the first
+prompt of a session the line also says which control files were added, changed or removed since the
+last session in this working copy, which skills marked `always` are off, which rule files replace
+another, and whether the project lock names another version. A working copy seen for the first time
+lists the project's control files instead. At most ten changed files are named. The first line is also
+sent as a `systemMessage`, the hook field meant for you; whether the app shows it has not been checked.
+Later lines go to the agent only. A run that says it is unattended does not use up the change notes.
+The hook reports and never blocks, and it has no switch.
 
 ### Lint after an edit
 
@@ -222,6 +238,27 @@ guard where a hook can check it, and asks before changing anything. The `learn` 
 when a prompt says "from now on", "new rule", "remember this" and similar. Only the owner's own words in
 chat count as a ruling, and he merges the PR.
 
+### What is in force
+
+`./setup show` prints the outerkit and baseline versions, those in the project's lock, the three layer
+folders, each guardrail and skill with `on` or `off` and the layer that decides it (held guardrails and
+`always` skills marked), each rule file with its layer, the control files changed since the last session,
+and every refused switch and invalid file. The home folder is shown as `~`. `--json` prints the same
+facts. It writes nothing, so the next session still reports those changes. It exits 1 when a layer file
+is broken or cannot be read.
+
+A skill switch may name a skill in outerkit's inventory, in the project's lock, in the personal
+folder's `skills/`, or in an enabled plugin. `show` and the session note use this one list. They run
+`claude plugin list` only when a switch names a plugin skill that is in none of the others.
+
+`./setup show --check` is the check for CI. It reads only the repository's own files: every
+`.outerkit/` folder in it, never the personal layer. It exits 1 on an invalid file, a held switch, an
+unknown guardrail id, a switch naming a skill that is neither in outerkit's inventory nor in the
+project's root lock, a `.outerkit/` that is a repository of its own, and outside a Git repository. In a
+workflow worktree it judges the worktree's files. CI runs it on every pull request to this repository.
+
+`./setup doctor` also reports a bad rule file in the personal layer.
+
 ### Updating
 
 To pick up a later change:
@@ -341,10 +378,15 @@ Chosen: zod@4.1.0
 - The last line is the only `Chosen:` line, after a blank line, with the exact version.
 - No HTML, angle-bracket link or code fence, as the merge gate requires.
 
+The note must be part of what the commit holds, or already committed. A file that is not staged does
+not count, unless the same command stages files first.
+
 A note is needed for a package added to `dependencies`, `devDependencies`, `optionalDependencies` or
 `peerDependencies` of any `package.json`, and for a changed version. `package.json` must hold exactly
 the chosen version. Of two notes for one package, the later path counts. A removal, another key and a
-lock file need no note. A changed dependency file of another kind, such as `pyproject.toml`, fails.
+lock file need no note. A changed dependency file of another kind, such as `pyproject.toml` or
+`package.yaml`, fails, and so does a `package.json` that is a link. File names are read in any letter
+case.
 
 | Mode | What it compares | Result |
 | --- | --- | --- |
@@ -354,6 +396,48 @@ lock file need no note. A changed dependency file of another kind, such as `pypr
 A changed note is checked even when no package changes. An unchanged note is read only when it
 chooses an added package.
 
+## QA report
+
+`plugins/khubaib/lib/qa-report.mjs` holds the format of the QA report of one pull request. No command
+or workflow step makes or reads a report yet.
+
+```json
+{
+  "version": 1,
+  "pr": "https://github.com/example/shop/pull/7",
+  "criteria": [
+    { "id": "1", "text": "An empty order totals zero", "result": "pass", "how": "machine",
+      "evidence": { "type": "test", "ref": "total.test.mjs: empty order" } },
+    { "id": "2", "text": "The total is readable on a small phone", "result": "unchecked", "how": "none",
+      "evidence": null }
+  ],
+  "appRun": { "command": "npm run dev", "url": "http://localhost:3000" }
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `result` | `pass`, `fail`, `unchecked` (the check did not run) |
+| `how` | `machine` (a test or a command ran), `reading`, `none` (only with `unchecked`) |
+| `evidence` | `null`, or `type` (`test`, `screenshot`, `command`) and a one-line `ref` of at most 1000 characters. A `ref` names the proof; output is not pasted |
+| `appRun` | Optional. `command` and an http or https `url` |
+
+A `pass` needs evidence, and `machine` needs a `test` or a `command`. An unchecked criterion has
+`evidence: null`. No other fields are allowed, a score included. A file that gives a key twice is refused.
+The block shows every value from the report and the chunk as plain text, in a
+[code span](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#quoting-code).
+
+| Function | What it gives |
+| --- | --- |
+| `validateQaReport(report, chunkCriteria)` | `{ ok, problems }`, each problem starting with the field. `chunkCriteria` is a list of `{ id, text }`, and the report must hold exactly these. A `fail` is not a problem |
+| `readQaReport(file, chunkCriteria)` | The report from a JSON file. It throws with the file and the fields |
+| `scoreOf(report)` | `passed`, `total`, `machineChecked`, and `confidence`: the percentage checked by a machine run, rounded down |
+| `exitOf(report)` | `ok` when nothing failed, and `needsHim`: every unchecked criterion. `ok` does not mean passed: it is true when nothing was checked at all |
+| `renderQaBlock(report)` | The block for the pull request body |
+
+`scoreOf`, `exitOf` and `renderQaBlock` throw on a malformed report. They do not compare it with the
+chunk, so validate first.
+
 ## Workflow roles
 
 [workflows/outerkit-flow/roles.json](../workflows/outerkit-flow/roles.json) says which model each role
@@ -362,6 +446,69 @@ Each role names a T3 Code provider `instance`, a `model`, the model's `vendor` a
 (`low`, `mid` or `frontier`). `builderUp` is optional. The vendor is stored per role because one
 instance, such as `cursor` (shown as Grok Build), can serve models of several vendors. Code sent
 through `cursor` reaches that service as well as the model's vendor.
+
+### Roles per mode (not used by the workflow yet)
+
+A project's roles table is `.outerkit/config.json`. The workflow does not read it yet and still runs on
+`roles.json`. Copy
+[config.default.json](../workflows/outerkit-flow/config.default.json) to start.
+
+```json
+{ "version": 1,
+  "modes": { "standard": { "agentsAtOnce": 3,
+    "roles": { "planner": { "level": "frontier", "instance": "claudeAgent" } } } } }
+```
+
+The example is cut short: the file holds all four modes (`critical`, `standard`, `poc`, `yolo`), each
+with `planner`, `designer`, `taskCreator`, `builder`, `uiReviewer`, `codeReviewer`, `prHandler` and
+`tracker`. No key names a default mode.
+
+- `level` is `low`, `mid` or `frontier`. `uiReviewer` may also be `none`, without an `instance`. The code reviewer always runs.
+- `instance` is the provider's id in T3 Code.
+- There is no `builderUp` row: it is the level above the builder's on the same provider, and there is
+  none when the builder is `frontier`.
+
+[levels.json](../workflows/outerkit-flow/levels.json) says which model and vendor each level means for
+each provider. A provider's `designer` entry replaces the model for that role at the levels it lists:
+the designer is Fable on Claude at every level, and GPT Astra on `cursor`, which is what a run offers
+when Fable fails. It asks before it switches.
+A level the file does not list for a provider is refused, not replaced by another one.
+
+## Setup interview and project profile
+
+Parts of project setup that no command or workflow calls yet.
+
+[interview.mjs](../plugins/khubaib/lib/interview.mjs) holds the interview on the twelve topics of
+[interview-topics.json](../plugins/khubaib/lib/interview-topics.json). Each topic is `open`,
+`confirmed` or `not-decided`, and is followed up until the person confirms an answer or says it is not
+decided yet. The `scope` answer has two parts, `shortTerm` and `longTerm`. The tracker is not a topic:
+setup asks for it separately and saves it in `.outerkit/tracker.json`.
+
+[profile.mjs](../plugins/khubaib/lib/profile.mjs) reads and writes `.outerkit/profile.json`:
+
+```json
+{
+  "version": 1,
+  "topics": {
+    "backend": {
+      "answer": "A REST API on Node",
+      "status": "confirmed",
+      "sources": [{ "file": "package.json", "line": 3 }],
+      "confirmedAt": "2026-01-02T03:04:05Z"
+    }
+  },
+  "channel": "app"
+}
+```
+
+The file holds all twelve topics; the example shows one. A `not-decided` topic has an empty answer.
+A source is `{ "file", "line" }`, `{ "commit" }` or `{ "file", "from", "to" }`, with a path inside the
+repository and no quoted text. `channel` says how the last write was confirmed: `app` (an answer in
+T3 Code) or `question-tool` (the provider's question tool, which cannot be proven).
+
+The profile is written only with a confirmation that the caller's check accepts. An existing file is
+replaced only when the confirmation says `replace`. Invalid data stops with a message that names the
+file and the field.
 
 ## Tests
 

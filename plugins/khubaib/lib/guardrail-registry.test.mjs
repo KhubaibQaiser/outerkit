@@ -26,12 +26,15 @@ const PLUGIN_COMMANDS = {
   'web-security-commit': skill('web-security', ' --commit-hook'),
   'lint-edit': script('lib/lint-edit-hook', ' --hook'),
   'lint-commit': script('lib/lint-commit-hook', ' --commit-hook'),
+  'lint-disable-edit': script('lib/lint-disable-hook'),
   'ask-evidence': script('skills/adhd-replies/scripts/ask-evidence'),
   'ask-via-tool': script('skills/adhd-replies/scripts/ask-via-tool'),
   'summary-block': script('skills/adhd-replies/scripts/summary-block'),
   'skill-router': script('skills/skill-router/scripts/route'),
   'workflow-ask': script('lib/workflow-ask'),
 };
+
+const REPORTS = [script('lib/layer-line')];
 
 const logName = (command) => {
   const [, path, args] = /\/([^"]+\.mjs)" --tool claude(?: (--[a-z-]+))?$/.exec(command);
@@ -70,9 +73,9 @@ test('knownGuardrail matches an id exactly', () => {
   for (const id of ['Skill-Router', 'skill-router ', 'stricter-project-rules-win', 'constructor']) assert.equal(knownGuardrail(id), false, id);
 });
 
-test('every plugin hook command is the command of exactly one id', () => {
+test('every plugin hook command is the command of exactly one id, or only reports and has none', () => {
   const wired = [...new Set(commands('../hooks/hooks.json'))];
-  assert.deepEqual(wired.sort(), Object.values(PLUGIN_COMMANDS).sort());
+  assert.deepEqual(wired.sort(), [...Object.values(PLUGIN_COMMANDS), ...REPORTS].sort());
 });
 
 test('each id with a hook name has its command, and the name is the one that command logs', () => {

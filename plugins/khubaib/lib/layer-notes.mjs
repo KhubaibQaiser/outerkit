@@ -4,7 +4,7 @@ import { basename, join, relative } from 'node:path';
 
 import { isObject } from './layers.mjs';
 import { append } from './log.mjs';
-import { repoKey, readJson, setAside, StateError, stateDir, writeJsonAtomic } from './state.mjs';
+import { repoKey, readJson, setAside, StateError, stateDir, statePath, writeJsonAtomic } from './state.mjs';
 import { gitFolderOf } from './workflow-ask.mjs';
 
 const CONTROL = {
@@ -12,6 +12,7 @@ const CONTROL = {
   project: ['guardrails.json', 'skills.json', 'profile.json', 'outerkit.lock', 'config.json', 'lessons.md'],
 };
 const MAX_SHOWN = 160;
+const MAX_LISTED = 10;
 const ID_FILE = 'outerkit-copy-id';
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const UNWRITABLE = ['EACCES', 'EPERM', 'EROFS', 'ENOTSUP', 'ENOSPC'];
@@ -32,7 +33,7 @@ function shownFile(file, layer) {
   return CONTROL.project.includes(basename(file)) ? basename(file) : `the ${layer} layer`;
 }
 
-function reason({ message, layer, file }) {
+export function shortReason({ message, layer, file }) {
   const text = message
     .replace(`${layer} layer file ${file}: `, () => '')
     .replace(/^(not JSON|cannot be read|cannot read)\b.*$/s, (all, head) => [head, all.match(/\bE[A-Z]{2,}\b/)?.[0]].filter(Boolean).join(' '))
@@ -43,28 +44,35 @@ function reason({ message, layer, file }) {
   return printable(text);
 }
 
+function listed(files) {
+  const shown = files.slice(0, MAX_LISTED).map(printable).join(', ');
+  return files.length > MAX_LISTED ? `${shown} and ${files.length - MAX_LISTED} more` : shown;
+}
+
 function findings({ resolved, rules, digests, versions }) {
   const { guardrails, skills } = resolved;
   return [
     ...guardrails.switchedOff.map(({ id, layer }) => ({ note: `guardrail ${id} is off (${layer} layer)`, decision: 'switch-off', rule: id, layer })),
     ...guardrails.refused.map(({ id, layer, file }) => ({ note: `switch refused: ${id} is held (${shownFile(file, layer)})`, decision: 'switch-refused', rule: id, layer })),
     ...[...guardrails.errors, ...skills.errors, ...rules.errors].map((error) => ({
-      note: `layer file invalid: ${shownFile(error.file, error.layer)}: ${reason(error)}`,
+      note: `layer file invalid: ${shownFile(error.file, error.layer)}: ${shortReason(error)}`,
       decision: 'layer-invalid',
       layer: error.layer,
     })),
     ...skills.switchedOff.filter(({ id }) => skills.state[id].always).map(({ id, layer }) => ({ note: `skill ${id} is off (${layer} layer)` })),
     ...rules.conflicts.map(({ name, winner, loser }) => ({ note: `rule ${printable(name)} from ${winner} replaces ${loser}`, decision: 'layer-conflict', rule: name, layer: winner })),
     ...(versions.locked !== undefined && versions.locked !== versions.installed ? [{ note: `baseline ${versions.installed} differs from the project lock (${versions.locked})` }] : []),
-    ...(digests.record === 'none' ? [{ note: FIRST_RUN }] : []),
+    ...(digests.record === 'none' && digests.brought?.length !== 0 ? [{ note: FIRST_RUN }] : []),
+    ...(digests.brought?.length > 0 ? [{ note: `this project has control files: ${listed(digests.brought)}` }] : []),
     ...(digests.record === 'damaged' ? [{ note: DAMAGED, decision: 'error', rule: 'digest-record' }] : []),
     ...digests.unseen.map((folder) => ({ note: `no earlier record of ${folder === 'personal' ? 'the personal folder' : printable(folder)}: changes there are not shown this time` })),
-    ...digests.changes.map(({ name, layer, change }) => ({ note: `control file ${change}: ${printable(name)} (${layer})`, decision: 'control-changed', rule: change, layer })),
+    ...digests.changes.map(({ name, layer, change }, i) => ({ ...(i < MAX_LISTED && { note: `control file ${change}: ${printable(name)} (${layer})` }), decision: 'control-changed', rule: change, layer })),
+    ...(digests.changes.length > MAX_LISTED ? [{ note: `and ${digests.changes.length - MAX_LISTED} more control files changed` }] : []),
   ];
 }
 
 export function layerNotes(args) {
-  return findings(args).map(({ note }) => note);
+  return findings(args).flatMap(({ note }) => note ?? []);
 }
 
 export function logLayers(args, { env = process.env, sessionId, now = new Date() }) {
@@ -186,12 +194,13 @@ function readId(file) {
   return value;
 }
 
-function copyId(root, now) {
+function copyId(root, now, readOnly) {
   const { folder, why } = gitFolderOf(root);
   if (why !== undefined) throw new Error(`git can't say where the git folder of ${root} is: ${why}`);
   const file = join(folder, ID_FILE);
   const found = readId(file);
   if (ID.test(found)) return found;
+  if (readOnly) return null;
   try {
     if (found !== undefined) setAside(file, now);
     createOnce(file, randomUUID());
@@ -203,18 +212,18 @@ function copyId(root, now) {
   return ID.test(made) ? made : null;
 }
 
-function copyOf(root, now) {
+function copyOf(root, now, readOnly) {
   if (root === null) return 'none';
   const at = sha(realpathSync(root)).slice(0, 16);
-  const id = copyId(root, now);
+  const id = copyId(root, now, readOnly);
   return id === null ? at : `${at}-${id}`;
 }
 const pick = (files = {}, wanted) => Object.fromEntries(Object.entries(files).filter(([key]) => wanted(scopeOf(key))));
 
-export function controlChanges({ env = process.env, cwd, personalDir, root, projectDirs, now = new Date() }) {
-  const file = join(stateDir(env), 'layers', 'digests', `${repoKey(cwd) ?? 'no-repo'}-${copyOf(root, now)}.json`);
+export function controlChanges({ env = process.env, cwd, personalDir, root, projectDirs, now = new Date(), readOnly = false }) {
+  const file = join((readOnly ? statePath : stateDir)(env), 'layers', 'digests', `${repoKey(cwd) ?? 'no-repo'}-${copyOf(root, now, readOnly)}.json`);
   const previous = readRecord(file);
-  if (previous.record === 'damaged') setAside(file, now);
+  if (previous.record === 'damaged' && !readOnly) setAside(file, now);
   const seen = new Set(previous.seen);
   const known = [...seen].filter((scope) => scope !== 'personal');
   const folders = root === null ? [] : [...new Set(['.outerkit', ...projectDirs.map((dir) => relative(root, dir)), ...known])];
@@ -223,9 +232,10 @@ export function controlChanges({ env = process.env, cwd, personalDir, root, proj
   const comparable = (scope) => looked.has(scope) && seen.has(scope);
   return {
     record: previous.record,
+    brought: previous.record === 'none' ? Object.keys(current).filter((key) => key.startsWith('project:')).map((key) => key.slice('project:'.length)).sort() : [],
     changes: diffDigests(pick(previous.files, comparable), pick(current, comparable)),
     unseen: previous.record === 'read' ? [...looked].filter((scope) => !seen.has(scope)) : [],
-    save: () => {
+    save: readOnly ? undefined : () => {
       const latest = readRecord(file);
       const kept = pick(latest.files, (scope) => !looked.has(scope));
       writeJsonAtomic(file, { seen: [...new Set([...(latest.seen ?? []), ...looked])], files: { ...kept, ...current } });
