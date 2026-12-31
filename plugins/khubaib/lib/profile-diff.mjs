@@ -10,10 +10,13 @@ function topicOf(profile, key, which) {
   return topic;
 }
 
+const linesOf = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean).sort();
+const comparable = (answer) => (typeof answer === 'string' ? linesOf(answer) : Object.fromEntries(Object.entries(answer).map(([part, text]) => [part, linesOf(text)])));
+
 export function diffProfile(oldProfile, newProfile) {
   const pairs = TOPICS.map(({ key }) => ({ key, before: topicOf(oldProfile, key, 'old'), after: topicOf(newProfile, key, 'new') }));
-  const changed = pairs.filter(({ before, after }) => before.status !== after.status || !isDeepStrictEqual(before.answer, after.answer)).map(({ key }) => key);
-  const reopened = changed.length === 0 ? [] : pairs.filter(({ before }) => before.status === 'not-decided').map(({ key }) => key);
+  const changed = pairs.filter(({ before, after }) => before.status !== after.status || !isDeepStrictEqual(comparable(before.answer), comparable(after.answer))).map(({ key }) => key);
+  const reopened = changed.length === 0 ? [] : pairs.filter(({ before, after }) => before.status === 'not-decided' && after.status === 'not-decided').map(({ key }) => key);
   return { changed, reopened };
 }
 

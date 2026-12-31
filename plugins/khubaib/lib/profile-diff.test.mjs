@@ -29,6 +29,16 @@ test('a not-decided topic is reopened when another topic changes', () => {
   assert.deepEqual(diffProfile(profile({ data: open }), profile({ data: open, backend: { answer: 'z' } })), { changed: ['backend'], reopened: ['data'] });
 });
 
+test('spaces and the order of lines are not a change', () => {
+  const before = profile({ backend: { answer: 'one\ntwo' }, scope: { answer: { shortTerm: 'a\nb', longTerm: 'b' } } });
+  const after = profile({ backend: { answer: ' two \n\none ' }, scope: { answer: { shortTerm: 'b\na', longTerm: 'b ' } } });
+  assert.deepEqual(diffProfile(before, after), { changed: [], reopened: [] });
+});
+
+test('a topic decided in this change is changed, not reopened', () => {
+  assert.deepEqual(diffProfile(profile({ data: open, testing: open }), profile({ testing: open })), { changed: ['data'], reopened: ['testing'] });
+});
+
 test('a change to a topic returns every proposal that cites it and no other', () => {
   const proposals = [proposal('one', 'backend'), proposal('two', 'frontend'), proposal('three', 'data', 'backend')];
   assert.deepEqual(affectedProposals(proposals, ['backend']), [proposals[0], proposals[2]]);

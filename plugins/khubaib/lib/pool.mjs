@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { loadInventory, queryRows, skillDir } from '../skills/skill-router/scripts/inventory.mjs';
 import { personalDir } from './layers.mjs';
@@ -9,7 +9,16 @@ import { personalDir } from './layers.mjs';
 const NOT_THERE = ['ENOENT', 'ENOTDIR'];
 const LIST = '"claude mcp list"';
 const LIST_TIMEOUT_MS = 120_000;
-const SERVER_LINE = /^(.+?): .* - \S/;
+const HEADING = 'Checking MCP server health…';
+const DIAGNOSTICS = 'MCP config diagnostics ⚠';
+const PLAIN_NAME = /^[\p{L}\p{N}_.:&()-]+(?: [\p{L}\p{N}_.:&()-]+)*$/u;
+const LINE_BREAK = /[\n\r]/;
+const NOT_COUNTED =
+  / - (?:⏸ Pending approval \(run `claude` here and approve when asked\)|⊘ Disabled for this project \(re-enable via \/mcp\)|✘ Blocked by enterprise managed policy|Rejected \(see disabledMcpjsonServers in settings\)|not configured)$/;
+const COUNTED = / - (?:✔ Connected|! Needs authentication|✘ Failed to connect(?: — .*)?|✘ Connection error|Not checked \(folder not trusted; run `claude` here\))$/;
+
+export const SERVER_LIST_NOTICE =
+  'To see which MCP servers you already use, outerkit runs "claude mcp list". That briefly starts the approved servers. If you say no, setup goes on without MCP servers.';
 
 function orWhenAbsent(read, absent) {
   try {
@@ -45,27 +54,55 @@ function pluginSkills(plugins, home) {
   );
 }
 
+function unknown(what) {
+  return new Error(`${LIST} printed ${what}; run it yourself to see it`);
+}
+
 function serverIds(stdout) {
   const lines = stdout.split('\n');
-  const header = lines.findIndex((line) => line.startsWith('Checking MCP server health'));
-  if (header === -1) {
+  if (!lines.includes(HEADING)) {
     if (lines.some((line) => line.startsWith('No MCP servers configured'))) return [];
-    throw new Error(`${LIST} printed output that is not recognised; run it yourself to see it`);
+    throw unknown('output that is not recognised');
   }
-  const rest = lines.slice(header + 1);
+  const rest = lines.slice(lines.indexOf(HEADING) + 1);
   const from = rest.findIndex((line) => line !== '');
   const after = from === -1 ? [] : rest.slice(from);
-  const end = after.indexOf('');
-  const listed = end === -1 ? after : after.slice(0, end);
-  if (listed.length === 0) throw new Error(`${LIST} printed no server under its heading; run it yourself to see why`);
-  return listed.map((line, index) => {
-    const match = SERVER_LINE.exec(line);
-    if (match === null) throw new Error(`${LIST} printed a line that is not recognised (server line ${index + 1}); run it yourself to see it`);
-    return match[1];
+  const end = after.includes('') ? after.indexOf('') : after.length;
+  const next = after.slice(end).find((line) => line !== '');
+  if (next !== undefined && next !== DIAGNOSTICS) throw unknown('a section after the server list that is not recognised');
+  if (end === 0) throw unknown('no server under its heading');
+  return after.slice(0, end).flatMap((line, index) => {
+    const name = line.slice(0, Math.max(line.indexOf(': '), 0));
+    const counted = !NOT_COUNTED.test(line);
+    if (!PLAIN_NAME.test(name) || (counted && !COUNTED.test(line))) throw unknown(`a line that is not recognised (server line ${index + 1})`);
+    return counted ? [name] : [];
   });
 }
 
+function checkProjectServerFile(file) {
+  const text = orWhenAbsent(() => readFileSync(file, 'utf8'), null);
+  if (text === null) return;
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${file} is not JSON`, { cause: error });
+  }
+  for (const [name, server] of Object.entries(value?.mcpServers ?? {})) {
+    const fields = [name, server?.command, server?.url, ...[server?.args ?? []].flat()];
+    if (!PLAIN_NAME.test(name) || name.includes(': ') || fields.some((field) => LINE_BREAK.test(field ?? ''))) {
+      throw new Error(`${file}: every server needs a plain name, and a command, arguments and address of one line each`);
+    }
+  }
+}
+
+function checkProjectServerFiles(folder) {
+  checkProjectServerFile(join(folder, '.mcp.json'));
+  if (dirname(folder) !== folder) checkProjectServerFiles(dirname(folder));
+}
+
 function configuredServers({ env, repoRoot, spawn }) {
+  checkProjectServerFiles(resolve(repoRoot));
   const result = spawn('claude', ['mcp', 'list'], { cwd: repoRoot, env, encoding: 'utf8', timeout: LIST_TIMEOUT_MS, killSignal: 'SIGKILL' });
   if (result.error) throw new Error(`could not run ${LIST}: ${result.error.message}`, { cause: result.error });
   if (result.status !== 0) throw new Error(`${LIST} failed with ${result.signal ?? `exit code ${result.status}`}; run it yourself to see why`);
@@ -78,7 +115,8 @@ function pooled(found) {
   return [...items.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
-export function trustedPool({ env = process.env, repoRoot, deps = {} }) {
+export function trustedPool({ env = process.env, repoRoot, listServers, deps = {} }) {
+  if (typeof listServers !== 'boolean') throw new TypeError('trustedPool needs listServers: the answer to SERVER_LIST_NOTICE');
   const { loadInventory: inventory = loadInventory, queryRows: rows = queryRows, spawn = spawnSync } = deps;
   const home = env.HOME || homedir();
   const installed = rows(env, repoRoot).filter(({ path }) => isThere(path));
@@ -92,6 +130,6 @@ export function trustedPool({ env = process.env, repoRoot, deps = {} }) {
       ['plugin', pluginSkills(plugins, home)],
     ]),
     plugins: pooled([['plugin', installed.map(({ id }) => id)]]),
-    mcp: pooled([['configured', configuredServers({ env, repoRoot, spawn })]]),
+    mcp: pooled([['configured', listServers ? configuredServers({ env, repoRoot, spawn }) : []]]),
   };
 }
