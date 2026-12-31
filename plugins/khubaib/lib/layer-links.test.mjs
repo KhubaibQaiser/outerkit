@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -18,7 +19,7 @@ function put(file, text = 'x\n') {
 
 function world({ cursor = true } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'links-'));
-  const env = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, '.config') };
+  const env = { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), OUTERKIT_STATE_DIR: join(home, 'state') };
   mkdirSync(join(home, '.claude'));
   if (cursor) mkdirSync(join(home, '.cursor'));
   const personal = (name) => join(home, '.config', 'outerkit', 'personal', name);
@@ -28,7 +29,7 @@ function world({ cursor = true } = {}) {
   return { home, env, personal, at: (path) => join(home, path) };
 }
 
-async function run(w, args = [], { answer = 'yes', terminal = true } = {}) {
+async function run(w, args = [], { answer = 'yes', terminal = true, meanwhile = () => {} } = {}) {
   const lines = [];
   const questions = [];
   const code = await runLayers({
@@ -38,6 +39,7 @@ async function run(w, args = [], { answer = 'yes', terminal = true } = {}) {
     terminal,
     ask: async (question) => {
       questions.push(question);
+      meanwhile();
       return answer;
     },
     write: (line) => lines.push(line),
@@ -105,7 +107,7 @@ test('a real file at a target is backed up, and --remove puts it back', async ()
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /backed up ~\/\.claude\/rules\/tone\.md/);
   put(w.at('.claude/rules/other.md'), 'not ours\n');
-  const removed = await run(w, ['--remove'], { terminal: false });
+  const removed = await run(w, ['--remove']);
   assert.equal(removed.code, 0, removed.out);
   assert.equal(readFileSync(w.at('.claude/rules/tone.md'), 'utf8'), 'my own\n');
   assert.deepEqual(listed(w, '.claude/rules'), ['other.md', 'tone.md']);
@@ -122,22 +124,176 @@ test('a file removed from the personal folder leaves every provider on the next 
   assert.deepEqual(nothing(w), []);
 });
 
-test('--check names a missing item and a drifted copy, and a run rewrites the copy', async () => {
+test('--check names a missing item and a drifted copy, and a run rewrites only what is unchanged since it was written', async () => {
   const w = world();
   assert.equal((await run(w, ['--check'])).code, 1);
   await run(w);
   const clean = await run(w, ['--check'], { terminal: false });
   assert.equal(clean.code, 0, clean.out);
   assert.match(clean.out, /^ok\t.*~\/\.cursor\/skills\/mine/m);
-  put(w.at('.cursor/skills/mine/SKILL.md'), 'edited\n');
   put(w.personal('rules/tone.md'), 'Be shorter.\n');
+  const behind = await run(w, ['--check']);
+  assert.equal(behind.code, 1);
+  assert.match(behind.out, /^fail\t.*~\/\.cursor\/rules\/outerkit-tone\.mdc/m);
+  assert.equal((await run(w)).code, 0);
+  assert.match(readFileSync(w.at('.cursor/rules/outerkit-tone.mdc'), 'utf8'), /Be shorter\.\n$/);
+  assert.equal((await run(w, ['--check'])).code, 0);
+});
+
+test('a copy with anything changed or added in it is left as it is, and named', async () => {
+  for (const [file, text] of [['.cursor/skills/mine/SKILL.md', 'edited\n'], ['.cursor/skills/mine/own.md', 'own work\n'], ['.cursor/skills/mine/kept/.keep', ''], ['.cursor/rules/outerkit-tone.mdc', 'mine now\n']]) {
+    const w = world();
+    await run(w);
+    put(w.at(file), text);
+    const top = file.split('/').slice(0, 3).join('/');
+    for (const args of [[], ['--check'], ['--remove']]) {
+      const r = await run(w, args);
+      assert.ok(r.out.includes(`~/${top}`) && /left alone/.test(r.out), `${file} ${args}: ${r.out}`);
+      assert.equal(readFileSync(w.at(file), 'utf8'), text, `${file} ${args}`);
+    }
+    assert.equal((await run(w, ['--check'])).code, 1);
+  }
+});
+
+test('folders, files and links you made beside or out of the delivered ones are never touched', async () => {
+  const w = world();
+  await run(w);
+  cpSync(w.at('.cursor/skills/mine'), w.at('.cursor/skills/my-variant'), { recursive: true });
+  cpSync(w.at('.cursor/rules/outerkit-tone.mdc'), w.at('.cursor/rules/my-variant.mdc'));
+  put(w.at('.cursor/skills/unmarked/SKILL.md'));
+  symlinkSync(w.personal('skills/mine'), w.at('.claude/skills/alias'));
+  put(w.at('elsewhere/SKILL.md'));
+  symlinkSync(w.at('elsewhere'), w.at('.claude/skills/foreign'));
+  rmSync(w.personal('skills/mine'), { recursive: true });
+  for (const args of [[], ['--remove']]) await run(w, args);
+  assert.deepEqual(listed(w, '.cursor/skills'), ['my-variant', 'unmarked']);
+  assert.deepEqual(listed(w, '.cursor/rules'), ['my-variant.mdc']);
+  assert.deepEqual(readdirSync(w.at('.claude/skills')).sort(), ['alias', 'foreign']);
+});
+
+test('a link you put where a delivered one was is left alone', async () => {
+  const w = world();
+  await run(w);
+  rmSync(w.at('.claude/skills/mine'));
+  put(w.at('elsewhere/SKILL.md'));
+  symlinkSync(w.at('elsewhere'), w.at('.claude/skills/mine'));
+  for (const args of [[], ['--remove']]) {
+    await run(w, args);
+    assert.equal(readlinkSync(w.at('.claude/skills/mine')), w.at('elsewhere'), String(args));
+  }
+});
+
+test('what was delivered from an earlier place of a layer is still known', async () => {
+  const w = world();
+  await run(w);
+  const before = w.env.XDG_CONFIG_HOME;
+  w.env.XDG_CONFIG_HOME = w.at('moved');
+  mkdirSync(w.at('moved/outerkit'), { recursive: true });
+  renameSync(join(before, 'outerkit', 'personal'), w.at('moved/outerkit/personal'));
+  rmSync(w.at('moved/outerkit/personal/rules/tone.md'));
+  assert.equal((await run(w, ['--check'])).code, 1);
+  await run(w);
+  assert.equal(readlinkSync(w.at('.claude/skills/mine')), w.at('moved/outerkit/personal/skills/mine'));
+  assert.deepEqual(listed(w, '.claude/rules'), []);
+});
+
+test('the file restored is the one this delivery moved away, not an older backup', async () => {
+  const w = world();
+  put(w.at('.claude-setup-backup/19990101-000000-1/.claude/rules/tone.md'), 'ancient\n');
+  put(w.at('.claude/rules/tone.md'), 'my own\n');
+  await run(w);
+  await run(w, ['--remove']);
+  assert.equal(readFileSync(w.at('.claude/rules/tone.md'), 'utf8'), 'my own\n');
+});
+
+test('a stop between the backup and the write is repaired by --remove', async () => {
+  const w = world();
+  put(w.at('.claude/rules/tone.md'), 'my own\n');
+  await run(w);
+  rmSync(w.at('.claude/rules/tone.md'));
+  const r = await run(w, ['--remove']);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(readFileSync(w.at('.claude/rules/tone.md'), 'utf8'), 'my own\n');
+});
+
+test('without the record nothing is deleted, and an unreadable record stops the command', async () => {
+  const w = world();
+  await run(w);
+  const all = () => nothing(w).length;
+  const count = all();
+  const record = w.at('state/layer-links.json');
+  writeFileSync(record, '{');
+  rmSync(w.personal('rules/tone.md'));
+  for (const args of [[], ['--check'], ['--remove']]) assert.equal((await run(w, args)).code, 1);
+  assert.equal(all(), count);
+  rmSync(record);
+  for (const args of [[], ['--remove']]) await run(w, args);
+  assert.equal(all(), count);
+});
+
+test('a record that names a place outside the provider folders is refused', async () => {
+  const w = world();
+  put(w.at('keep.md'), 'keep\n');
+  put(w.at('state/layer-links.json'), JSON.stringify({ v: 1, entries: { [w.at('keep.md')]: { kind: 'file', hash: createHash('sha256').update('keep\n').digest('hex'), backup: null } } }));
+  assert.equal((await run(w, ['--remove'])).code, 1);
+  assert.equal(readFileSync(w.at('keep.md'), 'utf8'), 'keep\n');
+});
+
+test('--remove lists the same way and asks for the same yes', async () => {
+  const w = world();
+  await run(w);
+  const count = nothing(w).length;
+  for (const options of [{ terminal: false }, { answer: 'no' }]) {
+    const r = await run(w, ['--remove'], options);
+    assert.equal(r.code, 1);
+    assert.ok(r.out.includes('remove ~/.claude/rules/tone.md'), r.out);
+    assert.equal(nothing(w).length, count);
+  }
+  w.env.OUTERKIT_UNATTENDED = '1';
+  assert.equal((await run(w, ['--remove'])).code, 1);
+  assert.equal(nothing(w).length, count);
+});
+
+test('the unattended signal alone stops a first delivery', async () => {
+  const w = world();
+  w.env.OUTERKIT_UNATTENDED = '1';
+  assert.equal((await run(w)).code, 1);
+  assert.deepEqual(nothing(w), []);
+});
+
+test('nothing is written when a target changed while the question was open', async () => {
+  const w = world();
+  const r = await run(w, [], { meanwhile: () => put(w.at('.claude/rules/tone.md'), 'just written\n') });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /changed while/);
+  assert.equal(readFileSync(w.at('.claude/rules/tone.md'), 'utf8'), 'just written\n');
+  assert.deepEqual(listed(w, '.claude/skills'), []);
+});
+
+test('a copy holds exactly the files of its skill', async () => {
+  const w = world();
+  put(w.personal('skills/mine/.DS_Store'));
+  await run(w);
+  assert.deepEqual(readdirSync(w.at('.cursor/skills/mine'), { recursive: true }).sort(), ['SKILL.md', 'notes', join('notes', 'a.md')]);
+});
+
+test('--check fails on a skipped file even when everything else is current', async () => {
+  const w = world();
+  await run(w);
+  put(w.personal('rules/bad.txt'));
   const r = await run(w, ['--check']);
   assert.equal(r.code, 1);
-  assert.match(r.out, /^fail\t.*~\/\.cursor\/skills\/mine/m);
-  assert.match(r.out, /^fail\t.*~\/\.cursor\/rules\/outerkit-tone\.mdc/m);
-  await run(w);
-  assert.equal(readFileSync(w.at('.cursor/skills/mine/SKILL.md'), 'utf8'), '# mine\n');
-  assert.equal((await run(w, ['--check'])).code, 0);
+  assert.match(r.out, /^fail\t.*bad\.txt/m);
+});
+
+test('control characters in names never reach the terminal', async () => {
+  const w = world();
+  put(w.personal('skills/od\u0007d\u001b/SKILL.md'));
+  put(w.personal('rules/b\u0007d.txt'));
+  for (const args of [['--dry-run'], [], ['--check'], ['--remove']]) {
+    const { out } = await run(w, args);
+    assert.doesNotMatch(out.replaceAll(/[\n\t]/g, ''), /\p{Cc}/u, String(args));
+  }
 });
 
 test('a bad file is reported and skipped, and the rest is still delivered', async () => {

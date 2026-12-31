@@ -284,10 +284,14 @@ and `~/.claude/rules` for Claude Code, copies under `~/.cursor/skills` and `~/.c
 Build. A provider whose folder is absent gets nothing. A rule in the personal layer replaces the
 baseline rule of the same name.
 
-It lists every change and writes only after you type `yes` at a terminal. A file in the way is moved to
-`~/.claude-setup-backup/` first. A source you removed is removed from each provider on the next run.
-`--dry-run` only lists, `--check` reports what is missing or has drifted, and `--remove` takes every
-link and copy away and restores the backups. A change you made to a copy is lost on the next run.
+It lists every change and writes only after you type `yes` at a terminal, for `--remove` too. A file in
+the way is moved to `~/.claude-setup-backup/` first, and `--remove` puts that file back.
+
+It records what it wrote in `layer-links.json` in outerkit's state folder. It changes or removes only an
+entry that still matches that record. Anything you edited, added to or replaced is listed as left alone;
+move it away and run the command again to get a fresh one. A source you removed is removed from each
+provider on the next run. `--dry-run` only lists, and `--check` reports what is missing, out of date or
+left alone. Without the record, nothing is removed.
 
 A project's `.outerkit/rules/` is not delivered yet. There is no `setup` command for this yet.
 

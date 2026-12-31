@@ -1,17 +1,20 @@
 #!/usr/bin/env node
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { constants, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { personalDir } from './layers.mjs';
 import { printable } from './layers-cli.mjs';
 import { loadRules } from './rules-loader.mjs';
+import { readJson, stateDir, statePath, writeJsonAtomic } from './state.mjs';
 
 const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const USAGE = 'usage: setup layers [--dry-run|--check|--remove]';
-const SKILL_MARK = '.outerkit-copy';
+const RECORD = 'layer-links.json';
+const CHANGED = 'changed since outerkit wrote it';
 const RULE_HEADER = '---\ndescription: Copied by outerkit. Edit the source in its layer, not this copy.\nalwaysApply: true\n---\n';
 const PERSONAL_PARTS = ['skills', 'rules', 'guardrails.json', 'skills.json', 'lessons.md'];
 
@@ -28,23 +31,39 @@ function places({ env, home }) {
     { provider: 'cursor', type: 'rules', dir: join(home, '.cursor', 'rules') },
   ].filter(({ provider }) => statOf(join(home, `.${provider}`)) !== undefined);
   const sources = [join(personal, 'skills'), join(personal, 'rules'), join(PLUGIN_ROOT, 'rules')];
-  return { home, personal, folders, sources };
+  const targets = ['claude', 'cursor'].flatMap((provider) => ['skills', 'rules'].map((type) => join(home, `.${provider}`, type)));
+  return { env, home, personal, folders, sources, targets };
 }
+
+const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function treeOf(root, dir = root) {
-  return namesIn(dir).flatMap((name) => {
-    const path = join(dir, name);
-    const stat = lstatSync(path);
-    if (stat.isDirectory()) return treeOf(root, path);
-    if (!stat.isFile()) throw new Error(`${relative(root, path)} is a link or not a regular file`);
-    return name === SKILL_MARK && dir === root ? [] : [relative(root, path)];
-  });
+  return namesIn(dir)
+    .filter((name) => name !== '.DS_Store')
+    .flatMap((name) => {
+      const path = join(dir, name);
+      const stat = lstatSync(path);
+      const entry = relative(root, path);
+      if (stat.isDirectory()) return [[`${entry}/`, ''], ...treeOf(root, path)];
+      if (!stat.isFile()) throw new Error(`${entry} is a link or not a regular file`);
+      return [[entry, hashOf(readFileSync(path))]];
+    });
 }
 
-function sameTree(source, copy) {
-  const [left, right] = [treeOf(source), treeOf(copy)];
-  return left.join('\0') === right.join('\0') && left.every((file) => readFileSync(join(source, file)).equals(readFileSync(join(copy, file))));
+function contentOf(path) {
+  const stat = statOf(path);
+  if (stat === undefined) return null;
+  if (stat.isSymbolicLink()) return { kind: 'link', link: readlinkSync(path) };
+  if (stat.isFile()) return { kind: 'file', hash: hashOf(readFileSync(path)) };
+  if (!stat.isDirectory()) return { kind: 'other' };
+  try {
+    return { kind: 'tree', files: treeOf(path) };
+  } catch {
+    return { kind: 'other' };
+  }
 }
+
+const same = (left, right) => left !== null && right !== null && ['kind', 'link', 'hash', 'files'].every((key) => JSON.stringify(left[key]) === JSON.stringify(right[key]));
 
 function personalSkills({ personal }, problems) {
   return visibleIn(join(personal, 'skills')).flatMap((name) => {
@@ -82,24 +101,27 @@ function wanted(at) {
   return { items, problems };
 }
 
-function isOurs({ sources }, path) {
-  const stat = statOf(path);
-  if (stat === undefined) return false;
-  if (stat.isSymbolicLink()) return sources.some((root) => readlinkSync(path).startsWith(`${root}${sep}`));
-  if (stat.isDirectory()) return statOf(join(path, SKILL_MARK)) !== undefined;
-  return stat.isFile() && path.endsWith('.mdc') && readFileSync(path, 'utf8').startsWith(RULE_HEADER);
+function wantedContent({ kind, source, content }) {
+  if (kind === 'link') return { kind, link: source };
+  if (kind === 'file') return { kind, hash: hashOf(content) };
+  return { kind, files: treeOf(source) };
 }
 
-function isCurrent({ kind, source, target, content }) {
-  const stat = statOf(target);
-  if (stat === undefined) return false;
-  if (kind === 'link') return stat.isSymbolicLink() && readlinkSync(target) === source;
-  if (kind === 'file') return stat.isFile() && readFileSync(target, 'utf8') === content;
-  return stat.isDirectory() && statOf(join(target, SKILL_MARK)) !== undefined && sameTree(source, target);
+const recordFile = ({ env }) => join(statePath(env), RECORD);
+const backupRoot = ({ home }) => join(home, '.claude-setup-backup');
+
+function readRecord(at) {
+  const stored = readJson(recordFile(at));
+  if (stored === null) return {};
+  const inside = (path, folder) => typeof path === 'string' && resolve(path) === path && path.startsWith(`${folder}${sep}`);
+  const valid = ([target, entry]) => at.targets.includes(dirname(target)) && resolve(target) === target && ['link', 'file', 'tree'].includes(entry?.kind) && (entry.backup === null || inside(entry.backup, backupRoot(at)));
+  if (typeof stored.entries !== 'object' || stored.entries === null || !Object.entries(stored.entries).every(valid)) throw new Error(`${recordFile(at)} is not a record this command wrote`);
+  return stored.entries;
 }
 
-function ours(at) {
-  return at.folders.flatMap(({ dir }) => namesIn(dir).map((name) => join(dir, name))).filter((path) => isOurs(at, path));
+function writeRecord(at, entries) {
+  stateDir(at.env);
+  writeJsonAtomic(recordFile(at), { entries });
 }
 
 function refuseTargetsInsideSources({ folders, sources }) {
@@ -110,19 +132,31 @@ function refuseTargetsInsideSources({ folders, sources }) {
   }
 }
 
-function plan(at) {
-  refuseTargetsInsideSources(at);
-  const { items, problems } = wanted(at);
-  const targets = new Set(items.map(({ target }) => target));
-  const changes = items.filter((item) => !isCurrent(item)).map((item) => {
-    if (statOf(item.target) === undefined) return { ...item, action: 'add' };
-    return { ...item, action: isOurs(at, item.target) ? 'rewrite' : 'back up and replace' };
-  });
-  const stale = ours(at).filter((target) => !targets.has(target)).map((target) => ({ action: 'remove', target }));
-  return { items, problems, changes: [...changes, ...stale] };
+function changeFor(item, recorded) {
+  const found = contentOf(item.target);
+  const desired = wantedContent(item);
+  if (found === null) return { ...item, desired, action: 'add' };
+  if (same(found, desired)) return null;
+  if (recorded === undefined) return { ...item, desired, action: 'back up and replace' };
+  return { ...item, desired, action: same(found, recorded) ? 'rewrite' : 'left alone' };
 }
 
-const backupRoot = ({ home }) => join(home, '.claude-setup-backup');
+function removalFor(target, recorded) {
+  const found = contentOf(target);
+  if (found === null) return { target, action: recorded.backup === null ? 'forget' : 'restore' };
+  return { target, action: same(found, recorded) ? 'remove' : 'left alone' };
+}
+
+function plan(at, { items, problems }) {
+  refuseTargetsInsideSources(at);
+  const record = readRecord(at);
+  const targets = new Set(items.map(({ target }) => target));
+  const changes = items.map((item) => changeFor(item, record[item.target])).filter(Boolean);
+  const stale = Object.entries(record)
+    .filter(([target]) => !targets.has(target))
+    .map(([target, recorded]) => removalFor(target, recorded));
+  return { items, problems, record, changes: [...changes, ...stale] };
+}
 
 function backUp(at, target, stamp) {
   const to = join(backupRoot(at), stamp, relative(at.home, target));
@@ -130,42 +164,60 @@ function backUp(at, target, stamp) {
   renameSync(target, to);
 }
 
-function restore(at, target) {
-  const rel = relative(at.home, target);
-  const oldest = namesIn(backupRoot(at)).map((stamp) => join(backupRoot(at), stamp, rel)).find((path) => statOf(path) !== undefined);
-  if (oldest !== undefined) renameSync(oldest, target);
-  return oldest !== undefined;
-}
-
 function copyTree(source, target) {
-  mkdirSync(target, { recursive: true });
-  writeFileSync(join(target, SKILL_MARK), 'Copied by outerkit. Edit the source in its layer, not this copy.\n');
-  for (const file of treeOf(source)) {
-    mkdirSync(dirname(join(target, file)), { recursive: true });
-    copyFileSync(join(source, file), join(target, file));
+  mkdirSync(target);
+  for (const [entry] of treeOf(source)) {
+    if (entry.endsWith('/')) mkdirSync(join(target, entry));
+    else copyFileSync(join(source, entry), join(target, entry), constants.COPYFILE_EXCL);
   }
 }
 
-function apply(at, changes, { now, say }) {
+function writeItem({ kind, source, target, content }) {
+  mkdirSync(dirname(target), { recursive: true });
+  if (kind === 'link') symlinkSync(source, target);
+  else if (kind === 'file') writeFileSync(target, content, { flag: 'wx' });
+  else copyTree(source, target);
+}
+
+function apply(at, { record, changes }, { now, say }) {
   const stamp = `${now.toISOString().replaceAll(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${process.pid}`;
-  for (const { action, kind, source, target, content } of changes) {
+  const entries = { ...record };
+  for (const change of changes) {
+    const { action, kind, target, desired } = change;
+    if (action === 'left alone') continue;
+    const kept = entries[target]?.backup ?? null;
+    if (action === 'remove') rmSync(target, { recursive: true });
+    if (action === 'remove' || action === 'restore' || action === 'forget') {
+      const back = kept !== null && statOf(kept) !== undefined;
+      if (back) {
+        mkdirSync(dirname(target), { recursive: true });
+        renameSync(kept, target);
+      }
+      delete entries[target];
+      writeRecord(at, entries);
+      if (action !== 'forget') say(`removed ${target}${back ? ' and restored what was there before' : ''}`);
+      continue;
+    }
+    const backup = action === 'back up and replace' ? join(backupRoot(at), stamp, relative(at.home, target)) : kept;
+    entries[target] = { ...desired, backup };
+    writeRecord(at, entries);
     if (action === 'back up and replace') {
       backUp(at, target, stamp);
       say(`backed up ${target}`);
-    } else if (action !== 'add') {
-      rmSync(target, { recursive: true });
     }
-    if (action === 'remove') {
-      say(restore(at, target) ? `removed ${target} and restored what was there before` : `removed ${target}`);
-      continue;
-    }
-    mkdirSync(dirname(target), { recursive: true });
-    if (kind === 'link') symlinkSync(source, target);
-    else if (kind === 'file') writeFileSync(target, content);
-    else copyTree(source, target);
+    if (action === 'rewrite') rmSync(target, { recursive: true });
+    writeItem(change);
     say(`${kind === 'link' ? 'linked' : 'copied'} ${target}`);
   }
 }
+
+const describe = ({ action, kind, target }) => {
+  if (action === 'left alone') return `left alone: ${target} was ${CHANGED}`;
+  if (action === 'forget') return `forget ${target}, which is gone`;
+  return `${action}${kind === undefined ? '' : ` (${kind === 'link' ? 'link' : 'copy'})`} ${target}`;
+};
+
+const writes = ({ changes }) => changes.filter(({ action }) => action !== 'left alone');
 
 export async function runLayers({ args, env = process.env, home = homedir(), terminal, ask, write, now = new Date() }) {
   const say = (line) => write(printableLine(line, home));
@@ -176,23 +228,22 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
   }
   try {
     const at = places({ env, home });
-    if (option === '--remove') {
-      apply(at, ours(at).map((target) => ({ action: 'remove', target })), { now, say });
-      return 0;
-    }
-    const { items, problems, changes } = plan(at);
+    const removing = option === '--remove';
+    const look = () => plan(at, removing ? { items: [], problems: [] } : wanted(at));
+    const planned = look();
+    const { items, problems, changes } = planned;
     if (option === '--check') {
       const behind = new Set(changes.map(({ target }) => target));
       for (const { target } of items.filter((item) => !behind.has(item.target))) write(`ok\t${printableLine(target, home)}`);
-      for (const { action, target } of changes) write(`fail\t${printableLine(`${target} is out of date (${action})`, home)}`);
+      for (const change of changes) write(`fail\t${printableLine(change.action === 'left alone' ? describe(change) : `${change.target} is out of date (${change.action})`, home)}`);
       for (const problem of problems) write(`fail\t${printableLine(problem, home)}`);
       return changes.length + problems.length === 0 ? 0 : 1;
     }
-    say(`${at.personal} holds: ${PERSONAL_PARTS.flatMap((name) => (['skills', 'rules'].includes(name) ? visibleIn(join(at.personal, name)).map((file) => `${name}/${file}`) : [name].filter(() => statOf(join(at.personal, name))))).join(', ') || 'nothing'}`);
+    if (!removing) say(`${at.personal} holds: ${PERSONAL_PARTS.flatMap((name) => (['skills', 'rules'].includes(name) ? visibleIn(join(at.personal, name)).map((file) => `${name}/${file}`) : [name].filter(() => statOf(join(at.personal, name))))).join(', ') || 'nothing'}`);
     for (const problem of problems) say(`skipped: ${problem}`);
-    for (const { action, kind, target } of changes) say(`${action}${kind === undefined ? '' : ` (${kind === 'link' ? 'link' : 'copy'})`} ${target}`);
-    if (changes.length === 0) say('nothing to change');
-    if (option !== '--dry-run' && changes.length > 0) {
+    for (const change of changes) say(describe(change));
+    if (writes(planned).length === 0) say('nothing to change');
+    else if (option !== '--dry-run') {
       if (!terminal || env.CLAUDECODE || env.OUTERKIT_UNATTENDED === '1') {
         say('These changes are written only at a terminal, by you: not from a script or an agent.');
         return 1;
@@ -201,7 +252,11 @@ export async function runLayers({ args, env = process.env, home = homedir(), ter
         say('nothing was changed');
         return 1;
       }
-      apply(at, changes, { now, say });
+      if (JSON.stringify(look()) !== JSON.stringify(planned)) {
+        say('Something changed while you were asked, so nothing was written. Run it again.');
+        return 1;
+      }
+      apply(at, planned, { now, say });
     }
     return problems.length === 0 ? 0 : 1;
   } catch (error) {
