@@ -31,7 +31,7 @@ function worktree(marker) {
   mkdirSync(join(root, 'docs/plans/2026-01-01-x'), { recursive: true });
   mkdirSync(join(root, 'src'));
   if (marker === undefined) return root;
-  writeFileSync(markerOf(root), typeof marker === 'string' ? marker : JSON.stringify({ ...MARKER, mainCheckout: root, ...marker }));
+  writeFileSync(markerOf(root), typeof marker === 'string' ? marker : JSON.stringify({ ...MARKER, checkout: root, ...marker }));
   return root;
 }
 const prompt = (cwd, event = 'UserPromptSubmit') => ({ hook_event_name: event, cwd, prompt: 'Fixture prompt' });
@@ -61,7 +61,7 @@ test('a linked worktree has its own marker, and the main checkout does not see i
   const linked = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-linked-'))), 'tree');
   git(main, 'worktree', 'add', '--quiet', linked);
   mkdirSync(join(linked, 'plan'));
-  writeFileSync(join(main, '.git/worktrees/tree/outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: main }));
+  writeFileSync(join(main, '.git/worktrees/tree/outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', checkout: main }));
   const r = run(HOOK, prompt(linked));
   assert.ok(r.stdout.includes(join(linked, 'plan')), r.stderr);
   assert.deepEqual([run(HOOK, prompt(main)).status, run(HOOK, prompt(main)).stdout], [0, '']);
@@ -72,7 +72,7 @@ test('the marker is found when the git folder is kept elsewhere', () => {
   const gitFolder = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-git-'))), 'folder');
   mkdirSync(join(root, 'plan'), { recursive: true });
   git(root, 'init', '--quiet', `--separate-git-dir=${gitFolder}`);
-  writeFileSync(join(gitFolder, 'outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', mainCheckout: root }));
+  writeFileSync(join(gitFolder, 'outerkit-work.json'), JSON.stringify({ planFolder: 'plan', role: 'builder', checkout: root }));
   assert.match(run(HOOK, prompt(root)).stdout, /`questions`/);
 });
 
@@ -84,7 +84,7 @@ const amongTheFiles = [
 function withFile(name, prepare) {
   const root = worktree();
   mkdirSync(join(root, '.git/info'), { recursive: true });
-  writeFileSync(join(root, name), JSON.stringify({ ...MARKER, mainCheckout: root }));
+  writeFileSync(join(root, name), JSON.stringify({ ...MARKER, checkout: root }));
   prepare(root, name);
   return root;
 }
@@ -172,7 +172,7 @@ test('a folder whose .git is damaged is not read as a bare repository', () => {
   git(root, 'init', '--quiet', '--bare');
   mkdirSync(join(root, '.git'));
   mkdirSync(join(root, MARKER.planFolder), { recursive: true });
-  writeFileSync(join(root, 'outerkit-work.json'), JSON.stringify({ ...MARKER, mainCheckout: root }));
+  writeFileSync(join(root, 'outerkit-work.json'), JSON.stringify({ ...MARKER, checkout: root }));
   const r = run(HOOK, prompt(root));
   assert.deepEqual([r.status, r.stdout], [1, '']);
   assert.ok(r.stderr.includes(`marker for ${root}`), r.stderr);
@@ -182,7 +182,7 @@ test("the marker is found when the git folder's path has line breaks and reads l
   const root = worktree();
   const gitFolder = join(realpathSync(mkdtempSync(join(tmpdir(), 'workflow-ask-git-'))), 'a\ntrue\nb');
   git(root, 'init', '--quiet', '--separate-git-dir', gitFolder);
-  writeFileSync(join(gitFolder, 'outerkit-work.json'), JSON.stringify({ ...MARKER, mainCheckout: root }));
+  writeFileSync(join(gitFolder, 'outerkit-work.json'), JSON.stringify({ ...MARKER, checkout: root }));
   assert.match(run(HOOK, prompt(root)).stdout, /`questions`/);
 });
 
@@ -220,8 +220,11 @@ test('a marker above the worktree root does not count', () => {
 });
 
 for (const [name, marker] of [
-  ['names a missing plan folder', { planFolder: 'docs/plans/gone' }],
-  ['names a missing main checkout', { mainCheckout: '/nonexistent/checkout' }],
+  ['names a missing main checkout', { checkout: '/nonexistent/checkout' }],
+  ['names a file as its main checkout', { checkout: process.execPath }],
+  ['names a file as its plan folder', { planFolder: '.git/HEAD' }],
+  ['lacks a main checkout', { checkout: '' }],
+  ['lacks a plan folder', { planFolder: '' }],
   ['lacks a role', { role: '' }],
   ['has a role that is not one plain name', { role: 'builder\nmore text' }],
   ['is not JSON', '{'],
@@ -235,6 +238,13 @@ for (const [name, marker] of [
     assert.ok(r.stderr.includes(markerOf(root)), r.stderr);
   });
 }
+
+test('a plan folder that does not exist yet is named, not a fault', () => {
+  const root = worktree({ planFolder: 'docs/plans/later' });
+  const r = run(HOOK, prompt(root));
+  assert.deepEqual([r.status, r.stderr], [0, '']);
+  assert.ok(JSON.parse(r.stdout).hookSpecificOutput.additionalContext.includes(join(root, 'docs/plans/later')));
+});
 
 test('an input with no cwd is a fault, not a silent pass', () => {
   const r = run(HOOK, { hook_event_name: 'UserPromptSubmit' });
@@ -274,7 +284,7 @@ for (const [script, input, acted, faulted] of [
     assert.match(run(path, input('/nonexistent/folder')).stdout, acted);
   });
   test(`${script} warns about a broken marker instead of standing down silently`, () => {
-    const root = worktree({ planFolder: 'docs/plans/gone' });
+    const root = worktree({ checkout: '/nonexistent/checkout' });
     const message = faulted(run(path, input(root)));
     assert.ok(message.includes(markerOf(root)), message);
   });
