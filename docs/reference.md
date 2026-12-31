@@ -339,6 +339,48 @@ repository's `.outerkit/guardrails.json`:
 What it does not see: an `import()` whose path is built at run time, and path aliases set only in a
 bundler's config, not in `tsconfig.json` or `jsconfig.json`.
 
+## QA report
+
+`plugins/khubaib/lib/qa-report.mjs` holds the format of the QA report of one pull request. No command
+or workflow step makes or reads a report yet.
+
+```json
+{
+  "version": 1,
+  "pr": "https://github.com/example/shop/pull/7",
+  "criteria": [
+    { "id": "1", "text": "An empty order totals zero", "result": "pass", "how": "machine",
+      "evidence": { "type": "test", "ref": "total.test.mjs: empty order" } },
+    { "id": "2", "text": "The total is readable on a small phone", "result": "unchecked", "how": "none",
+      "evidence": null }
+  ],
+  "appRun": { "command": "npm run dev", "url": "http://localhost:3000" }
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `result` | `pass`, `fail`, `unchecked` (the check did not run) |
+| `how` | `machine` (a test or a command ran), `reading`, `none` (only with `unchecked`) |
+| `evidence` | `null`, or `type` (`test`, `screenshot`, `command`) and a one-line `ref` of at most 1000 characters. A `ref` names the proof; output is not pasted |
+| `appRun` | Optional. `command` and an http or https `url` |
+
+A `pass` needs evidence, and `machine` needs a `test` or a `command`. An unchecked criterion has
+`evidence: null`. No other fields are allowed, a score included. A file that gives a key twice is refused.
+The block shows every value from the report and the chunk as plain text, in a
+[code span](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#quoting-code).
+
+| Function | What it gives |
+| --- | --- |
+| `validateQaReport(report, chunkCriteria)` | `{ ok, problems }`, each problem starting with the field. `chunkCriteria` is a list of `{ id, text }`, and the report must hold exactly these. A `fail` is not a problem |
+| `readQaReport(file, chunkCriteria)` | The report from a JSON file. It throws with the file and the fields |
+| `scoreOf(report)` | `passed`, `total`, `machineChecked`, and `confidence`: the percentage checked by a machine run, rounded down |
+| `exitOf(report)` | `ok` when nothing failed, and `needsHim`: every unchecked criterion. `ok` does not mean passed: it is true when nothing was checked at all |
+| `renderQaBlock(report)` | The block for the pull request body |
+
+`scoreOf`, `exitOf` and `renderQaBlock` throw on a malformed report. They do not compare it with the
+chunk, so validate first.
+
 ## Workflow roles
 
 [workflows/outerkit-flow/roles.json](../workflows/outerkit-flow/roles.json) says which model each role
@@ -347,6 +389,33 @@ Each role names a T3 Code provider `instance`, a `model`, the model's `vendor` a
 (`low`, `mid` or `frontier`). `builderUp` is optional. The vendor is stored per role because one
 instance, such as `cursor` (shown as Grok Build), can serve models of several vendors. Code sent
 through `cursor` reaches that service as well as the model's vendor.
+
+### Roles per mode (not used by the workflow yet)
+
+A project's roles table is `.outerkit/config.json`. The workflow does not read it yet and still runs on
+`roles.json`. Copy
+[config.default.json](../workflows/outerkit-flow/config.default.json) to start.
+
+```json
+{ "version": 1,
+  "modes": { "standard": { "agentsAtOnce": 3,
+    "roles": { "planner": { "level": "frontier", "instance": "claudeAgent" } } } } }
+```
+
+The example is cut short: the file holds all four modes (`critical`, `standard`, `poc`, `yolo`), each
+with `planner`, `designer`, `taskCreator`, `builder`, `uiReviewer`, `codeReviewer`, `prHandler` and
+`tracker`. No key names a default mode.
+
+- `level` is `low`, `mid` or `frontier`. `uiReviewer` may also be `none`, without an `instance`. The code reviewer always runs.
+- `instance` is the provider's id in T3 Code.
+- There is no `builderUp` row: it is the level above the builder's on the same provider, and there is
+  none when the builder is `frontier`.
+
+[levels.json](../workflows/outerkit-flow/levels.json) says which model and vendor each level means for
+each provider. A provider's `designer` entry replaces the model for that role at the levels it lists:
+the designer is Fable on Claude at every level, and GPT Astra on `cursor`, which is what a run offers
+when Fable fails. It asks before it switches.
+A level the file does not list for a provider is refused, not replaced by another one.
 
 ## Tests
 
