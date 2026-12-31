@@ -598,6 +598,7 @@ interview ends.
 | O-S2-210 | How many questions the project setup asks (task 7.6, PR 225, 2027-01-01) | "One question per topic (Recommended)" | One question per topic, with the findings of the scan as its context; with many findings it shows a few and "and N more". The owner confirms them, writes an own answer or leaves the topic undecided. No question per finding |
 | O-S2-211 | A project rule with the same name as a personal rule (task 6.11, PR 226, 2027-01-01) | "The project's rule replaces mine there (Recommended)" | In that project only, outerkit adds the personal rule's path to `claudeMdExcludes` in `.claude/settings.local.json`. Other settings stay, and the entry goes away with the project's rule. It is tried live in a throwaway project first |
 | O-S2-212 | Finding the MCP servers in use at setup (task 7.8, PR 224, 2027-01-01) | "Yes, and tell me before it runs (Recommended)" | Setup uses `claude mcp list`, and says before it runs that this briefly starts the approved servers. After a no, setup goes on without MCP servers |
+| O-S2-213 | Red gate checks on outerkit's own pull requests (tasks 3.4 to 3.7, PR 125, 2027-01-01) | "Merge with only these two red (Recommended)" | outerkit is built without its own workflow, so `outerkit-gate` and `outerkit-acceptance` may be red on its own pull requests. An agent may merge there under O-S2-16 when every other check is green and the independent review has nothing open. What the owner decides by name stays with the owner |
 
 ### The roles table (W3), as he corrected it
 
