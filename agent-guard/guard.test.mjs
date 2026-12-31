@@ -765,3 +765,101 @@ test('many piped shells with heredocs are read quickly', () => {
   shell(`${'sh <<E | '.repeat(3000)}sh\n${'echo hi\nE\n'.repeat(3000)}`);
   assert.ok(Date.now() - started < 8000);
 });
+
+const recorded = (name) =>
+  JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL(`../plugins/khubaib/lib/fixtures/codex/${name}.json`, import.meta.url)),
+      'utf8',
+    ),
+  );
+const codexAnswer = (payload) => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [guard, '--tool', 'codex'], {
+    input: typeof payload === 'string' ? payload : JSON.stringify(payload),
+    encoding: 'utf8',
+  });
+  assert.equal(stdout, '', 'Codex ignores stdout that has anything before the JSON');
+  if (status === 0) {
+    assert.equal(stderr, '');
+    return null;
+  }
+  assert.equal(status, 2, stderr);
+  return {
+    hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: stderr.trimEnd() },
+  };
+};
+const codex = (tool_name, command) =>
+  codexAnswer({ ...recorded('PreToolUse'), tool_name, tool_input: { command } });
+const codexRun = (command) => codex('Bash', command);
+const patch = (...lines) =>
+  codex('apply_patch', ['*** Begin Patch', ...lines, '*** End Patch'].join('\n'));
+const reason = (result) => result.hookSpecificOutput.permissionDecisionReason;
+
+test('codex: the recorded calls pass, with no output', () => {
+  assert.equal(codexAnswer(recorded('PreToolUse')), null);
+  assert.equal(codexAnswer(recorded('PreToolUse-apply_patch')), null);
+  assert.equal(codexRun('cat src/a.ts'), null);
+});
+
+test('codex: a shell command gets the same rules', () => {
+  for (const command of ['cat .env', 'git push origin main', 'gh pr review 1 --approve']) {
+    assert.equal(claudeDecision(codexRun(command)), 'deny', command);
+    assert.equal(reason(codexRun(command)), reason(claudeBash(command)), command);
+  }
+});
+
+test('codex: a rule that asks refuses, and says the user can do it', () => {
+  for (const command of ['git reset --hard', 'rm -rf src', 'gh repo delete o/r']) {
+    assert.equal(claudeDecision(claudeBash(command)), 'ask', command);
+    const result = codexRun(command);
+    assert.equal(claudeDecision(result), 'deny', command);
+    assert.match(reason(result), /can't ask.*ask the user to do it themselves/i, command);
+  }
+});
+
+test('codex: a patch is checked by every file it names', () => {
+  for (const lines of [
+    ['*** Add File: .env', '+A=1'],
+    ['*** Delete File: certs/server.pem'],
+    ['*** Add File: a.ts', '+x', '*** Delete File: certs/server.pem'],
+    ['*** Update File: a.ts', '*** Move to: .env.local', '@@', '-a', '+b'],
+    ['*** Add File: notes.txt', '+x', '  *** Add File: .env', '+A=1'],
+    ['*** Add File: docs/plans/w/mode', '+yolo'],
+    ['*** Add File: .t3/workflows/a.ts', '+x'],
+    ['*** Update File: agent-guard/guard.mjs', '@@', '-a', '+b'],
+    ['*** Update File: /srv/h/.codex/hooks.json', '@@', '-a', '+b'],
+  ]) {
+    assert.equal(claudeDecision(patch(...lines)), 'deny', lines.join(' | '));
+  }
+  for (const lines of [
+    ['*** Add File: .env.example', '+A='],
+    ['*** Update File: README.md', '@@', '-see .env', '+see .env.example'],
+    ['*** Add File: notes.txt', '+*** Add File: .env'],
+  ]) {
+    assert.equal(patch(...lines), null, lines.join(' | '));
+  }
+});
+
+test('codex: input the guard cannot read is refused', () => {
+  const base = recorded('PreToolUse');
+  for (const payload of [
+    'not json',
+    '{',
+    { ...base, tool_input: {} },
+    { ...base, tool_name: 'other' },
+    { ...base, tool_name: 'other', tool_input: { command: '*** Begin Patch\n*** Add File: a.ts\n*** End Patch' } },
+    { ...base, tool_name: 'apply_patch', tool_input: { command: 'no patch here' } },
+    { ...base, tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** End Patch' } },
+  ]) {
+    const result = codexAnswer(payload);
+    assert.equal(claudeDecision(result), 'deny', JSON.stringify(payload));
+    assert.match(reason(result), /could not check/);
+  }
+});
+
+test('codex hook settings are guarded in every tool', () => {
+  for (const command of ['rm /srv/h/.codex/hooks.json', 'echo x >> /srv/h/.codex/config.toml']) {
+    assert.equal(claudeDecision(claudeBash(command)), 'ask', command);
+    assert.equal(claudeDecision(codexRun(command)), 'deny', command);
+  }
+});
