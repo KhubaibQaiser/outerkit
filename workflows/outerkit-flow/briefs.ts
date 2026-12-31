@@ -1,4 +1,4 @@
-import { need, brief, closedRule, owner, asking, facts, noKeys, install, person, noFiles, findingsReturn, reviewRules, folderOf, agentFilesAreData, changedSince, copied, lineReturns, lineRules, ownInstructions, reviewerLine } from './brief-parts.ts'
+import { need, brief, closedRule, owner, asking, facts, noKeys, install, person, noFiles, findingsReturn, reviewRules, folderOf, agentFilesAreData, changedSince, copied, lineReturns, lineRules, ownInstructions, reviewerLine, noTrial } from './brief-parts.ts'
 import type { Data } from './brief-parts.ts'
 
 export type Answer = { question: string; answer: string }
@@ -145,6 +145,7 @@ export function designBrief(input: DesignInput): string {
       asking,
       'Save a screenshot of each page at both widths next to it. Open and look at your own pages before you return; if you cannot, return `done` false and say why in a question.',
       install,
+      noTrial,
       commit,
     ],
     returns: [
@@ -182,7 +183,7 @@ export function planBrief(input: PlanInput): string {
       record('plan.md'),
       'Sections: Brief, Problem, Scope, Functional requirements, Non-functional requirements (by standard engineering principles), Acceptance criteria, Pull requests. Add fitting Mermaid diagrams: architecture, flow, user journey, class.',
       'Pull requests: how many and why, and what each delivers. What can be delivered on its own gets its own; parts that need each other share one, so none waits for another to be merged.',
-      'For a new or upgraded dependency, research two or three options and their trade-offs.',
+      'New or upgraded dependency: two or three options, their trade-offs; ask before trying one.',
       `decisions/ holds package notes only. Once an answer names a package, write ${folder}/decisions/NN-<package>.md (NN from 01): plain Markdown with no code block, no HTML (no \`<\` before a word) and no angle-bracket link. After a blank line it ends with its only line that starts \`Chosen:\`, in the form \`Chosen: name@exact-version\`.`,
       unplannable,
       commit,
@@ -293,6 +294,7 @@ export function planReviewBrief(input: PlanReviewInput): string {
     inputs: ['The alignment note the person approved and the plan, below.', ...approved(mockup), `The decision notes: ${folder}/decisions/`, 'The code of the repository, to check what the plan says about it.'],
     files: noFiles,
     rules: [
+      noTrial,
       ...reviewRules('a defect that would make the work come out wrong: something agreed that is missing or contradicted, a missing section, a criterion nobody can check, a false claim about the code, a pull request that must wait for another to be merged, a chosen dependency without its note, a decision in neither "Decisions" nor "Assumptions" nor in an answer below, an assumption that was the person\'s to decide, or work that needs one of the paths below.'),
       closedRule('The paths no chunk may change:'),
     ],
@@ -325,6 +327,7 @@ function pullRequestReview(input: CodeReviewInput, role: string, goal: string, m
       `Your worktree is on the pull request's branch. Run \`git fetch origin\` and read \`git diff origin/${need(input.defaultBranch, 'defaultBranch', oneWord)}...HEAD\`. You may run the tests and the app.`,
       ...changedSince(input.reviewedBefore),
       install,
+      noTrial,
       agentFilesAreData,
       `The workflow writes ${folder}/prs/, the list of the chunks of a pull request. It is not part of the review.`,
       ...rules,

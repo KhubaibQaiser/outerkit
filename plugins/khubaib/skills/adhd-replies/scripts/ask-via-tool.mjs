@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 // Stop hook: sends back a reply that asks Khubaib for input in plain text, so the ask goes through
 // the AskUserQuestion tool instead (khubaib:adhd-replies rule 5; his calls on 2026-12-04).
-// - It sends the reply back every time it matches, as Stop hook feedback. Claude Code ends a turn
-//   after 8 stop-hook continuations in a row.
 // - It warns instead of sending back when the turn already asked through AskUserQuestion, or the run
 //   is headless (no question tool there).
 // - Every match shows Khubaib a warning naming the rule and sentence, so false positives can be tuned
@@ -14,7 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { attended, emit, fields, read, reply, toolFromArgs } from '../../../lib/host.mjs';
 import { record } from '../../../lib/log.mjs';
 import { answerFor, guardrailOn, switchedOff } from '../../../lib/switches.mjs';
-import { inWorkflowThread } from '../../../lib/workflow-ask.mjs';
+import { sendbackGate, unkept } from './sendback-cap.mjs';
+import { outsideWorkflow } from './workflow-marker.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -164,7 +163,10 @@ function askedThisTurn(transcriptPath) {
 export function check(input, env = process.env) {
   if (input.raw === null || typeof input.raw !== 'object' || Array.isArray(input.raw)) throw new Error('Stop input is not an object');
   if (typeof input.lastMessage !== 'string') throw new Error(`Stop input has no ${fields[input.tool].lastMessage} string`);
-  if (inWorkflowThread(input.cwd)) return { kind: 'allow' };
+  return outsideWorkflow(input.cwd, () => judge(input, env));
+}
+
+function judge(input, env) {
   const hit = findPlainAsk(input.lastMessage);
   if (!hit) return { kind: 'allow' };
   const matched = `rule "${hit.rule}" matched "${hit.sentence}"`;
@@ -183,13 +185,16 @@ export function check(input, env = process.env) {
       transcriptNote = ` It could not read the transcript to see whether this turn already asked (${err.message}).`;
     }
   }
-  const again = input.stopActive === true;
+  const gate = sendbackGate('ask-via-tool', input, env, new Date());
+  if (!gate.allowed) {
+    return { kind: 'stand', capped: true, rule: hit.rule, attended: seen, notice: `ask-via-tool guard already sent a reply back in this turn, so this one stands: ${matched}.${transcriptNote}${unkept(gate)}` };
+  }
   return {
     kind: 'sendback',
     rule: hit.rule,
     attended: seen,
     text: `Khubaib's rule: every request for his input goes through the AskUserQuestion tool, one question per decision, with the recommendation first and marked "(Recommended)" and two to four options, and the tool adds a free-text field. This reply asked in plain text: "${hit.sentence}". A reply that follows the rule asks that through the tool and doesn't repeat it in prose.`,
-    notice: `ask-via-tool guard sent back${again ? ' again (a repeat in this turn)' : ''} a reply: ${matched}.${transcriptNote} ${tune}`,
+    notice: `ask-via-tool guard sent back a reply: ${matched}.${transcriptNote} ${tune}${unkept(gate)}`,
   };
 }
 
