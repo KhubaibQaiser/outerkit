@@ -319,10 +319,11 @@ export function start(script = {}) {
   const open = (options) => {
     const made = worktrees.then(() => {
       const id = `t${++threadCount}`;
-      const dir = join(at.base, id);
+      const dir = script.folder?.(options) ?? join(at.base, id);
       git(at.root, 'fetch', '-q', 'origin');
       assert.equal(realpathSync(options.project), realpathSync(at.root), `a run of an earlier test opened ${options.title}`);
-      git(at.root, 'worktree', 'add', '-q', '--detach', dir, options.workspace.baseRef);
+      if (existsSync(dir)) git(dir, 'checkout', '-q', '--detach', options.workspace.baseRef);
+      else git(at.root, 'worktree', 'add', '-q', '--detach', dir, options.workspace.baseRef);
       put(join(threads, `${id}.json`), JSON.stringify({ thread: { worktreePath: dir }, error: 'usage limit, resets at five' }));
       threadInfo.set(id, { dir, options });
       return { outcome: 'done', value: { ready: true }, thread: { threadId: id } };

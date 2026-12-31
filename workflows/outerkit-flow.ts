@@ -103,6 +103,7 @@ workflow(
     const short = request.length > 60 ? `${request.slice(0, 60)}…` : request
 
     let unmarkAll: () => Generator<unknown, void, any> = function* () {}
+    let markerNote = () => ''
 
     function* flow() {
       yield* title(`${short}: starting`)
@@ -153,8 +154,9 @@ workflow(
       const reviewsFor = (writers: Level[]) => reviewPlan(roles, consented, writers)
       const roleOf = (review: { role: keyof typeof roles.roles }) => roles.roles[review.role] as Role
 
-      const { open, openSure, turn, review, offers, listed, stuck, on, used, failedOn, onThread, limits, switches, untracked, unmark } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
+      const { open, openSure, turn, review, offers, listed, stuck, on, used, failedOn, onThread, limits, switches, untracked, unmark, markerNote: noted } = seats({ name, run: run.id, root: repo.root, work, roles, consented })
       unmarkAll = () => unmark('end', () => true)
+      markerNote = noted
       const reader = checksReader(name, repo.root, TIMEOUT.checks, CHECKS_APPEAR_MINUTES)
 
       function* handlerTurn(ref: Ref, brief: (shared: ReturnType<typeof common>, decisions: Decision[]) => string, heard: Heard, branch: string) {
@@ -1094,19 +1096,29 @@ workflow(
       return { work, planPullRequest: planUrl, planCrossReviewed, pullRequests: reports, limits: [...limits].sort(), switches: [...switches].sort(), untracked: [...untracked].sort() }
     }
 
+    let stopping = false
+    const beside = (message: string) => [message, markerNote()].filter(Boolean).join('\n')
     return yield* Effect.tapError(
       Effect.gen(function* () {
         try {
           const result = yield* flow()
           yield* unmarkAll()
-          return result
+          return markerNote() ? { ...result, unremoved: markerNote() } : result
         } catch (error) {
           yield* unmarkAll()
-          if (!(error instanceof Stopped)) throw error
-          return yield* stop(`${error.message}${unapproved}`)
+          if (error instanceof Stopped) {
+            stopping = true
+            return yield* stop(beside(`${error.message}${unapproved}`))
+          }
+          if (!markerNote()) throw error
+          throw new Error(beside(String(error)), { cause: error })
         }
       }),
-      () => Effect.gen(unmarkAll),
+      (failure) =>
+        Effect.gen(function* () {
+          yield* unmarkAll()
+          if (!stopping && markerNote()) yield* stop(beside(String(failure)))
+        }),
     )
   }),
 )

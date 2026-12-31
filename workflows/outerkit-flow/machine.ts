@@ -218,16 +218,19 @@ export async function pullRequestSeen(root: string, url: string, branch: string)
   }
 }
 
-export async function removeMarkers(worktrees: readonly string[]): Promise<void> {
+export async function removeMarkers(worktrees: readonly string[], planFolder: string): Promise<string[]> {
   const failed: string[] = []
   for (const worktree of worktrees.filter((each) => existsSync(each))) {
     try {
-      await rm(resolve(worktree, await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json')), { force: true })
+      const path = resolve(worktree, await git(worktree, 'rev-parse', '--git-path', 'outerkit-work.json'))
+      if (!existsSync(path)) continue
+      const marker = JSON.parse(await readFile(path, 'utf8')) as { planFolder?: unknown }
+      if (marker.planFolder === planFolder) await rm(path)
     } catch (error) {
       failed.push(`${worktree}: ${String(error)}`)
     }
   }
-  if (failed.length > 0) throw new Error(`the marker file could not be removed: ${failed.join('; ')}`)
+  return failed
 }
 
 export async function writeMarker(worktree: string, marker: { planFolder: string; role: string; checkout: string }): Promise<void> {

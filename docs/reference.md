@@ -56,9 +56,10 @@ effect in a session that loads the plugin. The prompt for a dangerous `rm` comma
 anyway ([permission modes](https://code.claude.com/docs/en/permission-modes#why-the-critical-path-removal-prompt-stays-on)).
 
 The workflow removes the marker when it is done with a worktree: when you take a pull request over or
-it stops, when a thread's work moves to another thread, and when the run ends. A run that is killed or
-stopped from outside can't remove them. Delete the file in a worktree of that run before you work in
-it.
+it stops, when a thread's work moves to another thread, and when the run ends. It removes only a
+marker that names the run's own plan folder. When one can't be removed, the run goes on and reports it
+beside its result, its error or its stop message. A run that is killed or stopped from outside can't
+remove them. Delete the file in a worktree of that run before you work in it.
 
 ### Backend quality bar
 

@@ -160,13 +160,16 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
   const untracked: string[] = []
   const switches: string[] = []
   const marked = new Map<string, string>()
+  const unremoved: string[] = []
 
   function* unmark(label: string, which: (base: string, worktree: string) => boolean) {
     const gone = [...marked].filter(([worktree, base]) => which(base, worktree)).map(([worktree]) => worktree)
     if (gone.length === 0) return
-    yield* io(`unmark-${label}`, Schema.Void, () => removeMarkers(gone))
+    unremoved.push(...((yield* io(`unmark-${label}`, list(Schema.String), () => removeMarkers(gone, folder))) as string[]))
     for (const worktree of gone) marked.delete(worktree)
   }
+
+  const markerNote = () => (unremoved.length > 0 ? `The marker file could not be removed: ${unremoved.join('; ')}` : '')
 
   const used = (label: string, wanted: Role) =>
     step(name(label), { returns: USED }, Effect.gen(function* () {
@@ -352,7 +355,7 @@ export function seats({ name, run, root, work, roles, consented, keep }: Seating
     }
   }
 
-  return { open, openSure, turn, review: reviewed, offers, listed, stuck, on, moved, used, failedOn, onThread, limits, switches, untracked, unmark }
+  return { open, openSure, turn, review: reviewed, offers, listed, stuck, on, moved, used, failedOn, onThread, limits, switches, untracked, unmark, markerNote }
 }
 
 export function lineKeeper() {
