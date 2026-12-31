@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  MAX_ROUNDS, afterReview, checksLine, checksNow, checksState, consentQuestion, githubBlob, groupingProblem, insideFolder, otherVendors, providerChoices, providerFailed, resultText, section, withoutConsent,
+  MAX_ROUNDS, afterReview, checksLine, checksNow, checksState, consentQuestion, githubBlob, groupingProblem, insideFolder, mayMerge, otherVendors, providerChoices, providerFailed, resultText, section, withoutConsent,
 } from './outerkit-flow/decide.ts';
 import { readRoles } from './outerkit-flow/roles.ts';
 
@@ -194,4 +194,13 @@ test('the checks are passing only when every check of the pushed head has finish
   assert.equal(checksNow(seen([run('z', { skipped: true })])).checks, 'unrun');
   assert.equal(checksLine('unrun', [], ['z']), 'no check ran; skipped: z');
   assert.equal(checksLine('failing', ['x'], ['z']), 'checks still fail: x; skipped: z');
+});
+
+test('the run merges only in yolo, and only with green checks', () => {
+  const checks = ['passing', 'failing', 'missing', 'pending', 'conflicting', 'closed', 'skipped', 'unrun', 'uncounted'];
+  for (const mode of ['critical', 'standard', 'poc']) {
+    assert.deepEqual(checks.filter((state) => mayMerge(mode, state)), [], mode);
+  }
+  assert.deepEqual(checks.filter((state) => mayMerge('yolo', state)), ['passing']);
+  for (const mode of ['', 'YOLO', 'toString']) assert.throws(() => mayMerge(mode, 'passing'), /unknown mode/u, mode);
 });

@@ -52,6 +52,14 @@ the check.
 No record holds a `merge` approval, in any mode: your merge on GitHub is the approval (O-S2-192). A
 record that holds one is `record-invalid`, like any other unknown value.
 
+The workflow never merges in `critical`, `standard` and `poc`: you merge each pull request on GitHub
+(O-S2-96). Merging in `yolo` comes with milestone 5 (O-S2-190).
+
+What GitHub can prove about a merge:
+
+- who merged: the account, not whether a person or an agent used it
+- that the checks passed, only when branch protection requires them
+
 ## A PR outside the workflow
 
 A PR made by hand has no stage record. It passes only when you allow it, and an allowance also lets

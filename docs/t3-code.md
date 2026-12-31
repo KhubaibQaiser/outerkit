@@ -82,6 +82,11 @@ t3 workflow start outerkit-flow --input '{"project":"/full/path/to/your/project"
 questions for you → mockups → plan PR → YOU MERGE → builders → review by another model → PRs → YOU MERGE
 ```
 
+The run never merges. You merge each pull request on GitHub, and that is your approval. GitHub can
+prove which account merged, and that the checks passed only when branch protection requires them.
+Merging by agents in `yolo` mode is not built yet. For a pull request you made by hand, see
+[A PR outside the workflow](gate.md#a-pr-outside-the-workflow).
+
 ### In the app
 
 T3 Code has no button to start a workflow, so the start is a command. Everything after it happens in
