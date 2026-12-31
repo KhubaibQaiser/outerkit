@@ -26,7 +26,7 @@ const approvals = (count) =>
   whats.slice(0, count).map((what, index) => ({ what, answeredBy: 'T3 Code Desktop', at: `2026-01-02T0${index}:00:00Z` }))
 const planRecord = JSON.stringify({ v: 1, work, kind: 'plan', stage: 'tasks', approvals: approvals(2), run: 'run-1' })
 const chunkRecord = JSON.stringify({ v: 1, work, kind: 'chunk', pr: 8, chunk, stage: 'build', approvals: approvals(3), run: 'run-1' })
-const status = (state) => `| Chunk | Status |\n| --- | --- |\n| ${chunk} | ${state} |\n`
+const status = (state) => `## ${chunk}\nStatus: ${state}\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 
 const mail = ['a', 'example.test'].join('@')

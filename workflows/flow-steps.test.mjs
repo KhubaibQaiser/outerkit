@@ -77,8 +77,8 @@ test('the list of pull requests the workflow writes is the one the gate reads', 
   assert.equal(git(root, 'ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0], sha)
   const written = git(root, 'show', `${sha}:${folder}/pull-requests.json`)
   assert.deepEqual(parseGrouping(written), { login: ['01-a', '02-b', '03-c'], logout: ['04-d'] })
-  const rows = ['01-a', '02-b', '03-c', '04-d'].map((name) => `| ${name} | todo |`)
-  assert.equal(git(root, 'show', `${sha}:docs/plans/status/${work}.md`), ['| Chunk | Status |', '| --- | --- |', ...rows].join('\n'))
+  const entries = ['01-a', '02-b', '03-c', '04-d'].map((name) => `## ${name}\nStatus: todo`)
+  assert.equal(git(root, 'show', `${sha}:docs/plans/status/${work}.md`), entries.join('\n\n'))
 })
 
 test('a list of pull requests of another shape is refused', () => {

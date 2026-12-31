@@ -99,7 +99,7 @@ test('a record written for another pull request fails', () => {
   assert.match(detailsOf(withRecord(pr, { pr: 9 })), /^record: pr: must be 8/u)
 })
 
-const statusFile = (state) => `| Chunk | Status |\n| --- | --- |\n| 01-login-form | ${state} |\n| 02-other | done |\n`
+const statusFile = (state) => `## 01-login-form\nStatus: ${state}\n\n## 02-other\nStatus: done\n`
 const chunkText = (state) => `# Login form\n\nStatus: ${state}\n`
 const onBase = (pr, change) => ({ ...pr, base: { ...pr.base, ...change } })
 
@@ -117,11 +117,11 @@ test('a chunk the base plan does not have, or one that is done there, is refused
     'two status lines': { chunks: [`${chunkText('todo')}Status: todo\n`] },
     'an unknown status': { chunks: [chunkText('finished')] },
     'no status file': { status: null },
-    'no table': { status: '| 01-login-form | todo |\n' },
-    'no row': { status: '| Chunk | Status |\n| --- | --- |\n| 02-other | todo |\n' },
-    'two rows': { status: `${statusFile('todo')}| 01-login-form | todo |\n` },
-    'a row with an unknown status': { status: statusFile('finished') },
-    'a row with a cell too many': { status: '| Chunk | Status |\n| --- | --- |\n| 01-login-form | todo || x |\n' },
+    'no heading': { status: 'Status: todo\n' },
+    'no entry': { status: '## 02-other\nStatus: todo\n' },
+    'two entries': { status: `${statusFile('todo')}\n## 01-login-form\nStatus: todo\n` },
+    'an entry with an unknown status': { status: statusFile('finished') },
+    'an entry with words after the status': { status: '## 01-login-form\nStatus: todo || x\n' },
   })) {
     assert.deepEqual(rulesOf(onBase(pr, change)), ['chunk-not-open'], label)
   }
@@ -534,7 +534,7 @@ const twoSteps = () => {
   const pr = fixture('chunk-pass')
   const list = { path: stepsPath, mode: '100644', base: null, head: `{"steps":["01-login-form","${second}"]}\n` }
   const grouping = `{"login":["01-login-form","${second}"]}\n`
-  const rows = (first, next) => `| Chunk | Status |\n| --- | --- |\n| 01-login-form | ${first} |\n| ${second} | ${next} |\n`
+  const rows = (first, next) => `## 01-login-form\nStatus: ${first}\n\n## ${second}\nStatus: ${next}\n`
   return {
     ...pr,
     pr: { ...pr.pr, chunks: ['01-login-form', second] },
@@ -650,7 +650,7 @@ test('a plan PR lists each of its chunks in one pull request, once', () => {
   const listed = (head) => ({ ...pr, files: [...others, { path, mode: '100644', base: null, head }] })
   const second = file(`${folder}/tasks/02-logout.md`, null, chunkText('todo'))
   const two = (head) => {
-    const rows = others.map((entry) => (entry.path.includes('/status/') ? { ...entry, head: `${entry.head}| 02-logout | todo |\n` } : entry))
+    const rows = others.map((entry) => (entry.path.includes('/status/') ? { ...entry, head: `${entry.head}\n## 02-logout\nStatus: todo\n` } : entry))
     return { ...pr, files: [...rows, second, { path, mode: '100644', base: null, head }] }
   }
   assert.deepEqual(checkPr(two('{"login":["01-login-form"],"out":["02-logout"]}')), { ok: true, failures: [] })
