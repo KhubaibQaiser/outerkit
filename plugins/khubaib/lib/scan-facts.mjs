@@ -6,14 +6,14 @@ import table from './scan-table.json' with { type: 'json' };
 import { byPath, isBinary, MAX_FILE_BYTES, readText, redact, shownTitle, unreadableEntry, walk } from './scan-walk.mjs';
 
 const MANAGER = /^(npm|pnpm|yarn|bun)@\d+(\.\d+)*/;
-const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies'];
+const SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 const topicOf = new Map(Object.entries(table.dependencies).flatMap(([topic, names]) => names.map((name) => [name, topic])));
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function headings(text, deepest) {
   const found = [];
   let fenced = false;
-  text.split('\n').forEach((line, index) => {
+  text.split(/\r?\n/).forEach((line, index) => {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     const [, marks, rest] = (!fenced && line.match(/^(#{1,6})\s(.*)$/)) || [];
     if (!marks || marks.length > deepest) return;
@@ -59,7 +59,7 @@ function packageFacts(text, add, fail) {
 }
 
 function manifestFacts(read, text, add) {
-  for (const { name, line } of read(text.split('\n'))) {
+  for (const { name, line } of read(text.split(/\r?\n/))) {
     const found = name.toLowerCase();
     if (topicOf.has(found)) add(topicOf.get(found), `depends on ${found}`, line);
   }

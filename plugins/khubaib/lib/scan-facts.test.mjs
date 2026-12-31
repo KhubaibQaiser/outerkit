@@ -168,6 +168,52 @@ test('a very long line in a heading or a manifest is read quickly', () => {
   assert.ok(performance.now() - started < 2000);
 });
 
+test('Windows line ends lose no heading and no section header', () => {
+  const root = repo({
+    'README.md': '# Shop\r\n## Roadmap\r\n',
+    'docs/adr/0001-db.md': '# Use Postgres\r\n',
+    'Cargo.toml': '[dependencies] # x\r\naxum = "0.8"\r\n',
+  });
+  assert.deepEqual(
+    scanFacts(root).facts.map(({ statement }) => statement),
+    ['Cargo.toml depends on axum', 'README.md has the heading "Shop"', 'README.md has the heading "Roadmap"', 'docs/adr/0001-db.md is titled "Use Postgres"'],
+  );
+});
+
+test('a very long section header is read quickly', () => {
+  const root = repo({ 'Cargo.toml': `[${']#'.repeat(200_000)}\rx\n` });
+  const started = performance.now();
+  scanFacts(root);
+  assert.ok(performance.now() - started < 2000);
+});
+
+test('package names, versions, dates and build numbers stay in titles', () => {
+  const kept = [
+    'Move to @acme/ui and pkg@1.2.0',
+    'On 20261231, 2026-12-31 and 31.12.2026',
+    'v20261231 build 1234567 release-7654321 rc 1234567',
+    'Version 10.0.19045.3803',
+  ];
+  const root = repo({ 'README.md': kept.map((title) => `## ${title}\n`).join('') });
+  assert.deepEqual(
+    scanFacts(root).facts.map(({ statement }) => statement),
+    kept.map((title) => `README.md has the heading "${title}"`),
+  );
+});
+
+test('a number that is no date goes, and so does one that starts with + or (', () => {
+  const root = repo({ 'README.md': '## Order 20261399\n## Desk +1 555\n## Desk (555) 01\n' });
+  assert.deepEqual(
+    scanFacts(root).facts.map(({ statement }) => statement),
+    ['Order [removed]', 'Desk [removed]', 'Desk [removed]'].map((title) => `README.md has the heading "${title}"`),
+  );
+});
+
+test('optional dependencies of a package are facts', () => {
+  const root = repo({ 'package.json': json({ optionalDependencies: { pg: '8' } }) });
+  assert.deepEqual(at(scanFacts(root).facts, 'data'), ['package.json:3']);
+});
+
 test('source files and dated documents keep their names', () => {
   const root = repo({
     'src/secret-scan.test.mjs': 'x\n',

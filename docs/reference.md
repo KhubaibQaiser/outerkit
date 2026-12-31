@@ -475,8 +475,8 @@ install nothing and write nothing.
 The first two scans and `readLogs` return `skipped` and `unreadable` beside their results, so
 "nothing found" never stands for "not read". Skipped: links, other repositories inside the folder,
 dependency and build folders, files over the size limit, binary files and files that hold secrets,
-which are never opened. In headings, titles and tag names, phone numbers and words with an @ are shown
-as `[removed]`. The list is in [scan-walk.mjs](../plugins/khubaib/lib/scan-walk.mjs). Without
+which are never opened. In headings, titles and tag names, phone numbers and address-like words are
+shown as `[removed]`. The list is in [scan-walk.mjs](../plugins/khubaib/lib/scan-walk.mjs). Without
 a commit, `readHistory` stops with "no commits".
 
 ## Tests

@@ -1,4 +1,4 @@
-const HEADER = /^\s*\[(.*)\]\s*(?:#.*)?$/;
+const HEADER = /^\s*\[(.*)\]\s*(?:#|$)/;
 const NAME = /^\s*([A-Za-z0-9_.-]+)/;
 const KEY = /^\s*["']?([A-Za-z0-9_-]+)["']?(?:\.[A-Za-z0-9_-]+)?\s*=/;
 const ARRAY = /^\s*["']?([A-Za-z0-9_.-]+)["']?\s*=\s*\[/;

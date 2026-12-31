@@ -17,7 +17,9 @@ const KNOWN_TOKEN = /^(sk-|ghp_|gho_|ghs_|github_pat_|xox[a-z]-|AKIA)/;
 const HEX = /^[a-f0-9]{32,}$/i;
 const URL_LOGIN = /\/\/[^/\s]*@/g;
 const PHONE = /[+(]?\d[\d\s().\-\u2010-\u2015]*/g;
-const DATE = /\d{4}([-.])\d{2}\1\d{2}/g;
+const DATE = /(?<!\d)(?:(\d{4})([-.]?)(\d{2})\2(\d{2})|(\d{2})\.(\d{2})\.(\d{4}))(?!\d)/g;
+const DOTTED = /(?<![\d.])\d+(\.\d+){3,}/g;
+const NUMBERED = /(?<![A-Za-z])(v|build|release|rc)[-_ ]?$/i;
 const YEAR = /^(19|20)\d\d$/;
 
 export const isSecretName = (name) => SECRET_NAMES.some((pattern) => pattern.test(name.toLowerCase()));
@@ -34,9 +36,18 @@ const looksSecret = (run) => KNOWN_TOKEN.test(run) || HEX.test(run) || (run.leng
 
 export const redact = (text) => text.replace(URL_LOGIN, '//[removed]@').replace(LONG_RUN, (run) => (looksSecret(run) ? '[removed]' : run));
 
-function withoutPhone(run) {
-  const groups = run.replace(DATE, ' ').match(/\d+/g) ?? [];
-  if (groups.every((group) => YEAR.test(group)) || groups.join('').length < 7) return run;
+function withoutDate(found, year, separator, month, day, dayFirst, monthSecond, yearLast) {
+  const [y, m, d] = [year ?? yearLast, month ?? monthSecond, day ?? dayFirst];
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return YEAR.test(y) && date.getUTCMonth() === m - 1 && date.getUTCDate() === Number(d) ? ' ' : found;
+}
+
+function withoutPhone(run, at, text) {
+  if (!/^[+(]/.test(run)) {
+    const own = NUMBERED.test(text.slice(Math.max(0, at - 10), at)) ? run.replace(/^\d+(\.\d+)*/, '') : run;
+    const groups = own.replace(DOTTED, ' ').replace(DATE, withoutDate).match(/\d+/g) ?? [];
+    if (groups.every((group) => YEAR.test(group)) || groups.join('').length < 7) return run;
+  }
   let end = run.length;
   while (!/\d/.test(run[end - 1])) end -= 1;
   return `[removed]${run.slice(end)}`;
@@ -45,7 +56,7 @@ function withoutPhone(run) {
 export const shownTitle = (text) =>
   redact(text)
     .split(/(\s+)/)
-    .map((word) => (word.includes('@') ? '[removed]' : word))
+    .map((word) => (/.@\p{L}/u.test(word) ? '[removed]' : word))
     .join('')
     .replace(PHONE, withoutPhone);
 
