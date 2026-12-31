@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createBranch, writeSteps } from './outerkit-flow/machine.ts'
+import { createBranch, writeGrouping, writeSteps } from './outerkit-flow/machine.ts'
+import { parseGrouping } from '../gate/steps.mjs'
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'flow-steps-'))
 const work = '2026-01-02-demo'
@@ -63,4 +64,23 @@ test('the steps file the workflow writes is the one the acceptance checks read',
   const { status, stdout, stderr } = spawnSync(process.execPath, [checks], { cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_EVENT_PATH: event } })
   assert.equal(status, 0, `${stdout}${stderr}`)
   assert.match(stdout, /re-run, passed: echo one-ran[\s\S]*re-run, passed: echo two-ran/u)
+})
+
+test('the list of pull requests the workflow writes is the one the gate reads', async () => {
+  const root = project({ 'a.txt': 'a\n' })
+  const pullRequests = [
+    { slug: 'login', title: 'Login', steps: [['01-a', '02-b'], ['03-c']] },
+    { slug: 'logout', title: 'Logout', steps: [['04-d']] },
+  ]
+  const sha = await writeGrouping(root, branch, folder, pullRequests)
+  assert.equal(await writeGrouping(root, branch, folder, pullRequests), sha)
+  assert.equal(git(root, 'ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0], sha)
+  const written = git(root, 'show', `${sha}:${folder}/pull-requests.json`)
+  assert.deepEqual(parseGrouping(written), { login: ['01-a', '02-b', '03-c'], logout: ['04-d'] })
+})
+
+test('a list of pull requests of another shape is refused', () => {
+  for (const text of ['{', '[]', 'null', '{}', '{"a":[]}', '{"a":["x"]}', '{"A b":["01-a"]}', '{"a":"01-a"}', '{"a":["01-a","01-a"]}']) {
+    assert.throws(() => parseGrouping(text), text)
+  }
 })
