@@ -110,7 +110,7 @@ for (const [id, [path, input, args = []]] of Object.entries(UNHELD)) {
 
 test('workflow-ask is held: a workflow thread is told to return its questions whatever the layers and the cache say', () => {
   const w = world();
-  put(join(w.root, '.git', 'outerkit-work.json'), JSON.stringify({ planFolder: '.', role: 'builder', mainCheckout: '.' }));
+  put(join(w.root, '.git', 'outerkit-work.json'), JSON.stringify({ planFolder: '.', role: 'builder', checkout: '.' }));
   put(w.project, switches({ 'workflow-ask': 'off' }));
   put(w.personal, switches({ 'workflow-ask': 'off' }));
   const tells = () => assert.match(run(w, 'lib/workflow-ask.mjs', [], prompt(w)).stdout, /Never ask the person/);
@@ -252,7 +252,7 @@ test('in a marked worktree the main checkout answers, and a change there rebuild
   const tree = join(tmp(), 'tree');
   git(w.root, 'worktree', 'add', '-q', tree);
   assert.equal(stateOf(w, 'summary-block', { cwd: tree }), 'on');
-  put(join(w.root, '.git', 'worktrees', 'tree', 'outerkit-work.json'), JSON.stringify({ planFolder: '.', role: 'builder', mainCheckout: w.root }));
+  put(join(w.root, '.git', 'worktrees', 'tree', 'outerkit-work.json'), JSON.stringify({ planFolder: '.', role: 'builder', checkout: w.root }));
   assert.equal(stateOf(w, 'summary-block', { cwd: tree }), 'on');
   put(w.project, switches({ 'summary-block': 'off' }));
   assert.equal(stateOf(w, 'summary-block', { cwd: tree }), 'off');
