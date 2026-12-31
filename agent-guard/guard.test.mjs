@@ -821,6 +821,7 @@ test('codex: a patch is checked by every file it names', () => {
   for (const lines of [
     ['*** Add File: .env', '+A=1'],
     ['*** Delete File: certs/server.pem'],
+    ['*** Add File: a.ts', '+x', '*** Delete File: certs/server.pem'],
     ['*** Update File: a.ts', '*** Move to: .env.local', '@@', '-a', '+b'],
     ['*** Add File: notes.txt', '+x', '  *** Add File: .env', '+A=1'],
     ['*** Add File: docs/plans/w/mode', '+yolo'],
@@ -846,6 +847,7 @@ test('codex: input the guard cannot read is refused', () => {
     '{',
     { ...base, tool_input: {} },
     { ...base, tool_name: 'other' },
+    { ...base, tool_name: 'other', tool_input: { command: '*** Begin Patch\n*** Add File: a.ts\n*** End Patch' } },
     { ...base, tool_name: 'apply_patch', tool_input: { command: 'no patch here' } },
     { ...base, tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** End Patch' } },
   ]) {
