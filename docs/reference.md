@@ -284,6 +284,38 @@ workflow worktree it judges the worktree's files. CI runs it on every pull reque
 
 `./setup doctor` also reports a bad rule file in the personal layer.
 
+### Delivering your layers
+
+`node plugins/khubaib/lib/layer-links.mjs` puts the skills and rules of the personal folder, and the
+rule files in `plugins/khubaib/rules/`, where each provider reads them: links under `~/.claude/skills`
+and `~/.claude/rules` for Claude Code, copies under `~/.cursor/skills` and `~/.cursor/rules` for Grok
+Build. A provider whose folder is absent gets nothing. A rule in the personal layer replaces the
+baseline rule of the same name.
+
+It lists every change and writes only after you type `yes` at a terminal, for `--remove` too. A file in
+the way is moved to `~/.claude-setup-backup/` first, and `--remove` puts that file back.
+
+It records what it wrote in `layer-links.json` in outerkit's state folder. It changes or removes only an
+entry that still matches that record. Anything you edited, added to or replaced is listed as left alone;
+move it away and run the command again to get a fresh one. A source you removed is removed from each
+provider on the next run. `--dry-run` only lists, and `--check` reports what is missing, out of date or
+left alone. Without the record, nothing is removed, and what looks like outerkit's is named. Only one run
+writes at a time; if a run was killed, delete `layer-links.lock` from the state folder as the message says.
+
+Run inside a project, it also links that project's `.outerkit/rules/` into the `.claude/rules/` folder
+beside it, as relative links in the same repository, which Claude Code loads
+[without an approval](https://code.claude.com/docs/en/memory#share-rules-across-projects-with-symlinks).
+In a monorepo the nearest package's rules are linked beside that package. A file of the project's own at
+a target is never replaced. A rule with the same name as a personal or baseline one does not switch that
+one off: Claude Code loads both, and the command says so. A run in a package leaves the links of the
+folders above it. Grok Build gets no project rules yet. There is no `setup` command for any of this yet.
+
+Commit the links, so a teammate and a fresh clone get them. A link in `.claude/rules/` that reads exactly
+`../../.outerkit/rules/<name>` and has no rule behind it is removed on the next run in that project, and
+`--check` names it, also without a record. Any other link stays. Nothing is read through a `.claude` or
+`.outerkit/rules` that is itself a link, and the command says so. `--remove` takes the links out of every
+project outerkit linked on this computer.
+
 ### Updating
 
 To pick up a later change:
