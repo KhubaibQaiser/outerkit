@@ -29,6 +29,7 @@ const OUTPUT_TABLE = [
   { script: 'route', case: 'prompt note', event: 'UserPromptSubmit', decision: { kind: 'context', text: 'Skill router (ui): ...' }, stdout: CTX('UserPromptSubmit', 'Skill router (ui): ...'), stderr: '', exitCode: 0 },
   { script: 'route', case: 'subagent note', event: 'SubagentStart', decision: { kind: 'context', text: 'Skill router: first ...' }, stdout: CTX('SubagentStart', 'Skill router: first ...'), stderr: '', exitCode: 0 },
   { script: 'route', case: 'no note', event: 'UserPromptSubmit', decision: { kind: 'allow' }, stdout: '', stderr: '', exitCode: 0 },
+  { script: 'layer-line', case: 'note the user sees too', event: 'UserPromptSubmit', decision: { kind: 'context', text: 'n', shown: 'n' }, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'n' }, systemMessage: 'n' }), stderr: '', exitCode: 0 },
   { script: 'route', case: 'note with the plugin warning', event: 'UserPromptSubmit', decision: { kind: 'context', text: 'n', notice: WARN }, stdout: CTX('UserPromptSubmit', 'n'), stderr: `${WARN}\n`, exitCode: 0 },
   { script: 'route', case: 'plugin warning, no note', event: 'UserPromptSubmit', decision: { kind: 'allow', notice: WARN }, stdout: '', stderr: `${WARN}\n`, exitCode: 0 },
   { script: 'route', case: 'fault', event: 'UserPromptSubmit', decision: { kind: 'fault', how: 'warn', text: 'skill-router hook failed: x' }, stdout: '', stderr: 'skill-router hook failed: x\n', exitCode: 1 },
