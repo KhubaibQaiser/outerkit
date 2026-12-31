@@ -695,7 +695,13 @@ const message = (decision, why) => {
 const respond = (answer, why) => {
   const msg = message(answer, why);
   const decision = tool === 'codex' && answer === 'ask' ? 'deny' : answer;
-  if (tool === 'claude' || tool === 'codex') {
+  if (tool === 'codex') {
+    if (decision === 'allow') return;
+    process.stderr.write(`${msg}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  if (tool === 'claude') {
     if (decision === 'allow') return;
     process.stdout.write(
       JSON.stringify({
@@ -790,4 +796,3 @@ if (argv[0] === '--read') {
     respond(ON_GUARD_ERROR, why);
   }
 }
-process.exitCode = 0;

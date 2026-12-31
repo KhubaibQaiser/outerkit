@@ -147,8 +147,16 @@ test('the safety guard sees every command, and answers through the script', () =
   assert.equal(gate(input('ls'), { name: GUARD }).stdout, 'ran\n');
   assert.deepEqual(guard(input('cat README.md')), { status: 0, stdout: '', stderr: '' });
   const denied = guard(input('git push origin main'));
-  assert.equal(denied.status, 0, denied.stderr);
-  assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.deepEqual([denied.status, denied.stdout], [2, ''], denied.stderr);
+  assert.match(denied.stderr, /^Blocked by guard: pushing to main/);
+});
+
+test('a refusal holds when the login shell prints at startup', () => {
+  const installed = entries().at(-1).command.replace('__PLUGIN__', `'${PLUGIN.replace(/\/$/, '')}'`);
+  const env = { PATH: process.env.PATH, HOME: scratch, OUTERKIT_STATE_DIR: join(scratch, 'state') };
+  const r = spawnSync('/bin/sh', ['-c', `echo welcome; ${installed}`], { input: input('git push origin main'), encoding: 'utf8', env });
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /Blocked by guard/);
 });
 
 test('a safety guard that cannot run refuses the call', () => {

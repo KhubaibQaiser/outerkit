@@ -773,16 +773,31 @@ const recorded = (name) =>
       'utf8',
     ),
   );
-const codex = (tool_name, command, env) =>
-  run('codex', { ...recorded('PreToolUse'), tool_name, tool_input: { command } }, env);
-const codexRun = (command, env) => codex('Bash', command, env);
+const codexAnswer = (payload) => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [guard, '--tool', 'codex'], {
+    input: typeof payload === 'string' ? payload : JSON.stringify(payload),
+    encoding: 'utf8',
+  });
+  assert.equal(stdout, '', 'Codex ignores stdout that has anything before the JSON');
+  if (status === 0) {
+    assert.equal(stderr, '');
+    return null;
+  }
+  assert.equal(status, 2, stderr);
+  return {
+    hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: stderr.trimEnd() },
+  };
+};
+const codex = (tool_name, command) =>
+  codexAnswer({ ...recorded('PreToolUse'), tool_name, tool_input: { command } });
+const codexRun = (command) => codex('Bash', command);
 const patch = (...lines) =>
   codex('apply_patch', ['*** Begin Patch', ...lines, '*** End Patch'].join('\n'));
 const reason = (result) => result.hookSpecificOutput.permissionDecisionReason;
 
 test('codex: the recorded calls pass, with no output', () => {
-  assert.equal(run('codex', recorded('PreToolUse')), null);
-  assert.equal(run('codex', recorded('PreToolUse-apply_patch')), null);
+  assert.equal(codexAnswer(recorded('PreToolUse')), null);
+  assert.equal(codexAnswer(recorded('PreToolUse-apply_patch')), null);
   assert.equal(codexRun('cat src/a.ts'), null);
 });
 
@@ -834,7 +849,7 @@ test('codex: input the guard cannot read is refused', () => {
     { ...base, tool_name: 'apply_patch', tool_input: { command: 'no patch here' } },
     { ...base, tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch\n*** End Patch' } },
   ]) {
-    const result = run('codex', payload);
+    const result = codexAnswer(payload);
     assert.equal(claudeDecision(result), 'deny', JSON.stringify(payload));
     assert.match(reason(result), /could not check/);
   }
