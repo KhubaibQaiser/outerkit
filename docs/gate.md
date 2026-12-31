@@ -55,6 +55,9 @@ record that holds one is `record-invalid`, like any other unknown value.
 The workflow records your answers in the app. After the alignment, and again before it opens the plan
 PR, it asks you; the second answer approves the plan, its chunks and their pull requests. It writes
 both into `record.json` in the plan PR and into the record comment of each chunk PR (O-S2-203).
+Only an answer in the desktop app is taken; any other is asked again. When the plan is repaired or
+cut again and you approve it, the newer answer is recorded. A plan that was already merged keeps its
+first answer in `record.json`; the chunk PRs carry the newer one.
 
 The workflow never merges in `critical`, `standard` and `poc`: you merge each pull request on GitHub
 (O-S2-96). Merging in `yolo` comes with milestone 5 (O-S2-190).
@@ -78,7 +81,9 @@ what it would have refused.
 ```
 
 Without that file it is the repository's owner, when the owner is a person. In an organisation's
-repository the file is needed; without it no PR can be allowed, and the check says so.
+repository the file is needed: add `.outerkit/gate.json` before you require the check. Without it no
+PR can be allowed, and the check says so. A comment by any other account does not count, and the
+check names that account.
 
 - **A PR of that account:** after `outerkit-gate` failed, start `outerkit-allow`:
 

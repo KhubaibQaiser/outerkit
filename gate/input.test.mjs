@@ -655,7 +655,9 @@ test('only the latest allowance comment of the account itself is read', async ()
   const repo = repos(planBase, change)
   const comments = [allowance('old'), allowance('new'), allowance('theirs', 'teammate')]
   const { input } = await build(repo, { comments })
-  assert.deepEqual([input.account, input.author, input.allowance, input.approvedBy], ['owner', 'owner', '{"run":"new"}\n', null])
+  assert.deepEqual([input.account, input.author, input.allowance, input.approvedBy, input.ignoredBy], ['owner', 'owner', '{"run":"new"}\n', null, null])
+  assert.equal((await build(repo, { comments: [allowance('theirs', 'teammate')] })).input.ignoredBy, 'teammate')
+  assert.equal((await build(repo, { author: 'stranger', comments: [allowance('mine')] })).input.ignoredBy, 'owner')
   assert.equal((await build(repo, { comments: [allowance('old')], permit: granted('read') })).input.allowance, null)
 })
 

@@ -75,3 +75,10 @@ test('an allowed pull request prints what was allowed and logs one line', () => 
   const lines = readFileSync(join(state, 'events.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.deepEqual(lines.map(({ hook, decision, rule }) => `${decision} ${hook} ${rule}`), [`allowance gate allowance:${plan.pr.work}`])
 })
+
+test('a comment that does not count is named', () => {
+  const result = checkPr({ ...outside, ignoredBy: 'teammate' })
+  assert.equal(result.ok, false)
+  assert.match(result.failures.at(-1).detail, /teammate.*only owner/u)
+  assert.match(checkPr({ ...outside, author: 'stranger', ignoredBy: 'owner' }).failures.at(-1).detail, /approving review/u)
+})

@@ -44,6 +44,7 @@
   "approvedBy": null,
   "account": "owner",
   "author": "owner",
+  "ignoredBy": null,
   "base": {
     "record": null,
     "notes": [],

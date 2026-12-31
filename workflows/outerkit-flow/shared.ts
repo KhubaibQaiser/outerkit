@@ -42,6 +42,7 @@ const INSTEAD = record({ to: Schema.NullOr(ROLE), by: text })
 const choicesOf = (run: string) => `outerkit-flow/instead/${run}/`
 const modelKey = (role: Role) => `${role.instance}/${role.model}`
 const insteadOf = (run: string, failed: Role) => T3.store.entry(`${choicesOf(run)}${modelKey(failed)}`, INSTEAD)
+export const APP = 'T3 Code Desktop'
 export const HERE = 'A provider you continue on is used for this pull request only.'
 export const forTheRun = (failed: Role) =>
   `A provider you continue on takes the place of ${failed.model} (${failed.instance}) in every later step of this run, reviews included, and a review by the author's own company is marked "not cross-reviewed".`

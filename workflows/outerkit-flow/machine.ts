@@ -261,16 +261,16 @@ export type Target = { url: string; repository: string; number: number; title: s
 export async function allowTarget(url: string): Promise<Target> {
   const repository = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+$/u.exec(url)?.[1]
   if (!repository) return { url, repository: '', number: 0, title: '', head: '', open: false, failedRun: null }
-  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,url,title,headRefOid,state,statusCheckRollup'])) as {
+  const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,url,title,headRefOid,state'])) as {
     number: number
     url: string
     title: string
     headRefOid: string
     state: string
-    statusCheckRollup: { name?: string; conclusion?: string; detailsUrl?: string }[]
   }
-  const gate = seen.statusCheckRollup.findLast((each) => /(^|\/ )outerkit-gate$/u.test(each.name ?? '') && each.conclusion === 'FAILURE')
-  const failedRun = /\/actions\/runs\/(\d+)\//u.exec(gate?.detailsUrl ?? '')?.[1] ?? null
+  const checks = JSON.parse(await run('gh', ['pr', 'checks', url, '--json', 'name,event,bucket,link'])) as { name: string; event: string; bucket: string; link: string }[]
+  const gate = checks.findLast((each) => each.event === 'pull_request_target' && each.bucket === 'fail' && /(^|\/ )outerkit-gate$/u.test(each.name))
+  const failedRun = /\/actions\/runs\/(\d+)\//u.exec(gate?.link ?? '')?.[1] ?? null
   return { url: seen.url, repository, number: seen.number, title: seen.title, head: seen.headRefOid, open: seen.state === 'OPEN', failedRun }
 }
 
@@ -284,6 +284,7 @@ export async function rerunGate(repository: string, failedRun: string): Promise<
 }
 
 export async function writePlanRecord(worktree: string, branch: string, work: string, record: object): Promise<string> {
+  await syncWorktree(worktree, branch)
   await commitFile(worktree, `docs/plans/${work}/record.json`, `${JSON.stringify(record)}\n`, 'chore: record the approvals of this plan')
   return pushHead(worktree, branch)
 }
@@ -291,8 +292,10 @@ export async function writePlanRecord(worktree: string, branch: string, work: st
 export async function leaveRecord(url: string, record: object): Promise<void> {
   const marker = '<!-- outerkit-record -->'
   const seen = JSON.parse(await run('gh', ['pr', 'view', url, '--json', 'number,comments'])) as { number: number; comments: { body: string; viewerDidAuthor: boolean }[] }
-  if (seen.comments.some(({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(marker))) return
-  await run('gh', ['pr', 'comment', url, '--body', `${marker}\n${JSON.stringify({ ...record, pr: seen.number })}`])
+  const written = `${marker}\n${JSON.stringify({ ...record, pr: seen.number })}`
+  const own = seen.comments.find(({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(marker))
+  if (!own) await run('gh', ['pr', 'comment', url, '--body', written])
+  else if (own.body.replaceAll('\r', '').trimEnd() !== written) throw new Error(`the approval record on ${url} differs from the one this run writes`)
 }
 
 export async function rerunFailedGate(url: string): Promise<void> {
