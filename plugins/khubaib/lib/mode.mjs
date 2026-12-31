@@ -229,14 +229,19 @@ async function run(argv, { env, cwd, now, stdout }) {
     return;
   }
   const dir = stateDir(env);
-  const { state, reason } = getSession(dir, args.session, now);
-  const { state: used, reason: usedReason } = lastForRepo(dir, here, now);
+  const { append } = await import('./log.mjs');
+  const logged = (found) => {
+    if (found.moved) append({ ts: now.toISOString(), hook: 'mode', decision: 'store-set-aside', rule: found.code, sessionId: args.session }, env);
+    return found;
+  };
+  const { state, reason } = logged(getSession(dir, args.session, now));
+  const { state: used, reason: lastReason } = logged(lastForRepo(dir, here, now));
   const last = used?.mode;
   const lines = [state === null ? 'Delivery mode: not set' : report(state, now)];
   if (reason) lines.push(`The saved mode could not be used: ${reason}`);
-  if (usedReason) lines.push(`The last mode of this repo could not be used: ${usedReason}`);
+  if (lastReason) lines.push(`The last mode of this repo could not be used: ${lastReason}`);
   if (last) lines.push(`Last used in this repo: ${last}`);
-  print({ state, reason, last }, lines);
+  print({ state, reason, last, lastReason }, lines);
 }
 
 export async function main(argv, io) {

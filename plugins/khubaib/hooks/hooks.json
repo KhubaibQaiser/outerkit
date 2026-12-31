@@ -151,6 +151,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/layer-line.mjs\" --tool claude",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/mode-hook.mjs\" --tool claude",
+            "timeout": 10
           }
         ]
       }
@@ -171,6 +176,11 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/layer-line.mjs\" --tool claude",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/mode-hook.mjs\" --tool claude",
             "timeout": 10
           }
         ]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -381,6 +381,51 @@ test('--cwd chooses the repository', (t) => {
   run(['--session', 's1', '--cwd', work, 'poc'], { cwd: home });
   assert.match(run(['--session', 's2']).out, /^Last used in this repo: poc$/m);
   assert.doesNotMatch(run(['--session', 's2'], { cwd: home }).out, /Last used/);
+});
+
+const events = (folder) => readFileSync(join(folder, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+
+function spoiledRepoFile(t) {
+  const made = cli(t);
+  made.run(['--session', 's1', '--cwd', made.work, 'poc']);
+  const repos = join(made.stateFolder, 'mode', 'repos');
+  writeFileSync(join(repos, readdirSync(repos)[0]), '{');
+  return { ...made, repos };
+}
+
+test('a file the command sets aside gets one log line', (t) => {
+  const { run, stateFolder } = cli(t);
+  mkdirSync(join(stateFolder, 'mode', 'sessions'), { recursive: true });
+  writeFileSync(join(stateFolder, 'mode', 'sessions', 's1.json'), '{');
+  run(['--session', 's1']);
+  assert.deepEqual(events(stateFolder).map((e) => [e.hook, e.decision, e.rule, e.sessionId]), [['mode', 'store-set-aside', 'parse', 's1']]);
+});
+
+test('the command says why the last mode of the repository could not be used, and logs it', (t) => {
+  const { run, work, stateFolder } = spoiledRepoFile(t);
+  const result = run(['--session', 's2', '--cwd', work]);
+  assert.match(result.out, /^The last mode of this repo could not be used: .*does not parse.*kept as /m);
+  assert.deepEqual(events(stateFolder).map((e) => e.decision), ['store-set-aside']);
+});
+
+test('--json says why the last mode of the repository could not be used', (t) => {
+  const { run, work } = spoiledRepoFile(t);
+  const facts = JSON.parse(run(['--session', 's2', '--cwd', work, '--json']).out);
+  assert.match(facts.lastReason, /does not parse/);
+});
+
+test('a file that cannot be set aside is said, and not logged as set aside', (t) => {
+  const { run, work, stateFolder, repos } = spoiledRepoFile(t);
+  chmodSync(repos, 0o500);
+  let result;
+  try {
+    result = run(['--session', 's2', '--cwd', work]);
+  } finally {
+    chmodSync(repos, 0o700);
+  }
+  assert.equal(result.status, 0, result.err);
+  assert.match(result.out, /could not be used: .*it could not be set aside: /);
+  assert.ok(!existsSync(join(stateFolder, 'events.jsonl')));
 });
 
 test('--json prints the facts', (t) => {
