@@ -727,6 +727,39 @@ test('other ways to write the same commands are caught', () => {
   ]);
 });
 
+test('a write target built by a call is read from the strings inside it', () => {
+  denied(
+    [
+      `python3 -c "import os; open(os.path.expanduser('~/.t3/workflows/x.ts'),'w')"`,
+      `node -e "const p=require('path'); require('fs').writeFileSync(p.join(process.env.HOME,'.t3/workflows/x.ts'),'x')"`,
+      `python3 -c "from pathlib import Path; Path(os.path.expanduser('~/.t3/workflows/x.ts')).write_text('x')"`,
+    ],
+    home,
+  );
+  allowed([`node -e "require('fs').writeFileSync(join(tmp,'out'), require('fs').readFileSync('docs/plans/w/mode'))"`]);
+});
+
+test('find names what -name asks for, not what it leaves out', () => {
+  allowed([
+    'find docs/plans/w -type f ! -name mode -delete',
+    "find . ! -name outerkit-work.json -name '*.json' -delete",
+    'find . -not -name outerkit-work.json -exec rm {} +',
+    "find . -name outerkit-work.json -prune -o -name '*.tmp' -delete",
+  ]);
+  denied(['find docs/plans/w -iname mode -delete', 'find . -type f -name outerkit-work.json -exec rm {} +']);
+});
+
+test('arithmetic in double brackets is not a redirect', () => {
+  allowed(['((a>docs/plans/w/mode))']);
+});
+
+test('a very long find or GraphQL query is judged quickly', () => {
+  const started = Date.now();
+  shell(`find ${'a '.repeat(5000)}-exec rm ${'{} '.repeat(5000)}\\;`);
+  shell(`gh api graphql -f query='${'updateRepository addPullRequestReview '.repeat(11000)}'`);
+  assert.ok(Date.now() - started < 4000);
+});
+
 test('many piped shells with heredocs are read quickly', () => {
   const started = Date.now();
   shell(`${'sh <<E | '.repeat(3000)}sh\n${'echo hi\nE\n'.repeat(3000)}`);

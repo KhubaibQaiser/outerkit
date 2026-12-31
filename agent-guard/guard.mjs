@@ -438,15 +438,18 @@ const findRuns = (args) => {
   if (at === -1) return [];
   const end = args.findIndex((a, i) => i > at && (a === ';' || a === '+'));
   const words = args.slice(at + 1, end === -1 ? undefined : end);
-  const [name, rest] = program(words.flatMap((w) => (w === '{}' ? found(args) : [w])));
+  const first = words.indexOf('{}');
+  if (first !== -1) words.splice(first, 1, ...found(args));
+  const [name, rest] = program(words);
   return [{ name, args: rest, writes: [] }];
 };
 const found = (args) => {
   const first = args.findIndex((a) => /^[-(!]/.test(a));
   const starts = first === -1 ? args : args.slice(0, first);
-  const [, pattern] = /^-i?name$/.test(args[args.indexOf('-name')] ?? '')
-    ? args.slice(args.indexOf('-name'))
-    : [];
+  const asked = args.findIndex(
+    (a, i) => /^-i?name$/.test(a) && !/^(!|-not)$/.test(args[i - 1]) && args[i + 2] !== '-prune',
+  );
+  const pattern = asked === -1 ? undefined : args[asked + 1];
   return pattern ? starts.map((s) => `${s}/${pattern}`) : starts;
 };
 
@@ -508,8 +511,10 @@ const GH_VALUE_FLAGS = {
 const APPROVAL = ['deny', 'approving a pull request is for the user to do'];
 const SETTINGS = ['ask', 'changing GitHub merge protection, visibility or workflow settings'];
 const GUARDING_MUTATION =
-  /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b|\bupdateRepository\b[\s\S]*\bvisibility\b/;
-const APPROVE_MUTATION = /\b(?:addPullRequestReview|submitPullRequestReview)\b[\s\S]*\bAPPROVE\b/;
+  /\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset)|deleteRepository)\b/;
+const approves = (query) =>
+  /\b(?:addPullRequestReview|submitPullRequestReview)\b/.test(query) && /\bAPPROVE\b/.test(query);
+const changesVisibility = (query) => /\bupdateRepository\b/.test(query) && /\bvisibility\b/.test(query);
 const GUARDED_ENDPOINT =
   /\/branches\/.+\/protection\b|^(?:repos|orgs)\/(?:.+\/)?rulesets(?:\/|$)|\/actions\/(?:workflows\/[^/]+\/disable|permissions)\b/;
 
@@ -524,8 +529,8 @@ const checkApi = (endpoint, found) => {
     .replace(/\/$/, '');
   if (path === 'graphql') {
     const query = fields.join('\n');
-    if (APPROVE_MUTATION.test(query)) return APPROVAL;
-    return GUARDING_MUTATION.test(query) ? SETTINGS : undefined;
+    if (approves(query)) return APPROVAL;
+    return GUARDING_MUTATION.test(query) || changesVisibility(query) ? SETTINGS : undefined;
   }
   if (method === 'GET') return undefined;
   if (/\/pulls\/[^/]+\/reviews(?:\/|$)/.test(path)) {
@@ -543,8 +548,7 @@ const checkGh = (args) => {
   const key = head[0] === 'api' ? 'api' : head.slice(0, 2).join(' ');
   const [rest, found] = options(args, [...GH_GLOBAL_FLAGS, ...(GH_VALUE_FLAGS[key] ?? [])]);
   if (key === 'api') return checkApi(rest[1] ?? '', found);
-  const approves = valuesOf(found, '-a', '--approve').some((v) => v !== 'false');
-  if (key === 'pr review' && approves) return APPROVAL;
+  if (key === 'pr review' && valuesOf(found, '-a', '--approve').some((v) => v !== 'false')) return APPROVAL;
   if (key === 'pr merge' && found.has('--admin')) return ['ask', 'merging past the required checks'];
   if (key === 'repo edit' && found.has('--visibility')) return ['ask', 'changing repository visibility'];
   if (key === 'workflow disable') return ['ask', 'switching a GitHub workflow off'];
@@ -578,17 +582,21 @@ const checkControlWrite = (paths) => {
 const REMOVERS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'tee', 'touch', 'truncate', 'chmod', 'chown', 'sponge', 'patch']);
 const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync']);
 const INTERPRETERS = new Set(['node', 'python', 'python3', 'perl', 'ruby', 'bun', 'deno']);
-const TEXT = `(?:'([^'\\n]*)'|"([^"\\n]*)"|\`([^\`]*)\`)`;
-const ARGUMENT = `(?:'[^'\\n]*'|"[^"\\n]*"|[^,'"()]|\\([^()]*\\))+`;
+const TEXT = /'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`/g;
+const ARGUMENT = `(?:'[^'\\n]*'|"[^"\\n]*"|\`[^\`]*\`|[^,'"\`()]|\\((?:[^()]|\\([^()]*\\))*\\))+`;
+const TARGET = `(${ARGUMENT})`;
 const WRITE_CALLS = [
-  `\\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|unlink|unlinkSync|rmSync|truncateSync|remove|File\\.write)\\(\\s*${TEXT}`,
-  `\\b(?:rename|renameSync)\\(\\s*${TEXT}(?:\\s*,\\s*${TEXT})?`,
-  `\\b(?:copyFile|copyFileSync|cpSync|copyfile|shutil\\.copy|shutil\\.move)\\(${ARGUMENT},\\s*${TEXT}`,
-  `\\bopen\\(\\s*${TEXT}\\s*,\\s*(?:mode\\s*=\\s*)?['"][wa]`,
-  `\\bPath\\(\\s*${TEXT}\\s*\\)\\s*\\.(?:write_text|write_bytes|unlink|rename|open\\(\\s*['"][wa])`,
+  `\\b(?:writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream|unlink|unlinkSync|rmSync|truncateSync|remove|File\\.write)\\(${TARGET}`,
+  `\\b(?:rename|renameSync)\\(${TARGET}(?:,${TARGET})?`,
+  `\\b(?:copyFile|copyFileSync|cpSync|copyfile|shutil\\.copy|shutil\\.move)\\(${ARGUMENT},${TARGET}`,
+  `\\bopen\\(${TARGET},\\s*(?:mode\\s*=\\s*)?['"][wa]`,
+  `\\bPath\\(${TARGET}\\)\\s*\\.(?:write_text|write_bytes|unlink|rename|open\\(\\s*['"][wa])`,
 ].map((source) => new RegExp(source, 'g'));
 const namedByWrites = (code) =>
-  WRITE_CALLS.flatMap((call) => [...code.matchAll(call)]).flatMap((m) => m.slice(1).filter(Boolean));
+  WRITE_CALLS.flatMap((call) => [...code.matchAll(call)])
+    .flatMap((m) => m.slice(1).filter(Boolean))
+    .flatMap((argument) => [...argument.matchAll(TEXT)])
+    .map((m) => m[1] ?? m[2] ?? m[3]);
 
 const REFERENCE_FLAGS = {
   touch: ['-r', '--reference', '-d', '--date', '-t'],
