@@ -4,8 +4,9 @@
 //
 // It is a seatbelt, not a sandbox: it matches command text, so it catches mistakes, not a
 // determined script.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 // What a call gets when the guard itself fails (input that is not hook JSON, or a bug here):
 // 'ask' shows the user the error and lets them decide, 'deny' blocks the call, 'allow' lets it
@@ -240,7 +241,8 @@ const checkGuardEdit = (cmd, cwd) => {
 };
 
 const REDIRECT = /^(?:&>>|&>|>>|>\||>&|<<<|<<-|<<|<&|<>|>|<)/;
-const readCommands = (text) => {
+const readCommands = (text, root = {}) => {
+  let shell = root;
   const commands = [];
   const heredocs = [];
   let i = 0;
@@ -266,7 +268,7 @@ const readCommands = (text) => {
       skipBrackets();
     } else if (text.startsWith('$(', i)) {
       i += 2;
-      list(')');
+      subshell(')');
     } else if (text.startsWith('${', i)) {
       i += 2;
       while (i < text.length && text[i] !== '}') {
@@ -282,7 +284,7 @@ const readCommands = (text) => {
       i += 1;
     } else if (text[i] === '`') {
       i += 1;
-      list('`');
+      subshell('`');
     } else return undefined;
     return text.slice(start, i);
   };
@@ -318,7 +320,7 @@ const readCommands = (text) => {
     }
   };
   const list = (close) => {
-    let command = { words: [], writes: [], docs: [] };
+    let command = { words: [], writes: [], docs: [], shell };
     let word = null;
     let redirect = null;
     const add = (piece) => {
@@ -336,7 +338,7 @@ const readCommands = (text) => {
     const endCommand = (piped) => {
       endWord();
       if (command.words.length || command.writes.length) commands.push(command);
-      command = { words: [], writes: [], docs: [], from: piped ? command : undefined };
+      command = { words: [], writes: [], docs: [], shell, from: piped ? command : undefined };
     };
     while (i < text.length) {
       const c = text[i];
@@ -352,7 +354,7 @@ const readCommands = (text) => {
       if ((c === '<' || c === '>') && text[i + 1] === '(') {
         const start = i;
         i += 2;
-        list(')');
+        subshell(')');
         add(text.slice(start, i));
         continue;
       }
@@ -381,7 +383,7 @@ const readCommands = (text) => {
         skipBrackets();
       } else if (c === '(') {
         endCommand();
-        list(')');
+        subshell(')');
       } else if (c === '#' && word === null) {
         until('\n');
         i -= 1;
@@ -396,6 +398,12 @@ const readCommands = (text) => {
       } else add(c);
     }
     endCommand();
+  };
+  const subshell = (close) => {
+    const parent = shell;
+    shell = { parent };
+    list(close);
+    shell = parent;
   };
   list();
   return commands;
@@ -455,9 +463,10 @@ const found = (args) => {
   return pattern ? starts.map((s) => `${s}/${pattern}`) : starts;
 };
 
-const commandsRun = (text) => {
+const inputOf = (command) => (command ? [...command.docs, ...inputOf(command.from)] : []);
+const commandsRun = (text, shell) => {
   const read = new Set();
-  return readCommands(text).flatMap((command) => {
+  return readCommands(text, shell).flatMap((command) => {
     const [name, args] = program(command.words);
     const inner = [];
     if (SHELLS.has(name)) {
@@ -470,11 +479,11 @@ const commandsRun = (text) => {
         }
       }
     }
-    if (name === 'eval') inner.push(args.join(' '));
     return [
-      { name, args, writes: command.writes },
-      ...(name === 'find' ? findRuns(args) : []),
-      ...inner.flatMap((s) => commandsRun(s)),
+      { name, args, writes: command.writes, command, shell: command.shell },
+      ...(name === 'find' ? findRuns(args).map((run) => ({ ...run, shell: command.shell })) : []),
+      ...inner.flatMap((s) => commandsRun(s, { parent: command.shell })),
+      ...(name === 'eval' ? commandsRun(args.join(' '), command.shell) : []),
     ];
   });
 };
@@ -569,14 +578,42 @@ const CONTROL_FILES = [
   [/(^|\/)\.t3\/workflows(\/|$)/i, "T3 Code's workflows folder"],
   [/(^|\/)docs\/plans\/[^/]+\/mode$/i, "a work's mode file"],
   [/(^|[/\s])outerkit-work\.json[)`]?$/i, 'the workflow marker file'],
+  [/(^|\/)\.outerkit(\/|$)/i, "the project's outerkit settings"],
+  [/(^|\/)docs\/plans\/[^/]+\/record\.json$/i, "a work's stage record"],
+  [/(^|[/\s])outerkit-copy-id[)`]?$/i, "the id of this copy's layer notes"],
 ];
-const isT3Home = (path) => path.replace(/\/$/, '').toLowerCase() === `${HOME}/.t3`.toLowerCase();
+// The same folders as personalDir and statePath in plugins/khubaib/lib, which the guard can't
+// import: it is installed apart from the plugin. guard.test.mjs holds them together.
+const baseFolder = (...paths) => paths.find((path) => path && isAbsolute(path));
+const CONFIG = join(baseFolder(process.env.XDG_CONFIG_HOME, join(homedir(), '.config')), 'outerkit');
+const STATE = baseFolder(
+  process.env.OUTERKIT_STATE_DIR,
+  baseFolder(process.env.XDG_STATE_HOME) && join(process.env.XDG_STATE_HOME, 'outerkit'),
+  join(homedir(), '.local', 'state', 'outerkit'),
+);
+const CONTROL_FOLDERS = [
+  [join(CONFIG, 'personal'), "the user's personal outerkit folder"],
+  [join(STATE, 'layers'), "outerkit's saved switch answers"],
+];
+// Removing or replacing one of these takes a protected folder with it.
+const HOLDERS = [
+  [`${HOME}/.t3`, "T3 Code's folder"],
+  [CONFIG, "the folder of the user's personal outerkit settings"],
+  [STATE, "outerkit's state folder"],
+];
+const sameFolder = (path, folder) => path.replace(/\/$/, '').toLowerCase() === folder.toLowerCase();
+const inFolder = (path, folder) =>
+  sameFolder(path, folder) || path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+const controlled = (path) =>
+  CONTROL_FILES.find(([re]) => re.test(path))?.[1] ??
+  CONTROL_FOLDERS.find(([folder]) => inFolder(path, folder))?.[1] ??
+  HOLDERS.find(([folder]) => sameFolder(path, folder))?.[1];
+const USERS_CHANGE =
+  'That change is for the user: ask the user to make it themselves, in their own editor or terminal.';
 const checkControlWrite = (paths) => {
   for (const path of paths) {
-    const what = isT3Home(path)
-      ? "T3 Code's folder"
-      : CONTROL_FILES.find(([re]) => re.test(path))?.[1];
-    if (what) return ['deny', `writing ${path} (${what}). That change is for the user to make`];
+    const what = controlled(path);
+    if (what) return ['deny', `writing ${path} (${what})`, USERS_CHANGE];
   }
   return undefined;
 };
@@ -606,17 +643,35 @@ const REFERENCE_FLAGS = {
 };
 const ONLY_ADDS_READING = /^[ugoa]*\+[rX]+$/;
 
-const filesWritten = ({ name, args }) => {
+const DIFF_HEADER = /^(?:---|\+\+\+) (?:[ab]\/)?([^\t\n]+)/gm;
+const namedByPatch = (text) =>
+  [...text.matchAll(PATCH_HEADER), ...text.matchAll(DIFF_HEADER)].map((m) => m[1].trim());
+const ONLY_READS_PATCH = new Set(['--check', '--stat', '--numstat', '--summary', '--dry-run']);
+const inRepository = (dir) =>
+  existsSync(join(dir, '.git')) || (dirname(dir) !== dir && inRepository(dirname(dir)));
+
+const filesWritten = ({ name, args, command }, at) => {
+  const patchTool = name === 'patch' || name === 'apply_patch';
+  if (patchTool || (name === 'git' && options(args, ['-C', '-c'])[0][0] === 'apply')) {
+    if (args.some((a) => ONLY_READS_PATCH.has(a))) return [];
+    const [rest, flags] = options(args, ['-C', '-c']);
+    const [folder] = patchTool ? [] : valuesOf(flags, '-C');
+    const named = inputOf(command).flatMap(namedByPatch).map((path) => (folder ? resolve(at(folder), path) : path));
+    return name === 'patch' ? [...rest, ...named] : named;
+  }
   if (name === 'chmod' && args.some((a) => ONLY_ADDS_READING.test(a))) return [];
   if (REMOVERS.has(name)) return options(args, REFERENCE_FLAGS[name] ?? [])[0];
   if (name === 'find') return args.includes('-delete') ? found(args) : [];
   if (COPIERS.has(name)) {
-    const [rest, flags] = options(args, ['-t', '--target-directory']);
-    const [named] = valuesOf(flags, '-t', '--target-directory');
+    const targetFlags = name === 'rsync' ? [] : ['-t', '--target-directory'];
+    const [rest, flags] = options(args, targetFlags);
+    const [named] = valuesOf(flags, ...targetFlags);
     const to = named ?? (rest.length > 1 ? rest.at(-1) : undefined);
     const from = named ? rest : rest.slice(0, -1);
     if (to === undefined) return [];
-    return [to, ...from.map((f) => `${to}/${baseName(f)}`), ...(name === 'mv' ? from : [])];
+    // Copying a control file out of every repository is reading it.
+    const landing = inRepository(at(to)) ? from : from.filter((f) => !controlled(at(f)));
+    return [to, ...landing.map((f) => `${to}/${baseName(f)}`), ...(name === 'mv' ? from : [])];
   }
   if (name === 'dd') return args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3));
   if (name === 'git') {
@@ -626,7 +681,8 @@ const filesWritten = ({ name, args }) => {
       (args.includes('--staged') || args.includes('-S')) &&
       !args.includes('--worktree') &&
       !args.includes('-W');
-    if (indexOnly || !['checkout', 'restore', 'rm', 'mv'].includes(action)) return [];
+    const newBranch = action === 'checkout' && ['-b', '-B', '--orphan'].some((f) => flags.has(f));
+    if (indexOnly || newBranch || !['checkout', 'restore', 'rm', 'mv'].includes(action)) return [];
     const [folder] = valuesOf(flags, '-C');
     return folder ? rest.map((path) => (/^[/~$]/.test(path) ? path : `${folder}/${path}`)) : rest;
   }
@@ -637,21 +693,24 @@ const filesWritten = ({ name, args }) => {
     return flags.has('-e') || flags.has('-f') ? files : files.slice(1);
   }
   if (!INTERPRETERS.has(name)) return [];
-  const [, flags] = options(args, ['-e', '-c', '-p', '--eval', '--print']);
-  return valuesOf(flags, '-e', '-c', '-p', '--eval', '--print').map(String).flatMap(namedByWrites);
+  const [rest, flags] = options(args, ['-e', '-c', '-p', '--eval', '--print']);
+  const given = valuesOf(flags, '-e', '-c', '-p', '--eval', '--print').map(String);
+  const fromInput = given.length === 0 && (rest[0] === undefined || rest[0] === '-');
+  return (fromInput ? inputOf(command) : given).flatMap(namedByWrites);
 };
 
 const checkWorkflowControls = (command, cwd) => {
-  let dir = cwd;
+  const folders = new Map();
+  const folderOf = (shell) => (shell ? (folders.get(shell) ?? folderOf(shell.parent)) : cwd);
   let ask;
-  const at = (path) => resolve(dir, path.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME));
   for (const run of commandsRun(command)) {
+    const at = (path) => resolve(folderOf(run.shell), path.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME));
     if (run.name === 'cd') {
-      dir = at(run.args.find((a) => !/^-[LPe@-]+$/.test(a)) ?? '~');
+      folders.set(run.shell, at(run.args.find((a) => !/^-[LPe@-]+$/.test(a)) ?? '~'));
       continue;
     }
     const found =
-      checkControlWrite([...run.writes, ...filesWritten(run)].map(at)) ??
+      checkControlWrite([...run.writes, ...filesWritten(run, at)].map(at)) ??
       (run.name === 'gh' ? checkGh(run.args) : run.name === 't3' ? checkT3(run.args) : undefined);
     if (found?.[0] === 'deny') return found;
     ask ??= found;
@@ -683,17 +742,15 @@ const decide = ({ command, paths, written, patched, cwd }) => {
   return ['allow'];
 };
 
-const message = (decision, why) => {
-  if (decision === 'deny') {
-    return `Blocked by guard: ${why}. If this is intended, ask the user to run it manually.`;
-  }
+const message = (decision, why, next = 'If this is intended, ask the user to run it manually.') => {
+  if (decision === 'deny') return `Blocked by guard: ${why}. ${next}`;
   return tool === 'codex'
     ? `Blocked by guard: ${why}. Codex can't ask you to confirm, so it is refused. If this is intended, ask the user to do it themselves in their own terminal or editor.`
     : `Confirm: ${why}`;
 };
 
-const respond = (answer, why) => {
-  const msg = message(answer, why);
+const respond = (answer, why, next) => {
+  const msg = message(answer, why, next);
   const decision = tool === 'codex' && answer === 'ask' ? 'deny' : answer;
   if (tool === 'codex') {
     if (decision === 'allow') return;
@@ -780,8 +837,7 @@ const guardCall = () => {
     }
     if (FILE_WRITERS.has(input.tool_name)) written = paths;
   }
-  const [decision, why] = decide({ command, paths, written, patched, cwd });
-  respond(decision, why);
+  respond(...decide({ command, paths, written, patched, cwd }));
 };
 
 if (argv[0] === '--read') {

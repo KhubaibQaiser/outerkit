@@ -26,6 +26,14 @@ Early warnings for the workflow's own controls (task 2.7 of
   `docs/plans/<work>/mode` file and to the workflow marker `outerkit-work.json`. Reading them, or copying
   them elsewhere, is free. The workflow's own steps write these files without a tool call, so the guard does not
   stand in their way.
+- Denies agent writes it can see to outerkit's layer control files (task 6.8 of
+  `docs/plans/2026-12-19-milestones-6-7-8-9-plan.md`): every `.outerkit/` folder of a project, the
+  personal folder (`~/.config/outerkit/personal/`), the saved switch answers (`layers/` in outerkit's
+  state folder), the copy id `outerkit-copy-id` in the git folder, and a work's
+  `docs/plans/<work>/record.json`. Reading them, or copying them out of a repository, is free. To
+  change one, the user does it. A patch or a `node` or `python3` script written in the command is
+  checked too.
+  A managed install needs `sudo ./setup managed-install` again to get a changed guard.
 - Denies `t3 workflow signal`, `withdraw`, `cancel` and `store`, and `gh pr review --approve`:
   these are for the user. So is an approval sent through `gh api`. `t3 workflow show`, `list`, `questions`, `start` and `resume` are free.
 - Asks before `gh repo edit --visibility`, `gh repo delete`, `gh workflow disable`,
