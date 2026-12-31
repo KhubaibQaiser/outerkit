@@ -25,7 +25,7 @@ const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'commit.gp
 function commit(root, name, author = 'Ada Person') {
   write(root, name, `${Math.random()}\n`);
   git(root, 'add', '-A');
-  git(root, '-c', `user.name=${author}`, '-c', 'user.email=person@example.test', 'commit', '-qm', `secret words of ${author}`);
+  git(root, '-c', `user.name=${author}`, '-c', 'user.email=planted-contact', 'commit', '-qm', `secret words of ${author}`);
 }
 
 test('commits, dates, folders and tags are cited by commit, with no message and no name', () => {
@@ -41,7 +41,7 @@ test('commits, dates, folders and tags are cited by commit, with no message and 
   assert.match(text, /75% of commits touch web\//);
   assert.match(text, /25% of commits touch api\//);
   assert.match(text, /v1\.0\.0/);
-  assert.doesNotMatch(text, /Ada|Bo Other|example\.test|secret words/);
+  assert.doesNotMatch(text, /Ada|Bo Other|planted-contact|secret words/);
   const head = git(root, 'rev-parse', 'HEAD').trim();
   assert.ok(history.some(({ source }) => source.commit === head));
   assert.deepEqual(history.filter(({ source }) => source.file).map(({ source }) => source.line), [1, 3]);
@@ -87,7 +87,7 @@ test('reading history runs nothing that the repository configures', () => {
 test('a log gives counts and dates, and no text of any line', () => {
   const planted = ['pass', 'word=', 'Qx7'.repeat(10)].join('');
   const root = repo({
-    'logs/app.txt': `2026-01-01T10:00:00 ERROR ${planted} person@example.test\n2026-01-03 warn the customer called\n[2026-01-02] info ok\n`,
+    'logs/app.txt': `2026-01-01T10:00:00 ERROR ${planted} planted-contact\n2026-01-03 warn the customer called\n[2026-01-02] info ok\n`,
     'server.log': 'plain\n',
     'empty.log': '',
     'node_modules/x/y.log': 'error\n',
@@ -98,7 +98,7 @@ test('a log gives counts and dates, and no text of any line', () => {
     { statement: 'server.log: 1 line, 0 error, 0 warn, 0 info', source: { file: 'server.log', from: 1, to: 1 } },
   ]);
   assert.ok(result.skipped.some(({ path, reason }) => path === 'empty.log' && reason === 'empty'));
-  for (const text of [planted, 'example.test', 'customer']) assert.ok(!JSON.stringify(result).includes(text));
+  for (const text of [planted, 'planted-contact', 'customer']) assert.ok(!JSON.stringify(result).includes(text));
 });
 
 test('a log over the limit is named with its size, and unreadable or linked logs are named', (context) => {
