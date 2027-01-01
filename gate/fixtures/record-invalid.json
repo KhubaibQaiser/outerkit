@@ -48,6 +48,8 @@
       "# Login form\n\nStatus: building\n"
     ],
     "status": "## 01-login-form\nStatus: building\n",
-    "grouping": "{\"login\":[\"01-login-form\"]}\n"
+    "grouping": "{\"login\":[\"01-login-form\"]}\n",
+    "mode": null,
+    "built": []
   }
 }

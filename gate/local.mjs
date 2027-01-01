@@ -84,7 +84,8 @@ function pathProblems({ marker, branch, slug, slice }) {
   ])
   if (failures.length === 0) return []
   logRefusals(failures, work)
-  const holds = own ? `This pull request holds the step ${pr.chunks.join(', ')} (${pr.stepsFile}).` : `This is the ${stageOf(pr)} stage of ${work}, which holds no step yet.`
+  const held = pr.chunks.length === 0 ? 'the fixes of the review' : `the step ${pr.chunks.join(', ')}`
+  const holds = own ? `This pull request holds ${held} (${pr.stepsFile}).` : `This is the ${stageOf(pr)} stage of ${work}, which holds no step yet.`
   return [...failures.map(({ rule, detail }) => `${rule}: ${detail}`), holds]
 }
 

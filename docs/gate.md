@@ -160,6 +160,24 @@ refuses the later pull requests.
 
 A push while the check runs cancels that run and starts one for the new commit.
 
+## The last pull request of a `yolo` work
+
+In `yolo` one review runs after the slices are merged, and its fixes come in one last pull request
+(O-R2, O-yolo-review). The plan's list names it from the start, with no step:
+
+```json
+{ "login": ["01-login-form"], "review-fixes": [] }
+```
+
+Its branch is `feature/<work>-review-fixes` and its steps file
+`docs/plans/<work>/prs/review-fixes.json` holds `{ "steps": [] }`. The check passes it only when the
+work's `mode` file on the base says `yolo` and every other pull request of the list is merged, which
+means its steps file is on the base. It may change what a chunk PR may change, apart from chunk files
+and status files. Its record has `"kind": "fixes"`, `"stage": "build"`, the three approvals, `run`
+and `pr`, and no `chunk`. It runs the tests and the lint, and no `check:` command.
+
+A list with an empty `review-fixes` in a plan of another mode is `steps-not-planned`.
+
 ## Finished chunks
 
 A chunk PR may set the chunks it holds to `done`, and the workflow does so before it opens the

@@ -174,7 +174,7 @@ test('a plan PR takes its work from the files and its record from its own plan f
   assert.equal(result.status, 0, result.stdout)
   assert.deepEqual(result.input.pr, { number: 8, head: repo.head, work, chunks: [], stepsFile: null })
   assert.equal(result.input.record, planRecord)
-  assert.deepEqual(result.input.base, { record: null, notes: [], chunks: [], status: null, grouping: null })
+  assert.deepEqual(result.input.base, { record: null, notes: [], chunks: [], status: null, grouping: null, mode: null, built: [] })
   assert.equal(result.input.allowance, null)
 })
 
@@ -693,4 +693,19 @@ test('an approving review of a writer counts on the head of another author', asy
   }
   assert.equal(await by({ reviews: [review()], permit: granted('read') }), null)
   assert.equal(await by({ reviews: [review()], author: 'owner' }), null)
+})
+
+test('in yolo the pull request of fixes reads the mode and the merged steps files from the base', async () => {
+  const path = `${folder}/prs/review-fixes.json`
+  const held = { v: 1, work, kind: 'fixes', pr: 8, stage: 'build', approvals: approvals(3), run: 'run-1' }
+  const base = {
+    ...buildBase,
+    [`${folder}/mode`]: '{"mode": "yolo"}\n',
+    [`${folder}/pull-requests.json`]: JSON.stringify({ login: [chunk], 'review-fixes': [] }),
+    [`${folder}/prs/login.json`]: `{"steps":["${chunk}"]}\n`,
+  }
+  const repo = { ...repos(base, { [path]: '{"steps":[]}\n', 'src/login.ts': 'fixed\n' }), ref: `feature/${work}-review-fixes` }
+  const result = await gateOn(repo, { comments: [marked(JSON.stringify(held))] })
+  assert.deepEqual(result.input.base.built, ['login'])
+  assert.equal(result.status, 0, result.stdout + result.stderr)
 })

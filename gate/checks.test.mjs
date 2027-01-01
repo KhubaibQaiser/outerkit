@@ -452,3 +452,12 @@ test('package.json of this repository runs every test command of its CI', () => 
     for (const word of command.split(' ')) assert.ok(script.split(' ').includes(word), word)
   }
 })
+
+test('the pull request of fixes holds no step: the suite and lint run, and no criterion', () => {
+  const work = '2026-01-02-demo'
+  const fixes = repo({ 'package.json': manifest() }, { [`docs/plans/${work}/prs/review-fixes.json`]: '{"steps":[]}\n' })
+  const { status, out, err } = run(fixes, { from: `feature/${work}-review-fixes` })
+  assert.equal(status, 0, `${out}${err}`)
+  assert.match(out, /^passed: full test suite/mu)
+  assert.doesNotMatch(out, /criterion/u)
+})

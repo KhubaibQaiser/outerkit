@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { SETTINGS } from './check.mjs'
-import { changesBetween, Fault, filesOf, git, mergeBase, notesAt, ownSteps, pickWork, textAt, worksIn, workShape } from './changes.mjs'
+import { changesBetween, Fault, filesOf, git, listTree, mergeBase, notesAt, ownSteps, pickWork, textAt, worksIn, workShape } from './changes.mjs'
+import { stepsFile } from './steps.mjs'
 
 const commitId = /^[0-9a-f]{40}$/u
 const marker = '<!-- outerkit-record -->'
@@ -123,6 +124,9 @@ function namedBy(record) {
   return { work: typeof value?.work === 'string' && workShape.test(value.work) ? value.work : undefined }
 }
 
+const builtAt = (commit, work) =>
+  listTree(commit, `docs/plans/${work}/prs/`).flatMap(({ name }) => stepsFile.exec(name)?.[2] ?? [])
+
 function identify(files, comment, base, own) {
   const named = namedBy(comment)
   const work = own?.work ?? pickWork(worksIn(files), named.work)
@@ -164,10 +168,12 @@ async function buildInput(env) {
     ignoredBy,
     base: {
       record: planRecord,
-      notes: chunks.length === 0 ? [] : notesAt(base, work),
+      notes: listed === null ? [] : notesAt(base, work),
       chunks: chunks.map((chunk) => textAt(base, `docs/plans/${work}/tasks/${chunk}.md`)),
       status: chunks.length === 0 ? null : textAt(base, `docs/plans/status/${work}.md`),
-      grouping: chunks.length === 0 ? null : textAt(base, `docs/plans/${work}/pull-requests.json`),
+      grouping: listed === null ? null : textAt(base, `docs/plans/${work}/pull-requests.json`),
+      mode: listed === null ? null : textAt(base, `docs/plans/${work}/mode`),
+      built: listed === null ? [] : builtAt(base, work),
     },
   }
 }

@@ -3,7 +3,7 @@ import { append } from '../plugins/khubaib/lib/log.mjs'
 import { allowanceProblem } from './allowance.mjs'
 import { checkPaths, chunkStatus, rowStatus } from './paths.mjs'
 import { validateRecord } from './record.mjs'
-import { parseGrouping, stepsFile } from './steps.mjs'
+import { parseGrouping, reviewFixes, stepsFile } from './steps.mjs'
 
 export const GATE_IMPORTS = [
   'plugins/khubaib/lib/host.mjs',
@@ -34,6 +34,15 @@ function parseJson(text) {
 
 const failure = (rule, detail) => ({ rule, detail })
 
+function isYolo(text) {
+  if (text === null) return false
+  try {
+    return JSON.parse(text)?.mode === 'yolo'
+  } catch (error) {
+    throw new GateFault('the mode file is not JSON', { cause: error })
+  }
+}
+
 function recordFailures(text, planFolder, expected, label) {
   let record
   try {
@@ -57,10 +66,11 @@ function recordFailures(text, planFolder, expected, label) {
 }
 
 function stageFailures(pr, record, base, planFolder) {
-  const isChunk = pr.chunks.length > 0
-  const expected = isChunk ? { kind: 'chunk', chunks: pr.chunks, number: pr.number } : { kind: 'plan' }
+  const isBuild = stageOf(pr) === 'build'
+  const built = pr.chunks.length > 0 ? { kind: 'chunk', chunks: pr.chunks } : { kind: 'fixes' }
+  const expected = isBuild ? { ...built, number: pr.number } : { kind: 'plan' }
   const own = recordFailures(record, planFolder, expected, 'record')
-  if (isChunk) {
+  if (isBuild) {
     if (base.record === null) return [...own, failure('record-invalid', 'base record: the base holds no plan record')]
     return [...own, ...recordFailures(base.record, planFolder, { kind: 'plan' }, 'base record')]
   }
@@ -77,7 +87,7 @@ function closedReason(chunk, { chunk: file, status }) {
   return states.includes(null) ? 'it has no readable status on the base' : null
 }
 
-function plannedProblem(pr, grouping) {
+function plannedProblem(pr, { grouping, mode, built }) {
   if (grouping === null) return 'the base holds no pull-requests.json for this work'
   let planned
   try {
@@ -87,8 +97,11 @@ function plannedProblem(pr, grouping) {
   }
   const name = stepsFile.exec(pr.stepsFile)[2]
   if (!Object.hasOwn(planned, name)) return `the plan lists no pull request ${name}`
-  const same = JSON.stringify(planned[name]) === JSON.stringify(pr.chunks)
-  return same ? null : `the plan lists ${planned[name].join(', ')} for ${name}`
+  if (JSON.stringify(planned[name]) !== JSON.stringify(pr.chunks)) return `the plan lists ${planned[name].join(', ') || 'no step'} for ${name}`
+  if (pr.chunks.length > 0) return null
+  if (!isYolo(mode)) return 'only a yolo work has a last pull request of fixes'
+  const open = Object.keys(planned).filter((other) => other !== name && !built.includes(other))
+  return open.length === 0 ? null : `${open.join(', ')} is not merged yet`
 }
 
 function listProblem(planFolder, files) {
@@ -98,12 +111,15 @@ function listProblem(planFolder, files) {
     .map(({ path }) => path.slice(tasks.length, -'.md'.length))
   const list = files.find(({ path }) => path === `${planFolder}/pull-requests.json`)?.head ?? null
   if (list === null) return chunks.length === 0 ? null : 'the plan adds chunks and no pull-requests.json'
-  let listed
+  let grouping
   try {
-    listed = Object.values(parseGrouping(list)).flat()
+    grouping = parseGrouping(list)
   } catch {
     return 'pull-requests.json is not a list of pull requests that names each step once'
   }
+  const mode = files.find(({ path }) => path === `${planFolder}/mode`)?.head ?? null
+  if (grouping[reviewFixes]?.length === 0 && !isYolo(mode)) return `only a yolo plan lists ${reviewFixes} with no step`
+  const listed = Object.values(grouping).flat()
   const same = JSON.stringify(listed.sort()) === JSON.stringify(chunks.sort())
   return same ? null : 'pull-requests.json does not hold exactly the chunks of the plan'
 }
@@ -120,7 +136,7 @@ function isControlPath(path) {
 function changesMode({ path, base }, pr) {
   const match = modeFile.exec(path.normalize('NFKC'))
   if (!match) return false
-  const addedByItsPlanPr = base === null && pr.chunks.length === 0 && path === `docs/plans/${pr.work}/mode`
+  const addedByItsPlanPr = base === null && pr.stepsFile === null && path === `docs/plans/${pr.work}/mode`
   return !addedByItsPlanPr
 }
 
@@ -155,7 +171,7 @@ export function ownFileFailures(pr, files) {
   return failures
 }
 
-export const stageOf = (pr) => (pr.chunks.length === 0 ? 'tasks' : 'build')
+export const stageOf = (pr) => (pr.stepsFile === null ? 'tasks' : 'build')
 
 export function stagePathFailures(pr, files, notes) {
   const stage = stageOf(pr)
@@ -172,7 +188,7 @@ function refusals({ pr, files, record, base }) {
     const closed = closedReason(chunk, { chunk: base.chunks[index], status: base.status })
     if (closed !== null) failures.push(failure('chunk-not-open', `${chunk}: ${closed}`))
   }
-  const unplanned = pr.chunks.length === 0 ? null : plannedProblem(pr, base.grouping)
+  const unplanned = pr.stepsFile === null ? null : plannedProblem(pr, base)
   if (unplanned !== null) failures.push(failure('steps-not-planned', unplanned))
   if (pr.work === null) {
     if (record !== null) failures.push(failure('record-invalid', 'record: the PR belongs to no work'))
@@ -242,14 +258,17 @@ function assertInput(input) {
       chunks: (value) => Array.isArray(value) && value.every(isTextOrNull),
       status: isTextOrNull,
       grouping: isTextOrNull,
+      mode: isTextOrNull,
+      built: (value) => Array.isArray(value) && value.every(isText),
     },
     'base',
   )
   const { chunks, stepsFile: listed, work } = input.pr
-  if (chunks.length > 0 && stepsFile.exec(listed ?? '')?.[1] !== work) {
-    throw new GateFault('pr.chunks needs the steps file of pr.work')
+  const named = listed === null ? null : stepsFile.exec(listed)
+  if (chunks.length > 0 && named?.[1] !== work) throw new GateFault('pr.chunks needs the steps file of pr.work')
+  if (chunks.length === 0 && named !== null && (named[1] !== work || named[2] !== reviewFixes)) {
+    throw new GateFault('pr.chunks and pr.stepsFile do not fit')
   }
-  if ((chunks.length === 0) !== (listed === null)) throw new GateFault('pr.chunks and pr.stepsFile do not fit')
   if (input.base.chunks.length !== chunks.length) throw new GateFault('base.chunks must hold one entry for each of pr.chunks')
 }
 

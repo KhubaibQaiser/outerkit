@@ -202,6 +202,16 @@ test("the project's lint runs where the path rule does, and its failure blocks",
   refused(tree, /lint fails/)
 })
 
+test('the branch of the review fixes takes code and refuses the plan folder', () => {
+  const repo = repository()
+  git(repo, 'switch', '-q', '-c', `feature/${work}-review-fixes`)
+  put(repo, `${folder}/prs/review-fixes.json`, '{"steps":[]}\n')
+  put(repo, 'src/a.js')
+  passes(repo)
+  put(repo, `${folder}/plan.md`)
+  refused(repo, /outside what the build stage may change/, /holds the fixes of the review/)
+})
+
 test('a marker left on the default branch names itself in the refusal', () => {
   const repo = repository()
   put(repo, `${folder}/plan.md`)
