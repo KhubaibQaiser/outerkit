@@ -19,6 +19,7 @@ import {
   newStatusFile,
   readChunks,
   setChunkStatus,
+  markChunk,
   setStatusRow,
   trackerDiff,
   trackerItems,
@@ -217,6 +218,15 @@ test('a chunk file, the tasks folder or the plan folder that is a link is refuse
 
 test('a plan folder not named date and slug is refused', () => {
   assert.throws(() => readChunks(makeFolder({ '01-a.md': chunkText() }, 'demo')), /demo: .*work/u)
+})
+
+test('markChunk puts one task line or one status line before the builder line, whatever stood there', () => {
+  const bare = '# A\n\nBuilder: builder\n'
+  assert.equal(markChunk(bare, 'KHU-1'), '# A\n\nissue: KHU-1\nBuilder: builder\n')
+  assert.equal(markChunk(markChunk(bare, 'KHU-1'), 'KHU-2'), '# A\n\nissue: KHU-2\nBuilder: builder\n')
+  assert.equal(markChunk(markChunk(bare, 'KHU-1'), null), '# A\n\nStatus: todo\nBuilder: builder\n')
+  assert.equal(markChunk(bare.replaceAll('\n', '\r\n'), 'KHU-1'), '# A\r\n\r\nissue: KHU-1\r\nBuilder: builder\r\n')
+  assert.throws(() => markChunk('# A\n', 'KHU-1'), /Builder/u)
 })
 
 test('setChunkStatus changes only the status line', () => {

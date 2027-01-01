@@ -11,7 +11,7 @@ import type { Checks, Grouping } from './outerkit-flow/decide.ts'
 import type { Facts, Seen } from './outerkit-flow/machine.ts'
 import {
   checkoutLatest, createBranch, changedFiles, headOf, remoteHead, groupingText, holds, mergeChunks, openPages, planMerged, pullRequestFacts, pullRequestSeen, pullRequestText, pushHead, readDefault, readIn, repository, syncWorktree, takenSlugs,
-  threadError, unsaved, leaveRecord, markDone, rerunFailedGate, writePlanLists, writePlanRecord, writeSteps,
+  threadError, unsaved, leaveRecord, markChunks, markDone, rerunFailedGate, writePlanLists, writePlanRecord, writeSteps,
 } from './outerkit-flow/machine.ts'
 import { mockupFolder, namer, planFolder, prBranch, slugOf, today, workBranch, workName } from './outerkit-flow/names.ts'
 import { readChunks, trackerDiff, trackerItems } from './outerkit-flow/plan-folder.ts'
@@ -25,6 +25,7 @@ import { SETUP_COMMAND, isSetUp } from './outerkit-flow/setup-state.ts'
 import { APP, HERE, REVIEW_RETURNS, SEEN, Stopped, forTheRun, forget, basics, checksReader, consent, lineKeeper, questions, seats } from './outerkit-flow/shared.ts'
 import type { Ref, Sent } from './outerkit-flow/shared.ts'
 import { TRACKER_FILE, WITHOUT, issuesOf, keysOf, readSetting, trackerFailed } from './outerkit-flow/tracker.ts'
+import type { Setting } from './outerkit-flow/tracker.ts'
 
 const { workflow, step, agent, within, title, stop, sleep, store } = T3
 
@@ -89,7 +90,7 @@ const recorded = (what: string, by: Answered) => ({ what, answeredBy: by.answere
 
 workflow(
   'outerkit-flow',
-  { version: 4, payload: record({ project: text, request: text }), onEnd: forget },
+  { version: 5, payload: record({ project: text, request: text }), onEnd: forget },
   Effect.fn(function* (input: { project: string; request: string }, run: { id: string }) {
     const name = namer()
     const { io, shown, put, settle } = basics(name)
@@ -99,6 +100,8 @@ workflow(
     }
 
     let unapproved = ''
+    let unmerged: string[] = []
+    let tracker = ''
     const request = oneLine(input.request)
     const short = request.length > 60 ? `${request.slice(0, 60)}…` : request
 
@@ -123,6 +126,7 @@ workflow(
         throw new Stopped(`${TRACKER_FILE} is missing on ${repo.defaultBranch}, so this run cannot know whether the repository uses a tracker. Commit that file there: { "tracker": "none" } for no tracker, or { "tracker": "Linear", "space": "<team>", "container": "<project>" } to use one. Then start this run again.`)
       }
       const setting = readSetting(saved)
+      tracker = setting?.tracker ?? ''
 
       function* repairedFiles(from: string, to: string): Generator<unknown, string, any> {
         const files: string[] = yield* io('repair-files', list(text), () => changedFiles(repo.root, from, to, folder))
@@ -355,7 +359,7 @@ workflow(
           record({ chunks: list(record({ name: text, title: text, text, builder: Schema.Literals(['builder', 'builderUp']) })), problem: Schema.NullOr(text) }),
           async () => {
             try {
-              const all = readChunks(join(worktree, folder))
+              const all = readChunks(join(worktree, folder), { tracker: keyed() ? 'unkeyed' : false })
               return {
                 chunks: await Promise.all(all.map(async ({ name, title, builder }) => ({ name, title, builder, text: await readIn(worktree, `${folder}/tasks/${name}.md`) }))),
                 problem: null,
@@ -375,6 +379,30 @@ workflow(
           if (reply.choice === CHANGE || reply.answeredBy === APP) return reply
           shownTitle = `${asked.title}\nThat answer did not come from the T3 Code desktop app, so it was not taken. Answer in the app.`
         }
+      }
+
+      const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
+      const trackedBy = setting
+      const planTracking: Tracking = { pr: 'plan', off: false, note: null, ref: null }
+      const keyed = () => setting !== null && !planTracking.off
+      const made = new Set<string>()
+      let current: string[] = []
+      const tasksLeft = () => {
+        const left = [...made].filter((key) => !current.includes(key))
+        return left.length > 0 ? `The tasks ${left.join(', ')} stay in ${(setting as Setting).tracker}.` : ''
+      }
+
+      function* markPlan(): Generator<unknown, string | null, any> {
+        if (!keyed()) return null
+        const names = chunks.map((chunk) => chunk.name)
+        const keys = issuesOf(yield* track(planTracking, 'plan', 'todo', names, 'todo', null), names)
+        current = keys ?? []
+        for (const key of current) made.add(key)
+        const marked: { sha: string; texts: string[] } = yield* io('mark-chunks', record({ sha: text, texts: list(text) }), () => markChunks(repo.root, planBranch, work, names, keys ?? null))
+        chunks = chunks.map((chunk, at) => ({ ...chunk, text: marked.texts[at] }))
+        yield* io('sync-marked', Schema.Void, () => syncWorktree((taskCreator as Ref).worktree, planBranch))
+        unmerged = current
+        return marked.sha
       }
 
       yield* title(`${short}: interview`)
@@ -479,7 +507,7 @@ workflow(
         function* cutChunks(refused: Answer[]): Generator<unknown, string, any> {
           for (;;) {
             const tasked = yield* agreed<{ done: boolean; summary: string; questions: Question[]; pullRequests: Grouping[] }>(
-              taskCreator as Ref, (lost) => taskCreatorBrief({ ...common([...answers, ...refused, ...lost]), planText, tracker: false }), RETURNS.tasks, TIMEOUT.plan, [],
+              taskCreator as Ref, (lost) => taskCreatorBrief({ ...common([...answers, ...refused, ...lost]), planText, tracker: keyed() }), RETURNS.tasks, TIMEOUT.plan, [],
             )
             taskCreator = tasked.ref
             const found = yield* readTasks(tasked.ref.worktree)
@@ -487,7 +515,7 @@ workflow(
             if (!problem) {
               chunks = found.chunks
               grouping = tasked.value.pullRequests
-              return yield* io('grouping', text, () => writePlanLists(tasked.ref.worktree, planBranch, work, grouping))
+              return yield* io('grouping', text, () => writePlanLists(tasked.ref.worktree, planBranch, work, grouping, !keyed()))
             }
             refused.push({ question: 'The chunk files or the pull requests you returned were refused. Fix them.', answer: problem })
             if (refused.length > MAX_ROUNDS) yield* put('failed-tasks', retryAsk(`${work}: the chunk files are still refused: ${problem}`))
@@ -510,6 +538,7 @@ workflow(
         const approve = (by: Answered) => (approvals = [recorded('alignment', alignedBy), recorded('plan', by), recorded('chunks', by)])
         approve(answer)
         yield* writeRecord()
+        yield* markPlan()
 
         handler ??= yield* openSure('plan-pr', 'prHandler', roles.roles.prHandler, planBranch)
         yield* io('sync-plan-pr', Schema.Void, () => syncWorktree((handler as Ref).worktree, planBranch))
@@ -525,8 +554,9 @@ workflow(
         const cuts = [{ plan: planText, files: filesOf(chunks), grouping }]
         const watch: Watch = { left: MAX_ROUNDS, altered: planAltered }
 
-        function* recutPlan(why: string, take = syncWorktree): Generator<unknown, void, any> {
+        function* recutPlan(why: string, take = syncWorktree, approved = true): Generator<unknown, void, any> {
           sha = yield* cutChunks([{ question: why, answer: 'Yes' }])
+          if (approved) sha = (yield* markPlan()) ?? sha
           cuts.push({ plan: planText, files: filesOf(chunks), grouping })
           yield* io('sync-recut', Schema.Void, () => take((planner as Ref).worktree, planBranch))
         }
@@ -601,7 +631,7 @@ workflow(
           if (cutFor.plan !== planText) {
             let why = `The plan was merged as below, and the chunk files were not cut again for it. Cut them again for this plan.md:\n${planText}`
             for (;;) {
-              yield* recutPlan(why, checkoutLatest)
+              yield* recutPlan(why, checkoutLatest, false)
               const links = chunks.flatMap((chunk) => link(`${chunk.name}.md`, sha, `${folder}/tasks/${chunk.name}.md`))
               const verdict = yield* approved('recut', approval(`${short}: the merged plan changed after its chunk files were cut. Approve the new ones?\n${grouping.length} pull request(s): ${grouping.map((pr) => pr.title).join('; ')}`), links)
               if (verdict.choice !== CHANGE) {
@@ -610,6 +640,7 @@ workflow(
               }
               why = `The person wants this changed: ${verdict.reason ?? ''}`
             }
+            sha = (yield* markPlan()) ?? sha
           } else {
             if (!fits) throw new Stopped(`${work}: the plan pull request is closed and ${repo.defaultBranch} does not hold a plan that can be built: its chunk files do not match the pull requests`)
             chunks = found.chunks
@@ -632,7 +663,10 @@ workflow(
             continue
           }
           approve(verdict)
-          if (yield* stillOpen()) sha = yield* writeRecord()
+          if (yield* stillOpen()) {
+            sha = yield* writeRecord()
+            sha = (yield* markPlan()) ?? sha
+          }
           unapproved = ''
         }
 
@@ -641,6 +675,8 @@ workflow(
           section(planText, 'Pull requests'),
           planOpen.length > 0 ? `${planOpen.length} review finding(s) are still open, see the pull request.` : '',
           planCrossReviewed ? '' : 'The plan was not cross-reviewed.',
+          tasksLeft(),
+          planTracking.note ?? '',
           missing ? `The repair made after that (${changed.join(', ')}) is not in what you merged; building uses what you merged.` : '',
         ].filter(Boolean).join('\n')
 
@@ -660,13 +696,11 @@ workflow(
         }
         if (reply.choice === MERGED) {
           unapproved = ''
+          unmerged = []
           break
         }
         findings = `The person wants this changed: ${reply.reason ?? ''}`
       }
-
-      const chunkOf = (chunk: string) => chunks.find((c) => c.name === chunk) as Chunk
-      const trackedBy = setting
 
       function* goOn(tracked: Tracking, label: string, problem: string, role: Role, reason: string | null, seen: string | null, threadId: string | null): Generator<unknown, boolean, any> {
         const provider = reason !== null
@@ -1076,7 +1110,7 @@ workflow(
         grouping.map((pr) =>
           Effect.gen(function* () {
             const report: Report = { slug: pr.slug, url: null, state: 'building', checks: null, openFindings: 0, crossReviewed: false, reviewed: false, tracker: null }
-            const tracked: Tracking = { pr: pr.slug, off: false, note: null, ref: null }
+            const tracked: Tracking = { pr: pr.slug, off: planTracking.off, note: planTracking.note, ref: null }
             const theirs = new Set<string>()
             try {
               yield* buildPr(pr, report, tracked, theirs)
@@ -1093,7 +1127,7 @@ workflow(
         { concurrency: 'unbounded' },
       )
       yield* title(`${short}: done`)
-      return { work, planPullRequest: planUrl, planCrossReviewed, pullRequests: reports, limits: [...limits].sort(), switches: [...switches].sort(), untracked: [...untracked].sort() }
+      return { work, ...(tasksLeft() ? { tasks: tasksLeft() } : {}), planPullRequest: planUrl, planCrossReviewed, pullRequests: reports, limits: [...limits].sort(), switches: [...switches].sort(), untracked: [...untracked].sort() }
     }
 
     let stopping = false
@@ -1108,7 +1142,8 @@ workflow(
           yield* unmarkAll()
           if (error instanceof Stopped) {
             stopping = true
-            return yield* stop(beside(`${error.message}${unapproved}`))
+            const left = unmerged.length > 0 ? `\nThe tasks ${unmerged.join(', ')} stay in ${tracker}.` : ''
+            return yield* stop(beside(`${error.message}${unapproved}${left}`))
           }
           if (!markerNote()) throw error
           throw new Error(beside(String(error)), { cause: error })

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   CHUNK_OF,
+  chunkFile,
   LINEAR_SETTING,
   Stop,
   asks,
@@ -18,6 +19,7 @@ import {
   limitsAsked,
   none,
   offered,
+  onOrigin,
   open,
   opening,
   option,
@@ -93,15 +95,77 @@ test('every worktree is marked with the role of its thread and the plan folder',
 
 const stateOf = (brief) => brief.input.items.slice(1).map((item) => `${item.id.split('/')[1]} ${item.status}`).join(', ');
 
-test('with a tracker the items are made after the plan is merged, follow the stages and close by their keys', async () => {
-  let beforeMerge;
+const onTrunk = (flow, path) => onOrigin(flow.at, 'trunk', `docs/plans/${path}`);
+const workOf = (flow) => flow.seen.briefs[0].input.work;
+const cutInto = (dir, input, names) => {
+  for (const name of names) put(join(dir, `docs/plans/${input.work}/tasks/${name}.md`), chunkFile(name, input.tracker));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'tasks', '--allow-empty');
+  return { done: true, summary: 's', questions: [], pullRequests: [{ slug: 'one', title: 'First', steps: [names.slice(0, 2)] }, ...(names[2] ? [{ slug: 'two', title: 'Second', steps: [[names[2]]] }] : [])] };
+};
+
+test('with a tracker the items are made after your approval, before the plan pull request, and their keys stand in the chunk files', async () => {
+  let beforePlanPr;
   let flow;
-  flow = start({ setting: LINEAR_SETTING, answer: (name) => (name.startsWith('plan-') ? void (beforeMerge = tracked(flow).length) : undefined) });
+  flow = start({ setting: LINEAR_SETTING, fails: (name, input) => void (input.kind === 'prHandler' && (beforePlanPr ??= tracked(flow).map(stateOf))) });
   await flow.run();
-  assert.equal(beforeMerge, 0);
+  assert.deepEqual(beforePlanPr, ['01 todo, 02 todo, 03 todo']);
   const seen = tracked(flow).map(stateOf);
-  assert.deepEqual(seen.sort(), ['01 building, 02 building', '01 in review, 02 in review', '03 building', '03 in review']);
+  assert.deepEqual(seen.sort(), ['01 building, 02 building', '01 in review, 02 in review', '01 todo, 02 todo, 03 todo', '03 building', '03 in review']);
   assert.deepEqual(opening(flow).map((b) => b.input.issues).sort(), [['KEY-01', 'KEY-02'], ['KEY-03']]);
+  for (const [name, key] of [['01-a', 'KEY-01'], ['02-b', 'KEY-02'], ['03-c', 'KEY-03']]) {
+    const text = onTrunk(flow, `${workOf(flow)}/tasks/${name}.md`);
+    assert.ok(text.split('\n').includes(`issue: ${key}`), text);
+    assert.doesNotMatch(text, /^Status:/mu);
+  }
+  assert.throws(() => onTrunk(flow, `status/${workOf(flow)}.md`));
+});
+
+test('with a tracker you go on without, that plan has status lines and a status file', async () => {
+  const flow = start({
+    fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
+    setting: LINEAR_SETTING,
+    answer: (name) => (name.startsWith('tracker-failed') ? 'Go on without the tracker' : undefined),
+  });
+  const result = await flow.run();
+  assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
+  assert.equal(flow.world.asked.filter((q) => q.name.startsWith('tracker-failed')).length, 1);
+  assert.deepEqual(opening(flow).map((b) => b.input.issues), [undefined, undefined]);
+  for (const pr of result.pullRequests) assert.match(pr.tracker, /you chose to go on without it/);
+  assert.equal(onTrunk(flow, `status/${workOf(flow)}.md`), ['01-a', '02-b', '03-c'].map((name) => `## ${name}\nStatus: todo`).join('\n\n'));
+  const text = onTrunk(flow, `${workOf(flow)}/tasks/01-a.md`);
+  assert.match(text, /^Status: todo$/mu);
+  assert.doesNotMatch(text, /^issue:/mu);
+});
+
+test('a run you stop before the plan is merged names the tasks that stay in the tracker', async () => {
+  const flow = start({ setting: LINEAR_SETTING, answer: (name) => (name.startsWith('plan-') ? null : undefined) });
+  await assert.rejects(flow.run(), /The tasks KEY-01, KEY-02, KEY-03 stay in Linear\./u);
+});
+
+test('a plan you change later updates its tasks and names the ones that stay', async () => {
+  let cuts = 0;
+  let changed = false;
+  const flow = start({
+    setting: LINEAR_SETTING,
+    replies: {
+      taskCreator: (input, dir) => {
+        const names = ++cuts === 1 ? ['01-a', '02-b', '03-c'] : ['01-a', '02-b'];
+        if (cuts > 1) rmSync(join(dir, `docs/plans/${input.work}/tasks/03-c.md`));
+        return cutInto(dir, input, names);
+      },
+    },
+    answer: (name) => {
+      if (!name.startsWith('plan-') || changed) return undefined;
+      changed = true;
+      return { choice: 'Change something', reason: 'two steps are enough' };
+    },
+  });
+  const result = await flow.run();
+  assert.deepEqual(tracked(flow).map(stateOf).filter((state) => state.includes('todo')), ['01 todo, 02 todo, 03 todo', '01 todo, 02 todo']);
+  const asked = flow.world.asked.filter((q) => q.name.startsWith('plan-')).at(-1);
+  assert.match(shown(asked), /The tasks KEY-03 stay in Linear\./u);
+  assert.equal(result.tasks, 'The tasks KEY-03 stay in Linear.');
 });
 
 test('a set-up repository is asked nothing about its tracker, and its consent only once', async () => {
@@ -123,16 +187,16 @@ test('a tracker file that does not parse stops the run and names it', async () =
   await assert.rejects(flow.run(), /tracker\.json/);
 });
 
-test('a tracker that cannot be reached is asked about and building goes on without it', async () => {
+test('a tracker lost after the plan is asked about and building goes on without it', async () => {
   const flow = start({
-    fails: (name) => (name.startsWith('track-') ? "the agent's turn was cut short: failed" : null),
+    fails: (name) => (name.startsWith('track-') && !name.startsWith('track-plan') ? "the agent's turn was cut short: failed" : null),
     setting: LINEAR_SETTING,
     answer: (name) => (name.startsWith('tracker-failed') ? 'Go on without the tracker' : undefined),
   });
   const result = await flow.run();
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
   assert.equal(flow.world.asked.filter((q) => q.name.startsWith('tracker-failed')).length, 2);
-  assert.equal(tracked(flow).length, 2);
+  assert.equal(tracked(flow).length, 3);
   assert.deepEqual(opening(flow).map((b) => b.input.issues), [undefined, undefined]);
   for (const pr of result.pullRequests) assert.match(pr.tracker, /you chose to go on without it/);
 });
@@ -155,7 +219,7 @@ test('an unanswered tracker question never means go on: the run pauses and asks 
     }
   }
   assert.deepEqual(result.pullRequests.map((pr) => pr.state), ['yours to merge', 'yours to merge']);
-  assert.ok(asked >= 4);
+  assert.equal(asked, 3);
 });
 
 test('checks are waited for until they are listed for the last commit', async () => {
@@ -193,7 +257,7 @@ test('a tracker that reads back something else is asked about and can be tried a
   const asked = flow.world.asked.filter((q) => q.name.startsWith('tracker-failed'));
   assert.equal(asked.length, 1);
   assert.match(asked[0].title, /is different/);
-  assert.equal(tracked(flow).filter((b) => b.name.startsWith('track-')).length, 5);
+  assert.equal(tracked(flow).filter((b) => b.name.startsWith('track-')).length, 6);
 });
 
 test('a pull request that stops is shown as stopped in the tracker', async () => {
@@ -552,8 +616,8 @@ test('a set-up repository without a stored tracker answer stops and names the fi
   assert.deepEqual(flow.seen.briefs, []);
 });
 
-test('the feature run is defined as version 4, so a run of an earlier version never reaches this code', () => {
-  assert.deepEqual([defined.name, defined.version], ['outerkit-flow', 4]);
+test('the feature run is defined as version 5, so a run of an earlier version never reaches this code', () => {
+  assert.deepEqual([defined.name, defined.version], ['outerkit-flow', 5]);
 });
 
 test('merges into the shared repository take turns, also across pull requests', async () => {

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { newStatusFile, setChunkStatus, setStatusRow } from './plan-folder.ts'
+import { markChunk, newStatusFile, setChunkStatus, setStatusRow } from './plan-folder.ts'
 
 const exec = promisify(execFile)
 
@@ -106,11 +106,27 @@ export async function markDone(root: string, branch: string, work: string, chunk
 export const groupingText = (pullRequests: readonly { slug: string; steps: readonly string[][] }[]) =>
   `${JSON.stringify(Object.fromEntries(pullRequests.map(({ slug, steps }) => [slug, steps.flat()])))}\n`
 
-export async function writePlanLists(worktree: string, branch: string, work: string, pullRequests: readonly { slug: string; steps: readonly string[][] }[]): Promise<string> {
-  const chunks = pullRequests.flatMap(({ steps }) => steps.flat()).sort().map((name) => ({ name }))
+const addStatusFile = (worktree: string, work: string, names: readonly string[]) =>
+  commitFile(worktree, `docs/plans/status/${work}.md`, newStatusFile(names.map((name) => ({ name }))), 'chore: add the status file of this plan')
+
+export async function writePlanLists(worktree: string, branch: string, work: string, pullRequests: readonly { slug: string; steps: readonly string[][] }[], filed = true): Promise<string> {
   await commitFile(worktree, `docs/plans/${work}/pull-requests.json`, groupingText(pullRequests), 'chore: list the pull requests of this plan')
-  await commitFile(worktree, `docs/plans/status/${work}.md`, newStatusFile(chunks), 'chore: add the status file of this plan')
+  if (filed) await addStatusFile(worktree, work, pullRequests.flatMap(({ steps }) => steps.flat()).sort())
   return pushHead(worktree, branch)
+}
+
+export async function markChunks(root: string, branch: string, work: string, names: readonly string[], keys: readonly string[] | null): Promise<{ sha: string; texts: string[] }> {
+  return inBranch(root, branch, async (worktree) => {
+    const texts: string[] = []
+    for (const [at, name] of names.entries()) {
+      const file = `docs/plans/${work}/tasks/${name}.md`
+      const text = markChunk(await readIn(worktree, file), keys?.[at] ?? null)
+      await commitFile(worktree, file, text, keys ? `chore: name the task of ${name}` : `chore: give ${name} a status`)
+      texts.push(text)
+    }
+    if (!keys) await addStatusFile(worktree, work, names)
+    return { sha: await pushHead(worktree, branch), texts }
+  })
 }
 
 export function mergeChunks(root: string, branch: string, commits: readonly Commit[]): Promise<{ conflicts: Commit[] }> {

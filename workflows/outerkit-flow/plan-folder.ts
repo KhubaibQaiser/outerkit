@@ -76,13 +76,16 @@ function criteriaOf(lines: string[]): string[] {
   return items.map((item) => item.join('\n').trimEnd())
 }
 
-function parseChunk(name: string, text: string, tracker: boolean): Chunk {
+type Tracker = boolean | 'unkeyed'
+
+function parseChunk(name: string, text: string, tracker: Tracker): Chunk {
   const lines = text.split(/\r?\n/u)
   const title = /^# (.*\S)/u.exec(lines[0])?.[1].trim()
   if (!title) throw new Error('must start with a "# " title')
   noLine(lines, tracker ? 'Status:' : 'issue:')
   const status = tracker ? null : (oneLine(lines, 'Status:', statusLine) as Status)
-  const issue = tracker ? oneLine(lines, 'issue:', issueLine) : null
+  const keyless = tracker === 'unkeyed' && !lines.some((line) => line.startsWith('issue:'))
+  const issue = tracker && !keyless ? oneLine(lines, 'issue:', issueLine) : null
   const builder = oneLine(lines, 'Builder:', builderLine) as Builder
   const criteria = criteriaOf(lines)
   const commands = parseCriteria(text).flatMap((criterion) => criterion.commands)
@@ -104,8 +107,8 @@ function assertNumbers(names: string[], folder: string) {
   })
 }
 
-export function readChunks(folder: string, { tracker = false }: { tracker?: boolean } = {}): Chunk[] {
-  if (typeof tracker !== 'boolean') throw new Error('tracker must be true or false')
+export function readChunks(folder: string, { tracker = false }: { tracker?: Tracker } = {}): Chunk[] {
+  if (typeof tracker !== 'boolean' && tracker !== 'unkeyed') throw new Error('tracker must be true, false or unkeyed')
   assertWork(basename(folder))
   const tasks = join(folder, 'tasks')
   for (const path of [folder, tasks]) assertKind(path, (stats) => stats.isDirectory(), 'a folder')
@@ -138,6 +141,15 @@ export function setChunkStatus(text: string, status: string): string {
   const match = own.length === 1 ? statusLine.exec(lines[own[0]]) : null
   if (!match) throw new Error('the chunk file needs exactly one "Status:" line with a known value')
   lines[own[0]] = `Status: ${status}${match[2]}`
+  return lines.join('\n')
+}
+
+export function markChunk(text: string, key: string | null): string {
+  const eol = text.includes('\r\n') ? '\r' : ''
+  const lines = text.split('\n').filter((line) => !/^(?:issue|Status):/u.test(line))
+  const at = lines.findIndex((line) => line.startsWith('Builder:'))
+  if (at < 0) throw new Error('the chunk file has no "Builder:" line')
+  lines.splice(at, 0, `${key === null ? 'Status: todo' : `issue: ${key}`}${eol}`)
   return lines.join('\n')
 }
 
